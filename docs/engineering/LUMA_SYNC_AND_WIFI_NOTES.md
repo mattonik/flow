@@ -2,6 +2,8 @@
 
 Research date: 2026-11-25. This is a comparison for Floe, not a change to the [Flow Master Specification](../Flow_MASTER_SPEC_v1.1.md) or evidence that Floe has these features. Luma's [20261124.1 nightly release notes](https://simplyluma.com/releases/1.0.0-nightly.20261124.1), published November 25, are the primary source for the new behavior below. They are Luma's claims; we have not run that nightly or independently verified its implementation.
 
+**Update 2026-11-28:** Luma's source is available on GitLab. See the later [Glide and Sync source review](LUMA_GLIDE_SYNC_SOURCE_REVIEW.md); the source-availability limitation below records what was observable on November 25.
+
 ## Cross-device continuation and Sync
 
 Luma describes a prompt after unlocking another computer: the user can continue from the first device, reopening apps and arranging windows with the prior foreground app. It says existing work on the destination remains and the continued work opens on a new desktop. Window data is described as end-to-end encrypted and sent only to the user's own computers and phones, not TVs. Sync ships in the system but starts disabled and, Luma says, contacts no server until enabled. Its Viewer app separately reports reopening the same file on restart or continuation. These are nightly release claims; the notes do not specify the protocol, pairing, trust and revocation model, what metadata is encrypted, conflict behavior, or how arbitrary apps recover documents. [Source](https://simplyluma.com/releases/1.0.0-nightly.20261124.1).
