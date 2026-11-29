@@ -18,7 +18,6 @@ Legacy pins stored a connector name; they keep it under a ``legacy:`` key until 
 that connector is seen. Version 1 files are copied to ``spaces.v1.json`` before conversion.
 """
 import json
-import os
 
 
 def _text(value):

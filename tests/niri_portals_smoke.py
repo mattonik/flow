@@ -1299,7 +1299,7 @@ if result.index(0) == Gimp.PDBStatusType.SUCCESS:
             return started, cast[0]
 
         started, cast = share()
-        frame_event = pages.wait(["frame"])
+        pages.wait(["frame"])
         frame = Image(pages.blobs[-1].read_bytes())
         screen = screen_png(self.tmp / "screen-during-cast.png")
         self.shot("screencast-sharing")

@@ -153,8 +153,8 @@ def main():
             steps.append("another display's pin focused its display first")
 
             spaces("right", pins["b1"])
-            reordered = wait_for(lambda: (r := spaces("refresh")) and ids(r["pins"]) == ["b2", "b1"]
-                                 and window("b2")["layout"]["pos_in_scrolling_layout"][0] == 1 and r, "reordered pins")
+            wait_for(lambda: (r := spaces("refresh")) and ids(r["pins"]) == ["b2", "b1"]
+                     and window("b2")["layout"]["pos_in_scrolling_layout"][0] == 1 and r, "reordered pins")
             niri("action", "focus-monitor", first_name)
             if ids(spaces("refresh")["pins"]) != ["a1"]:
                 raise RuntimeError("Reordering one display changed another")
