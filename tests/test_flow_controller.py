@@ -586,6 +586,27 @@ class TimingTest(ClockedCase):
         self.wait_until(lambda seen: any(m.get("refreshed") == 3 for m in seen))
         self.assertLessEqual(self.refreshed[-1] - asked, self.STEP + 1e-9)  # at once, not MIN_INTERVAL later
 
+    def test_each_ask_answered_records_how_long_it_waited_there(self):
+        self.watching()
+        self.wait_until(lambda _: self.controller.stats["refreshes"] >= 1)
+        self.messages(0.1)
+        before = len(self.controller.answered)
+        with (self.tmp / "state" / "session.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)  # an action holds Flow's locks: the asks wait
+            first = self.clock.now
+            self.ask({"refresh": 7})
+            self.messages(0.1)
+            second = self.clock.now
+            self.ask({"refresh": 8})  # asked again before the answer: each ask keeps its own wait
+            self.messages(0.2)
+        self.wait_until(lambda seen: any(m.get("refreshed") == 8 for m in seen))
+        answered = self.refreshed[-1]
+        waits = list(self.controller.answered)[before:]
+        self.assertEqual([asked for asked, _ in waits], [7, 8])
+        for (asked, waited), since in zip(waits, (first, second)):
+            self.assertAlmostEqual(waited, (answered - since) * 1000, delta=self.STEP * 1000 + 0.1, msg=asked)
+        self.assertGreaterEqual(waits[0][1], 300)  # the lock was held 0.3 s after the first ask
+
     def test_the_stream_is_reconnected_and_refreshed_after(self):
         self.watching()
         self.niri.end_streams()

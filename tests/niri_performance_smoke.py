@@ -3,7 +3,8 @@
 
 Run inside a Niri session from the Flow checkout with the installed shell stopped (``systemctl --user stop
 flow-shell``: it would react to the same events), ``FLOW_SHELL`` naming the development ``shell.qml`` and the
-``flow-spaces`` and ``flow-search`` to measure first on PATH, with ``foot`` and ``nautilus``. The shell gets its own runtime
+``flow-spaces``, ``flow-search`` and ``flow-controller`` to measure first on PATH (the shell starts the controller
+from PATH), with ``foot`` and ``nautilus``. The shell gets its own runtime
 directory, state and configuration, with the opt-in app menu turned on. The work happens on the focused
 display's empty workspace, which must be free: three terminals open there, one of them shaped as a Layer
 (``flow-spaces make-layer``), and later more terminals and a Nautilus window; all are closed afterwards.
@@ -416,9 +417,12 @@ def main():
                 return lambda: wait_for(lambda: ipc(state_call)[0] == "closed", state_call, timeout=5)
 
             def answered(opening, asks):
-                """How long Desk's ask for a refresh waited in the controller, from its arrival to the answer, in ms;
-                None for a shell that does not say which ask was Desk's, or a controller that does not record it."""
-                return next((waited for asked, waited in asks if asked == opening.get("refresh")), None)
+                """How long Desk's ask for a refresh waited in the controller, from when it read the ask to the
+                answer, in ms; or why there is no such time."""
+                if "refresh" not in opening:
+                    return "a shell from before 2026-11-29 does not say which ask was Desk's"
+                return next((waited for asked, waited in asks if asked == opening["refresh"]),
+                            f"the controller recorded no answer to ask {opening['refresh']}")
 
             surface("Overview's first frame", "overview", ["overview_open"], lambda: (ipc("overview_close"), closed("overview_state")()), 200)
             # Desk asks the controller for a fresh refresh as it opens; its time runs until its first frame is
@@ -426,11 +430,16 @@ def main():
             # In the guest every opening builds a new window, whose first swap waits on virgl for 11-24 ms or for
             # 59-124 ms. So Desk's opening has Overview's limit, and the controller's answer, which Desk's ask
             # hurries past the events' coalescing, is checked on its own, as the controller timed it.
-            desk = surface("Desk's first frame, with its fresh answer", "desk", ["desk_open"], lambda: (ipc("leave"), closed("desk_state")()), 200)
-            asks = (controller_stats(runtime, tmp) or {}).get("answered", [])
-            waits = [answered(opening, asks) for opening in desk]
-            value = None if None in waits else statistics.median(waits)
-            check("Desk's refresh answered by the controller", value, "< 50", value is not None and value < 50, "ms", waits)
+            desk = surface("Desk's first frame and its fresh answer", "desk", ["desk_open"], lambda: (ipc("leave"), closed("desk_state")()), 200)
+            stats = controller_stats(runtime, tmp)
+            if stats is not None and "answered" not in stats:
+                print(json.dumps({"skipped": "Desk's refresh answered by the controller",
+                                  "why": "a controller from before 2026-11-29 does not record its answers"}), flush=True)
+            else:  # no answer from the controller fails it too
+                waits = [answered(opening, (stats or {}).get("answered", [])) for opening in desk]
+                timed = all(isinstance(waited, (int, float)) for waited in waits)
+                value = statistics.median(waits) if timed else None
+                check("Desk's refresh answered by the controller", value, "< 50", timed and value < 50, "ms", waits)
             surface("search rows shown", "search", ["search"], lambda: (ipc("search"), closed("search_state")()), 300)
             time.sleep(1)
             quiet()

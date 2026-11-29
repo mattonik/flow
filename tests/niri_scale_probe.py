@@ -298,7 +298,7 @@ def main():
 
                 known = {entry[1] for entry in log.between(0, time.monotonic())}
                 surface("Overview's first frame", "overview", ["overview_open"], "overview_state", ["overview_close"], 200)
-                surface("Desk's first frame, with its fresh answer", "desk", ["desk_open"], "desk_state", ["leave"], 200)
+                surface("Desk's first frame and its fresh answer", "desk", ["desk_open"], "desk_state", ["leave"], 200)
                 surface("search rows shown", "search", ["search"], "search_state", ["search"], 300)
                 # Overview's cards decode their snapshots: the shell's memory with them, Overview open again.
                 ipc("overview_open")
