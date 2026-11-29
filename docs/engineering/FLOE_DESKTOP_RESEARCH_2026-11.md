@@ -20,12 +20,13 @@ The synthesis combines the user's stated preferences, Floe's repository and the 
 
 At the reviewed repository revision, [implementation status](../IMPLEMENTATION_STATUS.md) records the following:
 
-- Groups support two to four applications, stack and side-by-side arrangements, member actions, stored proportions and orientation-related reflow, with guest evidence and remaining edge cases. A general 2D grid inside a single logical Group is not established.
+- Groups support two to four applications, stack and side-by-side arrangements, member actions, stored proportions and orientation-related reflow, with guest evidence and remaining edge cases. A Group's apps already share Niri columns (stacking uses Niri's consume and expel actions, and a column can be tabbed); a general 2D grid inside a single logical Group is not established (see 3.2).
 - F-003 pinned recovery, F-007 Desk/Overview, F-012 the specified portals and F-018 shell restart passed their named guest acceptance journeys. Those passes do not cover every hardware, input, display or recovery condition. F-005 Groups and F-017 Platform API remain partial; F-016 real touch and F-021 sync/conflicts remain open.
 - [ADR-0012](ADR-0012-semantic-snapshot.md) defines local semantic export, preview and confirmed import. It transports app identities, Group layout intent and pin order rather than session window IDs. It has no network transport, trusted devices, document restoration or conflict resolution. A Group name is user-supplied text and may itself be sensitive.
 - Layers provide a path for temporary floating work over a space. Niri remains the compositor; Floe uses and orchestrates its actual windows rather than inventing application surfaces.
+- [ADR-0014](ADR-0014-resting-chrome-by-device.md) (accepted 27 November 2026) decides how the shell's chrome rests: nothing of the shell rests over an app. On a plain screen nothing is shown at rest, and the Island opens from a 1 px top-edge strip, Super+B or a press on the strip; an optional clock pill is off by default. On a notched laptop the Island and status sit in the band beside the camera, which apps could not use anyway; that case is simulated only, not verified on a MacBook. The work indicator appears only while moving between spaces, and the home line only when a touch device is present.
 
-The archived UTM environment described in earlier notes is not assumed to be locally available. Check the current test environment before planning guest work.
+Guest work runs in the UTM ARM64 guest described in the [implementation status](../IMPLEMENTATION_STATUS.md); it was in active use when this paper was written (#77, #78 and #80 were tested there on 27–28 November 2026). It has no physical touch, Wi-Fi radio or notched panel, so those cases still need named hardware.
 
 ## 3. Findings: a place for work
 
@@ -47,9 +48,18 @@ These are not instructions to reproduce another desktop's chrome or introduce an
 
 Three or four apps in adjacent narrow columns may be less useful than a grid or a large app beside two smaller ones. The hypothesis should be tested with the user's actual work, real app minimum sizes and portrait as well as landscape. COSMIC, pzwm and Sway implement arrangements inside their own compositor. Their layout trees and IPC cannot simply be attached to Niri. Before promising a grid, establish whether Niri primitives can support its geometry, focus, app lifecycle, one logical Group, reliable recovery and external-window isolation. If not, record the limitation and consider upstream work; do not draw fake windows to simulate a compositor feature.
 
+Niri's geometry already answers part of this. Its scrolling layout is a row of columns, and a column can hold several windows stacked vertically (or tabbed). So two kinds of arrangement are within its primitives:
+
+- **2×2:** two adjacent columns of two windows each.
+- **Primary plus two secondaries:** a wide column beside a column of two windows, with the column widths and the split inside the column set by the Group's stored proportions.
+
+What Niri cannot do is a window spanning two columns, for example one wide app above two side by side, or a secondary app beneath a primary that spans the display. Those need either a different arrangement or upstream work in Niri. The open questions for the two feasible arrangements are therefore narrower: whether the Group stays one logical destination with stable focus and recovery when a member closes, a column is consumed or expelled, or the display rotates, and whether other windows of the same apps stay outside it.
+
 ### 3.3 Navigation and visual language
 
 pzwm's named places, minimap and zoomed-out overview and Novastart's persistent canvases demonstrate the value of knowing where work is. Floe should test recognizable Group names, a clear return path and an overview that preserves spatial meaning. Freeform 2D navigation and infinite zoom remain research ideas, not default requirements: they can add orientation effort, tiny targets and gesture conflicts. [Sinty/Singularity](https://sinty.dev/) is a reference for calm presentation and coherent shared widgets; COSMIC's UI has mixed individual reactions. Visual style must be evaluated with actual users and accessibility, not copied from a competitor.
+
+Floe's own resting chrome is already decided in [ADR-0014](ADR-0014-resting-chrome-by-device.md): content owns a plain screen at rest, and the Island is summoned from the top edge or a shortcut; on a notched laptop it lives in the camera band. New navigation surfaces, such as Group names, a minimap or a return path, should fit that rule: shown when summoned or for a moment, never resting over an app. Luma's nightly notes describe a similar direction for its status island, which shows Sync only while syncing, paused or needing attention ([nightly 20261125.3](https://simplyluma.com/releases/1.0.0-nightly.20261125.3); Luma's claim, not tested here).
 
 ## 4. Findings: continuity across devices
 
@@ -104,7 +114,7 @@ Compositor features are not automatically transferable through IPC. Likewise, an
 | Order | Question / smallest experiment | Evidence needed to proceed |
 |---|---|---|
 | 1 | **Local Group journey:** create, resize, navigate away from and return to 2/3/4 real apps; include minimum-size apps and dialogs. | Named app and version, expected/actual geometry, focus, identity, correction count, failure/recovery, pointer and keyboard results. Repeat with real touch when hardware is available. |
-| 2 | **2D feasibility:** try a 2×2 or primary-plus-secondary arrangement using existing Niri mechanisms. | Real independent app surfaces, stable logical Group, no unexpected moves of neighbors, explicit limits on resize and recovery. If unsupported, stop rather than fake it. |
+| 2 | **2D feasibility:** build a 2×2 (two columns of two) and a primary-plus-two (a wide column beside a column of two) as one Group from Niri columns; see 3.2. A window spanning two columns is outside Niri's layout and out of scope. | Real independent app surfaces, stable logical Group, no unexpected moves of neighbors, and focus, proportions and recovery that hold when a member closes, a column is consumed or expelled, or the display rotates. If either fails, record the limit rather than fake it. |
 | 3 | **Discoverability:** compare explicit Group creation, placement preview and divider manipulation. | Observe task completion, unexpected actions, reversal and legibility on portrait/landscape; use reduced-motion and accessibility paths. |
 | 4 | **Continue:** carry ADR-0012 fixture snapshots between two isolated devices through an established provider. | Explicit preview/confirmation, unchanged destination work on refusal, missing-app reporting, offline/conflict behavior, no secrets. This is not live collaboration. |
 | 5 | **Glide:** run a known working upstream control setup, then probe Niri capture and injection separately. | Consent, active indicator, emergency release, lock/disconnect/revoke behavior and measurable latency. No claim of touch support without a real-device test. |
