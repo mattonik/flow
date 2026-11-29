@@ -173,7 +173,7 @@ For macOS applications, see the separate [PureDarwin and Darling research note](
 
 Luma is useful as a product-direction comparison for a tablet-friendly Linux experience and continuity aspirations. Its delivery model, hardware support, system architecture and sync capabilities must be independently verified before making technical assumptions. None of these projects changes Flow's decision to use Niri/Quickshell/NixOS.
 
-The [November 2026 continuity and Wi-Fi notes](LUMA_SYNC_AND_WIFI_NOTES.md) compare Luma's reported nightly changes with Floe's current implementation and identify proposed tests and source-availability limits.
+The [November 2026 continuity and Wi-Fi notes](LUMA_SYNC_AND_WIFI_NOTES.md) compare Luma's reported nightly changes with Floe's current implementation and identify proposed tests and source-availability limits. The [desktop research synthesis](FLOE_DESKTOP_RESEARCH_2026-11.md) brings this and the spatial, collaboration and compatibility findings together for future work.
 
 ---
 
