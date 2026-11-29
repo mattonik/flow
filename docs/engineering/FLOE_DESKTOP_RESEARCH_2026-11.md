@@ -1,8 +1,11 @@
 # Floe: research on spatial work, continuity and shared environments
 
-**Research synthesis · 29 November 2026**  
-**Status:** research input, not a product specification or proof of implementation.  
-**Scope:** local spatial work, Group layout, cross-device continuity, shared work, desktop design and application compatibility.  
+**Research synthesis · 29 November 2026**
+
+**Status:** research input, not a product specification or proof of implementation.
+
+**Scope:** local spatial work, Group layout, cross-device continuity, shared work, desktop design and application compatibility.
+
 **Architecture:** NixOS, Niri and Quickshell remain the committed platform; Floe's Platform API remains toolkit-independent. The [Flow Master Specification](../Flow_MASTER_SPEC_v1.1.md) is authoritative if this paper differs from it.
 
 ## Abstract
