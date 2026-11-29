@@ -2,6 +2,8 @@
 
 Research date: 2026-11-29. This is a documentation/source review, not a product decision or independent runtime validation. Floe's direction is a swipeable flow of single apps and Groups, with touch, NixOS, Niri and Quickshell. Project claims and demos below are labeled as such; do not infer production readiness or direct code reuse. See also [COSMIC tiling research](COSMIC_TILING_RESEARCH.md) and [ADR-0012](ADR-0012-semantic-snapshot.md).
 
+For the related single-user idea of streaming a selected app from one computer to a TV or tablet, see [remote applications and shared Canvas](REMOTE_APPS_AND_SHARED_CANVAS_RESEARCH.md).
+
 ## Novastart: share the work, not the whole display
 
 [Novastart's collaboration page](https://novastart.com/team-collaboration/) illustrates a shared canvas with people represented by separate cursors, apps running on their owners' machines and streamed to others, hide/lock controls, a private board invitation and state that persists. Its example shows independent movements merging and describes a CRDT. Its [infinite-canvas page](https://novastart.com/infinite-canvas/) presents zooming, panning and saved canvases. These are vendor product descriptions and demonstrations; we have not installed the product or verified multiuser input, privacy, offline behavior, performance or app support. [Pricing](https://novastart.com/pricing/) describes Team collaboration as a paid feature; source code and redistribution rights for that feature were not established.

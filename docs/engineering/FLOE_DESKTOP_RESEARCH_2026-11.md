@@ -135,6 +135,7 @@ Compositor features are not automatically transferable through IPC. Likewise, an
 
 - [Flow Master Specification](../Flow_MASTER_SPEC_v1.1.md), [implementation status](../IMPLEMENTATION_STATUS.md), [reuse-first reference atlas](REUSE_FIRST_REFERENCE_ATLAS.md), [ADR-0012](ADR-0012-semantic-snapshot.md) and [ADR-0014](ADR-0014-resting-chrome-by-device.md).
 - [COSMIC tiling research](COSMIC_TILING_RESEARCH.md) and [spatial/shared Canvas research](SPATIAL_AND_SHARED_CANVAS_RESEARCH.md): COSMIC, Novastart, pzwm, Mango and Sway, source links, reported UX risks and licensing details.
+- [Remote apps and shared Canvas](REMOTE_APPS_AND_SHARED_CANVAS_RESEARCH.md): one host serving selected app views to a TV or tablet, possible streaming baselines, permission boundaries and proposed tests.
 - [Luma Glide and Sync source review](LUMA_GLIDE_SYNC_SOURCE_REVIEW.md) and [Luma Sync/Wi-Fi notes](LUMA_SYNC_AND_WIFI_NOTES.md): pinned source evidence, candidate implementations and test limits.
 - [macOS compatibility research](MACOS_COMPATIBILITY_RESEARCH_2026-11.md): PureDarwin and Darling with specific source and build boundaries; [Kido upstream](https://github.com/kido-sh/kido) and its [guest licensing](https://github.com/kido-sh/darwin/blob/main/LICENSING.md).
 - [Sinty desktop documentation](https://sinty.dev/docs/getting-started/) and [ush runtime](https://sinty.dev/docs/ush/).
