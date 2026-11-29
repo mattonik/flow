@@ -437,9 +437,9 @@ def main():
                                   "why": "a controller from before 2026-11-29 does not record its answers"}), flush=True)
             else:  # no answer from the controller fails it too
                 waits = [answered(opening, (stats or {}).get("answered", [])) for opening in desk]
-                timed = all(isinstance(waited, (int, float)) for waited in waits)
-                value = statistics.median(waits) if timed else None
-                check("Desk's refresh answered by the controller", value, "< 50", timed and value < 50, "ms", waits)
+                known = all(isinstance(waited, (int, float)) for waited in waits)
+                value = statistics.median(waits) if known else None
+                check("Desk's refresh answered by the controller", value, "< 50", known and value < 50, "ms", waits)
             surface("search rows shown", "search", ["search"], lambda: (ipc("search"), closed("search_state")()), 300)
             time.sleep(1)
             quiet()
