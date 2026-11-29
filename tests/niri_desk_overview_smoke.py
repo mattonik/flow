@@ -729,7 +729,7 @@ class Smoke:
         if not all(hits):
             raise Failure(f"Not every second Super+O came while Overview was still opening ({hits}): the case was not reached")
         self.compare("Super+O again while Overview opened", before, self.capture())
-        self.step(f"with the snapshot made 0.5 s slow, Super+O pressed again 0.1, 0.2 and 0.3 s after the first, while Overview "
+        self.step("with the snapshot made 0.5 s slow, Super+O pressed again 0.1, 0.2 and 0.3 s after the first, while Overview "
                   "was still opening (the shell counted each), went on to Desk every time")
 
         before = self.capture()
