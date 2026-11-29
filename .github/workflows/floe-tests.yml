@@ -19,8 +19,10 @@ jobs:
       - name: Check Python syntax
         run: python3 -m compileall -q session design/scripts tests
       # compileall only parses. The tests/niri_*.py smokes and probes run only inside the NixOS guest and
-      # no unit test imports them, so a name error there (a local shadowing a module function, an
-      # undefined name) would reach the guest before anything noticed. pyflakes reads every scope.
+      # no unit test imports them, so an unbound or undefined name there (a local shadowing a module
+      # function, a typo) would reach the guest before anything noticed. pyflakes catches those, plus
+      # unused names and format-placeholder mismatches in .py files. It does not catch a misspelled
+      # attribute or method, wrong arity or argument types, or Python embedded in strings and heredocs.
       - name: Check Python names with pyflakes
         run: python3 -m pip install pyflakes==4.1.0 && python3 -m pyflakes session design/scripts tests
       - name: Run Python unit tests and WCAG color regression tests
