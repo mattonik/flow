@@ -415,24 +415,20 @@ def main():
             def closed(state_call):
                 return lambda: wait_for(lambda: ipc(state_call)[0] == "closed", state_call, timeout=5)
 
-            def answered(opening, ran):
-                """Milliseconds from Desk asking for its refresh to the controller's first refresh after that (it
-                answers the ask), or None: a shell that does not say when it asked, or no refresh."""
-                if not opening.get("at"):
-                    return None
-                asked = opening["at"] / 1000
-                later = [when for when in ran if when >= asked]
-                return round((min(later) - asked) * 1000) if later else None
+            def answered(opening, asks):
+                """How long Desk's ask for a refresh waited in the controller, from its arrival to the answer, in ms;
+                None for a shell that does not say which ask was Desk's, or a controller that does not record it."""
+                return next((waited for asked, waited in asks if asked == opening.get("refresh")), None)
 
             surface("Overview's first frame", "overview", ["overview_open"], lambda: (ipc("overview_close"), closed("overview_state")()), 200)
             # Desk asks the controller for a fresh refresh as it opens; its time runs until its first frame is
-            # drawn and that answer has come, and the shell mostly reads the answer only after that frame. In the
-            # guest every opening builds a new window, whose first swap waits on virgl for 12-24 ms or for 59-124
-            # ms. So Desk's opening has Overview's limit, and the controller's answer, which Desk's ask hurries
-            # past the events' coalescing, is checked on its own, from the controller's side.
+            # drawn and that answer has come, and the shell almost always reads the answer only after that frame.
+            # In the guest every opening builds a new window, whose first swap waits on virgl for 11-24 ms or for
+            # 59-124 ms. So Desk's opening has Overview's limit, and the controller's answer, which Desk's ask
+            # hurries past the events' coalescing, is checked on its own, as the controller timed it.
             desk = surface("Desk's first frame, with its fresh answer", "desk", ["desk_open"], lambda: (ipc("leave"), closed("desk_state")()), 200)
-            ran = (controller_stats(runtime, tmp) or {}).get("recent", [])
-            waits = [answered(opening, ran) for opening in desk]
+            asks = (controller_stats(runtime, tmp) or {}).get("answered", [])
+            waits = [answered(opening, asks) for opening in desk]
             value = None if None in waits else statistics.median(waits)
             check("Desk's refresh answered by the controller", value, "< 50", value is not None and value < 50, "ms", waits)
             surface("search rows shown", "search", ["search"], lambda: (ipc("search"), closed("search_state")()), 300)

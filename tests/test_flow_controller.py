@@ -273,10 +273,18 @@ class ControllerTest(ControllerCase):
         seen = self.wait_until(lambda seen: any("refreshed" in m for m in seen)) + self.messages(0.1)
         [message] = [m for m in seen if "state" in m]
         self.assertEqual((message["refreshed"], self.labels(message["state"])), (7, ["one", "two"]))
+        # It records how long the ask waited, by its id, and says so with its counters (the smoke reads it).
+        [[asked, waited]] = self.controller.answered
+        self.assertEqual(asked, 7)
+        self.assertTrue(0 <= waited < 1000, waited)
+        self.ask({"get": "stats"})
+        [reply] = [m["reply"] for m in self.wait_until(lambda seen: any("reply" in m for m in seen)) if "reply" in m]
+        self.assertEqual(reply["answered"], [[7, waited]])
         refreshes = self.controller.stats["refreshes"]
         self.niri.send({"WindowLayoutsChanged": {"changes": []}})  # the next refresh answers nobody
         seen = self.wait_until(lambda _: self.controller.stats["refreshes"] > refreshes) + self.messages(0.1)
         self.assertEqual([m for m in seen if "refreshed" in m], [])
+        self.assertEqual(len(self.controller.answered), 1)  # and records nothing for a refresh nobody asked for
 
     def test_an_unchanged_state_is_not_pushed_again(self):
         self.watching()
