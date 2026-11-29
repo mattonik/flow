@@ -416,12 +416,16 @@ def main():
             def closed(state_call):
                 return lambda: wait_for(lambda: ipc(state_call)[0] == "closed", state_call, timeout=5)
 
-            def answered(opening, asks):
+            def answered(opening, stats):
                 """How long Desk's ask for a refresh waited in the controller, from when it read the ask to the
                 answer, in ms; or why there is no such time."""
-                if "refresh" not in opening:
-                    return "a shell from before 2026-11-29 does not say which ask was Desk's"
-                return next((waited for asked, waited in asks if asked == opening["refresh"]),
+                if stats is None:
+                    return "the controller gave no counters"
+                if "answered" not in stats:
+                    return "the controller records no answers: put this change's flow-controller first on PATH"
+                if not opening.get("refresh"):
+                    return "the shell asked nothing: it was not connected to its controller"
+                return next((waited for asked, waited in stats["answered"] if asked == opening["refresh"]),
                             f"the controller recorded no answer to ask {opening['refresh']}")
 
             surface("Overview's first frame", "overview", ["overview_open"], lambda: (ipc("overview_close"), closed("overview_state")()), 200)
@@ -431,12 +435,12 @@ def main():
             # 59-124 ms. So Desk's opening has Overview's limit, and the controller's answer, which Desk's ask
             # hurries past the events' coalescing, is checked on its own, as the controller timed it.
             desk = surface("Desk's first frame and its fresh answer", "desk", ["desk_open"], lambda: (ipc("leave"), closed("desk_state")()), 200)
-            stats = controller_stats(runtime, tmp)
-            if stats is not None and "answered" not in stats:
+            if not any("refresh" in opening for opening in desk):
                 print(json.dumps({"skipped": "Desk's refresh answered by the controller",
-                                  "why": "a controller from before 2026-11-29 does not record its answers"}), flush=True)
-            else:  # no answer from the controller fails it too
-                waits = [answered(opening, (stats or {}).get("answered", [])) for opening in desk]
+                                  "why": "a shell from before 2026-11-29 does not say which ask was Desk's"}), flush=True)
+            else:  # this change's shell: it needs this change's controller, and fails without
+                stats = controller_stats(runtime, tmp)
+                waits = [answered(opening, stats) for opening in desk]
                 known = all(isinstance(waited, (int, float)) for waited in waits)
                 value = statistics.median(waits) if known else None
                 check("Desk's refresh answered by the controller", value, "< 50", known and value < 50, "ms", waits)
