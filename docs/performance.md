@@ -351,3 +351,26 @@ The new checks, in the same hold, on this change and on two mutants, each with t
 | in Overview: GUI thread CPU | < 4 % of a core | 1.4%, 1.4% | 6.3% ✗ | 32.9% ✗ |
 
 The first mutant's dot runs a `NumberAnimation` on its rotation while it breathes; the second adds a million-step loop to the clock's step. A single window drew in every run. The every-frame animation drew more than the display's 120 Hz because the guest's render loop started frames every 7.5–9 ms: virgl does not hold a swap to the display's rate. The smoke passes all 33 checks on this change in both runs with the log on (and fails only the two frame checks with it off), and again on main as installed (8e0488d: 12.5 frames a second with the island showing the activity and in Overview, the GUI thread at 2.2% and 1.6%).
+
+## Desk's opening checked in two parts (2026-11-29)
+
+"Desk with a fresh answer" passed every run on main as installed (8e0488d), but at 138, 48, 125 and 144 ms of its 150 ms, and the samples fell in two groups, about 40–60 ms and about 125–165 ms. A copy of the shell that recorded each step of 100 openings in the guest showed where the time goes:
+
+- The controller ran Desk's refresh 3–13 ms after Desk asked for it, every time, and never found Flow's lock held.
+- The shell read the answer within a millisecond of Desk's first frame in 99 of the 100 (the other read it at 5 ms, the frame coming at 52): Qt's GUI thread waits on a new window's first frame, so the check was in fact timing that frame.
+- That frame's sync took 4–8 ms and its render 6–14 ms (once 36); its swap took 11–24 ms or 59–124 ms. Every opening builds a new window (Quickshell deletes a hidden layer-shell window, as the 2026-11-22 section says), and its first swap waits on virgl. One run of 25 openings was all fast; three others mostly alternated.
+- It is not QtWayland's frame-callback timeout (100 ms): with `QT_WAYLAND_FRAME_CALLBACK_TIMEOUT` at 300 or at 20 the slow openings took up to 147 and 153 ms, as before, not about 340 or 60.
+
+So the check is now two:
+
+- **Desk's first frame, with its fresh answer**, under 200 ms, Overview's limit, as it pays the same virgl swap. The shell's time now runs until its first frame is drawn and the refresh it asked for has come, whichever is later; before, it ended with the answer, which now and then came before the frame (5 ms in the 100 above, 7 ms in a run of this change before it waited for both).
+- **Desk's refresh answered by the controller**, under 50 ms: from the moment Desk opened (the shell's `open_took` now says when, as `at`) to the controller's first refresh after it, from the controller's own record of its refreshes. This is what Desk's ask is for: without it the refresh would wait for the events' coalescing, 150 ms after the last event and at least 500 ms after the previous refresh began.
+
+The smoke has 34 checks. In one hold, on this change and on two mutants:
+
+| Check | Limit | This change (two runs) | The controller coalescing Desk's ask like an event | 250 ms of work before Desk's first frame |
+|---|---|---|---|---|
+| Desk's first frame, with its fresh answer | < 200 ms | 106, 132 ms | 201 ms ✗ | 316 ms ✗ |
+| Desk's refresh answered by the controller | < 50 ms | 7, 10 ms | 200 ms ✗ | 8 ms |
+
+The first mutant's controller treats a client's ask as one more event (`Coalescer.now()` records an event instead of asking for a refresh at once), run in place of the installed one; the second shell runs a 250 ms loop through `Qt.callLater` when Desk's window shows, after Desk has asked. Each failed only the checks in the table; the other 32 passed. The first mutant failed the frame check by only 1 to 27 ms (202, 227 and 201 ms in three runs, single samples down to 157), which is why the controller's answer has a check of its own. Both runs of this change passed all 34 checks. On the run before (the same logic, the shell's ending in another handler) they passed too, Desk's frame at 133 and 128 ms and the answer at 5 and 6 ms, and the mutants failed the same way.
