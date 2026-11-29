@@ -365,7 +365,10 @@ ShellRoot {
                 try { message = JSON.parse(data) } catch (e) { return }
                 if (message.state) {
                     root.applySpaces(message.state)
-                    if (message.refreshed !== undefined && message.refreshed >= root.deskRefresh && root.deskOpen) root.openEnds("desk")
+                    if (message.refreshed !== undefined && message.refreshed >= root.deskRefresh && root.deskOpen) {
+                        root.deskAnswered = true
+                        if (root.deskDrawn) root.openEnds("desk", { refresh: root.deskRefresh })
+                    }
                 } else if (message.event) root.niriEvent(message.event)
                 else if (message.auto_saved) root.autoSaved(message.auto_saved)
             }
@@ -376,6 +379,7 @@ ShellRoot {
     Timer { id: controllerConnect; interval: 1000; running: true; repeat: true; onTriggered: if (controller.connected) stop(); else controller.connected = true }
     property int refreshAsked: 0
     property int deskRefresh: 0
+    property bool deskAnswered: false   // for open_took: the refresh Desk asked for has come
     // A refresh now, answered even if nothing changed: Desk opening, an action that finished, a display resized.
     function requestRefresh() {
         if (!controller.connected) return 0
@@ -834,16 +838,24 @@ ShellRoot {
         }
     }
     // For tests/niri_performance_smoke.py: how long the last opening of each surface took inside the shell, from
-    // the request to its content. Desk: until it shows the refresh it asked the controller for. Overview:
+    // the request to its content. Desk: until its first frame is drawn and the refresh it asked the controller
+    // for has come, whichever is later (the answer usually waits for that frame, but not always). Overview:
     // until its first frame with every card, after its snapshot. Search: until it shows a listing. Each entry
-    // is {ms, count}.
+    // is {ms, count}; Desk's also has the id of the refresh it asked for (refresh), which the smoke finds among
+    // the asks the controller answered, with how long each waited there.
     property var openStarted: ({})
     property var openTook: ({})
     function openBegins(name) { openStarted[name] = Date.now() }
-    function openEnds(name) {
+    function openEnds(name, more) {
         if (!openStarted[name]) return
-        openTook[name] = { ms: Date.now() - openStarted[name], count: ((openTook[name] || {}).count || 0) + 1 }
+        openTook[name] = Object.assign({ ms: Date.now() - openStarted[name], count: ((openTook[name] || {}).count || 0) + 1 }, more || {})
         delete openStarted[name]
+    }
+    Connections {
+        target: root
+        function onDeskDrawnChanged() { if (root.deskDrawn && root.deskAnswered) root.openEnds("desk", { refresh: root.deskRefresh }) }
+        // An opening that closed before it ended times nothing later (Desk opened without toggleDesk is not timed).
+        function onDeskOpenChanged() { if (!root.deskOpen) { root.deskAnswered = false; delete root.openStarted.desk } }
     }
     // Toggles that came while a transition was still running, for tests/niri_desk_overview_smoke.py: each must count.
     property int deskTogglesMidRise: 0
@@ -878,7 +890,7 @@ ShellRoot {
         switcherOpen = false
         appMenuOpen = false
         openMenuWhenReady = false
-        if (!deskOpen) { Quickshell.execDetached(["niri", "msg", "action", "close-overview"]); openBegins("desk") }
+        if (!deskOpen) { Quickshell.execDetached(["niri", "msg", "action", "close-overview"]); openBegins("desk"); deskAnswered = false }
         deskOpen = !deskOpen
         if (deskOpen) deskRefresh = requestRefresh()
     }

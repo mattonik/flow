@@ -273,10 +273,18 @@ class ControllerTest(ControllerCase):
         seen = self.wait_until(lambda seen: any("refreshed" in m for m in seen)) + self.messages(0.1)
         [message] = [m for m in seen if "state" in m]
         self.assertEqual((message["refreshed"], self.labels(message["state"])), (7, ["one", "two"]))
+        # It records how long the ask waited, by its id, and says so with its counters (the smoke reads it).
+        [[asked, waited]] = self.controller.answered
+        self.assertEqual(asked, 7)
+        self.assertTrue(0 <= waited < 1000, waited)
+        self.ask({"get": "stats"})
+        [reply] = [m["reply"] for m in self.wait_until(lambda seen: any("reply" in m for m in seen)) if "reply" in m]
+        self.assertEqual(reply["answered"], [[7, waited]])
         refreshes = self.controller.stats["refreshes"]
         self.niri.send({"WindowLayoutsChanged": {"changes": []}})  # the next refresh answers nobody
         seen = self.wait_until(lambda _: self.controller.stats["refreshes"] > refreshes) + self.messages(0.1)
         self.assertEqual([m for m in seen if "refreshed" in m], [])
+        self.assertEqual(len(self.controller.answered), 1)  # and records nothing for a refresh nobody asked for
 
     def test_an_unchanged_state_is_not_pushed_again(self):
         self.watching()
@@ -577,6 +585,38 @@ class TimingTest(ClockedCase):
         asked = self.clock.now
         self.wait_until(lambda seen: any(m.get("refreshed") == 3 for m in seen))
         self.assertLessEqual(self.refreshed[-1] - asked, self.STEP + 1e-9)  # at once, not MIN_INTERVAL later
+
+    def test_each_ask_answered_records_how_long_it_waited_there(self):
+        run = self.controller.run
+
+        def taking_a_while(op):  # each refresh that runs takes 30 ms of the controller's clock
+            result = run(op)
+            if op == "refresh" and result is not None:
+                self.clock.now += 0.03
+            return result
+        self.controller.run = taking_a_while
+        self.watching()
+        self.wait_until(lambda _: self.controller.stats["refreshes"] >= 1)
+        self.messages(0.1)
+        before = len(self.controller.answered)
+        with (self.tmp / "state" / "session.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)  # an action holds Flow's locks: the asks wait
+            first = self.clock.now
+            self.ask({"refresh": 7})
+            self.messages(0.1)
+            second = self.clock.now
+            self.ask({"refresh": 8})  # asked again before the answer: each ask keeps its own wait
+            self.messages(0.2)
+        self.wait_until(lambda seen: any(m.get("refreshed") == 8 for m in seen))
+        answered = self.refreshed[-1] + 0.03  # when the refresh that answered them had run
+        waits = list(self.controller.answered)[before:]
+        self.assertEqual([asked for asked, _ in waits], [7, 8])
+        for (asked, waited), since in zip(waits, (first, second)):
+            self.assertAlmostEqual(waited, (answered - since) * 1000, delta=self.STEP * 1000 + 0.1, msg=asked)
+        self.assertGreaterEqual(waits[0][1], 300)  # the lock was held 0.3 s after the first ask
+        self.ask({"refresh": 9})  # a later ask is answered alone: the earlier ones are not recorded again
+        self.wait_until(lambda seen: any(m.get("refreshed") == 9 for m in seen))
+        self.assertEqual([asked for asked, _ in list(self.controller.answered)[before:]], [7, 8, 9])
 
     def test_the_stream_is_reconnected_and_refreshed_after(self):
         self.watching()

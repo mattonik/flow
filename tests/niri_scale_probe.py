@@ -28,7 +28,7 @@ Measured, for each count of spaces in ``FLOW_PROBE_SPACES`` (default ``5 24``):
 - the snapshot Overview takes before it shows, as the shell takes it (``grim`` at the display's resolution), and
   scaled by ``grim`` to 640 px wide as the shell took it before, with the size of each file.
 
-Checked against the budgets of docs/performance.md where there is one (Overview under 200 ms, Desk under 150 ms,
+Checked against the budgets of docs/performance.md where there is one (Overview's and Desk's first frames under 200 ms,
 search under 300 ms, at most two frames at idle); the rest is reported. Prints one JSON line per measurement and a final
 ``{"result": ...}``; exits 1 if a check failed.
 """
@@ -298,7 +298,7 @@ def main():
 
                 known = {entry[1] for entry in log.between(0, time.monotonic())}
                 surface("Overview's first frame", "overview", ["overview_open"], "overview_state", ["overview_close"], 200)
-                surface("Desk with a fresh answer", "desk", ["desk_open"], "desk_state", ["leave"], 150)
+                surface("Desk's first frame and its fresh answer", "desk", ["desk_open"], "desk_state", ["leave"], 200)
                 surface("search rows shown", "search", ["search"], "search_state", ["search"], 300)
                 # Overview's cards decode their snapshots: the shell's memory with them, Overview open again.
                 ipc("overview_open")

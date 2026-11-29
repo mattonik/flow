@@ -119,7 +119,8 @@ class Client:
         self.inbox = b""
         self.outbox = bytearray()
         self.watching = False
-        self.asked = None  # the id of a refresh it asked for and waits on
+        self.asked = None  # the id of the latest refresh it asked for and waits on, which the answer names
+        self.waiting = []  # [id, when the controller read it (time.monotonic())] for each ask the answer answers
         self.auto_save = False  # it asks for automatic session saving
 
 
@@ -140,7 +141,10 @@ class Controller:
         self.reshaper = None  # the flow-spaces refresh reshaping Layers, while it runs
         self.state_line = None  # the last state pushed, as sent
         self.last_refresh = float("-inf")  # so the safety refresh, the first state, is due at once
-        self.recent = collections.deque(maxlen=1000)  # when the last refreshes ran (wall clock), for the smoke
+        self.recent = collections.deque(maxlen=1000)  # when the last refreshes finished (wall clock), for the smoke
+        # [id, ms] for the last asks answered: from when the loop read the ask to its answer, each ask its own
+        # (one asked again before the answer keeps its wait), for the smoke (Desk's ask).
+        self.answered = collections.deque(maxlen=1000)
         self.unsaved_since = None  # when the first refresh since the last automatic save ran
         self.last_save = float("-inf")
         self.save_retry = float("-inf")
@@ -270,6 +274,9 @@ class Controller:
         self.stats["pushes"] += changed
         for client in list(self.clients):
             if client.asked is not None:
+                answered = time.monotonic()
+                self.answered.extend([asked, round((answered - read) * 1000, 1)] for asked, read in client.waiting)
+                client.waiting = []
                 self.send(client, json.dumps({"state": result, "refreshed": client.asked}).encode() + b"\n")
                 client.asked = None
             elif changed and client.watching:
@@ -387,6 +394,7 @@ class Controller:
                     self.send(client, self.state_line)
             if request.get("refresh"):
                 client.asked = request["refresh"]
+                client.waiting.append([client.asked, time.monotonic()])
                 self.coalescer.now()
             if "auto_save" in request:
                 # What is unsaved stays so while no client asks (from the first refresh on): asking saves it.
@@ -397,7 +405,7 @@ class Controller:
                 self.observers.append(client)
             elif request.get("get") == "stats":
                 self.send(client, json.dumps({"reply": {**self.stats, "stream": self.stream is not None,
-                                                        "ready": self.niri.ready, "recent": list(self.recent),
+                                                        "ready": self.niri.ready, "recent": list(self.recent), "answered": list(self.answered),
                                                         "saves": list(self.saves),
                                                         "pid": os.getpid()}}).encode() + b"\n")
 
