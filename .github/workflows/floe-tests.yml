@@ -12,20 +12,30 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
+        id: python
         with:
           python-version: '3.12'
+      # Each check after this runs even when an earlier check failed, so one failure does not hide the
+      # others' results; none runs without the pinned Python.
       - name: Verify generated Floe palettes
         run: python3 design/scripts/generate_theme.py --check
       - name: Check Python syntax
+        if: ${{ !cancelled() && steps.python.outcome == 'success' }}
         run: python3 -m compileall -q session design/scripts tests
-      # compileall only parses. The tests/niri_*.py smokes and probes run only inside the NixOS guest and
-      # no unit test imports them, so an unbound or undefined name there (a local shadowing a module
-      # function, a typo) would reach the guest before anything noticed. pyflakes catches those, plus
-      # unused names and format-placeholder mismatches in .py files. It does not catch a misspelled
-      # attribute or method, wrong arity or argument types, or Python embedded in strings and heredocs.
+      # compileall only parses. Four unit tests import some tests/niri_*.py smokes and call a few
+      # helpers; main() and everything else in the smokes and probes runs only inside the NixOS guest,
+      # so a bad name there would reach the guest before anything noticed. pyflakes catches an undefined
+      # name (a typo), a module name read before a later assignment to it in the same function (=, for,
+      # with, except), unused imports and local variables, and format-placeholder mismatches in .py
+      # files. It misses a name bound on only one branch; a function, class or import inside a function
+      # that shadows a module name; a closure, lambda or comprehension that reads a local before it is
+      # assigned; a misspelled attribute or method; wrong arity or argument types; and Python embedded
+      # in strings and heredocs.
       - name: Check Python names with pyflakes
+        if: ${{ !cancelled() && steps.python.outcome == 'success' }}
         run: python3 -m pip install pyflakes==4.1.0 && python3 -m pyflakes session design/scripts tests
       - name: Run Python unit tests and WCAG color regression tests
+        if: ${{ !cancelled() && steps.python.outcome == 'success' }}
         run: python3 -m unittest discover -s tests -v
 
   module:
