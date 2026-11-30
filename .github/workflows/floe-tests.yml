@@ -18,14 +18,19 @@ jobs:
         run: python3 design/scripts/generate_theme.py --check
       - name: Check Python syntax
         run: python3 -m compileall -q session design/scripts tests
-      # compileall only parses. The tests/niri_*.py smokes and probes run only inside the NixOS guest and
-      # no unit test imports them, so an unbound or undefined name there (a local shadowing a module
-      # function, a typo) would reach the guest before anything noticed. pyflakes catches those, plus
-      # unused names and format-placeholder mismatches in .py files. It does not catch a misspelled
-      # attribute or method, wrong arity or argument types, or Python embedded in strings and heredocs.
+      # compileall only parses. The tests/niri_*.py smokes and probes run their main() only inside the NixOS
+      # guest (a few unit tests import them, which runs only module-level code), so a bad name inside a
+      # function there would reach the guest before anything noticed. pyflakes catches an undefined name
+      # (a typo), a local used before a later assignment in the same function (the 7541685 shape), unused
+      # imports and local variables, and format-placeholder mismatches in .py files. It misses a name bound
+      # on only one branch, an import inside a function that shadows a module name, a closure that reads a
+      # local before it is assigned, a misspelled attribute or method, wrong arity or argument types, and
+      # Python embedded in strings and heredocs.
       - name: Check Python names with pyflakes
         run: python3 -m pip install pyflakes==4.1.0 && python3 -m pyflakes session design/scripts tests
+      # Runs even when an earlier check failed, so a stray unused import does not hide the unit-test results.
       - name: Run Python unit tests and WCAG color regression tests
+        if: ${{ !cancelled() }}
         run: python3 -m unittest discover -s tests -v
 
   module:
