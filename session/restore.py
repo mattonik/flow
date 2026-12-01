@@ -200,22 +200,19 @@ class Recorded(ValueError):
 
 
 def write_record(record, state, how="", first=False):
-    """Write a set-aside file's reopen record; False if it could not be written (a full disk, say). Written to a
-    file of its own, then put in place whole: a write that fails leaves the record as it was, never empty. The
-    ``first`` (``started``) is put there only if no record is: another reopen that got there first raises
-    FileExistsError."""
-    temporary = record.with_name(f"{record.name}.{os.getpid()}.tmp")
+    """Write a set-aside file's reopen record; False if it could not be written (a full disk, say). Written as
+    Flow's state files are (state_files): a write that fails leaves the record as it was, never empty, and one that
+    finished survives a power cut. The ``first`` (``started``) is put there only if no record is: another reopen
+    that got there first raises FileExistsError."""
+    import state_files
     try:
-        temporary.write_text(f"{state}\n{how}\n", encoding="utf-8")
-        (os.link if first else os.replace)(temporary, record)
+        state_files.replace_durably(record, f"{state}\n{how}\n".encode(), pause="session.reopened", exclusive=first)
         return True
     except FileExistsError:
         raise
     except OSError as exc:
         print(f"flow-recovery: could not record the reopen in {record}: {exc}", file=sys.stderr)
         return False
-    finally:
-        temporary.unlink(missing_ok=True)
 
 
 def read_record(record):
