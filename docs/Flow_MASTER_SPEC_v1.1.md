@@ -259,7 +259,7 @@ Each kind of screen decides how the Island appears (ADR-0014): nothing of the sh
 
 ### 8.1 Contextual application menu — approved HYPOTHESIS
 
-- **Desktop:** shallow app menu/name near the top-left, optionally `File / Edit / View / Window / Help`, adapting around notch and system status. Only expose menu items that the focused application actually supports. Reveal on hover/shortcut when appropriate.
+- **Desktop:** shallow app menu/name near the top-left, optionally `File / Edit / View / Window / Help`, adapting around notch and system status. Only expose menu items that the focused application actually supports. Reveal on hover/shortcut when appropriate. Shown only when the focused app has a readable menu (§23 question 8).
 - **Tablet:** compact app-name/button at the top-left reveals touch-friendly commands, not a permanent macOS-style menu strip.
 - **Groups:** change menu dynamically when focus switches between Group members.
 - **Island remains system-only**; do not mix application menu with notifications/settings.
@@ -616,7 +616,7 @@ For each, include host/VM model, GPU, compositor version, Nix revision, keyboard
 | D-009 Desk/Overview/Work spatial model | COMMITTED product concept | real compositor animation degree TBD |
 | D-010 Minimal Home and dark default | COMMITTED | IceBear-inspired, avoid busy dashboard |
 | D-011 Island adapts to cutouts | COMMITTED | physical notch on Mac, small float on tablet |
-| D-012 Contextual app menu | APPROVED TO TEST | native menu export and fallback vary by toolkit |
+| D-012 Contextual app menu | APPROVED TO TEST | native menu export and fallback vary by toolkit; opt-in, App button only when a menu is readable (§23 question 8) |
 | D-013 Multi-user on every device class | REQUIRED | OS account isolation/real authentication |
 | D-014 DisplayLink | REQUIRED track | explicit hardware matrix; not universal guarantee |
 | D-015 Flea/GPUI | RESEARCH | evaluate Files; GPUI allowed for apps |
@@ -637,7 +637,7 @@ For each, include host/VM model, GPU, compositor version, Nix revision, keyboard
 5. Which GPUI/Flea versions build on our pinned ARM/x86 NixOS and how well do they support touch/portals?
 6. How reliable is Figma font support and browser GPU rendering under native Linux for the actual professional workflow?
 7. What is the physical DisplayLink hardware compatibility baseline for Niri, EVDI and kernels?
-8. Does a global app menu exporter offer enough consistent Qt/GTK/Electron coverage to justify visible chrome?
+8. Does a global app menu exporter offer enough consistent Qt/GTK/Electron coverage to justify visible chrome? *Answered 2026-12-01, for now: not as permanent chrome.* The app menu, and with it the accessibility switch, stays opt-in and off by default, behind an App button shown only when the focused window has a readable menu; native menus stay. No app is required beyond the five Flow's reader reads over AT-SPI today: Kate, Mousepad and LibreOffice, and DB Browser and VLC if started after accessibility came on. See the [coverage report](engineering/APPMENU_COVERAGE_2026-11.md).
 9. Which secure login/lock and screen-sharing portal configurations should be selected on NixOS/Niri?
 10. What is the first true touchscreen/pen hardware target? Which devices are realistic for native test coverage?
 11. What state and which user secrets may sync, and how do device conflicts and account revocations work?
