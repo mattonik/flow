@@ -251,9 +251,9 @@ A real Flatpak app, FlowProbe (`tests/flatpak/flow_probe.py`), was tested in the
 - With focus, it opened the overview and Desk, and focusing the shared column moved focus to its own window there, not the other app's window above it. `ShowLauncher` and `Control` stayed `NotAuthorized`.
 - Of 21 calls spread over three connections, only the last was `RateLimited`.
 
-From 2026-11-21 to 2026-12-01 this smoke failed with *Timed out waiting for the overview FlowProbe asked for*. Since 7c028b9, `ShowOverview` opens Flow's own Overview, as ADR-0009 says, but the smoke still waited for Niri's overview; `niri_flow_api_smoke.py` was moved to Flow's Overview in that commit, this one was not. It now waits for the shell's `overview_state`, fails if Niri's overview opened instead, and closes Flow's Overview with `overview_close`. In the guest on main's build (`pb1mnjhn…`, 946d7d7), main's smoke failed twice that way and the fixed one passed twice, the real state unchanged.
-
 Each refusal, listing, ownership and limit check failed when the guard it covers was neutralised in a throwaway copy of the service.
+
+The smoke was broken from 2026-11-21 until 2026-12-01; it failed when run on 2026-11-26 and 2026-12-01 with *Timed out waiting for the overview FlowProbe asked for*. It and 7c028b9, which made `ShowOverview` open Flow's own Overview as ADR-0009 says, were written on parallel branches. 7c028b9 moved `niri_flow_api_smoke.py` to Flow's Overview; merge dd57d92 joined the two and left this smoke waiting for Niri's overview. It now waits for the shell's `overview_state`, says in its failure whether Niri's overview opened instead, counts an Overview still opening as open in the no-focus check, and closes Niri's overview afterwards if the run left it open. In the guest on main's build, main's smoke failed twice that way and the fixed one passed twice, the real state unchanged. The Overview checks were not neutralised on purpose.
 
 NEMESIS reviews of the test found these defects, now fixed:
 - **Window ownership by app ID:** a sandboxed app owned every window whose Wayland app ID equalled its Flatpak ID. A Flatpak sideloaded under a native app's ID could read that app's window titles, act whenever that app had focus, and show its name on activities. A window is now the app's only if Niri's PID for it is inside the app's sandbox.
