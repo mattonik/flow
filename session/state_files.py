@@ -1,17 +1,22 @@
 """How Flow writes a file in its state folder: whole or not at all, durably, and as UTF-8.
 
 A writer killed outright (SIGKILL, a power cut) between its temporary file and the rename leaves that file behind.
-Each write first removes such files that are over ``STALE`` old: a write takes milliseconds, so none that old is in
-use. A clock that jumps forward by more than that during a write could make a live one look old: that write then
-fails, and the file it would have replaced stays whole.
+Each write first removes such files that are over ``STALE`` old, and, by the same rule, those the reopen record's
+writer left before it wrote through here (``LEGACY_TEMP``): a write takes milliseconds, so none that old is in use. A
+clock that jumps forward by more than that during a write could make a live one look old: that write then fails, and
+the file it would have replaced stays whole.
 """
 import errno
 import os
+import re
 import sys
 import time
 
 TEMP_PREFIX = ".flow-write-"
 STALE = 3600.0  # s
+# The reopen record's temporary file in builds from ec61bc3 to before acf2e87, a rollback to one included:
+# ``<record>.<pid>.tmp``, beside a set-aside file's ``<file>.reopened``.
+LEGACY_TEMP = re.compile(r"session-before-automatic-recovery-.+\.json\.reopened\.[0-9]+\.tmp\Z")
 # What link(2) answers in a folder without hard links: Linux's vfat and exfat (EPERM), macOS's FAT and exFAT and
 # some FUSE mounts (ENOTSUP, also known as EOPNOTSUPP), or one that allows a file no second link (EMLINK: the file
 # linked is new, so has one). A name that exists is answered EEXIST before any of these.
@@ -23,7 +28,7 @@ def sweep(folder, now=None):
     removed."""
     removed, now = [], time.time() if now is None else now
     for name in os.listdir(folder):
-        if name.startswith(TEMP_PREFIX):
+        if name.startswith(TEMP_PREFIX) or LEGACY_TEMP.match(name):
             path = os.path.join(folder, name)
             try:
                 if now - os.lstat(path).st_mtime <= STALE:

@@ -292,6 +292,33 @@ class LeftBehindTest(unittest.TestCase):
         self.assertEqual(sorted(p.name for p in self.state.iterdir()),
                          sorted(fresh + kept + [state_files.TEMP_PREFIX + "folder"]))
 
+    def test_a_sweep_removes_a_reopen_records_temporary_file_from_before_state_files_once_stale(self):
+        now = time.time()
+        aside = "session-before-automatic-recovery-20261127T101500Z-00.json"
+        stale = [aside + ".reopened.4123.tmp", aside + ".reopened.7.tmp"]
+        fresh = [aside + ".reopened.4124.tmp"]
+        kept = [aside, aside + ".reopened", aside + ".dismissed", aside + ".reopened.tmp", aside + ".reopened.41a.tmp",
+                aside + ".reopened.4123.tmp.bak", aside + ".4123.tmp", "session.json.4123.tmp", ".reopened.4123.tmp",
+                "spaces.json.reopened.4123.tmp", "session-before-automatic-recovery-x.reopened.4123.tmp"]
+        for name in stale + fresh + kept:
+            (self.state / name).write_text("started\n")
+            age = state_files.STALE + 1 if name not in fresh else state_files.STALE - 60
+            os.utime(self.state / name, (now - age, now - age))
+        with patch("sys.stderr", new_callable=io.StringIO) as said:
+            self.assertEqual(sorted(state_files.sweep(self.state, now)), sorted(stale))
+        self.assertEqual(sorted(said.getvalue().splitlines()),
+                         sorted(f"flow: removed {self.state / name}, a temporary file left by a writer that was stopped"
+                                for name in stale))
+        self.assertEqual(sorted(p.name for p in self.state.iterdir()), sorted(fresh + kept))
+
+    def test_a_session_save_sweeps_a_reopen_records_temporary_file_from_before_state_files(self):
+        left = self.state / "session-before-automatic-recovery-20261127T101500Z-00.json.reopened.4123.tmp"
+        left.write_text("started\n")
+        os.utime(left, (time.time() - state_files.STALE - 1,) * 2)
+        with patch("sys.stderr", new_callable=io.StringIO):
+            restore.write_snapshot(self.state / "session.json", {"windows": []})
+        self.assertFalse(left.exists())
+
     def test_the_next_write_removes_what_a_killed_writer_left_once_stale_and_says_so(self):
         flag = self.tmp / "paused"
         writer = self.child(WRITE_GROUPS, FLOW_TEST_PAUSE=f"groups.write={flag}")
