@@ -72,10 +72,10 @@ class ShellAutoSaveTest(unittest.TestCase):
         self.assertIn('    function keepAside(aside) {\n        recoverySetAside = aside ? aside.file : ""\n        recoverySetAsideLeft = aside ? aside.left : ""\n    }', SHELL)
         handler = SHELL[SHELL.index("        id: recoveryProcess"):]
         handler = handler[:handler.index("\n    }\n")]
-        handler_lines = [line.strip() for line in handler.splitlines()]
-        self.assertIn('if ((recoveryProcess.command[1] === "auto-start" || recoveryProcess.command[1] === "auto-seen") && "aside" in result) root.keepAside(result.aside)', handler_lines)
-        self.assertIn('if (recoveryProcess.command[1] === "dismiss" && !result.error) root.keepAside(result.aside)', handler_lines)
-        self.assertIn('if (result.complete) root.keepAside(result.aside)', handler_lines)
+        # With their indentation and the lines around them: at the handler's top level, after the block that
+        # reads only auto-start and auto-ready, so an auto-seen answer (recovery off) reaches it too.
+        self.assertIn('\n                        else if (result.error) { root.deskOpen = true; root.settingsOpen = true; Qt.callLater(function() { root.reveal(recoveryStatus) }) }\n                    }\n                    // At each start, whatever the setting: the set-aside session to show, kept across a restart.\n                    if ((recoveryProcess.command[1] === "auto-start" || recoveryProcess.command[1] === "auto-seen") && "aside" in result) root.keepAside(result.aside)\n                    if (recoveryProcess.command[1] === "dismiss" && !result.error && "aside" in result) root.keepAside(result.aside)\n                    if (recoveryProcess.command[1] === "save" && ', handler)
+        self.assertIn('\n                        if (result.complete) root.keepAside("aside" in result ? result.aside : null)\n', handler)
         self.assertEqual(SHELL.count("keepAside("), 4)  # defined, and those three: nothing else sets the line
         # Dismiss: offered with the line, refusal or not; the file stays (restore.dismiss).
         self.assertIn('FlowButton { id: dismissAside; visible: root.recoverySetAside !== ""; implicitHeight: 44; variant: "quiet"; text: "Dismiss"; enabled: !root.recoveryWorking && !root.spacesWorking; onClicked: root.dismissSetAside() }', lines)
@@ -97,7 +97,7 @@ class ShellAutoSaveTest(unittest.TestCase):
         # twice) and the line says why. Cleared nowhere else.
         handler = SHELL[SHELL.index("        id: recoveryProcess"):]
         handler = handler[:handler.index("\n    }\n")]
-        self.assertIn('if (recoveryProcess.command[1] === "restore" && recoveryProcess.command.length > 2) {\n                        if (result.complete) root.keepAside(result.aside)\n                        else if (result.launched || result.recorded) root.recoverySetAsideLeft = result.recorded ? result.error\n                            : "Reopening " + root.recoverySetAside + " did not bring everything back (" + (result.error || result.message).replace(/\\.$/, "") + "). Apps that started may still open. Open the rest yourself: reopening it again would open those twice. Once you have checked your workspaces, remove " + root.recoverySetAside + ".reopened to try again."\n                    }', handler)
+        self.assertIn('if (recoveryProcess.command[1] === "restore" && recoveryProcess.command.length > 2) {\n                        if (result.complete) root.keepAside("aside" in result ? result.aside : null)\n                        else if (result.launched || result.recorded) root.recoverySetAsideLeft = result.recorded ? result.error\n                            : "Reopening " + root.recoverySetAside + " did not bring everything back (" + (result.error || result.message).replace(/\\.$/, "") + "). Apps that started may still open. Open the rest yourself: reopening it again would open those twice. Once you have checked your workspaces, remove " + root.recoverySetAside + ".reopened to try again."\n                    }', handler)
         # Every assignment, however spaced: both set only from what flow-recovery reports (keepAside), and Left
         # once more (anything opened). Another would offer Reopen it again after a partial reopen.
         self.assertEqual(len(re.findall(r"recoverySetAside\s*=(?!=)", SHELL)), 1)

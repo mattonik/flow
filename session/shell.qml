@@ -771,10 +771,10 @@ ShellRoot {
                     }
                     // At each start, whatever the setting: the set-aside session to show, kept across a restart.
                     if ((recoveryProcess.command[1] === "auto-start" || recoveryProcess.command[1] === "auto-seen") && "aside" in result) root.keepAside(result.aside)
-                    if (recoveryProcess.command[1] === "dismiss" && !result.error) root.keepAside(result.aside)
+                    if (recoveryProcess.command[1] === "dismiss" && !result.error && "aside" in result) root.keepAside(result.aside)
                     if (recoveryProcess.command[1] === "save" && !result.error && recoveryPreferences.sessionRecovery) autoReadyTimer.restart()
                     if (recoveryProcess.command[1] === "restore" && recoveryProcess.command.length > 2) {
-                        if (result.complete) root.keepAside(result.aside)
+                        if (result.complete) root.keepAside("aside" in result ? result.aside : null)
                         else if (result.launched || result.recorded) root.recoverySetAsideLeft = result.recorded ? result.error
                             : "Reopening " + root.recoverySetAside + " did not bring everything back (" + (result.error || result.message).replace(/\.$/, "") + "). Apps that started may still open. Open the rest yourself: reopening it again would open those twice. Once you have checked your workspaces, remove " + root.recoverySetAside + ".reopened to try again."
                     }

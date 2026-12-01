@@ -304,13 +304,24 @@ def kept_aside(path, first=""):
 
 def dismiss(path, name):
     """Settings' Dismiss: stops showing a set-aside saved session. The file is kept, and ``flow-recovery restore``
-    still reopens it. Answers with the one Settings shows next (``"aside"``)."""
+    still reopens it. One removed by hand meanwhile needs nothing written. Answers with the one Settings shows
+    next (``"aside"``)."""
     source = set_aside_file(path, name)
     if not source.is_file():
-        raise ValueError(f"No saved session {source.name} in {path.parent}")
+        return {"message": f"{source.name} is no longer there.", **aside_answer(path)}
     source.with_name(source.name + DISMISSED).touch()
-    return {"message": f"Settings no longer shows it; the saved session is kept as {source}.",
-            "aside": kept_aside(path)}
+    return {"message": f"Settings no longer shows it; the saved session is kept as {source}.", **aside_answer(path)}
+
+
+def aside_answer(path, first=""):
+    """``{"aside": kept_aside(...)}`` for an answer, or nothing if the folder cannot be read: the answer it joins
+    reports what was done (a start's marker and set-aside, a reopen), which a failed look for the line must not
+    replace with an error. Without ``"aside"`` the shell keeps the line it has."""
+    try:
+        return {"aside": kept_aside(path, first)}
+    except OSError as exc:
+        print(f"flow-recovery: could not look for set-aside saved sessions in {path.parent}: {exc}", file=sys.stderr)
+        return {}
 
 
 def back_to(workspace, target):
@@ -1174,7 +1185,7 @@ def main():
     if op in ("auto-start", "auto-save", "auto-ready", "auto-pause", "auto-seen"):
         answer = automatic(op, path)
         if op in ("auto-start", "auto-seen"):  # a shell's start, a restart too: the set-aside session it shows
-            answer["aside"] = kept_aside(path, answer.get("set_aside", ""))
+            answer.update(aside_answer(path, answer.get("set_aside", "")))
         print(json.dumps(answer))
         return
     if op == "dismiss":
@@ -1307,7 +1318,7 @@ def main():
             # Complete: every saved window is back. Settings offers a set-aside session until then, or until
             # anything was launched; once it is complete, Settings shows the next one there is (``"aside"``).
             print(json.dumps({"message": done + (" " + "; ".join(report) if report else ""), "complete": not report,
-                              "launched": len(launched), **({"aside": kept_aside(path)} if here else {})}))
+                              "launched": len(launched), **(aside_answer(path) if here else {})}))
         return
     raise ValueError("Unknown recovery action")
 

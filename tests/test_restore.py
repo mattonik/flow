@@ -358,6 +358,10 @@ class RecoveryTest(unittest.TestCase):
                     with self.assertRaises(restore.Recorded) as refused:
                         restore.set_aside_source(path, newer.name)
                     self.assertEqual(str(refused.exception) + ".", said)
+            record.write_bytes(b"\xff\n")  # unreadable: shown with why, not an error for the whole start
+            shown = restore.kept_aside(path)
+            self.assertEqual(shown["file"], str(newer))
+            self.assertTrue(shown["left"].startswith(f"Could not read {record.name}: "), shown["left"])
             record.write_text("complete\nreopened 2 of 2 windows\n")
             self.assertEqual(restore.kept_aside(path), {"file": str(older), "left": ""})
             # Set aside just now: that one, whatever the names sort as (a clock set wrong at an earlier set-aside).
@@ -375,14 +379,19 @@ class RecoveryTest(unittest.TestCase):
             answer = restore.dismiss(path, str(newer))
             self.assertEqual(answer["aside"], {"file": str(older), "left": ""})  # the one Settings shows next
             self.assertIn(str(newer), answer["message"])
-            self.assertEqual(restore.dismiss(path, older.name)["aside"], None)
             self.assertEqual((older.read_text(), newer.read_text()), ("{}", "{}"))
             self.assertEqual(restore.set_aside_source(path, newer.name), newer)  # the command line still reopens it
-            for name in (str(path), "elsewhere/" + newer.name,
-                         restore.SET_ASIDE.format("20261124T100000Z-00")):  # not one set aside, or not there
+            for name in (str(path), "elsewhere/" + newer.name):  # not one recovery set aside there
                 with self.subTest(name=name), self.assertRaises(ValueError):
                     restore.dismiss(path, name)
             self.assertFalse(path.with_name(path.name + restore.DISMISSED).exists())
+            # Removed by hand while Settings showed it: the line goes, to the next one, and nothing is written.
+            third = path.with_name(restore.SET_ASIDE.format("20261124T100000Z-00"))
+            third.write_text("{}")
+            self.assertEqual(restore.dismiss(path, older.name)["aside"], {"file": str(third), "left": ""})
+            third.unlink()
+            self.assertEqual(restore.dismiss(path, third.name)["aside"], None)
+            self.assertFalse(third.with_name(third.name + restore.DISMISSED).exists())
 
     def test_a_shell_start_is_told_the_set_aside_session_whatever_the_setting(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -408,6 +417,16 @@ class RecoveryTest(unittest.TestCase):
                         contextlib.redirect_stdout(io.StringIO()) as out:
                     restore.main()
                     self.assertEqual(json.loads(out.getvalue()), {"message": "ok"})
+            # A folder that cannot be read for the line leaves the start's own answer whole, without "aside" (the
+            # shell then keeps the line it has): not an error, which would pause automatic saving.
+            answer = {"message": "ready", "set_aside": str(just_now)}
+            with patch.object(sys, "argv", ["flow-recovery", "auto-start"]), \
+                    patch.object(restore, "state_path", return_value=path), \
+                    patch.object(restore, "automatic", return_value=dict(answer)), \
+                    patch.object(restore, "kept_aside", side_effect=PermissionError(13, "Permission denied")), \
+                    contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()):
+                restore.main()
+            self.assertEqual(json.loads(out.getvalue()), answer)
             with patch.object(sys, "argv", ["flow-recovery", "dismiss", aside.name]), \
                     patch.object(restore, "state_path", return_value=path), \
                     contextlib.redirect_stdout(io.StringIO()) as out:
@@ -439,7 +458,7 @@ class RecoveryTest(unittest.TestCase):
     def reopen_set_aside(self, missing=(), empty=True, registered=(), aside_session=None, focus_moves=True,
                          groups=(), leave_after_launch=False, crowded_on_focus=False, record_before=None,
                          other_display=False, killed_at_launch=False, user_away_on_focus=False, gio_fails=(),
-                         broken_after_launch=None, lands_on=None, slow=False, runs=1, race=False):
+                         broken_after_launch=None, lands_on=None, slow=False, runs=1, race=False, older=False):
         """Settings' Reopen it run through the command line against a fake Niri: the user's foot and firefox on
         workspace 1 (focused), workspace 2 after it on the display empty unless ``empty`` is false. The set-aside
         session lists the same two apps; ``missing`` have no desktop entry; ``registered`` are the Groups now
@@ -453,7 +472,7 @@ class RecoveryTest(unittest.TestCase):
         as the empty workspace is focused; ``lands_on``, the workspace launched
         windows land on (else the focused one); ``slow``, launches work but no window has come by the end;
         ``broken_after_launch``, the error a bug raises once one app
-        started; ``runs``, how many times it is run in a row, in the same state and Niri (``self.answers``
+        started; ``older``, another set-aside file, older, lies beside it; ``runs``, how many times it is run in a row, in the same state and Niri (``self.answers``
         holds each answer, ``self.launches`` how many apps each run launched). Waits take no time.
         ``self.record`` is then what the reopen wrote beside the file, ``self.exit_code`` its
         exit status. Returns the printed answer, the Niri
@@ -533,6 +552,9 @@ class RecoveryTest(unittest.TestCase):
                 aside_data["display"] = "other"
             aside.write_text(json.dumps(aside_data))
             before = aside.read_bytes()
+            if older:
+                self.older = path.with_name(restore.SET_ASIDE.format("20261125T090000Z-00"))
+                self.older.write_text("{}")
             record = aside.with_name(aside.name + restore.REOPENED)
             if record_before is not None:
                 record.write_text(record_before)
@@ -586,6 +608,14 @@ class RecoveryTest(unittest.TestCase):
         self.assertEqual(sorted((w["app_id"], w["layout"]["pos_in_scrolling_layout"][0])
                                 for w in windows if w["workspace_id"] == 2), [("firefox", 1), ("foot", 2)])
         self.assertEqual(after, before)  # read in place, kept; session.json rewritten meanwhile did not stop it
+
+    def test_a_complete_reopen_answers_with_the_set_aside_session_settings_shows_next(self):
+        answer, _, _, _, _ = self.reopen_set_aside(older=True)
+        self.assertTrue(answer["complete"])
+        self.assertEqual(answer["aside"], {"file": str(self.older), "left": ""})
+        answer, _, _, _, _ = self.reopen_set_aside(missing=("foot",), older=True)  # partial: the same file, refused
+        self.assertFalse(answer["complete"])
+        self.assertIn("reopened already (reopened 1 of 2 windows)", answer["aside"]["left"])
 
     def test_a_set_aside_session_is_reopened_beside_groups_registered_since(self):
         # A side-by-side Group the session does not mention (made after it was saved) is not its to restore: as
