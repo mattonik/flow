@@ -12,8 +12,9 @@ import time
 
 TEMP_PREFIX = ".flow-write-"
 STALE = 3600.0  # s
-# What link(2) answers in a folder without hard links: vfat (EPERM), exfat and some FUSE mounts (ENOTSUP, also
-# known as EOPNOTSUPP), or one that allows a file no second link (EMLINK: the file linked is new, so has one).
+# What link(2) answers in a folder without hard links: Linux's vfat and exfat (EPERM), macOS's FAT and exFAT and
+# some FUSE mounts (ENOTSUP, also known as EOPNOTSUPP), or one that allows a file no second link (EMLINK: the file
+# linked is new, so has one). A name that exists is answered EEXIST before any of these.
 NO_LINKS = {errno.EPERM, errno.ENOTSUP, errno.EOPNOTSUPP, errno.EMLINK}
 
 
