@@ -277,7 +277,7 @@ class LeftBehindTest(unittest.TestCase):
         now = time.time()
         stale = [state_files.TEMP_PREFIX + "a1b2c3", state_files.TEMP_PREFIX + "x"]
         fresh = [state_files.TEMP_PREFIX + "live"]
-        kept = ["spaces.json", "groups.json", "spaces.lock", "tmpk3_x9qz0", "notes"]
+        kept = ["spaces.json", "groups.json", "spaces.lock", "notes"]
         for name in stale + fresh + kept:
             (self.state / name).write_text("{}")
             age = state_files.STALE + 1 if name in stale + kept else state_files.STALE - 60
@@ -318,6 +318,59 @@ class LeftBehindTest(unittest.TestCase):
         with patch("sys.stderr", new_callable=io.StringIO):
             restore.write_snapshot(self.state / "session.json", {"windows": []})
         self.assertFalse(left.exists())
+
+    def test_a_sweep_removes_tempfiles_own_names_from_before_the_prefix_once_stale(self):
+        now = time.time()
+        stale = ["tmpk3_x9qz0", "tmp" + "_" * 8, "tmp00000000", "tmpabcdwxyz"]
+        fresh = ["tmpfresh0_1"]
+        # no two differing in case alone, which a case-insensitive folder (macOS) takes for one
+        kept = ["tmpk3_x9qz", "tmpk3_x9qz0a", "tmpWWWWWWWW", "tmpk3-x9qz0", "tmpk3.x9qz0", "xtmpk3_x9qz0", "TMPqqqqqqqq",
+                "tmpk3_x9qz0.json", "session.json", "spaces.json"]
+        for name in stale + fresh + kept:
+            (self.state / name).write_text("{}")
+            age = state_files.STALE + 1 if name not in fresh else state_files.STALE - 60
+            os.utime(self.state / name, (now - age, now - age))
+        (self.state / "tmpafolder1").mkdir()  # tempfile.mkdtemp's name, not a file: left, and no error
+        os.utime(self.state / "tmpafolder1", (now - 2 * state_files.STALE,) * 2)
+        with patch.dict(os.environ, XDG_STATE_HOME=str(self.tmp)), \
+                patch("sys.stderr", new_callable=io.StringIO) as said:
+            self.assertEqual(sorted(state_files.sweep(self.state, now)), sorted(stale))
+        self.assertEqual(sorted(said.getvalue().splitlines()),
+                         sorted(f"flow: removed {self.state / name}, a temporary file left by a writer that was stopped"
+                                for name in stale))
+        self.assertEqual(sorted(p.name for p in self.state.iterdir()), sorted(fresh + kept + ["tmpafolder1"]))
+
+    def test_a_session_save_sweeps_a_tempfile_name_from_before_the_prefix(self):
+        left = self.state / "tmpab12_cd3"
+        left.write_text('{"windows": []}')
+        os.utime(left, (time.time() - state_files.STALE - 1,) * 2)
+        with patch.dict(os.environ, XDG_STATE_HOME=str(self.tmp)), patch("sys.stderr", new_callable=io.StringIO):
+            restore.write_snapshot(restore.state_path(), {"windows": []})
+        self.assertFalse(left.exists())
+
+    def test_a_tempfile_name_is_swept_only_in_flows_state_folder(self):
+        now, old = time.time(), time.time() - state_files.STALE - 1
+        elsewhere, link = self.tmp / "elsewhere", self.tmp / "state-link"
+        elsewhere.mkdir()
+        link.symlink_to(self.state)
+        for folder in (self.state, elsewhere):
+            for name in ("tmpabcdefgh", state_files.TEMP_PREFIX + "x"):
+                (folder / name).write_text("{}")
+                os.utime(folder / name, (old, old))
+        with patch("sys.stderr", new_callable=io.StringIO):
+            with patch.dict(os.environ, XDG_STATE_HOME=str(self.tmp)):
+                self.assertEqual(state_files.sweep(elsewhere, now), [state_files.TEMP_PREFIX + "x"])
+            with patch.dict(os.environ, XDG_STATE_HOME=str(self.tmp / "other")):
+                self.assertEqual(state_files.sweep(self.state, now), [state_files.TEMP_PREFIX + "x"])
+            self.assertEqual(sorted(p.name for p in self.state.iterdir()), ["tmpabcdefgh"])
+            with patch.dict(os.environ, XDG_STATE_HOME="", HOME=str(self.tmp / "home")):
+                self.assertEqual(state_files.sweep(self.state, now), [])
+            (self.tmp / "home" / ".local" / "state").mkdir(parents=True)
+            (self.tmp / "home" / ".local" / "state" / "flow").symlink_to(self.state)
+            with patch.dict(os.environ, XDG_STATE_HOME="", HOME=str(self.tmp / "home")):
+                self.assertEqual(state_files.sweep(link, now), ["tmpabcdefgh"])
+        self.assertEqual(sorted(p.name for p in elsewhere.iterdir()), ["tmpabcdefgh"])
+        self.assertEqual(sorted(p.name for p in self.state.iterdir()), [])
 
     def test_the_next_write_removes_what_a_killed_writer_left_once_stale_and_says_so(self):
         flag = self.tmp / "paused"

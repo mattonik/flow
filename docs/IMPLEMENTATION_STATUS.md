@@ -751,17 +751,17 @@ The guest loop with the change is a smoke check, not the proof. That debug copy 
   - **Observed on the installed shell (2026-11-25):** with a two-hour-old leftover planted in the real state folder, a pin through the installed shell's IPC put `flow-spaces: flow: removed /home/floe/.local/state/flow/.flow-write-journal-check, …` in `journalctl --user -u flow-shell`. The real state was backed up first and put back byte for byte.
   - **Not observed:** the API's `flow-spaces` stderr in the `flow-api` unit's journal. That unit leaves stderr at systemd's default, the journal.
   - **Tested:** `tests/test_helper_logs.py` checks that every `Process` in the shell passes each stderr line on, and that the API does not drop its helper's.
-- **Older files:** temporary files from before the prefix (`tmp` and eight characters) are not removed; any found in `~/.local/state/flow` can be deleted by hand.
+- **Older files:** since 2026-12-01, temporary files from before the prefix (tempfile's own names: `tmp` and eight of its characters, lowercase letters, digits and `_`) are removed by the same rule, once an hour old, but only in Flow's state folder (`$XDG_STATE_HOME/flow`, links resolved), since any Python program's temporary file can have such a name: a write anywhere else removes none. Nothing but Flow writes there: no other tempfile call in `session/`, and the shell writes its own files under `XDG_RUNTIME_DIR`; a file the user or another tool put there by such a name is removed too once an hour old. A folder by that name is left. `tests/test_state_writers.py` checks the names removed and kept, that a session save removes one, and that a write in another folder keeps one.
 - **UTF-8:** the helper writes bytes, so the three files are now written as UTF-8 whatever the locale. Before, two of them followed the locale, as their readers did. Their readers now read UTF-8 too. Under a UTF-8 locale nothing changes.
 
 `tests/test_state_writers.py` checks, on any platform:
 - each writer's temporary file carries the prefix, and each writer's bytes are JSON with non-ASCII kept, as UTF-8;
 - the rollback copy keeps the original's mode;
-- a sweep removes stale prefixed files and nothing else;
+- a sweep removes stale prefixed files, and the old writers' names (the reopen record's `<record>.<pid>.tmp`, and tempfile's own in the state folder only), and nothing else;
 - a writer SIGKILLed at its pause leaves its file, a later write keeps it while it is fresh, and removes it, logged, once it is old;
 - a writer paused before its rename still finishes beside another write made meanwhile.
 
-Each of these fails at least one test: no sweep, no age check, ASCII-only JSON in any of the three writers, the rollback copy without the original's mode, and temporary files without the prefix.
+Each of these fails at least one test: no sweep, no age check, ASCII-only JSON in any of the three writers, the rollback copy without the original's mode, and temporary files without the prefix; and for the old writers' names: either pattern dropped or loosened (any characters, any length, any case, no end anchor), and tempfile's names swept in every folder or in none.
 
 The restart smoke still sees a leftover: the development checks read the folder before a new shell starts, and a file that young is never removed.
 
