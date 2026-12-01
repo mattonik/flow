@@ -24,8 +24,9 @@ python=$(sed -n 's/^exec \([^ ]*python3\) .*/\1/p' "$appmenu")
     || { echo "$appmenu names no Python and GI_TYPELIB_PATH: its shape has changed" >&2; exit 1; }
 glib=$(grep -o '/nix/store/[^/:"]*-glib-[^/:"]*/bin' "$(command -v flow-spaces)" | head -n 1 || true)
 work=$(mktemp -d "${TMPDIR:-/tmp}/flow-appmenu-smoke.XXXXXX")
-# The document portal, which the private bus starts for apps, mounts itself in the runtime directory.
-trap 'fusermount3 -u "$work/runtime/doc" 2>/dev/null; for i in 1 2 3 4 5; do rm -rf "$work" 2>/dev/null && break; sleep 1; done' EXIT
+# The document portal, which the private bus starts for apps, mounts itself in the runtime directory. When it did
+# not, fusermount3 fails, which under set -e would end the trap there: exit 1 after a pass, the directory left.
+trap 'fusermount3 -u "$work/runtime/doc" 2>/dev/null || true; for i in 1 2 3 4 5; do rm -rf "$work" 2>/dev/null && break; sleep 1; done' EXIT
 mkdir -m 700 "$work/runtime" "$work/bin" "$work/bus-config"
 for name in spaces search appmenu; do
     cat > "$work/bin/flow-$name" <<EOF

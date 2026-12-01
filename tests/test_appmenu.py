@@ -439,8 +439,11 @@ class ProtocolTest(unittest.TestCase):
 
 class SwitchTest(unittest.TestCase):
     class Fake:
-        def __init__(self, enabled, reader=False):
-            self.values = {"IsEnabled": enabled, "ScreenReaderEnabled": reader}
+        """``Switch``: only ``IsEnabled`` exists, as on at-spi2-core 2.62; ``listening`` is what ``listeners()``
+        answers."""
+        def __init__(self, enabled, listening=()):
+            self.values = {"IsEnabled": enabled}
+            self.listening = list(listening)
             self.sets = []
 
         def get(self, name):
@@ -449,6 +452,9 @@ class SwitchTest(unittest.TestCase):
         def set(self, value):
             self.sets.append(value)
             self.values["IsEnabled"] = value
+
+        def listeners(self):
+            return self.listening
 
     def test_switches_off_only_what_flow_switched_on(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -468,23 +474,28 @@ class SwitchTest(unittest.TestCase):
             self.assertFalse(appmenu.release(user, mark))
             self.assertEqual(user.sets, [])
 
-    def test_never_switches_off_under_a_screen_reader(self):
+    def test_never_switches_off_under_a_screen_reader_and_releases_once_it_has_gone(self):
         with tempfile.TemporaryDirectory() as tmp:
             mark = Path(tmp) / "mark"
             switch = self.Fake(False)
             appmenu.switch_on(switch, mark)
-            switch.values["ScreenReaderEnabled"] = True
-            self.assertFalse(appmenu.release(switch, mark))
-            self.assertEqual((switch.sets, mark.exists()), ([True], False))
-
-    def test_a_launcher_without_the_screen_reader_property(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            mark = Path(tmp) / "mark"
-            switch = self.Fake(False)
-            appmenu.switch_on(switch, mark)
-            del switch.values["ScreenReaderEnabled"]  # get() raises, as the guest's at-spi2-core 2.62 does
+            switch.listening = [":1.6"]  # Orca's connection on the accessibility bus
+            with patch.object(appmenu.sys, "stderr"):
+                self.assertFalse(appmenu.release(switch, mark))
+            self.assertEqual((switch.sets, mark.exists()), ([True], True))  # still on, and still Flow's
+            switch.listening = []  # the screen reader quit; the shell's next start releases
             self.assertTrue(appmenu.release(switch, mark))
             self.assertEqual((switch.sets, mark.exists()), ([True, False], False))
+
+    def test_switched_off_since_by_someone_else_drops_the_mark(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            mark = Path(tmp) / "mark"
+            switch = self.Fake(False)
+            appmenu.switch_on(switch, mark)
+            switch.values["IsEnabled"] = False
+            switch.listeners = Mock(side_effect=AssertionError("not asked"))
+            self.assertFalse(appmenu.release(switch, mark))
+            self.assertEqual((switch.sets, mark.exists()), ([True], False))
 
     def test_the_mark_stays_when_switching_off_fails(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -495,6 +506,69 @@ class SwitchTest(unittest.TestCase):
             with self.assertRaises(OSError):
                 appmenu.release(switch, mark)
             self.assertTrue(mark.exists())  # a later release tries again
+            switch = self.Fake(True)
+            switch.listeners = Mock(side_effect=OSError("no accessibility bus"))
+            with self.assertRaises(OSError):
+                appmenu.release(switch, mark)
+            self.assertEqual((switch.sets, mark.exists()), ([], True))
+
+    def test_listeners_are_the_registrys_distinct_connections(self):
+        """``Switch.listeners`` asks at-spi's registry on the accessibility bus, whose address the session's
+        launcher gives, and closes its connection. PyGObject is faked (CI has none), so this checks the calls'
+        shape only; the guest smoke runs them against at-spi2-core."""
+        calls, closed = [], []
+
+        class Reply:
+            def __init__(self, value):
+                self.value = value
+
+            def unpack(self):
+                return self.value
+
+        class Connection:
+            def __init__(self, replies):
+                self.replies = replies
+
+            def call_sync(self, name, path, interface, method, *rest):
+                calls.append((name, path, interface, method))
+                return Reply(self.replies[method])
+
+            def close_sync(self, cancellable):
+                closed.append(True)
+
+        a11y = Connection({"GetRegisteredEvents": ([(":1.6", "Object:StateChanged:Focused"),
+                                                    (":1.6", "Window:Activate"), (":1.9", "Focus:")],)})
+        Gio = types.SimpleNamespace(
+            DBusCallFlags=types.SimpleNamespace(NONE=0),
+            DBusConnectionFlags=types.SimpleNamespace(AUTHENTICATION_CLIENT=1, MESSAGE_BUS_CONNECTION=2),
+            DBusConnection=types.SimpleNamespace(new_for_address_sync=Mock(return_value=a11y)))
+        GLib = types.SimpleNamespace(VariantType=str, Variant=lambda *a: a)
+        repository = types.SimpleNamespace(Gio=Gio, GLib=GLib)
+        with patch.dict(sys.modules, {"gi": types.SimpleNamespace(repository=repository), "gi.repository": repository}):
+            switch = appmenu.Switch(Connection({"GetAddress": ("unix:path=/run/user/1000/at-spi/bus_0",)}))
+            self.assertEqual(switch.listeners(), [":1.6", ":1.9"])
+        self.assertEqual(Gio.DBusConnection.new_for_address_sync.call_args[0][:2], ("unix:path=/run/user/1000/at-spi/bus_0", 3))
+        self.assertEqual(calls, [("org.a11y.Bus", "/org/a11y/bus", "org.a11y.Bus", "GetAddress"),
+                                 ("org.a11y.atspi.Registry", "/org/a11y/atspi/registry", "org.a11y.atspi.Registry",
+                                  "GetRegisteredEvents")])
+        self.assertEqual(closed, [True])
+
+    def test_release_without_the_mark_needs_no_bus(self):
+        # The shell runs it at every start with the setting off.
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(appmenu.os.environ, {"XDG_STATE_HOME": tmp}), \
+                patch.object(appmenu, "Switch", side_effect=AssertionError("bus asked")), \
+                patch.object(appmenu.sys, "stdout") as stdout:
+            self.assertEqual(appmenu.main(["release"]), 0)
+        self.assertEqual(stdout.write.call_args_list[0][0][0], '{"released": false}')
+
+    def test_the_shell_releases_at_start_with_the_setting_off(self):
+        # A source guard only: a shell stopped between the setting and its release, or a release declined under a
+        # screen reader, left the mark, and the next start with the setting off releases. The behaviour is checked
+        # in a running shell by tests/niri_appmenu_smoke.py; this fails on a rewrite of the line, too.
+        shell = (Path(__file__).parents[1] / "session/shell.qml").read_text()
+        block = shell[shell.index("id: appMenuRelease"):]
+        block = block[:block.index("\n    }\n")]
+        self.assertIn("Component.onCompleted: if (!menuPreferences.appMenuEnabled) running = true", block)
 
     def test_mark_lives_in_flows_state(self):
         with patch.dict(appmenu.os.environ, {"XDG_STATE_HOME": "/s"}):

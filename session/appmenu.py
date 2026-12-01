@@ -22,8 +22,10 @@ talks to it in JSON lines, one request on stdin, one answer on stdout, matched b
 A request that fails answers ``{"id": n, "error": "..."}``.
 
 On start, ``serve`` switches accessibility on (``org.a11y.Status.IsEnabled``) if it is off, and records that Flow
-did. at-spi persists the switch for the user. ``flow-appmenu release``, run by the shell when the setting goes
-off, switches it off again, only if Flow switched it on and no screen reader is running.
+did. at-spi stores the switch in the user's GSettings (``toolkit-accessibility``), though at-spi2-core 2.62's
+launcher starts each login with it off and never reads that key back. ``flow-appmenu release``, run by the shell when the setting goes
+off (and when the shell starts with it off, for a release that never ran or was declined), switches it off again,
+only if Flow switched it on and no screen reader is running.
 """
 import json
 import os
@@ -41,6 +43,7 @@ BAR_DEPTH, BAR_NODES = 8, 400
 # A command whose reply does not come in time was sent (activate).
 METHOD_TIMEOUT_MS = (1000, 2000)
 A11Y = ("org.a11y.Bus", "/org/a11y/bus", "org.a11y.Status")
+REGISTRY = ("org.a11y.atspi.Registry", "/org/a11y/atspi/registry", "org.a11y.atspi.Registry")
 PRUNED = ("DOCUMENT_FRAME", "DOCUMENT_TEXT", "DOCUMENT_WEB", "DOCUMENT_SPREADSHEET", "DOCUMENT_PRESENTATION", "TEXT",
           "TABLE", "TREE", "TREE_TABLE", "LIST", "LIST_BOX", "TERMINAL", "CANVAS")
 
@@ -361,7 +364,7 @@ def marker():
 
 
 class Switch:
-    """``org.a11y.Status`` on the session bus. at-spi persists ``IsEnabled`` for the user."""
+    """``org.a11y.Status`` on the session bus. Setting ``IsEnabled`` also writes the user's GSettings key."""
 
     def __init__(self, bus=None):
         from gi.repository import Gio
@@ -380,6 +383,24 @@ class Switch:
                            GLib.Variant("(ssv)", (A11Y[2], "IsEnabled", GLib.Variant("b", value))), None,
                            self.Gio.DBusCallFlags.NONE, 5000, None)
 
+    def listeners(self):
+        """The connections that listen for events on the accessibility bus, as at-spi's registry lists them:
+        assistive technologies, a screen reader among them. Apps expose objects rather than listen, and Flow's own
+        reader only reads. at-spi2-core 2.62's launcher has no ``ScreenReaderEnabled`` to ask instead."""
+        from gi.repository import GLib
+        Gio = self.Gio
+        address = self.bus.call_sync(A11Y[0], A11Y[1], "org.a11y.Bus", "GetAddress", None, GLib.VariantType("(s)"),
+                                     Gio.DBusCallFlags.NONE, 5000, None).unpack()[0]
+        a11y = Gio.DBusConnection.new_for_address_sync(
+            address, Gio.DBusConnectionFlags.AUTHENTICATION_CLIENT | Gio.DBusConnectionFlags.MESSAGE_BUS_CONNECTION,
+            None, None)
+        try:
+            events = a11y.call_sync(*REGISTRY, "GetRegisteredEvents", None, GLib.VariantType("(a(ss))"),
+                                    Gio.DBusCallFlags.NONE, 5000, None).unpack()[0]
+        finally:
+            a11y.close_sync(None)
+        return sorted({name for name, _ in events})
+
 
 def switch_on(switch, mark):
     """Accessibility on; the mark records that Flow switched it, so ``release`` may switch it off again."""
@@ -390,18 +411,25 @@ def switch_on(switch, mark):
 
 
 def release(switch, mark):
-    """Accessibility off again, only if Flow switched it on, and not under a running screen reader."""
+    """Accessibility off again, only if Flow switched it on, and not while an assistive technology such as a
+    screen reader listens on its bus. Declined, the mark stays, so a later release (the shell's next start with
+    the setting off) tries again. A failure also keeps the mark."""
     if not mark.exists():
         return False
-    try:
-        reading = switch.get("ScreenReaderEnabled")
-    except Exception:  # at-spi2-core 2.62's launcher has no such property
-        reading = False
-    switched = switch.get("IsEnabled") and not reading
-    if switched:
-        switch.set(False)
+    # Off already, so nothing to switch off: someone switched it off, or, on at-spi2-core 2.62, this is a new login
+    # (each starts with it off) or the launcher switched it off when its last event listener left. The latter two
+    # change only the session's switch: the GSettings key the launcher wrote when Flow switched it on stays true.
+    if not switch.get("IsEnabled"):
+        mark.unlink()
+        return False
+    listening = switch.listeners()
+    if listening:
+        print(f"accessibility left on: an assistive technology listens on its bus ({', '.join(listening)})",
+              file=sys.stderr)
+        return False
+    switch.set(False)
     mark.unlink()
-    return switched
+    return True
 
 
 def serve():
@@ -443,7 +471,8 @@ def main(args):
     if args == ["serve"]:
         serve()
     elif args == ["release"]:
-        print(json.dumps({"released": release(Switch(), marker())}))
+        mark = marker()  # the shell asks at every start with the setting off: without the mark, no bus is needed
+        print(json.dumps({"released": mark.exists() and release(Switch(), mark)}))
     else:
         print("usage: flow-appmenu serve | release", file=sys.stderr)
         return 2
