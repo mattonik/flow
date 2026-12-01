@@ -12,8 +12,8 @@ import time
 
 TEMP_PREFIX = ".flow-write-"
 STALE = 3600.0  # s
-# What link(2) answers in a folder without hard links: vfat and exfat (EPERM), some FUSE mounts (ENOTSUP), or a
-# file at its link limit (EMLINK).
+# What link(2) answers in a folder without hard links: vfat (EPERM), exfat and some FUSE mounts (ENOTSUP, also
+# known as EOPNOTSUPP), or one that allows a file no second link (EMLINK: the file linked is new, so has one).
 NO_LINKS = {errno.EPERM, errno.ENOTSUP, errno.EOPNOTSUPP, errno.EMLINK}
 
 
@@ -81,7 +81,7 @@ def replace_durably(path, data, pause=None, like=None, exclusive=False):
                 except OSError as exc:
                     if exc.errno not in NO_LINKS:
                         raise
-                    create_whole(path, data)
+                    create_whole(path, data)  # the data again: the temporary file cannot be put in place
             directory = os.open(folder, os.O_RDONLY)
             try:
                 os.fsync(directory)  # make the rename itself durable

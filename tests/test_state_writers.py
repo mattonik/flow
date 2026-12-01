@@ -152,24 +152,34 @@ class NoHardLinksTest(unittest.TestCase):
             raise OSError(number, os.strerror(number))
         return patch("os.link", refused)
 
-    def test_without_hard_links_the_first_record_is_still_written_whole_and_synced(self):
+    def test_without_hard_links_the_first_record_is_still_written_whole_and_synced_and_its_folder_after(self):
         fsync = os.fsync
-        for number in sorted(state_files.NO_LINKS):
+        # What vfat, exfat and FUSE mounts answer; listed here, not read from state_files, so a shorter list fails.
+        for number in (errno.EPERM, errno.ENOTSUP, errno.EOPNOTSUPP, errno.EMLINK):
             with self.subTest(errno=errno.errorcode[number]):
                 self.record.unlink(missing_ok=True)
                 synced = []
 
                 def syncing(fd):
                     info = os.fstat(fd)
-                    synced.append((info.st_ino, info.st_size))
+                    synced.append((info.st_dev, info.st_ino, None if stat.S_ISDIR(info.st_mode) else info.st_size))
                     return fsync(fd)
 
                 with self.no_links(number), patch("os.fsync", syncing):
                     self.assertTrue(restore.write_record(self.record, "started", "a reopen started", first=True))
                 self.assertEqual(self.record.read_text(), "started\na reopen started\n")
-                info = os.stat(self.record)
-                self.assertIn((info.st_ino, info.st_size), synced, "the record, all its bytes, synced")
+                info, folder = os.stat(self.record), os.stat(self.record.parent)
+                own = synced.index((info.st_dev, info.st_ino, info.st_size))  # the record, all its bytes, synced
+                self.assertIn((folder.st_dev, folder.st_ino, None), synced[own + 1:], "its folder synced after")
                 self.assertEqual(sorted(p.name for p in self.record.parent.iterdir()), [self.record.name])
+
+    def test_a_link_that_fails_otherwise_writes_no_record(self):
+        # Only a folder without hard links falls back: any other refusal is reported, not routed around.
+        for number in (errno.EIO, errno.EACCES):
+            with self.subTest(errno=errno.errorcode[number]), self.no_links(number), \
+                    patch("sys.stderr", new_callable=io.StringIO):
+                self.assertFalse(restore.write_record(self.record, "started", "a reopen started", first=True))
+                self.assertEqual(list(self.record.parent.iterdir()), [])
 
     def test_without_hard_links_a_record_already_there_is_not_replaced(self):
         self.record.write_text("complete\nreopened 2 of 2 windows\n")
