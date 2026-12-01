@@ -170,7 +170,8 @@ def main():
     titles = [f"probe-one-{token}", f"probe-two-{token}"]
     others = {s: f"flow-flatpak-{token}-{s}" for s in "ab"}
     others["c"] = APP  # a native window that claims FlowProbe's app ID
-    steps, result, processes, probe, installed, overview_opened = [], None, [], None, False, False
+    steps, result, processes, probe, installed = [], None, [], None, False
+    niri_overview_before = read("overview-state")["is_open"]
 
     with IsolatedState("flow-flatpak-") as tmp:
         service_runtime, probe_runtime = Path(tmp) / "service-runtime", Path(tmp) / "probe-runtime"
@@ -205,8 +206,13 @@ def main():
             except subprocess.SubprocessError:
                 return ""
 
-        def overview():
+        def niri_overview():
             return json.loads(niri("-j", "overview-state"))["is_open"]
+
+        def overview():
+            """Flow's Overview, which ShowOverview opens (ADR-0009), open or still opening, or Niri's overview."""
+            surfaces = json.loads(ipc("surfaces") or "{}")
+            return surfaces.get("overview") or surfaces.get("pending") or niri_overview()
 
         def windows(app):
             return [w for w in read("windows") if w.get("app_id") == app]
@@ -338,11 +344,10 @@ def main():
             shown = probe.call("System", "ShowOverview")
             if "ok" not in shown:
                 raise RuntimeError(f"FlowProbe could not open the overview while it had focus: {shown}")
-            overview_opened = True
-            wait_for(overview, "the overview FlowProbe asked for")
-            niri("action", "close-overview")
+            wait_for(lambda: ipc("overview_state") == "open",
+                     lambda: f"Flow's Overview, which FlowProbe asked for (Niri's overview open: {niri_overview()})")
+            ipc("overview_close")
             wait_for(lambda: not overview(), "the overview to close")
-            overview_opened = False
             give_focus(one)
             desk = probe.call("System", "ShowDesk")
             if "ok" not in desk:
@@ -402,11 +407,11 @@ def main():
         finally:
             if probe:
                 probe.stop()
-            if overview_opened:
-                try:
+            try:  # Niri's overview outlives the development shell; Flow's closes with it
+                if niri_overview() and not niri_overview_before:
                     niri("action", "close-overview")
-                except (OSError, subprocess.SubprocessError):
-                    pass
+            except (OSError, subprocess.SubprocessError, ValueError):
+                pass
             for process in reversed(processes):
                 if process.poll() is None:
                     process.terminate()
