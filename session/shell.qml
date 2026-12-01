@@ -429,13 +429,27 @@ ShellRoot {
     // Why automatic saving is paused, kept apart from recoveryMessage, which the next recovery command replaces
     // (a Group rename, say). Settings shows it while the pause lasts.
     property string recoveryPauseReason: ""
-    // A saved session recovery set aside instead of reopening it, shown in Settings for this shell's life (the first
-    // automatic save soon replaces recoveryMessage), with Reopen, which restores from that file itself: a copy put
-    // back as session.json would be replaced by the next automatic save before Restore session read it.
+    // A saved session recovery set aside instead of reopening it, shown in Settings (the first automatic save soon
+    // replaces recoveryMessage), with Reopen, which restores from that file itself: a copy put back as session.json
+    // would be replaced by the next automatic save before Restore session read it. Read from disk at each start
+    // (restore.kept_aside), so a shell restart keeps it, until it is reopened in full or dismissed.
     property string recoverySetAside: ""
-    // What a Reopen it that opened something left out: the line says so, and Reopen it is not offered again,
-    // since a second run would open what the first did twice.
+    // What a Reopen it that opened something left out, or its record's refusal after a restart: the line says so,
+    // and Reopen it is not offered again, since a second run would open what the first did twice.
     property string recoverySetAsideLeft: ""
+    // The set-aside session flow-recovery reports (auto-start and auto-seen, a dismiss, a complete reopen): null, none.
+    function keepAside(aside) {
+        recoverySetAside = aside ? aside.file : ""
+        recoverySetAsideLeft = aside ? aside.left : ""
+    }
+    // Settings' Dismiss: the line goes, the file stays (Flow never removes one); the next one there is is shown.
+    function dismissSetAside() {
+        const busy = recoveryProcess.running ? "Wait for session recovery to finish" : spacesWorking ? "Wait for the current action" : ""
+        if (busy) { recoveryMessage = busy; return }
+        if (!recoverySetAside) return
+        recoveryProcess.command = ["flow-recovery", "dismiss", recoverySetAside]
+        recoveryProcess.running = true
+    }
     // Settings' Reopen it, and tests/niri_set_aside_reopen_smoke.py: restores from the set-aside file itself, on
     // the display's empty workspace (the work is open), and is offered until every window is back ("complete").
     // Not an automatic command, so automatic saving waits while it runs (recoveryWorking).
@@ -747,11 +761,7 @@ ShellRoot {
                         root.autoRecoveryBlocked = !!result.error
                         if (result.error) root.recoveryPauseReason = result.error
                         // Nothing was reopened, and the saved session was moved aside: said, as the user expected it back.
-                        if (result.set_aside) {
-                            root.recoverySetAside = result.set_aside
-                            root.recoverySetAsideLeft = ""
-                            root.showToast("Nothing was reopened; the saved session was kept aside. See Settings")
-                        }
+                        if (result.set_aside) root.showToast("Nothing was reopened; the saved session was kept aside. See Settings")
                         // A pause from earlier in this session (a shell restart since): said, as when it came.
                         // A recovery that ran and could not finish opens Settings: it runs only at a Niri instance's first
                         // shell start, and not into windows open past its first ten minutes (restore.automatic), so as a
@@ -759,9 +769,12 @@ ShellRoot {
                         if (result.error && result.paused) root.showToast("Automatic saving is paused. Open Settings to review the session")
                         else if (result.error) { root.deskOpen = true; root.settingsOpen = true; Qt.callLater(function() { root.reveal(recoveryStatus) }) }
                     }
+                    // At each start, whatever the setting: the set-aside session to show, kept across a restart.
+                    if ((recoveryProcess.command[1] === "auto-start" || recoveryProcess.command[1] === "auto-seen") && "aside" in result) root.keepAside(result.aside)
+                    if (recoveryProcess.command[1] === "dismiss" && !result.error && "aside" in result) root.keepAside(result.aside)
                     if (recoveryProcess.command[1] === "save" && !result.error && recoveryPreferences.sessionRecovery) autoReadyTimer.restart()
                     if (recoveryProcess.command[1] === "restore" && recoveryProcess.command.length > 2) {
-                        if (result.complete) root.recoverySetAside = ""
+                        if (result.complete) root.keepAside("aside" in result ? result.aside : null)
                         else if (result.launched || result.recorded) root.recoverySetAsideLeft = result.recorded ? result.error
                             : "Reopening " + root.recoverySetAside + " did not bring everything back (" + (result.error || result.message).replace(/\.$/, "") + "). Apps that started may still open. Open the rest yourself: reopening it again would open those twice. Once you have checked your workspaces, remove " + root.recoverySetAside + ".reopened to try again."
                     }
@@ -1952,10 +1965,12 @@ ShellRoot {
             return JSON.stringify({ setting: recoveryPreferences.sessionRecovery, paused: root.autoRecoveryBlocked,
                                     working: root.recoveryWorking, saving: root.autoSaveWanted,
                                     message: root.recoveryMessage, pause_reason: root.recoveryPauseReason,
-                                    set_aside: root.recoverySetAside, connected: controller.connected })
+                                    set_aside: root.recoverySetAside, set_aside_left: root.recoverySetAsideLeft,
+                                    connected: controller.connected })
         }
         // Settings' Reopen it, and Settings scrolled to it, for tests/niri_set_aside_reopen_smoke.py.
         function reopen_set_aside(): void { root.reopenSetAside() }
+        function dismiss_set_aside(): void { root.dismissSetAside() }
         function show_set_aside(): void {
             if (!root.deskOpen) root.toggleDesk()
             root.settingsOpen = true
@@ -2727,8 +2742,12 @@ ShellRoot {
                             FlowButton { id: restoreSession; implicitHeight: 44; variant: "quiet"; text: "Restore session"; enabled: !root.recoveryWorking && !root.spacesWorking; onClicked: { if (recoveryProcess.running) { root.recoveryMessage = "Wait for automatic recovery to finish"; return } root.recoveryMessage = "Restoring applications…"; recoveryProcess.command = ["flow-recovery", "restore"]; recoveryProcess.running = true } }
                         }
                         Text { id: recoveryPause; visible: recoveryPreferences.sessionRecovery && root.autoRecoveryBlocked && root.recoveryPauseReason !== "" && root.recoveryPauseReason !== root.recoveryMessage; text: root.recoveryPauseReason; textFormat: Text.PlainText; color: floeTheme.accent; width: parent.width; wrapMode: Text.Wrap }
-                        Text { id: recoveryAside; visible: root.recoverySetAside !== ""; text: root.recoverySetAsideLeft ? root.recoverySetAsideLeft : "Not reopened when the shell started: the saved session is kept as " + root.recoverySetAside + "."; textFormat: Text.PlainText; color: floeTheme.textMuted; width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 14; font.family: floeTheme.interfaceFont }
-                        FlowButton { id: reopenAside; visible: root.recoverySetAside !== "" && root.recoverySetAsideLeft === ""; implicitHeight: 44; variant: "quiet"; text: "Reopen it"; enabled: !root.recoveryWorking && !root.spacesWorking; onClicked: root.reopenSetAside() }
+                        Text { id: recoveryAside; visible: root.recoverySetAside !== ""; text: root.recoverySetAsideLeft ? root.recoverySetAsideLeft : "Automatic recovery did not reopen a saved session; it is kept as " + root.recoverySetAside + "."; textFormat: Text.PlainText; color: floeTheme.textMuted; width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 14; font.family: floeTheme.interfaceFont }
+                        Flow {
+                            width: parent.width; spacing: 8; visible: root.recoverySetAside !== ""
+                            FlowButton { id: reopenAside; visible: root.recoverySetAside !== "" && root.recoverySetAsideLeft === ""; implicitHeight: 44; variant: "quiet"; text: "Reopen it"; enabled: !root.recoveryWorking && !root.spacesWorking; onClicked: root.reopenSetAside() }
+                            FlowButton { id: dismissAside; visible: root.recoverySetAside !== ""; implicitHeight: 44; variant: "quiet"; text: "Dismiss"; enabled: !root.recoveryWorking && !root.spacesWorking; onClicked: root.dismissSetAside() }
+                        }
                         Text { id: recoveryStatus; visible: root.recoveryMessage !== ""; text: root.recoveryMessage; textFormat: Text.PlainText; color: floeTheme.accent; width: parent.width; wrapMode: Text.Wrap }
                     }
                     Item {

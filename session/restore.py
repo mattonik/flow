@@ -192,6 +192,8 @@ SET_ASIDE = "session-before-automatic-recovery-{}.json"
 # ``started`` (written before the first launch: a reopen that never finished, or whose last word could not be
 # written), ``complete``, ``partial`` or ``stopped``; the second says how, for the user.
 REOPENED = ".reopened"
+# Beside a set-aside file the user dismissed in Settings: no longer shown there, and kept (Flow never removes one).
+DISMISSED = ".dismissed"
 
 
 class Recorded(ValueError):
@@ -245,27 +247,81 @@ def set_aside(path):
     return str(aside)
 
 
-def set_aside_source(path, name):
-    """The set-aside file ``name`` beside ``path`` for Restore to read, so reopening it never goes through
-    session.json, which the next automatic save replaces."""
+def set_aside_file(path, name):
+    """The set-aside file ``name`` beside ``path``: one automatic recovery set aside there, not a link."""
     given = Path(name)
     source = path.with_name(given.name)
     prefix, suffix = SET_ASIDE.split("{}")
     beside = given.parent == Path() or given.parent.resolve() == path.parent.resolve()
     if not beside or source.is_symlink() or not (source.name.startswith(prefix) and source.name.endswith(suffix)):
         raise ValueError(f"Name a saved session that automatic recovery set aside in {path.parent}")
-    record = source.with_name(source.name + REOPENED)
-    if record.exists():
-        state, how = read_record(record)
-        again = f". To try again anyway, remove {record}"
-        if state == "complete":
-            raise Recorded(f"{source.name} was reopened already ({how}){again}")
-        if state in ("partial", "stopped"):
-            raise Recorded(f"{source.name} was reopened already ({how}); open the rest yourself, as reopening it "
-                           f"again would open the others twice{again}")
-        raise Recorded(f"{source.name} may be open in part: a reopen of it started and did not say how it "
-                       f"ended; check your workspaces before opening the rest{again}")
     return source
+
+
+def reopen_refusal(source):
+    """The state of a set-aside file's reopen record and why a reopen is refused now; ("", "") with no record."""
+    record = source.with_name(source.name + REOPENED)
+    if not record.exists():
+        return "", ""
+    state, how = read_record(record)
+    again = f". To try again anyway, remove {record}"
+    if state == "complete":
+        return state, f"{source.name} was reopened already ({how}){again}"
+    if state in ("partial", "stopped"):
+        return state, (f"{source.name} was reopened already ({how}); open the rest yourself, as reopening it "
+                       f"again would open the others twice{again}")
+    return state, (f"{source.name} may be open in part: a reopen of it started and did not say how it "
+                   f"ended; check your workspaces before opening the rest{again}")
+
+
+def set_aside_source(path, name):
+    """The set-aside file ``name`` beside ``path`` for Restore to read, so reopening it never goes through
+    session.json, which the next automatic save replaces."""
+    source = set_aside_file(path, name)
+    if refusal := reopen_refusal(source)[1]:
+        raise Recorded(refusal)
+    return source
+
+
+def kept_aside(path, first=""):
+    """The set-aside saved session Settings shows, after a shell restart too: ``first`` (set aside just now), else
+    the newest beside ``path`` that still needs the user, neither dismissed (DISMISSED) nor reopened in full. As
+    ``{"file", "left"}``, ``left`` being why Reopen it is refused, from its record ("": no record, offered); None
+    when there is none. Older ones come next, once the newest is dealt with: each is a session the user may want
+    back. A link is skipped, as Restore refuses one."""
+    prefix, suffix = SET_ASIDE.split("{}")
+    for source in [Path(first)] * bool(first) + sorted(path.parent.glob(prefix + "*" + suffix), reverse=True):
+        if source.is_symlink() or not source.is_file() or source.with_name(source.name + DISMISSED).exists():
+            continue
+        try:
+            state, refusal = reopen_refusal(source)
+        except (OSError, ValueError) as exc:  # unreadable: shown, as Restore would refuse it
+            state, refusal = "", f"Could not read {source.name}{REOPENED}: {exc}"
+        if state != "complete":
+            return {"file": str(source), "left": refusal + "." if refusal else ""}
+    return None
+
+
+def dismiss(path, name):
+    """Settings' Dismiss: stops showing a set-aside saved session. The file is kept, and ``flow-recovery restore``
+    still reopens it. One removed by hand meanwhile needs nothing written. Answers with the one Settings shows
+    next (``"aside"``)."""
+    source = set_aside_file(path, name)
+    if not source.is_file():
+        return {"message": f"{source.name} is no longer there.", **aside_answer(path)}
+    source.with_name(source.name + DISMISSED).touch()
+    return {"message": f"Settings no longer shows it; the saved session is kept as {source}.", **aside_answer(path)}
+
+
+def aside_answer(path, first=""):
+    """``{"aside": kept_aside(...)}`` for an answer, or nothing if the folder cannot be read: the answer it joins
+    reports what was done (a start's marker and set-aside, a reopen), which a failed look for the line must not
+    replace with an error. Without ``"aside"`` the shell keeps the line it has."""
+    try:
+        return {"aside": kept_aside(path, first)}
+    except OSError as exc:
+        print(f"flow-recovery: could not look for set-aside saved sessions in {path.parent}: {exc}", file=sys.stderr)
+        return {}
 
 
 def back_to(workspace, target):
@@ -1127,7 +1183,15 @@ def main():
         print(json.dumps(import_snapshot(path.parent, data, sys.argv[3], spaces.data_dirs())))
         return
     if op in ("auto-start", "auto-save", "auto-ready", "auto-pause", "auto-seen"):
-        print(json.dumps(automatic(op, path)))
+        answer = automatic(op, path)
+        if op in ("auto-start", "auto-seen"):  # a shell's start, a restart too: the set-aside session it shows
+            answer.update(aside_answer(path, answer.get("set_aside", "")))
+        print(json.dumps(answer))
+        return
+    if op == "dismiss":
+        if len(sys.argv) != 3:
+            raise ValueError("Name the set-aside saved session to dismiss")
+        print(json.dumps(dismiss(path, sys.argv[2])))
         return
     if op == "status":
         print(json.dumps({"saved": path.exists()}))
@@ -1252,9 +1316,9 @@ def main():
             elif here:
                 back_to(started_from, workspace)
             # Complete: every saved window is back. Settings offers a set-aside session until then, or until
-            # anything was launched.
+            # anything was launched; once it is complete, Settings shows the next one there is (``"aside"``).
             print(json.dumps({"message": done + (" " + "; ".join(report) if report else ""), "complete": not report,
-                              "launched": len(launched)}))
+                              "launched": len(launched), **(aside_answer(path) if here else {})}))
         return
     raise ValueError("Unknown recovery action")
 
