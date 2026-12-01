@@ -292,13 +292,16 @@ ShellRoot {
     }
     Timer { id: appMenuRetry; onTriggered: if (root.appMenuRetryMove === root.appMenuFocusMoves) root.requestAppIdentity() }
     // Started only while the setting is on, and again if it stops, as the controller is (below). When the setting
-    // goes off, the reader is stopped and `flow-appmenu release` switches accessibility off, if Flow switched it on.
-    // A reader started again meanwhile waits for the release: started first, it would see accessibility still on,
-    // record nothing, and then run with it switched off.
+    // goes off, the reader is stopped and `flow-appmenu release` switches accessibility off, if Flow switched it on
+    // and no screen reader listens on the accessibility bus. A reader started again meanwhile waits for the release:
+    // started first, it would see accessibility still on, record nothing, and then run with it switched off. A shell
+    // that starts with the setting off releases too: one stopped between the setting and its release, or a release
+    // declined under a screen reader, left Flow's mark.
     Process {
         id: appMenuRelease
         stderr: SplitParser { onRead: line => console.warn("flow-appmenu: " + line) }
         command: ["flow-appmenu", "release"]
+        Component.onCompleted: if (!menuPreferences.appMenuEnabled) running = true
         onExited: if (menuPreferences.appMenuEnabled && !appMenuReader.running) appMenuReader.running = true
     }
     Process {
@@ -2693,7 +2696,7 @@ ShellRoot {
                         // was installed have accessibility switched off in their environment.
                         Text {
                             id: menuSwitchNote
-                            text: "Shows an App button when the focused app has a menu Flow can read, such as Kate, Mousepad or LibreOffice. Turning it on switches accessibility on for your user, and it stays on in later sessions. Qt 5 apps that are already running need a restart, and apps started in a session from before accessibility support was installed need a new login. Turning it off switches accessibility off again, if Flow switched it on."
+                            text: "Shows an App button when the focused app has a menu Flow can read, such as Kate, Mousepad or LibreOffice. Turning it on switches accessibility on for your user, and it stays on in later sessions. Qt 5 apps that are already running need a restart, and apps started in a session from before accessibility support was installed need a new login. Turning it off switches accessibility off again, if Flow switched it on and no screen reader is using it."
                             color: floeTheme.textMuted; width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 14; font.family: floeTheme.interfaceFont
                         }
                         SectionLabel { text: "SESSION RECOVERY"; topPadding: 12 }

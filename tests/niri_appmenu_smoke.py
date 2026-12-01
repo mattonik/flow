@@ -22,7 +22,11 @@ Checked:
 - Super+M (the ``menu`` IPC call it runs) on foot: a "No app menu" toast, and no menu;
 - one reader process the whole time;
 - turning the setting off stops the reader and switches accessibility off again, since Flow switched it on; with
-  accessibility already on before the setting, turning it off leaves it on.
+  accessibility already on before the setting, turning it off leaves it on;
+- with Orca running (from the same nixpkgs, on the run's bus), turning the setting off leaves accessibility on and
+  Flow's mark in place; once Orca, the last event listener, quits, at-spi2-core 2.62's launcher switches it off;
+- a shell killed with the setting on, which then starts with it off (as one killed between the setting going off
+  and its release does), switches accessibility off and removes the mark.
 
 ``--shots DIR`` saves screenshots of the button shown (Kate) and hidden (foot), and of Kate's menu.
 Prints one JSON line per check and a final ``{"result": ...}``; exits 1 if any check failed.
@@ -84,6 +88,24 @@ def a11y():
     return out.stdout.strip()
 
 
+def a11y_listeners():
+    """The connections with event listeners on the run's accessibility bus, as at-spi's registry lists them."""
+    from gi.repository import Gio, GLib
+    bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+    address = bus.call_sync("org.a11y.Bus", "/org/a11y/bus", "org.a11y.Bus", "GetAddress", None,
+                            GLib.VariantType("(s)"), Gio.DBusCallFlags.NONE, 5000, None).unpack()[0]
+    connection = Gio.DBusConnection.new_for_address_sync(
+        address, Gio.DBusConnectionFlags.AUTHENTICATION_CLIENT | Gio.DBusConnectionFlags.MESSAGE_BUS_CONNECTION,
+        None, None)
+    try:
+        events = connection.call_sync("org.a11y.atspi.Registry", "/org/a11y/atspi/registry", "org.a11y.atspi.Registry",
+                                      "GetRegisteredEvents", None, GLib.VariantType("(a(ss))"), Gio.DBusCallFlags.NONE,
+                                      5000, None).unpack()[0]
+    finally:
+        connection.close_sync(None)
+    return {name for name, _ in events}
+
+
 def set_a11y(on):
     subprocess.run(["busctl", "--user", "set-property", *A11Y, "b", "true" if on else "false"], check=True, timeout=10)
 
@@ -129,7 +151,7 @@ def main():
         raise RuntimeError("This is the session's own bus: the reader would switch its accessibility on")
     if subprocess.run(["systemctl", "--user", "is-active", "--quiet", "flow-shell"]).returncode == 0:
         raise RuntimeError("Stop the installed shell first: the pointer would reach its surfaces")
-    roots = {name: store_path(attr) for name, attr in (("kate", "kdePackages.kate"), ("dbb", "sqlitebrowser"))}
+    roots = {name: store_path(attr) for name, attr in (("kate", "kdePackages.kate"), ("dbb", "sqlitebrowser"), ("orca", "orca"))}
     start_workspace = next(w for w in read("workspaces") if w["is_focused"])
     output = start_workspace["output"]
     empty = max((w for w in read("workspaces") if w["output"] == output), key=lambda w: w["idx"])
@@ -224,6 +246,28 @@ def main():
             pointer.click(pointer.hover(lambda: target("app_button"), "the App button"))
             wait_for(lambda: state().get("open"), "the menu to open")
 
+        def start_shell():
+            log = open(tmp / "shell.log", "a")
+            process = subprocess.Popen(["quickshell", "-p", shell], env=env, stdin=subprocess.DEVNULL, stdout=log,
+                                       stderr=subprocess.STDOUT)
+            wait_for(lambda: ipc("desk_state") == "closed", "the development shell", timeout=30)
+            return process
+
+        def reader_pids():
+            found = []
+            for pid in started_with(f"FLOW_APPMENU_SMOKE_RUN={run}"):
+                try:
+                    if b"appmenu.py" in Path(f"/proc/{pid}/cmdline").read_bytes():
+                        found.append(pid)
+                except OSError:  # gone meanwhile
+                    pass
+            return found
+
+        def orca_on_bus():
+            out = subprocess.run(["busctl", "--user", "status", "org.gnome.Orca1.Service"], text=True,
+                                 capture_output=True, timeout=10)
+            return out.returncode == 0
+
         def run_command(*path):
             open_menu()
             for pattern in path:
@@ -233,10 +277,7 @@ def main():
             niri("action", "focus-workspace", empty["idx"])
             before = a11y()
             check("the run's accessibility starts off", before == "b false", value=before)
-            shell_log = open(tmp / "shell.log", "w")
-            shell_process = subprocess.Popen(["quickshell", "-p", shell], env=env, stdin=subprocess.DEVNULL,
-                                             stdout=shell_log, stderr=subprocess.STDOUT)
-            wait_for(lambda: ipc("desk_state") == "closed", "the development shell", timeout=30)
+            shell_process = start_shell()
             pointer = Pointer(env)
             wait_for(lambda: state().get("reader"), "the reader to start")
             readers = wait_for(lambda: started_with(f"FLOW_APPMENU_SMOKE_RUN={run}") and
@@ -348,6 +389,52 @@ def main():
             wait_for(lambda: not state().get("reader"), "the reader to stop again")
             time.sleep(2)
             check("setting off: accessibility switched on by the user stays on", a11y() == "b true", value=a11y())
+
+            # A screen reader: the release leaves accessibility on beneath it, and keeps Flow's mark.
+            set_a11y(False)
+            ipc("app_menu_enabled", "true")
+            wait_for(lambda: state().get("reader") and a11y() == "b true" and (tmp / "flow" / MARK).exists(),
+                     "the reader to switch accessibility on again", timeout=15)
+            orca = subprocess.Popen([f"{roots['orca']}/bin/orca"], env=app_env, stdin=subprocess.DEVNULL,
+                                    stdout=open(tmp / "orca.log", "w"), stderr=subprocess.STDOUT, start_new_session=True)
+            wait_for(lambda: orca_on_bus() and a11y_listeners(), "Orca's event listeners on the bus", timeout=60)
+            ipc("app_menu_enabled", "false")
+            wait_for(lambda: not state().get("reader"), "the reader to stop")
+            time.sleep(3)
+            declined = "accessibility left on: an assistive technology listens" in (tmp / "shell.log").read_text()
+            check("setting off under Orca: accessibility stays on and the mark stays",
+                  a11y() == "b true" and (tmp / "flow" / MARK).exists() and declined,
+                  value=a11y(), marked=(tmp / "flow" / MARK).exists(), logged=declined)
+            orca.terminate()
+            orca.wait(timeout=20)
+            wait_for(lambda: not orca_on_bus() and not a11y_listeners(), "Orca to leave the bus", timeout=20)
+            try:
+                gone = wait_for(lambda: a11y() == "b false" and a11y(), "the launcher to switch off", timeout=5)
+            except RuntimeError:
+                gone = a11y()
+            check("Orca quit: at-spi's launcher switches accessibility off, and Flow's mark stays",
+                  gone == "b false" and (tmp / "flow" / MARK).exists(), value=gone, marked=(tmp / "flow" / MARK).exists())
+
+            # A shell killed before its release: with the setting on, then off in the file, as when the shell is
+            # killed between the setting going off and the release. The next start releases.
+            ipc("app_menu_enabled", "true")
+            wait_for(lambda: state().get("reader") and a11y() == "b true" and (tmp / "flow" / MARK).exists(),
+                     "the reader to switch accessibility on once more", timeout=15)
+            shell_process.kill()
+            shell_process.wait(timeout=10)
+            wait_for(lambda: not reader_pids(), "the reader to die with the shell", timeout=10)
+            settings_file = tmp / "config" / "flow-settings.ini"
+            settings_file.write_text(settings_file.read_text().replace("appMenuEnabled=true", "appMenuEnabled=false"))
+            left = a11y(), (tmp / "flow" / MARK).exists()
+            shell_process = start_shell()
+            try:
+                off = wait_for(lambda: a11y() == "b false" and not (tmp / "flow" / MARK).exists() and a11y(),
+                               "the start-up release", timeout=15)
+            except RuntimeError:
+                off = None
+            check("a shell started with the setting off and Flow's switch left on releases accessibility",
+                  left == ("b true", True) and off == "b false" and not state().get("reader"),
+                  left=left, value=a11y(), marked=(tmp / "flow" / MARK).exists(), reader=state().get("reader"))
         except Exception:
             print(json.dumps({"state": state(), "targets": {name: target(name) for name in ["app_button"] + [f"app_item:{i}" for i in range(12)]},
                               "outputs": {k: v.get("logical") for k, v in json.loads(niri("-j", "outputs")).items()},
