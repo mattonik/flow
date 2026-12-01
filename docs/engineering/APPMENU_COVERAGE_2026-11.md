@@ -19,6 +19,8 @@ For the other six, the reader gets nothing it can invoke, and for most of them t
 
 X11 apps add a seventh case: VLC's menu is readable, but Niri gives its window xwayland-satellite's PID, so the reader can't find it.
 
+*Later, 2026-11-22:* with the X11 lookup (finding 8) and finding 1 fixed, the resident reader reads VLC too, so five apps have a usable menu: Kate, Mousepad and LibreOffice, and DB Browser and VLC (both Qt 5) if started after accessibility came on. The guest smoke covers Kate and DB Browser; LibreOffice and VLC come from a scratch run, and Mousepad from the reader before it became resident (see *Before any rollout*).
+
 The browser, Electron, GNOME and terminal rows are the apps people use most, and all of them come up empty. So the menu should stay a conditional affordance: the App button shows only when the focused window's menu read returned items. Native menus stay, and no screen space is reserved for a menu strip.
 
 Where AT-SPI does work, it works well:
@@ -178,9 +180,9 @@ The research behind the brief found no working alternative on Niri today:
 - The GTK 4 menu export reaches few apps.
 - `xdg_dbus_annotation_v1` ([wayland-protocols!493](https://gitlab.freedesktop.org/wayland/wayland-protocols/-/merge_requests/493), tracked in [niri-wm/niri#3646](https://github.com/niri-wm/niri/issues/3646)) is not merged.
 
-Recommended answer, for the spec and D-012 (accepted on 2026-12-01: the menu, and with it accessibility, stays opt-in, and no app beyond the five readable ones is required for now):
+Recommended answer, for the spec and D-012 (accepted on 2026-12-01, for now: the menu, and with it the accessibility switch `IsEnabled`, stays opt-in, while the accessibility bus and screen readers are unaffected; and no app beyond the five readable ones (see *Answer*) is required):
 
-- **Do not add permanent menu chrome.** Keep the App button conditional: shown only when the focused window's read returned items. Keep the menu off by default.
+- **Do not add permanent menu chrome.** Keep the App button conditional: shown only when the focused window's probe found a showing menu bar with an item (since the resident reader; before it, when the read returned items). Keep the menu off by default.
 - **Keep native menus, always.** One harmless command per app shows that invocation works, not that every command does. Items that appear only while a menu is open (Firefox), or that the walk drops (finding 2), could not be offered at all.
 - **Treat AT-SPI menus as an extra command source for the apps that have one,** for the App button and for search's application commands (§8.2). Do not treat them as a menu system.
 - **Before any rollout** (status after the resident reader, 2026-11-22: `flow-appmenu serve`, [F-020](../IMPLEMENTATION_STATUS.md)):
