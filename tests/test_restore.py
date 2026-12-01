@@ -326,6 +326,94 @@ class RecoveryTest(unittest.TestCase):
             restore.set_aside(path)
             self.assertEqual([p.read_text() for p in asides(directory)], ["first", "second"])  # by name, by when
 
+    def test_settings_is_told_the_newest_set_aside_session_that_still_needs_the_user(self):
+        # Read from disk at each shell start, so a restart (an upgrade's switch, a crash) keeps the line: with no
+        # record, Reopen it; with a record, its refusal; reopened in full or dismissed, the next older one, or none.
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "session.json"
+            self.assertIsNone(restore.kept_aside(path))
+            older, newer = (path.with_name(restore.SET_ASIDE.format(f"2026112{day}T100000Z-00")) for day in (5, 6))
+            for aside in (older, newer):
+                aside.write_text("{}")
+            path.write_text("{}")
+            path.with_name(restore.SET_ASIDE.format("20261127T100000Z-00")).symlink_to(path)  # Restore refuses links
+            self.assertEqual(restore.kept_aside(path), {"file": str(newer), "left": ""})
+            record = newer.with_name(newer.name + restore.REOPENED)
+            for written, said in (("partial\nreopened 1 of 2 windows\n",
+                                   f"{newer.name} was reopened already (reopened 1 of 2 windows); open the rest "
+                                   "yourself, as reopening it again would open the others twice. To try again anyway, "
+                                   f"remove {record}."),
+                                  ("stopped\nstopped: Workspace changed\n",
+                                   f"{newer.name} was reopened already (stopped: Workspace changed); open the rest "
+                                   "yourself, as reopening it again would open the others twice. To try again anyway, "
+                                   f"remove {record}."),
+                                  ("started\na reopen started\n",
+                                   f"{newer.name} may be open in part: a reopen of it started and did not say how it "
+                                   f"ended; check your workspaces before opening the rest. To try again anyway, remove "
+                                   f"{record}.")):
+                with self.subTest(record=written):
+                    record.write_text(written)
+                    self.assertEqual(restore.kept_aside(path), {"file": str(newer), "left": said})
+                    # The same words a Reopen it of it is refused with, which Settings shows then.
+                    with self.assertRaises(restore.Recorded) as refused:
+                        restore.set_aside_source(path, newer.name)
+                    self.assertEqual(str(refused.exception) + ".", said)
+            record.write_text("complete\nreopened 2 of 2 windows\n")
+            self.assertEqual(restore.kept_aside(path), {"file": str(older), "left": ""})
+            # Set aside just now: that one, whatever the names sort as (a clock set wrong at an earlier set-aside).
+            self.assertEqual(restore.kept_aside(path, str(older)), {"file": str(older), "left": ""})
+            older.with_name(older.name + restore.DISMISSED).touch()
+            self.assertIsNone(restore.kept_aside(path))
+            self.assertEqual((older.read_text(), newer.read_text()), ("{}", "{}"))  # never removed
+
+    def test_dismiss_stops_showing_a_set_aside_session_and_keeps_it(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "session.json"
+            older, newer = (path.with_name(restore.SET_ASIDE.format(f"2026112{day}T100000Z-00")) for day in (5, 6))
+            for aside in (older, newer):
+                aside.write_text("{}")
+            answer = restore.dismiss(path, str(newer))
+            self.assertEqual(answer["aside"], {"file": str(older), "left": ""})  # the one Settings shows next
+            self.assertIn(str(newer), answer["message"])
+            self.assertEqual(restore.dismiss(path, older.name)["aside"], None)
+            self.assertEqual((older.read_text(), newer.read_text()), ("{}", "{}"))
+            self.assertEqual(restore.set_aside_source(path, newer.name), newer)  # the command line still reopens it
+            for name in (str(path), "elsewhere/" + newer.name,
+                         restore.SET_ASIDE.format("20261124T100000Z-00")):  # not one set aside, or not there
+                with self.subTest(name=name), self.assertRaises(ValueError):
+                    restore.dismiss(path, name)
+            self.assertFalse(path.with_name(path.name + restore.DISMISSED).exists())
+
+    def test_a_shell_start_is_told_the_set_aside_session_whatever_the_setting(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "session.json"
+            aside = path.with_name(restore.SET_ASIDE.format("20261126T100000Z-00"))
+            aside.write_text("{}")
+            just_now = path.with_name(restore.SET_ASIDE.format("20200101T100000Z-00"))
+            just_now.write_text("{}")
+            for op, answer, told in (("auto-start", {"message": "ready"}, str(aside)),
+                                     ("auto-seen", {"message": "off"}, str(aside)),
+                                     ("auto-start", {"message": "ready", "set_aside": str(just_now)}, str(just_now)),
+                                     ("auto-start", {"error": "paused", "paused": True}, str(aside))):
+                with self.subTest(op=op, answer=answer), patch.object(sys, "argv", ["flow-recovery", op]), \
+                        patch.object(restore, "state_path", return_value=path), \
+                        patch.object(restore, "automatic", return_value=dict(answer)), \
+                        contextlib.redirect_stdout(io.StringIO()) as out:
+                    restore.main()
+                    self.assertEqual(json.loads(out.getvalue()), {**answer, "aside": {"file": told, "left": ""}})
+            for op in ("auto-save", "auto-ready", "auto-pause"):  # not a start: nothing to show anew
+                with self.subTest(op=op), patch.object(sys, "argv", ["flow-recovery", op]), \
+                        patch.object(restore, "state_path", return_value=path), \
+                        patch.object(restore, "automatic", return_value={"message": "ok"}), \
+                        contextlib.redirect_stdout(io.StringIO()) as out:
+                    restore.main()
+                    self.assertEqual(json.loads(out.getvalue()), {"message": "ok"})
+            with patch.object(sys, "argv", ["flow-recovery", "dismiss", aside.name]), \
+                    patch.object(restore, "state_path", return_value=path), \
+                    contextlib.redirect_stdout(io.StringIO()) as out:
+                restore.main()
+            self.assertEqual(json.loads(out.getvalue())["aside"], {"file": str(just_now), "left": ""})
+
     def test_a_failed_recovery_keeps_its_reason_for_a_shell_started_again(self):
         saved = json.dumps({"version": 1, "reopen_at_login": True, "windows": []})
         for stdout, reason in (('{"message":"Restored 1 windows. app: launch failed"}', "app: launch failed"),
@@ -490,7 +578,7 @@ class RecoveryTest(unittest.TestCase):
         # empty workspace, each app launched there, the user's own windows of them neither taken for it nor moved.
         answer, actions, windows, before, after = self.reopen_set_aside()
         self.assertEqual(answer, {"message": "Reopened 2 of 2 windows on an empty workspace.", "complete": True,
-                                  "launched": 2})
+                                  "launched": 2, "aside": None})  # reopened in full: Settings shows none now
         self.assertEqual(actions[0], ("focus-workspace", 2))
         self.assertFalse([a for a in actions if a[0] == "focus-window" and a[-1] in (10, 11)])
         self.assertEqual([(w["id"], w["workspace_id"], w["layout"]["pos_in_scrolling_layout"]) for w in windows[:2]],

@@ -16,11 +16,15 @@ Checked:
 - the shell sets the saved session aside: the file holds what was saved, the shell names it, a toast says so;
 - automatic saving then writes session.json with the work window (what replaced a set-aside renamed back to
   session.json, as Settings once advised);
-- Reopen it reopens both saved terminals on the display's empty workspace from the set-aside file, leaves the
-  work window where it was, keeps the file, and the shell no longer offers it;
+- the shell stopped and started again (as an upgrade's switch or a crash does): it still names the file, with
+  Reopen it offered, and no toast (nothing was set aside by this start);
+- Reopen it, from the restarted shell, reopens both saved terminals on the display's empty workspace from the
+  set-aside file, leaves the work window where it was, keeps the file, and the shell no longer offers it;
 - with the shell stopped, a set-aside session of one app whose window comes 20 s after its launch (after
   Restore's 15 s wait), reopened twice from the command line: the first run opens it, the second is refused,
-  and one window of it is open 25 s after the window came (the regression in dd8a386 opened a second).
+  and one window of it is open 25 s after the window came (the regression in dd8a386 opened a second);
+- a shell started again shows that file with its record's refusal, Reopen it not offered; Dismiss then clears
+  the line (the first file, reopened in full, is not shown either) and keeps both files and their records.
 
 Prints one JSON line per check and a final ``{"result": ...}``; exits 1 if any check failed.
 """
@@ -155,6 +159,28 @@ def main():
             check("automatic saving writes session.json with the work, not the set-aside session", apps,
                   apps == ["flow-sa-work"])
 
+            def start_shell():
+                return subprocess.Popen(["quickshell", "-p", shell], env=env, stdin=subprocess.DEVNULL,
+                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+            def started():
+                """The restarted shell's recovery state once its auto-start answer is read (its message set)."""
+                try:
+                    return wait_for(lambda: (s := state()).get("message") and s, "the shell's start", timeout=30)
+                except RuntimeError:
+                    return {}
+
+            # Restarted, as an upgrade's switch or a crash does: the line is read from disk again.
+            shell_process.terminate()
+            shell_process.wait(timeout=10)
+            shell_process = start_shell()
+            again = started()
+            toasts = [ipc("toast") for _ in range(3)]
+            check("the shell restarted: the same file named, Reopen it offered, no toast",
+                  f"{again.get('set_aside')!r}, left {again.get('set_aside_left')!r}, toasts {toasts}",
+                  again.get("set_aside") == str(aside) and again.get("set_aside_left") == ""
+                  and not any(t.startswith("Nothing was reopened") for t in toasts))
+
             if os.environ.get("FLOW_SCREENSHOT") and shutil.which("grim"):
                 ipc("show_set_aside")
                 time.sleep(1.5)
@@ -174,8 +200,8 @@ def main():
             work = next((w for w in read("windows") if w["id"] == work_id), {})
             elsewhere = sorted(w["app_id"] for w in read("windows") if w.get("app_id", "").startswith("flow-sa-")
                                and w["workspace_id"] != empty["id"])
-            check("Reopen it: both saved apps on the empty workspace, the work window left where it was, the file "
-                  "kept, no longer offered",
+            check("Reopen it after the restart: both saved apps on the empty workspace, the work window left where "
+                  "it was, the file kept, no longer offered",
                   f"reopened {elsewhere}, work {work.get('workspace_id')}:{work.get('layout', {}).get('pos_in_scrolling_layout')}"
                   f", message {after.get('message')!r}, offered {after.get('set_aside')!r}",
                   elsewhere == ["flow-sa-one", "flow-sa-work"] and work.get("workspace_id") == empty["id"]
@@ -198,6 +224,27 @@ def main():
             check("reopened twice from the command line, its window late: the second run opens nothing",
                   f"first {first}, second {second}, {len(late)} window(s)",
                   first.get("launched") == 1 and "reopened already" in second.get("error", "") and len(late) == 1)
+
+            # A shell started again: the refused file's line, then Dismiss, which keeps the files.
+            records = {f: f.with_name(f.name + restore.REOPENED) for f in (aside, slow)}
+            kept_before = {f: (f.read_bytes(), r.read_bytes() if r.exists() else None) for f, r in records.items()}
+            shell_process = start_shell()
+            shown = started()
+            check("a shell started again: the partly reopened file with its record's refusal, Reopen it not offered",
+                  f"{shown.get('set_aside')!r}, left {shown.get('set_aside_left')!r}",
+                  shown.get("set_aside") == str(slow) and "reopened already" in shown.get("set_aside_left", "")
+                  and str(records[slow]) in shown.get("set_aside_left", ""))
+            ipc("dismiss_set_aside")
+            try:
+                gone = wait_for(lambda: (s := state()) and not s.get("working") and s.get("set_aside") == "" and s,
+                                "Dismiss to finish", timeout=20)
+            except RuntimeError:
+                gone = state()
+            kept_after = {f: (f.read_bytes(), r.read_bytes() if r.exists() else None) for f, r in records.items()}
+            check("Dismiss: no line (the file reopened in full not shown either), both files and records kept",
+                  f"{gone.get('set_aside')!r}, message {gone.get('message')!r}, kept {kept_after == kept_before}",
+                  gone.get("set_aside") == "" and kept_after == kept_before and all(kept_before[aside])
+                  and slow.with_name(slow.name + restore.DISMISSED).exists())
         finally:
             if shell_process:
                 shell_process.terminate()
@@ -219,7 +266,7 @@ def main():
                     except ProcessLookupError:
                         pass
             niri("action", "focus-workspace", start_workspace["idx"])
-    ok = all(results) and len(results) == 4
+    ok = all(results) and len(results) == 7
     print(json.dumps({"result": "pass" if ok else "fail"}))
     return 0 if ok else 1
 
