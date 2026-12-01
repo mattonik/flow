@@ -3,6 +3,7 @@ after it, so a power cut cannot bring back the file from before a write that had
 version-1 pin file is made the same way, and is durable before the original is converted. A temporary file that a
 writer killed outright left is removed by a later write once it is an hour old, and only then."""
 
+import errno
 import io
 import json
 import os
@@ -42,8 +43,9 @@ class DurableWriteTest(unittest.TestCase):
 
         A synced descriptor is known by its device and inode, and a file by its size too: a rename keeps the inode,
         so the file synced before it is the one now in place only if both match, with all its bytes written."""
-        target.write_text(json.dumps(before))
-        seen, fsync, replace = [], os.fsync, os.replace
+        if before is not None:
+            target.write_text(json.dumps(before))
+        seen, fsync, replace, link = [], os.fsync, os.replace, os.link
         self.temporary = []
 
         def synced(fd):
@@ -58,7 +60,12 @@ class DurableWriteTest(unittest.TestCase):
             self.temporary.append(Path(source).name)
             return replace(source, destination)
 
-        with patch("os.fsync", synced), patch("os.replace", renamed):
+        def linked(source, destination):
+            seen.append(("rename", Path(destination).name))  # put in place, as a rename does
+            self.temporary.append(Path(source).name)
+            return link(source, destination)
+
+        with patch("os.fsync", synced), patch("os.replace", renamed), patch("os.link", linked):
             write(target)
         return seen
 
@@ -113,6 +120,87 @@ class DurableWriteTest(unittest.TestCase):
         self.assertEqual(target.read_bytes(), before)
         self.assertEqual(sorted(p.name for p in target.parent.iterdir()), ["spaces.json"])
 
+    def test_a_reopen_record_is_synced_before_it_is_put_in_place_and_its_folder_after(self):
+        # Unsynced, a power cut could bring it back empty, which reads as ``started`` and refuses every reopen.
+        for first, state, before in ((True, "started", None), (False, "complete", "started\na reopen started\n")):
+            with self.subTest(first=first):
+                target = self.folder() / ("x.json" + restore.REOPENED)
+                seen = self.record(lambda path: self.assertTrue(restore.write_record(path, state, "how", first)),
+                                   target, before)
+                self.assertEqual(target.read_text(), f"{state}\nhow\n")
+                self.assertEqual(seen.count(("rename", target.name)), 1)
+                placed = seen.index(("rename", target.name))
+                self.assertIn(self.identity(target), seen[:placed], "the record, all its bytes, synced before")
+                self.assertIn(self.identity(target.parent, folder=True), seen[placed + 1:],
+                              "its folder synced after")
+                self.assertTrue(all(name.startswith(state_files.TEMP_PREFIX) for name in self.temporary),
+                                self.temporary)
+                self.assertEqual(sorted(p.name for p in target.parent.iterdir()), [target.name])
+
+
+class NoHardLinksTest(unittest.TestCase):
+    """A state folder without hard links (vfat, exfat, some FUSE mounts): the first record is created in place
+    instead, still only if there is none, and never left empty by a write that fails."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.record = Path(folder.name) / ("x.json" + restore.REOPENED)
+
+    def no_links(self, number):
+        def refused(source, destination):
+            raise OSError(number, os.strerror(number))
+        return patch("os.link", refused)
+
+    def test_without_hard_links_the_first_record_is_still_written_whole_and_synced_and_its_folder_after(self):
+        fsync = os.fsync
+        # What vfat, exfat and FUSE mounts answer; listed here, not read from state_files, so a shorter list fails.
+        for number in (errno.EPERM, errno.ENOTSUP, errno.EOPNOTSUPP, errno.EMLINK):
+            with self.subTest(errno=errno.errorcode[number]):
+                self.record.unlink(missing_ok=True)
+                synced = []
+
+                def syncing(fd):
+                    info = os.fstat(fd)
+                    synced.append((info.st_dev, info.st_ino, None if stat.S_ISDIR(info.st_mode) else info.st_size))
+                    return fsync(fd)
+
+                with self.no_links(number), patch("os.fsync", syncing):
+                    self.assertTrue(restore.write_record(self.record, "started", "a reopen started", first=True))
+                self.assertEqual(self.record.read_text(), "started\na reopen started\n")
+                info, folder = os.stat(self.record), os.stat(self.record.parent)
+                own = synced.index((info.st_dev, info.st_ino, info.st_size))  # the record, all its bytes, synced
+                self.assertIn((folder.st_dev, folder.st_ino, None), synced[own + 1:], "its folder synced after")
+                self.assertEqual(sorted(p.name for p in self.record.parent.iterdir()), [self.record.name])
+
+    def test_a_link_that_fails_otherwise_writes_no_record(self):
+        # Only a folder without hard links falls back: any other refusal is reported, not routed around.
+        for number in (errno.EIO, errno.EACCES):
+            with self.subTest(errno=errno.errorcode[number]), self.no_links(number), \
+                    patch("sys.stderr", new_callable=io.StringIO):
+                self.assertFalse(restore.write_record(self.record, "started", "a reopen started", first=True))
+                self.assertEqual(list(self.record.parent.iterdir()), [])
+
+    def test_without_hard_links_a_record_already_there_is_not_replaced(self):
+        self.record.write_text("complete\nreopened 2 of 2 windows\n")
+        with self.no_links(errno.EPERM), self.assertRaises(FileExistsError):
+            restore.write_record(self.record, "started", "a reopen started", first=True)
+        self.assertEqual(self.record.read_text(), "complete\nreopened 2 of 2 windows\n")
+        self.assertEqual(sorted(p.name for p in self.record.parent.iterdir()), [self.record.name])
+
+    def test_without_hard_links_a_record_that_cannot_be_written_is_not_left_empty(self):
+        write = os.write
+
+        def full(fd, data):  # the record itself, created in place, may hold no byte
+            if self.record.exists() and os.path.samestat(os.fstat(fd), os.stat(self.record)):
+                raise OSError(errno.ENOSPC, "No space left on device")
+            return write(fd, data)
+
+        with self.no_links(errno.EPERM), patch("os.write", full), patch("sys.stderr", new_callable=io.StringIO):
+            self.assertFalse(restore.write_record(self.record, "started", "a reopen started", first=True))
+        self.assertFalse(self.record.exists(), "an empty record would refuse every later reopen")
+        self.assertEqual(list(self.record.parent.iterdir()), [])
+
 
 LABEL = "Café ✓ 日本 \"q\" \\ 🎉"  # not ASCII, and JSON escapes
 
@@ -159,6 +247,8 @@ with restore.flow_locks(state):
 """
 WRITE_GROUPS = "groups.write(state / 'groups.json', [{'id': 'g', 'label': 'New', 'members': ['a', 'b']}])"
 WRITE_PINS = "pin_store.write(state / 'spaces.json', [], {}, 2)"
+RECORD = "x.json" + restore.REOPENED
+WRITE_RECORD = f"assert restore.write_record(state / {RECORD!r}, 'started', 'a reopen started', first=True)"
 
 
 class LeftBehindTest(unittest.TestCase):
@@ -221,6 +311,24 @@ class LeftBehindTest(unittest.TestCase):
         self.assertEqual(again.returncode, 0, err)
         self.assertEqual(self.left(), [])
         self.assertIn(f"removed {self.state / left[0]}", err)
+
+    def test_a_reopen_record_writer_killed_mid_write_leaves_no_record_and_its_file_is_swept_once_stale(self):
+        flag = self.tmp / "paused"
+        writer = self.child(WRITE_RECORD, FLOW_TEST_PAUSE=f"session.reopened={flag}")
+        self.paused(flag, writer)
+        writer.send_signal(signal.SIGKILL)
+        writer.communicate(timeout=10)
+        left = self.left()
+        self.assertEqual(len(left), 1, "the killed writer left its temporary file")
+        self.assertFalse((self.state / RECORD).exists(), "no record, so the reopen may be tried again")
+        old = time.time() - state_files.STALE - 1
+        os.utime(self.state / left[0], (old, old))
+        again = self.child(WRITE_RECORD)
+        _, err = again.communicate(timeout=30)
+        self.assertEqual(again.returncode, 0, err)
+        self.assertEqual(self.left(), [])
+        self.assertIn(f"removed {self.state / left[0]}", err)
+        self.assertEqual((self.state / RECORD).read_text(), "started\na reopen started\n")
 
     def test_a_write_beside_one_in_progress_leaves_it_alone(self):
         """A writer paused before its rename; another write meanwhile, which does not wait on the locks (as a

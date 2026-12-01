@@ -1,9 +1,9 @@
 """A test-only pause inside Flow's state writers, so a restart test can kill the shell while one is mid-write.
 
 ``FLOW_TEST_PAUSE=<point>=<flag file>`` makes the process that reaches ``<point>`` (``groups.write``,
-``spaces.write`` or ``session.write``: each writer's temporary file written and synced, the rename not yet
-done) create ``<flag file>`` holding its PID, then sleep for ``PAUSE`` seconds before going on. The test waits
-for the flag and kills the shell, or the writer itself, inside that window
+``spaces.write``, ``session.write`` or ``session.reopened``: each writer's temporary file written and synced, the
+rename or link not yet done) create ``<flag file>`` holding its PID, then sleep for ``PAUSE`` seconds before going
+on. The test waits for the flag and kills the shell, or the writer itself, inside that window
 (tests/niri_shell_restart_controller_smoke.py).
 
 It is gated twice, so an installed session can never pause: the variable must be set, and ``XDG_STATE_HOME`` must

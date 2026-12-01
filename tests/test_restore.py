@@ -19,16 +19,15 @@ spec.loader.exec_module(restore)
 
 
 def full_disk(*states):
-    """Writes of a reopen record in one of ``states`` fail as on a full disk: the file is created and emptied
-    first, and then the data is refused."""
-    write = Path.write_text
+    """Writes of a reopen record in one of ``states`` fail as on a full disk: its data is refused."""
+    import state_files
+    write = state_files.replace_durably
 
-    def failing(self, text, *args, **kwargs):
-        if restore.REOPENED in self.name and text.startswith(states):
-            self.open("w").close()
+    def failing(path, data, *args, **kwargs):
+        if restore.REOPENED in path.name and data.decode().startswith(states):
             raise OSError(28, "No space left on device")
-        return write(self, text, *args, **kwargs)
-    return patch.object(Path, "write_text", failing)
+        return write(path, data, *args, **kwargs)
+    return patch.object(state_files, "replace_durably", failing)
 
 
 def asides(directory):
