@@ -206,7 +206,8 @@ def main():
                 return ""
 
         def overview():
-            return json.loads(niri("-j", "overview-state"))["is_open"]
+            """Flow's Overview, which ShowOverview opens (ADR-0009), or Niri's overview, which it must not."""
+            return ipc("overview_state") == "open" or json.loads(niri("-j", "overview-state"))["is_open"]
 
         def windows(app):
             return [w for w in read("windows") if w.get("app_id") == app]
@@ -339,8 +340,10 @@ def main():
             if "ok" not in shown:
                 raise RuntimeError(f"FlowProbe could not open the overview while it had focus: {shown}")
             overview_opened = True
-            wait_for(overview, "the overview FlowProbe asked for")
-            niri("action", "close-overview")
+            wait_for(lambda: ipc("overview_state") == "open", "the overview FlowProbe asked for")
+            if json.loads(niri("-j", "overview-state"))["is_open"]:
+                raise RuntimeError("ShowOverview opened Niri's overview, not Flow's")
+            ipc("overview_close")
             wait_for(lambda: not overview(), "the overview to close")
             overview_opened = False
             give_focus(one)
@@ -403,10 +406,7 @@ def main():
             if probe:
                 probe.stop()
             if overview_opened:
-                try:
-                    niri("action", "close-overview")
-                except (OSError, subprocess.SubprocessError):
-                    pass
+                ipc("overview_close")
             for process in reversed(processes):
                 if process.poll() is None:
                     process.terminate()
