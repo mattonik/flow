@@ -637,7 +637,7 @@ For each, include host/VM model, GPU, compositor version, Nix revision, keyboard
 5. Which GPUI/Flea versions build on our pinned ARM/x86 NixOS and how well do they support touch/portals?
 6. How reliable is Figma font support and browser GPU rendering under native Linux for the actual professional workflow?
 7. What is the physical DisplayLink hardware compatibility baseline for Niri, EVDI and kernels?
-8. Does a global app menu exporter offer enough consistent Qt/GTK/Electron coverage to justify visible chrome?
+8. Does a global app menu exporter offer enough consistent Qt/GTK/Electron coverage to justify visible chrome? *Answered 2026-12-01: no.* The app menu stays opt-in, off by default, behind an App button shown only when the focused window has a readable menu, and native menus stay. No app beyond the five AT-SPI reads today (Kate, Mousepad, DB Browser, LibreOffice, VLC) is required for now. See the [coverage report](engineering/APPMENU_COVERAGE_2026-11.md).
 9. Which secure login/lock and screen-sharing portal configurations should be selected on NixOS/Niri?
 10. What is the first true touchscreen/pen hardware target? Which devices are realistic for native test coverage?
 11. What state and which user secrets may sync, and how do device conflicts and account revocations work?

@@ -178,7 +178,7 @@ The research behind the brief found no working alternative on Niri today:
 - The GTK 4 menu export reaches few apps.
 - `xdg_dbus_annotation_v1` ([wayland-protocols!493](https://gitlab.freedesktop.org/wayland/wayland-protocols/-/merge_requests/493), tracked in [niri-wm/niri#3646](https://github.com/niri-wm/niri/issues/3646)) is not merged.
 
-Recommended answer, for the spec and D-012:
+Recommended answer, for the spec and D-012 (accepted on 2026-12-01: the menu, and with it accessibility, stays opt-in, and no app beyond the five readable ones is required for now):
 
 - **Do not add permanent menu chrome.** Keep the App button conditional: shown only when the focused window's read returned items. Keep the menu off by default.
 - **Keep native menus, always.** One harmless command per app shows that invocation works, not that every command does. Items that appear only while a menu is open (Firefox), or that the walk drops (finding 2), could not be offered at all.
