@@ -3,15 +3,22 @@
 
 Run inside a Niri session from the Flow checkout, with the focused output's active workspace empty and
 ``flow-spaces`` and ``flow-recovery`` on PATH running this checkout's ``session/spaces.py`` and
-``session/restore.py``. Flow state is isolated, and the apps are Foot windows with app IDs of their own,
-each with a desktop entry in an isolated data folder so recovery can open them again.
+``session/restore.py`` (``flow-recovery`` a wrapper that runs ``python3 -m restore``, as the installed one
+does). Flow state is isolated, and the apps are Foot windows with app IDs of their own, each with a desktop
+entry in an isolated data folder so recovery can open them again.
 
 A reboot closes every app and starts a new Niri session. Both are simulated without ending the guest's
 session: the windows are closed, the saved session, the Groups' window bindings and the pins are marked as
 coming from an earlier Niri session, an app is opened as at login (once), and recovery runs as the shell runs
-it at the start of a session (``flow-recovery auto-start``, which reports success only when every saved window
-was restored and, with a pinned app or a side-by-side Group on the workspace, confirmed in its saved order). Checked, for a pinned, renamed stacked Group beside a pinned app and
-then for a side-by-side Group with a saved split:
+it at the start of a session (``flow-recovery auto-start``, which reports success only when every saved
+window was restored and, with a pinned app or a side-by-side Group on the workspace, confirmed in its saved
+order). A login's first start comes seconds after Niri's. With no marker, any window open (the app opened as
+at login is one) in a Niri instance past ``restore.UNDER_WAY_AFTER`` is work under way, into which nothing is
+reopened, and the Niri the smoke runs in has usually run longer. So ``auto-start`` runs through a copy of the
+wrapper whose ``restore.niri_age`` answers LOGIN_AGE; the bound and ``work_under_way`` are as installed. The
+copy calls ``restore.main()`` without restore.py's ``__main__`` block, so an error there comes back as a
+traceback on stderr, not as JSON. Checked, for a pinned, renamed stacked Group beside a pinned app and then
+for a side-by-side Group with a saved split:
 - recovery opens every app again and rebuilds the Group: one column in saved member order, or its
   columns at the saved proportions;
 - the Group keeps its ID and name, its pin and the neighbouring pin reach the new windows, and the Group
@@ -30,6 +37,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shlex
 import shutil
 import signal
 import subprocess
@@ -38,6 +46,23 @@ import time
 import uuid
 
 from isolated_state import IsolatedState
+
+LOGIN_AGE = 5.0  # s: a login's first shell asks within seconds of Niri's start (restore.py, at UNDER_WAY_AFTER)
+
+
+def at_login(folder):
+    """A copy of the ``flow-recovery`` on PATH whose ``restore.niri_age`` answers LOGIN_AGE; the rest unchanged."""
+    installed = shutil.which("flow-recovery")
+    if not installed:
+        raise RuntimeError("flow-recovery is not on PATH")
+    wrapper = Path(installed).read_text()
+    if wrapper.count(" -m restore ") != 1:
+        raise RuntimeError("flow-recovery on PATH does not run `python3 -m restore`, so Niri's age cannot be set")
+    login = folder / "flow-recovery-at-login"
+    login.write_text(wrapper.replace(" -m restore ", " -c " + shlex.quote(
+        f"import restore; restore.niri_age = lambda proc=None: {LOGIN_AGE}; restore.main()") + " "))
+    login.chmod(0o755)
+    return str(login)
 
 
 def niri(*args):
@@ -89,6 +114,7 @@ def main():
         env = dict(os.environ, XDG_STATE_HOME=tmp, XDG_DATA_HOME=str(data), XDG_RUNTIME_DIR=str(runtime),
                    WAYLAND_DISPLAY=wayland if wayland.startswith("/") else str(Path(os.environ["XDG_RUNTIME_DIR"]) / wayland))
         state = Path(tmp) / "flow"
+        login_recovery = at_login(Path(tmp))
 
         def tool(name, *args):
             process = subprocess.run([name, *args], env=env, text=True, stdout=subprocess.PIPE, timeout=90)
@@ -203,7 +229,7 @@ def main():
 
         def recover():
             """What the shell runs when it starts in a new Niri session with automatic recovery on."""
-            answer = tool("flow-recovery", "auto-start")
+            answer = tool(login_recovery, "auto-start")
             if answer.get("message") != "Automatic session recovery is ready.":
                 raise RuntimeError(f"Automatic recovery after the apps closed failed: {answer}")
 
