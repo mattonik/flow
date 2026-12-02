@@ -23,8 +23,11 @@ Checked:
 - a window joining another's column with focus unchanged, which changes only the spaces: saved;
 - a second window of one app (recovery cannot tell them apart) closed again after the save that found it: no
   pause, and saving goes on; one that stays: saving pauses at the next save, a toast and Settings say so with
-  the Desk left closed, and a change after it is not saved; a shell restart while it is paused says so again
-  in a toast, keeps the reason, and leaves the Desk closed.
+  the Desk left closed, and a change after it is tried but not saved; a shell restart while it is paused says so
+  again in a toast, keeps the reason, leaves the Desk closed and keeps trying (the pause lifts); once the second
+  window closes, the next save lifts the pause: a toast says so, session.json has the app once and is marked
+  current; a second window again, then closed, twice: the first of those pauses and its lift are told, the second
+  and its lift, within ten minutes, are not (told once while saving flaps).
 
 Automatic saves are the controller's (it reports them on its socket), or main's ``flow-recovery auto-save`` runs.
 
@@ -295,12 +298,25 @@ def main():
             check("a second window of one app that stays: automatic saving pauses, a toast and Settings say why, "
                   "the Desk stays closed", f"toast {seen['toast']!r}, desk {sorted(seen['desk'])}, settings "
                   f"{state['message']!r}", "True", shown)
+            def toasts_for(seconds):
+                """The toasts shown over ``seconds`` (each lasts 1.8 s; read every 0.2 s)."""
+                shown, end = [], time.time() + seconds
+                while time.time() < end:
+                    toast = ipc("toast")
+                    if toast and (not shown or shown[-1] != toast):
+                        shown.append(toast)
+                    time.sleep(0.2)
+                return shown
+
             if paused:
                 time.sleep(1)
                 sock.focus(tiles[1])
-                time.sleep(SAVE_EVERY + 5)
-                after = saves(paused + 0.5)
-                check("paused: automatic saves after a change", len(after), "0", len(after) == 0)
+                during = toasts_for(SAVE_EVERY + 5)
+                tried = [written for stamp, written in (controller_stats(runtime, tmp) or {}).get("saves", [])
+                         if stamp > paused + 0.5]
+                check("paused: a change after it is tried, not saved, and not told again", f"{tried}, toasts {during}",
+                      "tries, none written, no toast",
+                      bool(tried) and not any(tried) and not any(t.startswith("Automatic saving") for t in during))
 
                 # A shell restart while paused (an upgrade, a crash): told again in a toast, the Desk left closed.
                 shell_process.terminate()
@@ -324,10 +340,84 @@ def main():
                     time.sleep(0.2)
                 state = json.loads(ipc("recovery_state") or "{}")
                 told = (bool(seen["toast"]) and seen["desk"] == {"closed"} and state.get("paused")
+                        and state.get("lifts") and state.get("saving")
                         and "multiple windows" in state.get("pause_reason", ""))  # the reason from before
-                check("a shell restart while paused: a toast, the reason kept, the Desk closed",
-                      f"toast {seen['toast']!r}, desk {sorted(seen['desk'])}, reason {state.get('pause_reason')!r}",
-                      "True", told)
+                check("a shell restart while paused: a toast, the reason kept, the Desk closed, saving tried",
+                      f"toast {seen['toast']!r}, desk {sorted(seen['desk'])}, reason {state.get('pause_reason')!r}, "
+                      f"lifts {state.get('lifts')}, saving {state.get('saving')}", "True", told)
+
+                # The second window closes: the next save lifts the pause, a toast says so, and session.json holds
+                # the app once, as recovery can reopen it.
+                terminals[-1].terminate()
+                terminals[-1].wait(timeout=10)
+                seen = {"toast": ""}
+
+                def resumed():
+                    toast = ipc("toast")
+                    seen["toast"] = seen["toast"] or (toast if toast == "Automatic saving resumed" else "")
+                    return seen["toast"] and not json.loads(ipc("recovery_state") or "{}").get("paused", True)
+                try:
+                    wait_for(resumed, "the pause to lift", timeout=SAVE_EVERY + 15)
+                except RuntimeError:
+                    pass
+                state = json.loads(ipc("recovery_state") or "{}")
+                apps = [w.get("app_id") for w in json.loads(session.read_text()).get("windows", [])]
+                current = session.with_name(session.name + ".current").exists()
+                lifted = (bool(seen["toast"]) and not state.get("paused") and state.get("saving")
+                          and apps.count(f"flow-bg-{SPACES[0]}") == 1 and current)
+                check("the second window closed: the pause lifts, a toast says so, the app saved once, marked current",
+                      f"toast {seen['toast']!r}, paused {state.get('paused')}, saved {apps}, current {current}",
+                      "True", lifted)
+
+                # A pause and its lift can follow each other (moving between workspaces): told once while saving
+                # flaps. This shell told its lift; its first pause from a save is told, and so is that pause's lift;
+                # the pause and lift after them, within ten minutes of it (autoSaveToldAgain), are not.
+                def cycle(name):
+                    try:  # the last toast gone first, so it is not counted for this cycle
+                        wait_for(lambda: not ipc("toast") or None, f"{name}: the last toast to go", timeout=5)
+                    except RuntimeError:
+                        pass
+                    shown, last = [], {"toast": ""}
+
+                    def watch():  # each toast once, as it appears (a toast lasts 1.8 s; read every 0.1 s or so)
+                        toast = ipc("toast")
+                        if toast and toast != last["toast"]:
+                            shown.append(toast)
+                        last["toast"] = toast
+
+                    def watch_for(seconds):
+                        end = time.time() + seconds
+                        while time.time() < end:
+                            watch()
+                            time.sleep(0.1)
+                    terminal(SPACES[0])
+
+                    def paused_again():
+                        watch()
+                        return json.loads(ipc("recovery_state") or "{}").get("paused")
+                    try:
+                        wait_for(paused_again, f"{name}: the pause", timeout=2 * SAVE_EVERY + 15)
+                    except RuntimeError:
+                        return None, shown
+                    watch_for(3)
+                    terminals[-1].terminate()
+                    terminals[-1].wait(timeout=10)
+
+                    def lifted_again():
+                        watch()
+                        return not json.loads(ipc("recovery_state") or "{}").get("paused", True) or None
+                    try:
+                        wait_for(lifted_again, f"{name}: the lift", timeout=SAVE_EVERY + 15)
+                    except RuntimeError:
+                        return False, shown
+                    watch_for(3)
+                    return True, shown
+                both = ["Automatic saving paused. Open Settings to review the session", "Automatic saving resumed"]
+                for name, expected in (("a second pause", both), ("a third pause", [])):
+                    lifted, shown = cycle(name)
+                    told = [t for t in shown if t.startswith("Automatic saving")]
+                    check(f"{name} and its lift in one shell: told {'both' if expected else 'nothing'}",
+                          f"lifted {lifted}, toasts {told}", f"lifted, {expected}", lifted is True and told == expected)
         finally:
             if sock:
                 sock.close()

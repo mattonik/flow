@@ -778,8 +778,26 @@ class AutoSaveTest(ClockedCase):
         self.answers = [ValueError("No focused workspace"), {"message": "Saved", "written": False}]
         self.ask({"watch": True, "auto_save": True})
         self.until(lambda: self.told)
-        self.assertEqual(self.told, [{"error": "No focused workspace"}])
+        self.assertEqual(self.told, [{"error": "No focused workspace", "lifts": True}])  # the next save that works
         self.assertEqual(self.controller.stats["failures"], 0)
+
+    def test_an_error_raised_before_restore_could_pause_unmarks_the_saved_session(self):
+        # The shell pauses on it (autoSaved), with the marker still "ready": session.json is no longer what is
+        # open, so the next login must not reopen it (restore.CURRENT_BESIDE), as at restore's own pauses.
+        mark = self.tmp / "state/session.json.current"
+        for answer in (ValueError("No focused workspace"), FileNotFoundError("No such file: niri.sock"), TypeError("bug")):
+            with self.subTest(answer=answer):
+                mark.parent.mkdir(exist_ok=True)
+                mark.write_text("")
+                self.told.clear()
+                self.answers = [answer, {"message": "Saved", "written": False}]
+                self.ask({"watch": True, "auto_save": True})
+                self.focus(8)
+                with patch("sys.stderr", io.StringIO()):
+                    self.until(lambda: self.told)
+                self.assertIn("error", self.told[0])
+                self.assertEqual(self.told[0].get("lifts"), None if isinstance(answer, TypeError) else True)  # a bug waits
+                self.assertFalse(mark.exists())
 
     def test_a_bug_in_saving_is_reported_and_the_loop_goes_on(self):
         self.answers = [TypeError("bug"), {"message": "Saved", "written": False}]

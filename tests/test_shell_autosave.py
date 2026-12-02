@@ -7,11 +7,47 @@ the behaviour.
 The guest smoke (niri_background_smoke.py) drives the rest: asking once recovery is ready, and pausing on an
 error. A Save session or Restore session running is not driven there, so it is read from the source here.
 """
+import json
 from pathlib import Path
 import re
+import shutil
+import subprocess
 import unittest
 
 SHELL = (Path(__file__).parents[1] / "session/shell.qml").read_text()
+
+
+# autoSaved's own body run in node against a stub of the shell's properties (unqualified, as QML resolves them on
+# root), with Date.now set per step. A name the stub lacks throws, so a new dependency fails here, not silently.
+AUTO_SAVED_RUN = r"""
+const [body, steps] = JSON.parse(require("fs").readFileSync(0, "utf8"));
+const root = {recoveryPreferences: {sessionRecovery: true}, recoveryMessage: "", autoRecoveryBlocked: false,
+              autoSaveLifts: false, autoSavePauseTold: false, autoSaveResumeTold: false, autoSaveResumedAt: 0,
+              autoSaveToldAgain: 10 * 60 * 1000, recoveryPauseReason: "", toasts: [],
+              showToast(text) { this.toasts.push(text); }};
+const autoSaved = new Function("root", "result", "with (root) {" + body + "}");
+let now = 0;
+Date.now = () => now;
+const out = [];
+for (const [at, result] of steps) {
+    now = at * 1000;
+    root.toasts = [];
+    autoSaved.call(root, root, result);
+    out.push({toasts: root.toasts, paused: root.autoRecoveryBlocked, lifts: root.autoSaveLifts});
+}
+console.log(JSON.stringify(out));
+"""
+
+
+def auto_saved(steps):
+    """Each step's toasts and pause after autoSaved(result) at ``at`` s, from one shell's ready start."""
+    body = SHELL[SHELL.index("    function autoSaved(result) {"):]
+    body = body[body.index("{") + 1:body.index("\n    }\n")]
+    run = subprocess.run(["node", "-e", AUTO_SAVED_RUN], input=json.dumps([body, steps]), text=True,
+                         capture_output=True, timeout=30)
+    if run.returncode:
+        raise AssertionError(run.stderr)
+    return json.loads(run.stdout)
 
 
 def definition(name):
@@ -20,8 +56,10 @@ def definition(name):
 
 class ShellAutoSaveTest(unittest.TestCase):
     def test_saving_is_asked_for_only_with_the_setting_on_recovery_ready_and_no_recovery_command_running(self):
+        # Ready, or paused by automatic saving itself, whose next clean save lifts the pause.
         self.assertEqual(sorted(term.strip() for term in definition("autoSaveWanted").split("&&")),
-                         ["!autoRecoveryBlocked", "!recoveryWorking", "recoveryPreferences.sessionRecovery"])
+                         ["!recoveryWorking", "(!autoRecoveryBlocked || autoSaveLifts)",
+                          "recoveryPreferences.sessionRecovery"])
         # A save during Restore session would replace the session it restores; Save and rename count too.
         self.assertEqual(definition("recoveryWorking"),
                          'recoveryProcess.running && !String(recoveryProcess.command[1]).startsWith("auto-")')
@@ -31,6 +69,46 @@ class ShellAutoSaveTest(unittest.TestCase):
         body = body[:body.index("\n    }\n")]
         self.assertLess(body.index("if (!recoveryPreferences.sessionRecovery) return"), body.index("recoveryMessage ="))
         self.assertLess(body.index("if (!result.error) return"), body.index("autoRecoveryBlocked = true"))
+
+    def test_a_lifted_pause_resumes_and_a_pause_tried_again_is_not_told_again(self):
+        body = SHELL[SHELL.index("    function autoSaved(result) {"):]
+        body = body[:body.index("\n    }\n")]
+        lift = body.index("if (result.written !== undefined && autoRecoveryBlocked && autoSaveLifts) {")
+        resumed = body[lift:body.index("return\n", lift)]
+        self.assertIn("autoRecoveryBlocked = false; autoSaveLifts = false", resumed)
+        self.assertIn('if (!autoSaveResumeTold) { autoSaveResumeTold = true; showToast("Automatic saving resumed") }',
+                      resumed)
+        self.assertLess(lift, body.index("if (!result.error) return"))
+        self.assertLess(body.index("const told = autoRecoveryBlocked"), body.index("autoRecoveryBlocked = true"))
+        self.assertIn("autoSaveLifts = !!result.lifts", body)
+        # A shell started again into the pause, and the Settings switch (until Save session).
+        self.assertIn("root.autoSaveLifts = !!result.error && !!result.lifts", SHELL)
+        toggle = SHELL[SHELL.index("recoveryPreferences.sessionRecovery = checked; recoveryPreferences.sync()"):]
+        self.assertIn("root.autoSaveLifts = false", toggle[:toggle.index('"auto-pause"')])
+
+    @unittest.skipUnless(shutil.which("node"), "node runs the shell's handler")
+    def test_a_pause_that_lifts_is_told_once_while_saving_flaps_and_again_after_a_resume_that_held(self):
+        refused = {"error": "foot: multiple windows need manual recovery after restart", "refused": True, "lifts": True}
+        saved = {"message": "Saved 2 open windows.", "written": True, "resumed": True}
+        paused = ["Automatic saving paused. Open Settings to review the session"]
+        resumed = ["Automatic saving resumed"]
+        steps = [(0, refused), (30, refused), (60, {"message": "Automatic saving skipped an empty workspace."}),
+                 (90, saved), (120, refused), (150, saved),  # flapping: said once each
+                 (150 + 600, refused), (780, saved),  # a resume held ten minutes: both said again
+                 (800, refused), (830, {"error": "Automatic saving failed; the saved session was preserved."})]
+        self.assertEqual([(step["toasts"], step["paused"], step["lifts"]) for step in auto_saved(steps)], [
+            (paused, True, True), ([], True, True), ([], True, True), (resumed, False, False),
+            ([], True, True), ([], False, False),
+            (paused, True, True), (resumed, False, False),
+            ([], True, True),
+            (paused, True, False)])  # a pause that lifted now waits for Save session: said, though it flapped
+        # A pause that waits, right after a flap: said.
+        self.assertEqual(auto_saved([(0, refused), (30, saved), (40, {"error": "bug"})])[2]["toasts"], paused)
+        # A Save session that resumes saving (auto-ready), or a start, is a resume too: read from the source, as the
+        # process's handler has no harness.
+        start = SHELL[SHELL.index('if (recoveryProcess.command[1] === "auto-start" || recoveryProcess.command[1] === "auto-ready") {'):]
+        start = start[:start.index("\n                    }\n")]
+        self.assertIn("if (!result.error) root.autoSaveResumedAt = Date.now()", start)
 
     def test_a_paused_automatic_save_is_told_in_a_toast_and_leaves_the_desk_closed(self):
         # With recovery on by default, two windows of one app pause it while the user works.

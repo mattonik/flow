@@ -31,6 +31,7 @@ WRITES = {
     "spaces.json": lambda path: pin_store.write(path, [{"id": "p", "app_id": "a", "label": "A"}], {}, 2),
     "session.json": lambda path: restore.write_snapshot(path, {"version": 1, "session": None, "windows": [],
                                                               "groups": []}),
+    "session.json.current": lambda path: restore.mark_current(path.with_name("session.json")),
 }
 
 
@@ -91,6 +92,29 @@ class DurableWriteTest(unittest.TestCase):
                 self.assertIn(self.identity(target.parent, folder=True), seen[rename + 1:],
                               "its folder synced after the rename")
                 self.assertTrue(all(name.startswith(state_files.TEMP_PREFIX) for name in self.temporary), self.temporary)
+
+    def test_unmarking_the_saved_session_syncs_the_folder_after_the_removal(self):
+        # A pause removes session.json.current (restore.CURRENT_BESIDE); back after a power cut, it would have the
+        # next login reopen a session saved before the pause.
+        target = self.folder() / "session.json"
+        mark = restore.current_mark(target)
+        mark.write_text("")
+        order, unlink, fsync = [], os.unlink, os.fsync
+
+        def unlinked(path, *args, **kwargs):
+            order.append(("unlink", Path(path).name))
+            return unlink(path, *args, **kwargs)
+
+        def synced(fd):
+            order.append("folder" if stat.S_ISDIR(os.fstat(fd).st_mode) else "file")
+            return fsync(fd)
+        with patch("os.unlink", unlinked), patch("os.fsync", synced):
+            restore.not_current(target)
+        self.assertEqual(order, [("unlink", mark.name), "folder"])
+        self.assertFalse(mark.exists())
+        with patch("sys.stderr", io.StringIO()) as told:
+            restore.not_current(target)  # gone already: nothing to do, nothing said
+        self.assertEqual(told.getvalue(), "")
 
     def test_the_rollback_copy_is_whole_and_durable_before_its_original_is_converted(self):
         target = self.folder() / "spaces.json"

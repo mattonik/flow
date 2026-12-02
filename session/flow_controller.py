@@ -304,6 +304,15 @@ class Controller:
             return None
         return max(self.unsaved_since + AUTO_SAVE_WAIT, self.last_save + AUTO_SAVE_EVERY, self.save_retry)
 
+    def not_current(self):
+        """An error raised before restore could pause, which the shell pauses on (its autoSaved): session.json is no
+        longer what is open, as at restore's own pauses (restore.CURRENT_BESIDE)."""
+        try:
+            import restore
+            restore.not_current(self.state_dir / "session.json")
+        except Exception:  # noqa: BLE001 — a restore that cannot be imported; the error is told already
+            self.fail("Unmarking the saved session")
+
     def auto_save(self, now):
         """Save the session as restore.py's automatic save does, in this process, and tell the clients that asked
         for it. While recovery or an action holds its locks, it is tried again a second later.
@@ -322,10 +331,12 @@ class Controller:
             self.save_retry = now + AUTO_SAVE_RETRY
             return
         except (ValueError, OSError, subprocess.SubprocessError) as exc:  # Niri's, as flow-recovery said them
-            result = {"error": str(exc)}
+            result = {"error": str(exc), "lifts": True}  # the shell keeps asking: the next save that works lifts it
+            self.not_current()
         except Exception:  # noqa: BLE001 — a bug in saving must not stop the loop
             self.fail("An automatic save")
             result = {"error": "Automatic saving failed; the saved session was preserved."}
+            self.not_current()
         self.last_save = now
         self.stats["auto_saves"] += 1
         self.stats["auto_save_ms"] += (time.perf_counter() - started) * 1000

@@ -426,6 +426,16 @@ ShellRoot {
     }
     property string recoveryMessage: ""
     property bool autoRecoveryBlocked: true
+    // The pause is automatic saving's own (a second window of one app, a save that failed): the controller keeps
+    // saving, and the first clean save lifts it (restore.automatic, "lifts"). Any other waits for Save session.
+    property bool autoSaveLifts: false
+    // Each said once while saving flaps: a pause and its lift can follow each other (a save checks the focused
+    // workspace, so moving between one with two windows of an app and one without lifts and pauses it), and Settings
+    // holds it. A pause after a resume that held autoSaveToldAgain (ms) is said again, and its lift (autoSaved).
+    property bool autoSavePauseTold: false
+    property bool autoSaveResumeTold: false
+    property double autoSaveResumedAt: 0
+    readonly property int autoSaveToldAgain: 10 * 60 * 1000
     // Why automatic saving is paused, kept apart from recoveryMessage, which the next recovery command replaces
     // (a Group rename, say). Settings shows it while the pause lasts.
     property string recoveryPauseReason: ""
@@ -758,7 +768,9 @@ ShellRoot {
                     root.recoveryMessage = result.error || result.message || "Recovery unavailable"
                     if (recoveryProcess.command[1] === "save" && root.recoveryToast) { root.recoveryToast = false; root.showToast(root.recoveryMessage) }
                     if (recoveryProcess.command[1] === "auto-start" || recoveryProcess.command[1] === "auto-ready") {
+                        root.autoSaveLifts = !!result.error && !!result.lifts  // first: autoSaveWanted stays as it is
                         root.autoRecoveryBlocked = !!result.error
+                        if (!result.error) root.autoSaveResumedAt = Date.now()  // Save session resumed it, or a start
                         if (result.error) root.recoveryPauseReason = result.error
                         // Nothing was reopened, and the saved session was moved aside: said, as the user expected it back.
                         if (result.set_aside) root.showToast("Nothing was reopened; the saved session was kept aside. See Settings")
@@ -811,7 +823,7 @@ ShellRoot {
     // setting on, recovery not paused and no Save session, Restore session or rename running (a save during a
     // restore would replace the session it restores, and stop it). It says how each save went. A save that went
     // well leaves the pause as it is: one that ended as the setting was switched must not undo that pause.
-    readonly property bool autoSaveWanted: recoveryPreferences.sessionRecovery && !autoRecoveryBlocked && !recoveryWorking
+    readonly property bool autoSaveWanted: recoveryPreferences.sessionRecovery && (!autoRecoveryBlocked || autoSaveLifts) && !recoveryWorking
     onAutoSaveWantedChanged: if (controller.connected) {
         controller.write(JSON.stringify({ auto_save: autoSaveWanted }) + "\n")
         controller.flush()
@@ -819,12 +831,29 @@ ShellRoot {
     function autoSaved(result) {
         if (!recoveryPreferences.sessionRecovery) return  // switched off since
         recoveryMessage = result.error || result.message || "Recovery unavailable"
+        // A save that ran ("written", saved or not) since automatic saving's own pause: the pause is lifted (restore
+        // says "resumed"; one made ready another way saves too). A skipped empty workspace is no save.
+        if (result.written !== undefined && autoRecoveryBlocked && autoSaveLifts) {
+            autoRecoveryBlocked = false; autoSaveLifts = false; autoSaveResumedAt = Date.now()
+            if (!autoSaveResumeTold) { autoSaveResumeTold = true; showToast("Automatic saving resumed") }
+            return
+        }
         if (!result.error) return
+        // Still paused, tried again: the reason may be new, the pause is not; unless one that lifted now waits.
+        const told = autoRecoveryBlocked && (!autoSaveLifts || !!result.lifts)
+        autoSaveLifts = !!result.lifts  // first: autoSaveWanted stays true through a pause that lifts
         autoRecoveryBlocked = true
         recoveryPauseReason = result.error
         // Said, not shown: the pause comes while the user works (two windows of one app is enough), so the Desk
-        // stays closed. Settings holds the reason and Save session.
-        showToast("Automatic saving paused. Open Settings to review the session")
+        // stays closed. Settings holds the reason and Save session. A pause that lifts is said once while saving
+        // flaps (moving between a workspace it refuses and one it saves), and again once a resume has held
+        // autoSaveToldAgain: a pause that then held to logout would leave nothing reopened at the next login,
+        // unsaid. One that waits for Save session does not flap, and is always said.
+        const heldSince = autoSaveResumedAt > 0 && Date.now() - autoSaveResumedAt >= autoSaveToldAgain
+        if (!told && (!result.lifts || !autoSavePauseTold || heldSince)) {
+            autoSavePauseTold = true; autoSaveResumeTold = false
+            showToast("Automatic saving paused. Open Settings to review the session")
+        }
     }
     // A display that changes size (a rotation) reshapes the Layers Flow shaped on the next refresh, and Niri
     // may send no window event for a workspace with only floating windows.
@@ -1962,7 +1991,8 @@ ShellRoot {
         function spaces_error(): string { return root.spacesError }
         // Automatic recovery as the shell holds it, for tests/niri_shell_restart_controller_smoke.py.
         function recovery_state(): string {
-            return JSON.stringify({ setting: recoveryPreferences.sessionRecovery, paused: root.autoRecoveryBlocked,
+            return JSON.stringify({ setting: recoveryPreferences.sessionRecovery, paused: root.autoRecoveryBlocked, lifts: root.autoSaveLifts,
+                                    pause_told: root.autoSavePauseTold,
                                     working: root.recoveryWorking, saving: root.autoSaveWanted,
                                     message: root.recoveryMessage, pause_reason: root.recoveryPauseReason,
                                     set_aside: root.recoverySetAside, set_aside_left: root.recoverySetAsideLeft,
@@ -2731,6 +2761,7 @@ ShellRoot {
                                 }
                                 recoveryPreferences.sessionRecovery = checked; recoveryPreferences.sync()
                                 root.autoRecoveryBlocked = true
+                                root.autoSaveLifts = false  // until Save session
                                 root.recoveryPauseReason = ""  // a reason from before the switch no longer holds
                                 if (checked) { recoveryProcess.command = ["flow-recovery", "auto-pause"]; recoveryProcess.running = true }
                             }

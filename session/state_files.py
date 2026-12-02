@@ -53,6 +53,19 @@ def sweep(folder, now=None):
     return removed
 
 
+def remove_durably(path):
+    """Remove ``path`` if it is there, and sync its folder, so a power cut cannot bring it back."""
+    try:
+        os.unlink(path)
+    except FileNotFoundError:
+        return
+    directory = os.open(os.path.dirname(os.path.abspath(path)), os.O_RDONLY)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
+
+
 def create_whole(path, data):
     """Create ``path`` holding ``data``, synced, only if nothing is there (FileExistsError if something is); removed
     again if it cannot be written whole."""
