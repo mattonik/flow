@@ -427,13 +427,15 @@ def under_way_long_enough():
 def work_under_way():
     """The apps of the windows open in this Niri instance, by app ID: work, once the instance has run a while with
     no marker (a rollback to an older generation and a switch forward, a shell that failed at login and was started
-    later). Whether or not the saved session lists them: a user's work is mostly the apps it lists. None when Niri
+    later). Whether or not the saved session lists them: a user's work is mostly the apps it lists. Windows Niri
+    gives no app ID come first, as "an app without an ID", so a shortened list still names them. None when Niri
     cannot be read: work may be open, and recovery reopens nothing into it."""
     try:
         _, windows = spaces.query("Workspaces", "Windows")
     except (OSError, ValueError, AttributeError):
         return None
-    return sorted({w.get("app_id") or "an app without an ID" for w in windows})
+    apps = sorted({w["app_id"] for w in windows if w.get("app_id")})
+    return (["an app without an ID"] if any(not w.get("app_id") for w in windows) else []) + apps
 
 
 def from_before_reopening(path):
