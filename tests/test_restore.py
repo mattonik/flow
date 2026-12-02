@@ -1,3 +1,4 @@
+import calendar
 import contextlib
 import fcntl
 import io
@@ -302,6 +303,26 @@ class RecoveryTest(unittest.TestCase):
                 if not restores:
                     self.assertIn("one", answer["message"])
 
+    def test_work_under_way_names_a_window_without_an_app_id(self):
+        # A window Niri gives no app ID (missing or null) is still work: named once, beside the apps that have one.
+        # With only such windows open, nothing is reopened into them.
+        saved = json.dumps({"version": 1, "reopen_at_login": True, "windows": [{"app_id": "one", "column": 1}]})
+        no_id = [window(1, None, 1), {"id": 3, "workspace_id": 1}]
+        for open_windows, named in ((no_id, "an app without an ID"),
+                                    (no_id + [window(2, "one", 2)], "an app without an ID, one")):
+            with self.subTest(named=named), tempfile.TemporaryDirectory() as directory, \
+                    patch.dict("os.environ", {"XDG_RUNTIME_DIR": directory}), \
+                    patch.object(restore.spaces, "session_id", return_value="session"), \
+                    patch.object(restore, "niri_age", return_value=3600), \
+                    patch.object(restore.spaces, "query", return_value=([], open_windows)), \
+                    patch.object(restore.subprocess, "run",
+                                 return_value=Mock(returncode=0, stdout='{"message":"Restored 1 windows."}')) as run:
+                path = Path(directory) / "session.json"
+                path.write_text(saved)
+                answer = restore.automatic("auto-start", path)
+                run.assert_not_called()
+                self.assertIn(f"Work was already open ({named}), so nothing was reopened", answer["message"])
+
     def test_automatic_start_reopens_nothing_into_a_niri_it_cannot_read_past_ten_minutes(self):
         # Whether work is open cannot be told, so none is assumed: the session is set aside, Reopen it brings it
         # back. Early on, the restore itself reads Niri, and pauses if it cannot.
@@ -354,6 +375,22 @@ class RecoveryTest(unittest.TestCase):
             path.write_text("second")
             restore.set_aside(path)
             self.assertEqual([p.read_text() for p in asides(directory)], ["first", "second"])  # by name, by when
+
+    def test_a_set_aside_is_named_by_the_time_in_utc_whatever_the_local_zone(self):
+        # Names sort by when only in one zone: in local time a later set-aside could sort first after a DST change
+        # or a move, and the newest by name is the one Settings offers. UTC+14 sets local time 14 hours apart.
+        self.addCleanup(time.tzset)  # after patch.dict has put TZ back
+        with patch.dict("os.environ", {"TZ": "FLW-14"}), tempfile.TemporaryDirectory() as directory:
+            time.tzset()
+            path = Path(directory) / "session.json"
+            path.write_text("saved")
+            before = time.time()
+            aside = Path(restore.set_aside(path))
+            after = time.time()
+        stamp = aside.name.removeprefix("session-before-automatic-recovery-").removesuffix("-00.json")
+        written = calendar.timegm(time.strptime(stamp, "%Y%m%dT%H%M%SZ"))
+        self.assertLessEqual(int(before) - 1, written)
+        self.assertLessEqual(written, after + 1)
 
     def test_settings_is_told_the_newest_set_aside_session_that_still_needs_the_user(self):
         # Read from disk at each shell start, so a restart (an upgrade's switch, a crash) keeps the line: with no
