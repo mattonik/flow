@@ -1,0 +1,51 @@
+hold start 2026-12-02T11:19:44Z system /nix/store/zc09d22nvn5migbjj5lsz4sfw9vsgf9c-nixos-system-floe-test-26.11.20261107.f4a03c0
+rebuild exit 0
+Done. The new configuration is /nix/store/21hmcjz155m8dmsaa9i9p6xq3fr14vp8-nixos-system-floe-test-26.11.20261107.f4a03c0
+2026-12-02T11:19:54Z group recovery smoke at a login's age: main@67c58c2 (current main, PR 96) installed /nix/store/21hmcjz155m8dmsaa9i9p6xq3fr14vp8-nixos-system-floe-test-26.11.20261107.f4a03c0 main (tree before kept as flow.before-group-recovery-login-20261202111944)
+installed restore.py f7da6648e348a7c5efc0ba1b22c39c8aa675f7f0dcb519b7db0510cf175920c0, main 67c58c2's f7da6648e348a7c5efc0ba1b22c39c8aa675f7f0dcb519b7db0510cf175920c0; shell active
+--- installed flow-recovery (/nix/store/wlv1n24ka4sr0jjsyyy4wq1arhn0hfp3-flow-recovery/bin/flow-recovery)
+#!/nix/store/xl3n26zm1kv1zhj3mma2x929f4sx3dlh-bash-5.3p20/bin/bash
+export PYTHONPATH="/nix/store/gwlm4rgigxyqxv66cxppqr1xn2aw91ia-flow-session-python"
+user_name="${USER:-$(/nix/store/jw0lpdmxdr8ixp4a0hmjpvdg4r6y7p35-coreutils-9.12/bin/id -un)}"
+export XDG_DATA_DIRS="${XDG_DATA_DIRS:+$XDG_DATA_DIRS:}$HOME/.nix-profile/share:$HOME/.local/state/nix/profile/share:/etc/profiles/per-user/$user_name/share:/nix/var/nix/profiles/default/share:/run/current-system/sw/share:/usr/local/share:/usr/share"
+
+export PATH="/nix/store/f4p2i14k6wv54bfw4l8xzh180qw9v85c-glib-2.90.0-bin/bin:$PATH"
+exec /nix/store/9zyabiswyisqky2gd1d3z1ig5rm7dd94-python3-3.14.10/bin/python3 -S -P -m restore "$@"
+
+--- the smoke's copy at a login's age
+#!/nix/store/xl3n26zm1kv1zhj3mma2x929f4sx3dlh-bash-5.3p20/bin/bash
+export PYTHONPATH="/nix/store/gwlm4rgigxyqxv66cxppqr1xn2aw91ia-flow-session-python"
+user_name="${USER:-$(/nix/store/jw0lpdmxdr8ixp4a0hmjpvdg4r6y7p35-coreutils-9.12/bin/id -un)}"
+export XDG_DATA_DIRS="${XDG_DATA_DIRS:+$XDG_DATA_DIRS:}$HOME/.nix-profile/share:$HOME/.local/state/nix/profile/share:/etc/profiles/per-user/$user_name/share:/nix/var/nix/profiles/default/share:/run/current-system/sw/share:/usr/local/share:/usr/share"
+
+export PATH="/nix/store/f4p2i14k6wv54bfw4l8xzh180qw9v85c-glib-2.90.0-bin/bin:$PATH"
+exec /nix/store/9zyabiswyisqky2gd1d3z1ig5rm7dd94-python3-3.14.10/bin/python3 -S -P -c 'import restore; restore.niri_age = lambda proc=None: 5.0; restore.main()' "$@"
+
+
+--- switched-off copy: /home/floe/grs2/neut-py/restore.py:1322:                    if False:  # a deliberate save, as main reopened it; paused, auto-ready marks it; diff against installed:
+1322c1322
+<                     if not saving_stopped():  # a deliberate save, as main reopened it; paused, auto-ready marks it
+---
+>                     if False:  # a deliberate save, as main reopened it; paused, auto-ready marks it
+export PYTHONPATH="/home/floe/grs2/neut-py"
+=== main-1 11:20:00
+exit 1
+Group recovery test failed: Automatic recovery after the apps closed failed: {'message': 'Automatic session recovery is ready. Work was already open (f012o-filler, flow-recovery-0bd6d99d-l, foot, …), so nothing was reopened into it. The saved session is kept as /tmp/flow-group-recovery-xaycnlmn/flow/session-before-automatic-recovery-20261202T112001Z-00.json.', 'set_aside': '/tmp/flow-group-recover
+=== fix-1 11:20:02
+exit 0
+ "result": "pass",
+=== fix-2 11:20:14
+exit 0
+ "result": "pass",
+=== fix-3 11:20:24
+exit 0
+ "result": "pass",
+=== neut-1 11:20:35
+exit 1
+Group recovery test failed: Automatic recovery after the apps closed failed: {'message': 'Automatic session recovery is ready. Automatic saving stopped, or recovery did not finish, in an earlier session, so the saved session may be out of date; it was not reopened. The saved session is kept as /tmp/flow-group-recovery-xzsgq8tl/flow/session-before-automatic-recovery-20261202T112036Z-00.json.', 'set
+=== neut-2 11:20:38
+exit 1
+Group recovery test failed: Automatic recovery after the apps closed failed: {'message': 'Automatic session recovery is ready. Automatic saving stopped, or recovery did not finish, in an earlier session, so the saved session may be out of date; it was not reopened. The saved session is kept as /tmp/flow-group-recovery-8jtx6a64/flow/session-before-automatic-recovery-20261202T112039Z-00.json.', 'set
+real state unchanged across the hold (spaces, groups, session, .current count)
+hold end 2026-12-02T11:20:40Z system /nix/store/21hmcjz155m8dmsaa9i9p6xq3fr14vp8-nixos-system-floe-test-26.11.20261107.f4a03c0
+
