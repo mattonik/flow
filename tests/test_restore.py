@@ -304,12 +304,15 @@ class RecoveryTest(unittest.TestCase):
                     self.assertIn("one", answer["message"])
 
     def test_work_under_way_names_a_window_without_an_app_id(self):
-        # A window Niri gives no app ID (missing or null) is still work: named once, beside the apps that have one.
+        # A window Niri gives no app ID (missing or null) is still work: named once, first, before the apps that
+        # have one, so the message's three names keep it even when app IDs sort ahead of it (capitals, "aa").
         # With only such windows open, nothing is reopened into them.
         saved = json.dumps({"version": 1, "reopen_at_login": True, "windows": [{"app_id": "one", "column": 1}]})
         no_id = [window(1, None, 1), {"id": 3, "workspace_id": 1}]
+        ahead = [window(n, app, n) for n, app in enumerate(("abc", "ab", "aa", "Alacritty"), 4)]  # not in order
         for open_windows, named in ((no_id, "an app without an ID"),
-                                    (no_id + [window(2, "one", 2)], "an app without an ID, one")):
+                                    (no_id + [window(2, "one", 2)], "an app without an ID, one"),
+                                    (ahead + no_id, "an app without an ID, Alacritty, aa, …")):
             with self.subTest(named=named), tempfile.TemporaryDirectory() as directory, \
                     patch.dict("os.environ", {"XDG_RUNTIME_DIR": directory}), \
                     patch.object(restore.spaces, "session_id", return_value="session"), \
