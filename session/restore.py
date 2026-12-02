@@ -170,7 +170,8 @@ def save_locked(path, checked=False, if_changed=False, reading=None):
                    for w in windows if w.get("workspace_id") == workspace["id"] and not w.get("is_floating")]
         warnings = recovery_warnings(entries, dirs)
         if not entries or warnings:
-            raise Refused("Automatic saving paused; the saved session was preserved. " + "; ".join(warnings))
+            raise Refused("Automatic saving paused until the session can be saved; the saved session was preserved. "
+                          + "; ".join(warnings))
     before = path.read_bytes() if path.exists() else None
     try:
         count = save(path, workspace, windows, spaces.session_id(), pins, registered, display, if_changed=if_changed)
@@ -178,6 +179,8 @@ def save_locked(path, checked=False, if_changed=False, reading=None):
         if checked:
             raise Refused(str(exc)) from exc
         raise
+    if checked and not current_mark(path).exists():  # saving runs: what is open stays saved (CURRENT_BESIDE)
+        mark_current(path)
     warnings = recovery_warnings(json.loads(path.read_text(encoding="utf-8"))["windows"], dirs)
     return {"message": f"Saved {count} open windows. Save documents in each app before restarting." +
             (" " + "; ".join(warnings) if warnings else ""), "written": path.read_bytes() != before}
@@ -194,6 +197,14 @@ SET_ASIDE = "session-before-automatic-recovery-{}.json"
 REOPENED = ".reopened"
 # Beside a set-aside file the user dismissed in Settings: no longer shown there, and kept (Flow never removes one).
 DISMISSED = ".dismissed"
+# Beside session.json while automatic saving keeps it what is open: an automatic save puts it there, as does the
+# Save session that resumes saving (auto-ready), and every pause removes it, since from then on session.json is the
+# session from before the pause, and the pause itself lasts only as long as its Niri instance (the marker is in
+# XDG_RUNTIME_DIR). A pause only removes, so a full disk (the save that failed) does not keep it; a folder where
+# nothing can be removed (read-only after a disk error) does, and the next login reopens as before. A later login
+# sets aside a session.json without it, however old, rather than reopen it: one written since this mark was
+# (``"current_beside": true``), as an older one never had it.
+CURRENT_BESIDE = ".current"
 
 
 class Recorded(ValueError):
@@ -231,9 +242,46 @@ def read_record(record):
     return ("stopped" if line.startswith("stopped: ") else "started"), line
 
 
-def pause_marker(marker, reason=""):
-    """Pause automatic saving for this session, with why: a shell started again later says it again."""
-    marker.write_text("blocked" + ("\n" + reason if reason else ""))
+def current_mark(path):
+    return path.with_name(path.name + CURRENT_BESIDE)
+
+
+def mark_current(path):
+    """Automatic saving runs, from session.json (CURRENT_BESIDE): after an automatic save, a Save session that resumes
+    saving, or a login's recovery that reopened it all. One that cannot be written leaves the next login to set the
+    session aside, the safe way."""
+    import state_files
+    try:
+        state_files.replace_durably(current_mark(path), b"")
+    except OSError as exc:
+        print(f"flow-recovery: could not mark {path} as what is open: {exc}", file=sys.stderr)
+
+
+def not_current(path):
+    """session.json is no longer what is open: a pause, or an error the shell pauses on. Removed durably, so a power
+    cut does not bring the mark back; an error is told, and the pause still comes."""
+    import state_files
+    try:
+        state_files.remove_durably(current_mark(path))
+    except OSError as exc:
+        print(f"flow-recovery: could not unmark {path} as what is open: {exc}", file=sys.stderr)
+
+
+def stale_after_pause(path):
+    """Whether session.json carries ``current_beside`` and its mark is gone: saving stopped after it was written."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False  # unreadable: the restore says what is wrong
+    return isinstance(data, dict) and data.get("current_beside") is True and not current_mark(path).exists()
+
+
+def pause_marker(marker, path, reason="", lifts=False):
+    """Pause automatic saving for this session, with why: a shell started again later says it again. session.json
+    (``path``) is no longer what is open (not_current), so a later login does not reopen it. ``lifts``: automatic
+    saving's own pause (``paused``), which its next clean save lifts; any other (``blocked``) waits for Save session."""
+    not_current(path)
+    marker.write_text(("paused" if lifts else "blocked") + ("\n" + reason if reason else ""))
 
 
 def set_aside(path):
@@ -287,12 +335,15 @@ def kept_aside(path, first=""):
     """The set-aside saved session Settings shows, after a shell restart too: ``first`` (set aside just now), else
     the newest beside ``path`` that still needs the user, neither dismissed (DISMISSED) nor reopened in full. As
     ``{"file", "left"}``, ``left`` being why Reopen it is refused, from its record ("": no record, offered); None
-    when there is none. Older ones come next, once the newest is dealt with: each is a session the user may want
-    back. A link is skipped, as Restore refuses one."""
+    when there is none. An older one comes next once the newest is reopened in full: each is a session the user may
+    want back. A dismissed one ends the look, as Dismiss stops showing it and every older one (a pause still on at
+    each logout sets one aside at each login). A link is skipped, as Restore refuses one."""
     prefix, suffix = SET_ASIDE.split("{}")
     for source in [Path(first)] * bool(first) + sorted(path.parent.glob(prefix + "*" + suffix), reverse=True):
-        if source.is_symlink() or not source.is_file() or source.with_name(source.name + DISMISSED).exists():
+        if source.is_symlink() or not source.is_file():
             continue
+        if source.with_name(source.name + DISMISSED).exists():
+            return None
         try:
             state, refusal = reopen_refusal(source)
         except (OSError, ValueError) as exc:  # unreadable: shown, as Restore would refuse it
@@ -303,8 +354,8 @@ def kept_aside(path, first=""):
 
 
 def dismiss(path, name):
-    """Settings' Dismiss: stops showing a set-aside saved session. The file is kept, and ``flow-recovery restore``
-    still reopens it. One removed by hand meanwhile needs nothing written. Answers with the one Settings shows
+    """Settings' Dismiss: stops showing a set-aside saved session and every older one (kept_aside). The files are
+    kept, and ``flow-recovery restore`` still reopens them. One removed by hand meanwhile needs nothing written. Answers with the one Settings shows
     next (``"aside"``)."""
     source = set_aside_file(path, name)
     if not source.is_file():
@@ -376,12 +427,12 @@ def under_way_long_enough():
 def work_under_way():
     """The apps of the windows open in this Niri instance, by app ID: work, once the instance has run a while with
     no marker (a rollback to an older generation and a switch forward, a shell that failed at login and was started
-    later). Whether or not the saved session lists them: a user's work is mostly the apps it lists. None readable:
-    none."""
+    later). Whether or not the saved session lists them: a user's work is mostly the apps it lists. None when Niri
+    cannot be read: work may be open, and recovery reopens nothing into it."""
     try:
         _, windows = spaces.query("Workspaces", "Windows")
     except (OSError, ValueError, AttributeError):
-        return []
+        return None
     return sorted({w.get("app_id") or "an app without an ID" for w in windows})
 
 
@@ -395,6 +446,23 @@ def from_before_reopening(path):
     return isinstance(data, dict) and data.get("reopen_at_login") is not True
 
 
+def recovery_marker():
+    """This Niri instance's recovery marker (``automatic``)."""
+    return Path(os.environ["XDG_RUNTIME_DIR"]) / ("flow-recovery-" + hashlib.sha256(spaces.session_id().encode()).hexdigest())
+
+
+def saving_stopped():
+    """Whether automatic saving is stopped in this Niri instance (``paused``, ``blocked``, any state but ``ready``
+    and ``off``, as ``automatic`` reads them): a Save session then leaves session.json unmarked, as the user may work
+    on past it until saving resumes (auto-ready marks it). A marker that cannot be read counts as stopped."""
+    try:
+        return recovery_marker().read_text().partition("\n")[0] not in ("ready", "off")
+    except (FileNotFoundError, KeyError):  # no marker (recovery never ran here): a Save session is the session
+        return False
+    except (OSError, ValueError):
+        return True
+
+
 def automatic(op, path, wait=True, pause=True):
     """An automatic-recovery step. Without ``wait``, recovery's or Flow's locks held elsewhere raise
     BlockingIOError (the resident controller saves this way, and tries again later). Without ``pause``, a save
@@ -405,8 +473,9 @@ def automatic(op, path, wait=True, pause=True):
     shell writes it at its first start in that instance whatever the setting: ``auto-start`` (on), or
     ``auto-seen`` (off: ``off``). So ``auto-start`` reopens the saved session only at a Niri instance's first
     shell start, and a first start past UNDER_WAY_AFTER with windows open is work under way (below). A shell
-    started again finds the marker: ``ready``, ``blocked`` (a pause, with its reason: ``"paused": true``, the
-    user was told when it came) or ``off`` (recovery switched on since, by hand: nothing is reopened into the
+    started again finds the marker: ``ready``, ``paused`` (automatic saving's own pause, which its next clean save
+    lifts: ``"lifts": true``), ``blocked`` (any other pause, until Save session; with its reason: ``"paused": true``,
+    the user was told when it came) or ``off`` (recovery switched on since, by hand: nothing is reopened into the
     windows already there). A shell of a version from before the
     marker wrote none, but every snapshot it wrote lacks ``reopen_at_login``, and none of those is reopened:
     the upgrade's restart mid-session, or its first login, reopens nothing. With no marker, windows open
@@ -415,76 +484,111 @@ def automatic(op, path, wait=True, pause=True):
     first shell asks within seconds of Niri's start, and an app started with the session may be open then. Whenever
     recovery does not reopen a saved session it sets it aside (SET_ASIDE), so the next automatic save does not
     replace it unseen, and says where (``"set_aside"``)."""
-    runtime = Path(os.environ["XDG_RUNTIME_DIR"])
-    marker = runtime / ("flow-recovery-" + hashlib.sha256(spaces.session_id().encode()).hexdigest())
+    marker = recovery_marker()
     with marker.with_suffix(".lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
         state, _, reason = (marker.read_text() if marker.exists() else "").partition("\n")
         if op == "auto-pause":
-            pause_marker(marker)
+            pause_marker(marker, path)
             return {"message": "Save session to start automatic recovery."}
-        if op == "auto-ready":
+        if op == "auto-ready":  # after a Save session: saving runs again, from what it saved
             marker.write_text("ready")
+            if path.exists():
+                mark_current(path)
             return {"message": "Automatic session recovery is ready."}
         if op == "auto-seen":
             if not state:
                 marker.write_text("off")
             return {"message": "Automatic session recovery is off."}
         if op == "auto-start":
+            # Each set-aside comes before "ready": killed between the two, a start finds no marker and does it again,
+            # where "ready" first would let the next automatic save replace the session unseen.
             if state == "off":
+                answer = set_aside_answer("Automatic session recovery is ready. It was switched on during this "
+                                          "session, so nothing was reopened; it saves this session from now on.", path)
                 marker.write_text("ready")
-                return set_aside_answer("Automatic session recovery is ready. It was switched on during this session, "
-                                        "so nothing was reopened; it saves this session from now on.", path)
+                return answer
             if state:
                 return {"message": "Automatic session recovery is ready."} if state == "ready" else {
-                    "error": reason or PAUSED, "paused": True}
+                    "error": reason or PAUSED, "paused": True, **({"lifts": True} if state == "paused" else {})}
+            if path.exists() and stale_after_pause(path):
+                answer = set_aside_answer("Automatic session recovery is ready. Automatic saving stopped, or "
+                                          "recovery did not finish, in an earlier session, so the saved session may "
+                                          "be out of date; it was not reopened.", path)
+                marker.write_text("ready")
+                return answer
             if path.exists() and from_before_reopening(path):
+                answer = set_aside_answer("Automatic session recovery is ready. The saved session is from before it "
+                                          "reopened sessions at login, so it was not reopened.", path)
                 marker.write_text("ready")
-                return set_aside_answer("Automatic session recovery is ready. The saved session is from before it "
-                                        "reopened sessions at login, so it was not reopened.", path)
-            if path.exists() and (open_apps := work_under_way()) and under_way_long_enough():
+                return answer
+            open_apps = work_under_way() if path.exists() and under_way_long_enough() else []
+            if open_apps is None:
+                answer = set_aside_answer("Automatic session recovery is ready. Niri's windows could not be read, so "
+                                          "nothing was reopened into what may be open.", path)
                 marker.write_text("ready")
-                return set_aside_answer("Automatic session recovery is ready. Work was already open ("
-                                        + ", ".join(open_apps[:3]) + (", …" if len(open_apps) > 3 else "")
-                                        + "), so nothing was reopened into it.", path)
-            pause_marker(marker)
+                return answer
+            if open_apps:
+                answer = set_aside_answer("Automatic session recovery is ready. Work was already open ("
+                                          + ", ".join(open_apps[:3]) + (", …" if len(open_apps) > 3 else "")
+                                          + "), so nothing was reopened into it.", path)
+                marker.write_text("ready")
+                return answer
+            pause_marker(marker, path)  # until it is known how the restore went: killed or hung, it stays paused
             if path.exists():
                 result = subprocess.run([sys.executable, __file__, "restore"], capture_output=True, text=True)
                 try:
                     output = json.loads(result.stdout)
                 except json.JSONDecodeError:
-                    pause_marker(marker, "Automatic recovery failed; the saved session was preserved.")
+                    pause_marker(marker, path, "Automatic recovery failed; the saved session was preserved.")
                     return {"error": "Automatic recovery failed; the saved session was preserved."}
                 message = output.get("message", "")
                 if result.returncode or not (message.startswith("Restored ") and message.endswith(" windows.")):
                     error = (output.get("error") or message or "Automatic recovery failed") + " " + PAUSED
-                    pause_marker(marker, error)
+                    pause_marker(marker, path, error)
                     return {"error": error}
+                mark_current(path)  # every saved window is back: what is open again
             marker.write_text("ready")
             return {"message": "Automatic session recovery is ready."}
-        if state != "ready":
+        # Automatic saving's own pause lifts at its next clean save: what it refused (a second window of one app, a
+        # Niri that did not answer) or failed on (a full disk) may not last. Any other pause waits for Save session.
+        if state not in ("ready", "paused"):
             return {"error": PAUSED}
+        lifting = state == "paused"
+        lifts = {"lifts": True}
         try:
             with flow_locks(path.parent, wait):
+                # Paused under the locks, so a Save session cannot come between this save and its pause and have its
+                # mark removed after it.
                 try:
-                    workspace, windows = spaces.snapshot()
-                except (ValueError, OSError) as exc:
-                    raise Refused(str(exc)) from exc
-                if not any(w.get("workspace_id") == workspace["id"] for w in windows):
-                    return {"message": "Automatic saving skipped an empty workspace."}
-                return save_locked(path, checked=True, if_changed=True, reading=(workspace, windows))
+                    try:
+                        workspace, windows = spaces.snapshot()
+                    except (ValueError, OSError) as exc:
+                        raise Refused(str(exc)) from exc
+                    if not any(w.get("workspace_id") == workspace["id"] for w in windows):
+                        return {"message": "Automatic saving skipped an empty workspace."}
+                    answer = save_locked(path, checked=True, if_changed=True, reading=(workspace, windows))
+                    if lifting:
+                        marker.write_text("ready")
+                        answer = {**answer, "resumed": True}
+                    return answer
+                except BlockingIOError:
+                    raise
+                except Refused as exc:
+                    if pause:
+                        pause_marker(marker, path, str(exc), lifts=True)
+                    return {"error": str(exc), "refused": True, **(lifts if pause else {})}
+                except (ValueError, KeyError, OSError, json.JSONDecodeError, subprocess.SubprocessError) as exc:
+                    pause_marker(marker, path, str(exc), lifts=True)
+                    return {"error": str(exc), **lifts}
+                except Exception:  # noqa: BLE001 — a bug in saving pauses it, as a crashed save did; it would repeat
+                    pause_marker(marker, path, "Automatic saving failed; the saved session was preserved.")
+                    return {"error": "Automatic saving failed; the saved session was preserved."}
         except BlockingIOError:
             raise
-        except Refused as exc:
-            if pause:
-                pause_marker(marker, str(exc))
-            return {"error": str(exc), "refused": True}
-        except (ValueError, KeyError, OSError, json.JSONDecodeError, subprocess.SubprocessError) as exc:
-            pause_marker(marker, str(exc))
-            return {"error": str(exc)}
-        except Exception:  # noqa: BLE001 — a bug in saving pauses it, as a crashed save did
-            pause_marker(marker, "Automatic saving failed; the saved session was preserved.")
-            return {"error": "Automatic saving failed; the saved session was preserved."}
+        except OSError as exc:  # Flow's locks could not be taken
+            pause_marker(marker, path, str(exc), lifts=True)
+            return {"error": str(exc), **lifts}
 
 
 def write_snapshot(path, data):
@@ -613,7 +717,8 @@ def save(path, workspace, windows, session=None, pins=(), registered=None, displ
                                          and set(g["members"]) == set(matches[0]["members"]) for g in groups):
             raise ValueError("Rejoin or unpin the separated pinned Group before saving; session was not replaced")
     # reopen_at_login: written since automatic recovery is on by default; older snapshots are not reopened at login.
-    data = {"version": 1, "reopen_at_login": True, "session": session, "windows": entries, "groups": groups}
+    data = {"version": 1, "reopen_at_login": True, "current_beside": True, "session": session, "windows": entries,
+            "groups": groups}
     if display:
         data["display"] = display
     if not (if_changed and path.exists() and path.read_text(encoding="utf-8") == json.dumps(data, ensure_ascii=False)):
@@ -1183,7 +1288,12 @@ def main():
         print(json.dumps(import_snapshot(path.parent, data, sys.argv[3], spaces.data_dirs())))
         return
     if op in ("auto-start", "auto-save", "auto-ready", "auto-pause", "auto-seen"):
-        answer = automatic(op, path)
+        try:
+            answer = automatic(op, path)
+        except (ValueError, KeyError, OSError, json.JSONDecodeError, subprocess.SubprocessError):
+            if op in ("auto-start", "auto-ready"):  # the shell pauses on its error (autoRecoveryBlocked)
+                not_current(path)
+            raise
         if op in ("auto-start", "auto-seen"):  # a shell's start, a restart too: the set-aside session it shows
             answer.update(aside_answer(path, answer.get("set_aside", "")))
         print(json.dumps(answer))
@@ -1209,6 +1319,8 @@ def main():
                 registered = group_store.load(path.parent)
                 if op == "save":
                     result = save_locked(path)
+                    if not saving_stopped():  # a deliberate save, as main reopened it; paused, auto-ready marks it
+                        mark_current(path)
                     del result["written"]
                     print(json.dumps(result))
                 elif op == "rename-group":

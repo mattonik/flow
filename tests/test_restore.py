@@ -35,6 +35,12 @@ def asides(directory):
     return sorted(Path(directory).glob("session-before-automatic-recovery-*.json"))
 
 
+def no_windows():
+    """A Niri that answers with no window open: auto-start reopens the saved session (one that cannot be read, past
+    ten minutes, counts as work under way)."""
+    return patch.object(restore.spaces, "query", return_value=([], []))
+
+
 def window(ident, app, column):
     return {"id": ident, "app_id": app, "workspace_id": 1, "title": app,
             "layout": {"pos_in_scrolling_layout": [column, 1]}}
@@ -128,9 +134,10 @@ class RecoveryTest(unittest.TestCase):
                 paused = restore.automatic("auto-save", path, wait=False)
                 self.assertTrue(paused["refused"], paused)
                 state, _, reason = marker.read_text().partition("\n")
-                self.assertEqual(state, "blocked")
+                self.assertEqual(state, "paused")  # automatic saving's own: its next clean save lifts it
                 self.assertIn("multiple windows", reason)  # kept for a shell started again later
-                self.assertNotIn("refused", restore.automatic("auto-save", path, wait=False))  # paused now
+                still = restore.automatic("auto-save", path, wait=False)  # tried again, refused again: still paused
+                self.assertEqual((still["refused"], still["lifts"]), (True, True))
                 self.assertEqual(path.read_text(), "previous snapshot")
 
     def test_a_group_mid_change_is_a_refusal_too(self):
@@ -197,7 +204,7 @@ class RecoveryTest(unittest.TestCase):
 
     def test_automatic_start_restores_only_once_per_compositor_session(self):
         with tempfile.TemporaryDirectory() as directory, patch.dict("os.environ", {"XDG_RUNTIME_DIR": directory}), \
-                patch.object(restore.spaces, "session_id", return_value="session"), \
+                patch.object(restore.spaces, "session_id", return_value="session"), no_windows(), \
                 patch.object(restore.subprocess, "run", return_value=Mock(returncode=0, stdout='{"message":"Restored 2 windows."}')) as run:
             path = Path(directory) / "session.json"
             path.write_text("saved")
@@ -259,8 +266,8 @@ class RecoveryTest(unittest.TestCase):
                                ({"version": 1, "reopen_at_login": True, "windows": []}, True)):
             with self.subTest(data=data), tempfile.TemporaryDirectory() as directory, \
                     patch.dict("os.environ", {"XDG_RUNTIME_DIR": directory}), \
-                    patch.object(restore.spaces, "session_id", return_value="session"), \
-                                        patch.object(restore.subprocess, "run",
+                    patch.object(restore.spaces, "session_id", return_value="session"), no_windows(), \
+                    patch.object(restore.subprocess, "run",
                                  return_value=Mock(returncode=0, stdout='{"message":"Restored 0 windows."}')) as run:
                 path = Path(directory) / "session.json"
                 path.write_text(json.dumps(data))
@@ -295,6 +302,28 @@ class RecoveryTest(unittest.TestCase):
                 if not restores:
                     self.assertIn("one", answer["message"])
 
+    def test_automatic_start_reopens_nothing_into_a_niri_it_cannot_read_past_ten_minutes(self):
+        # Whether work is open cannot be told, so none is assumed: the session is set aside, Reopen it brings it
+        # back. Early on, the restore itself reads Niri, and pauses if it cannot.
+        saved = json.dumps({"version": 1, "reopen_at_login": True, "windows": [{"app_id": "one", "column": 1}]})
+        for failure, age, restores in ((OSError("no socket"), 3600, False), (ValueError("bad reply"), 3600, False),
+                                       (OSError("no socket"), 30, True)):
+            with self.subTest(failure=failure, age=age), tempfile.TemporaryDirectory() as directory, \
+                    patch.dict("os.environ", {"XDG_RUNTIME_DIR": directory}), \
+                    patch.object(restore.spaces, "session_id", return_value="session"), \
+                    patch.object(restore, "niri_age", return_value=age), \
+                    patch.object(restore.spaces, "query", side_effect=failure), \
+                    patch.object(restore.subprocess, "run",
+                                 return_value=Mock(returncode=0, stdout='{"message":"Restored 1 windows."}')) as run:
+                path = Path(directory) / "session.json"
+                path.write_text(saved)
+                answer = restore.automatic("auto-start", path)
+                self.assertNotIn("error", answer)
+                self.assertEqual(run.call_count, 1 if restores else 0)
+                self.assertEqual([p.read_text() for p in asides(directory)], [] if restores else [saved])
+                if not restores:
+                    self.assertIn("could not be read", answer["message"])
+
     def test_niri_age_is_read_on_the_boot_clock(self):
         # Niri's start from /proc against the uptime; a socket whose PID is not Niri's falls back to its ctime.
         ticks = os.sysconf("SC_CLK_TCK")
@@ -328,7 +357,7 @@ class RecoveryTest(unittest.TestCase):
 
     def test_settings_is_told_the_newest_set_aside_session_that_still_needs_the_user(self):
         # Read from disk at each shell start, so a restart (an upgrade's switch, a crash) keeps the line: with no
-        # record, Reopen it; with a record, its refusal; reopened in full or dismissed, the next older one, or none.
+        # record, Reopen it; with a record, its refusal; reopened in full, the next older one; dismissed, none older.
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "session.json"
             self.assertIsNone(restore.kept_aside(path))
@@ -369,6 +398,14 @@ class RecoveryTest(unittest.TestCase):
             older.with_name(older.name + restore.DISMISSED).touch()
             self.assertIsNone(restore.kept_aside(path))
             self.assertEqual((older.read_text(), newer.read_text()), ("{}", "{}"))  # never removed
+            # A newer one dismissed ends the look: an older one not dealt with is not shown again.
+            older.with_name(older.name + restore.DISMISSED).unlink()
+            newer.with_name(newer.name + restore.REOPENED).unlink()
+            newer.with_name(newer.name + restore.DISMISSED).touch()
+            self.assertIsNone(restore.kept_aside(path))
+            newest = path.with_name(restore.SET_ASIDE.format("20261128T100000Z-00"))
+            newest.write_text("{}")
+            self.assertEqual(restore.kept_aside(path), {"file": str(newest), "left": ""})  # one set aside since
 
     def test_dismiss_stops_showing_a_set_aside_session_and_keeps_it(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -376,19 +413,21 @@ class RecoveryTest(unittest.TestCase):
             older, newer = (path.with_name(restore.SET_ASIDE.format(f"2026112{day}T100000Z-00")) for day in (5, 6))
             for aside in (older, newer):
                 aside.write_text("{}")
+            # Each login after a pause still on at logout sets one aside: Dismiss stops showing it and every older one.
             answer = restore.dismiss(path, str(newer))
-            self.assertEqual(answer["aside"], {"file": str(older), "left": ""})  # the one Settings shows next
+            self.assertIsNone(answer["aside"])
             self.assertIn(str(newer), answer["message"])
             self.assertEqual((older.read_text(), newer.read_text()), ("{}", "{}"))
-            self.assertEqual(restore.set_aside_source(path, newer.name), newer)  # the command line still reopens it
+            for aside in (newer, older):  # the command line still reopens them
+                self.assertEqual(restore.set_aside_source(path, aside.name), aside)
             for name in (str(path), "elsewhere/" + newer.name):  # not one recovery set aside there
                 with self.subTest(name=name), self.assertRaises(ValueError):
                     restore.dismiss(path, name)
             self.assertFalse(path.with_name(path.name + restore.DISMISSED).exists())
-            # Removed by hand while Settings showed it: the line goes, to the next one, and nothing is written.
-            third = path.with_name(restore.SET_ASIDE.format("20261124T100000Z-00"))
+            # Removed by hand while Settings showed it: the line goes, and nothing is written.
+            third = path.with_name(restore.SET_ASIDE.format("20261127T100000Z-00"))
             third.write_text("{}")
-            self.assertEqual(restore.dismiss(path, older.name)["aside"], {"file": str(third), "left": ""})
+            self.assertEqual(restore.kept_aside(path), {"file": str(third), "left": ""})
             third.unlink()
             self.assertEqual(restore.dismiss(path, third.name)["aside"], None)
             self.assertFalse(third.with_name(third.name + restore.DISMISSED).exists())
@@ -431,7 +470,7 @@ class RecoveryTest(unittest.TestCase):
                     patch.object(restore, "state_path", return_value=path), \
                     contextlib.redirect_stdout(io.StringIO()) as out:
                 restore.main()
-            self.assertEqual(json.loads(out.getvalue())["aside"], {"file": str(just_now), "left": ""})
+            self.assertIsNone(json.loads(out.getvalue())["aside"])  # Dismiss covers the older one too
 
     def test_a_failed_recovery_keeps_its_reason_for_a_shell_started_again(self):
         saved = json.dumps({"version": 1, "reopen_at_login": True, "windows": []})
@@ -876,14 +915,14 @@ class RecoveryTest(unittest.TestCase):
             self.assertTrue(answer.get("paused"))
             self.assertEqual(answer["error"], restore.PAUSED)
             marker = next(Path(directory).glob("flow-recovery-*[0-9a-f]"))
-            restore.pause_marker(marker, "app: multiple windows need manual recovery after restart")
+            restore.pause_marker(marker, path, "app: multiple windows need manual recovery after restart")
             answer = restore.automatic("auto-start", path)
             self.assertEqual((answer.get("paused"), answer["error"]),
                              (True, "app: multiple windows need manual recovery after restart"))
 
     def test_automatic_recovery_preserves_snapshot_after_partial_restore(self):
         with tempfile.TemporaryDirectory() as directory, patch.dict("os.environ", {"XDG_RUNTIME_DIR": directory}), \
-                patch.object(restore.spaces, "session_id", return_value="session"), \
+                patch.object(restore.spaces, "session_id", return_value="session"), no_windows(), \
                 patch.object(restore.subprocess, "run", return_value=Mock(returncode=0, stdout=json.dumps({"message": "Restored 2 windows. Session order needs manual recovery"}))) as run:
             path = Path(directory) / "session.json"
             path.write_text("saved")
@@ -905,8 +944,297 @@ class RecoveryTest(unittest.TestCase):
             run.assert_not_called()
             snapshot.return_value = ({"id": 1}, [window(1, "app", 1)])
             self.assertEqual(restore.automatic("auto-save", path)["error"], "unsafe")
-            self.assertIn("paused", restore.automatic("auto-save", path)["error"])
+            self.assertEqual(restore.automatic("auto-save", path), {"error": "unsafe", "lifts": True})  # tried again
+            self.assertEqual(run.call_count, 2)
             self.assertEqual(path.read_text(), "saved")
+
+    def test_a_later_login_sets_aside_a_session_saved_before_a_pause(self):
+        # The pause lasts only as long as its Niri instance (the marker is in XDG_RUNTIME_DIR), and session.json
+        # is from before it, however long the user worked on. Every pause removes session.json.current, which
+        # needs no room (a full disk is the save that failed), so the next login's first start sets the session
+        # aside rather than reopen it. A save since the pause (Save session once the second window closed), or a
+        # login's recovery that reopened it all, makes it the session again.
+        import errno
+        import state_files
+        two = [window(1, "one", 1), window(2, "one", 2)]
+        restored = Mock(returncode=0, stdout='{"message":"Restored 1 windows."}')
+        for how, reopened in (("refused twice", False), ("Settings", False), ("a full disk", False),
+                              ("a bug in saving", False), ("Flow's locks not taken", False),
+                              ("a login's recovery failed", False),
+                              ("its answer unreadable", False), ("killed while it ran", False),
+                              ("Settings, Save session but saving not resumed", False),
+                              ("refused twice, saved since", True), ("a login's recovery, all back", True)):
+            with self.subTest(how=how), tempfile.TemporaryDirectory() as directory:
+                stack, patches = self.saving(directory, two)
+                with stack, no_windows(), patch.object(restore.subprocess, "run", return_value=restored) as run:
+                    for item in patches:
+                        stack.enter_context(item)
+                    path = Path(directory) / "flow/session.json"
+                    restore.automatic("auto-ready", path)
+                    restore.spaces.snapshot.return_value = ({"id": 1, "active_window_id": 1}, two[:1])
+                    self.assertTrue(restore.automatic("auto-save", path, wait=False)["written"])
+                    self.assertTrue(restore.current_mark(path).exists())
+                    before = path.read_bytes()
+                    restore.spaces.snapshot.return_value = ({"id": 1, "active_window_id": 1}, two)
+                    if how.startswith("Settings"):
+                        restore.automatic("auto-pause", path)
+                    elif how == "a full disk":
+                        full = OSError(errno.ENOSPC, "No space left on device")
+                        with patch.object(state_files, "replace_durably", side_effect=full), \
+                                patch.object(state_files, "create_whole", side_effect=full):
+                            restore.spaces.snapshot.return_value = ({"id": 1, "active_window_id": 2}, two[:1])
+                            self.assertIn("No space", restore.automatic("auto-save", path, wait=False)["error"])
+                        restore.spaces.snapshot.return_value = ({"id": 1, "active_window_id": 1}, two)  # not lifted
+                    elif how == "a bug in saving":
+                        with patch.object(restore, "save_locked", side_effect=RuntimeError("a bug")):
+                            self.assertIn("failed", restore.automatic("auto-save", path, wait=False)["error"])
+                    elif how == "Flow's locks not taken":
+                        with patch.object(restore, "flow_locks", side_effect=PermissionError("session.lock")):
+                            self.assertIn("session.lock", restore.automatic("auto-save", path, wait=False)["error"])
+                    elif how.startswith(("a login's", "its answer", "killed")):  # in a login of its own
+                        restore.spaces.session_id.return_value = "this login"
+                        run.return_value = {
+                            "a login's recovery failed": Mock(returncode=1, stdout='{"error":"Restore failed: x"}'),
+                            "its answer unreadable": Mock(returncode=-9, stdout="")}.get(how, restored)
+                        if how == "killed while it ran":
+                            run.side_effect = KeyboardInterrupt  # the process ends there, as a SIGKILL would
+                            with self.assertRaises(KeyboardInterrupt):
+                                restore.automatic("auto-start", path)
+                            run.side_effect = None
+                        else:
+                            answer = restore.automatic("auto-start", path)
+                            self.assertEqual("error" not in answer, reopened, answer)
+                        run.return_value = restored
+                        run.reset_mock()
+                    else:
+                        self.assertTrue(restore.automatic("auto-save", path, wait=False, pause=False)["refused"])
+                        self.assertTrue(restore.automatic("auto-save", path, wait=False)["refused"])
+                    if not reopened:
+                        self.assertIn("paused", restore.automatic("auto-save", path, wait=False)["error"])
+                    if how in ("refused twice, saved since", "Settings, Save session but saving not resumed"):
+                        restore.spaces.snapshot.return_value = ({"id": 1, "active_window_id": 1}, two[:1])
+                        restore.save_locked(path)  # Save session; saving resumes only with the shell's auto-ready
+                        before = path.read_bytes()
+                        if how == "refused twice, saved since":
+                            restore.automatic("auto-ready", path)
+                        else:  # a shell restarted before its auto-ready, or `flow-recovery save`: still paused
+                            self.assertIn("paused", restore.automatic("auto-save", path, wait=False)["error"])
+                    with patch.object(restore.spaces, "session_id", return_value="next login"):
+                        answer = restore.automatic("auto-start", path)
+                    self.assertNotIn("error", answer)
+                    if reopened:
+                        self.assertEqual((run.call_count, asides(directory + "/flow")), (1, []))
+                        continue
+                    run.assert_not_called()
+                    self.assertIn("may be out of date", answer["message"])
+                    self.assertEqual([p.read_bytes() for p in asides(directory + "/flow")], [before])
+                    self.assertEqual(answer["set_aside"], str(asides(directory + "/flow")[0]))
+                    self.assertFalse(restore.current_mark(path).exists())  # the set-aside session's
+                    # Saved again since, in that login: the login after reopens it.
+                    with patch.object(restore.spaces, "session_id", return_value="next login"):
+                        restore.spaces.snapshot.return_value = ({"id": 1, "active_window_id": 1}, two[:1])
+                        self.assertTrue(restore.automatic("auto-save", path, wait=False)["written"])
+                    with patch.object(restore.spaces, "session_id", return_value="the login after"):
+                        self.assertNotIn("error", restore.automatic("auto-start", path))
+                    self.assertEqual(run.call_count, 1)
+
+    def test_automatic_savings_own_pause_lifts_at_its_next_clean_save(self):
+        # Two windows of one app, or a save that failed, may not last: once the second window closes, the next
+        # automatic save saves and resumes, session.json marked what is open again. While it lasts, each try keeps
+        # the pause (its reason now), and a shell started again is told it lifts.
+        one, two = [window(1, "one", 1)], [window(1, "one", 1), window(2, "one", 2)]
+        for how in ("refused", "a full disk", "Flow's locks not taken"):
+            with self.subTest(how), tempfile.TemporaryDirectory() as directory:
+                stack, patches = self.saving(directory, one)
+                with stack:
+                    for item in patches:
+                        stack.enter_context(item)
+                    path = Path(directory) / "flow/session.json"
+                    restore.automatic("auto-ready", path)
+                    self.assertTrue(restore.automatic("auto-save", path, wait=False)["written"])
+                    marker = next(p for p in Path(directory).glob("flow-recovery-*") if p.suffix != ".lock")
+                    restore.spaces.snapshot.return_value = ({"id": 1, "active_window_id": 1}, two)
+                    def failing():
+                        return (patch.object(restore, "save_locked", side_effect=OSError("No space left on device"))
+                                if how == "a full disk" else
+                                patch.object(restore, "flow_locks", side_effect=PermissionError("session.lock")))
+                    if how == "refused":
+                        self.assertNotIn("lifts", restore.automatic("auto-save", path, wait=False, pause=False))
+                        answer = restore.automatic("auto-save", path, wait=False)
+                    else:
+                        with failing():
+                            answer = restore.automatic("auto-save", path, wait=False)
+                    self.assertTrue(answer["lifts"], answer)
+                    self.assertTrue(marker.read_text().startswith("paused\n"))
+                    self.assertFalse(restore.current_mark(path).exists())
+                    # Tried again, failing as it did (still two windows, the disk still full): still paused, lifts.
+                    if how == "refused":
+                        again = restore.automatic("auto-save", path, wait=False)
+                        self.assertTrue(again["refused"])
+                    else:
+                        with failing():
+                            again = restore.automatic("auto-save", path, wait=False)
+                    self.assertEqual((again["lifts"], again.get("resumed")), (True, None), again)
+                    self.assertTrue(marker.read_text().startswith("paused\n"), marker.read_text())
+                    # An empty workspace is skipped, not saved: no lift.
+                    restore.spaces.snapshot.return_value = ({"id": 2, "active_window_id": None}, two)
+                    self.assertNotIn("resumed", restore.automatic("auto-save", path, wait=False))
+                    self.assertTrue(marker.read_text().startswith("paused\n"))
+                    restore.spaces.snapshot.return_value = ({"id": 1, "active_window_id": 1}, two)
+                    restarted = restore.automatic("auto-start", path)
+                    self.assertEqual((restarted["paused"], restarted["lifts"]), (True, True))
+                    restore.spaces.snapshot.return_value = ({"id": 1, "active_window_id": 1}, one)  # closed
+                    resumed = restore.automatic("auto-save", path, wait=False)
+                    self.assertTrue(resumed["resumed"], resumed)
+                    self.assertNotIn("error", resumed)
+                    self.assertEqual(marker.read_text(), "ready")
+                    self.assertTrue(restore.current_mark(path).exists())
+                    self.assertNotIn("resumed", restore.automatic("auto-save", path, wait=False))
+
+    def test_any_other_pause_waits_for_save_session(self):
+        # Recovery switched on in Settings, a bug in saving, and a login's recovery that failed or reopened only
+        # part (whose session.json is kept for another try): an automatic save neither tries nor lifts them.
+        for how in ("Settings", "a bug in saving", "a login's recovery failed"):
+            with self.subTest(how), tempfile.TemporaryDirectory() as directory:
+                stack, patches = self.saving(directory, [window(1, "one", 1)])
+                with stack, no_windows(), patch.object(restore.subprocess, "run", return_value=Mock(
+                        returncode=1, stdout='{"error":"Restore failed: x"}')):
+                    for item in patches:
+                        stack.enter_context(item)
+                    path = Path(directory) / "flow/session.json"
+                    restore.automatic("auto-ready", path)
+                    self.assertTrue(restore.automatic("auto-save", path, wait=False)["written"])
+                    before = path.read_bytes()
+                    if how == "Settings":
+                        restore.automatic("auto-pause", path)
+                    elif how == "a bug in saving":
+                        with patch.object(restore, "save_locked", side_effect=RuntimeError("a bug")):
+                            self.assertNotIn("lifts", restore.automatic("auto-save", path, wait=False))
+                    else:
+                        restore.spaces.session_id.return_value = "this login"
+                        self.assertNotIn("lifts", restore.automatic("auto-start", path))
+                    reads = restore.spaces.snapshot.call_count
+                    answer = restore.automatic("auto-save", path, wait=False)
+                    self.assertEqual(answer, {"error": restore.PAUSED})
+                    self.assertEqual(restore.spaces.snapshot.call_count, reads)  # not tried
+                    self.assertNotIn("lifts", restore.automatic("auto-start", path))
+                    self.assertEqual(path.read_bytes(), before)
+
+    def test_each_set_aside_at_a_first_start_comes_before_ready(self):
+        # Killed between the two, a start finds no marker and sets the session aside again; "ready" first would let
+        # the next automatic save replace it unseen.
+        saved = {"version": 1, "reopen_at_login": True, "current_beside": True, "windows": []}
+        cases = {"saving stopped": (saved, None, 30, False), "from before reopening": ({"version": 1}, None, 30, True),
+                 "work under way": (saved, ([], [window(1, "foot", 1)]), 3600, True),
+                 "Niri unreadable": (saved, OSError("no socket"), 3600, True), "switched on since": (saved, None, 30, True)}
+        for name, (data, niri, age, current) in cases.items():
+            with self.subTest(name), tempfile.TemporaryDirectory() as directory, \
+                    patch.dict("os.environ", {"XDG_RUNTIME_DIR": directory}), \
+                    patch.object(restore.spaces, "session_id", return_value="session"), \
+                    patch.object(restore, "niri_age", return_value=age), \
+                    patch.object(restore.spaces, "query", **{"side_effect" if isinstance(niri, Exception) else
+                                                             "return_value": niri or ([], [])}), \
+                    patch.object(restore.subprocess, "run", side_effect=AssertionError("nothing is reopened")):
+                path = Path(directory) / "session.json"
+                path.write_text(json.dumps(data))
+                if current:
+                    restore.current_mark(path).write_text("")
+                if name == "switched on since":
+                    restore.automatic("auto-seen", path)
+                with patch.object(restore, "set_aside", side_effect=KeyboardInterrupt), \
+                        self.assertRaises(KeyboardInterrupt):
+                    restore.automatic("auto-start", path)
+                answer = restore.automatic("auto-start", path)  # the next start: it sets the session aside after all
+                self.assertEqual(len(asides(directory)), 1, answer)
+                self.assertEqual(answer.get("set_aside"), str(asides(directory)[0]))
+                self.assertFalse(path.exists())
+
+    def test_a_save_session_marks_the_saved_session_unless_saving_is_stopped(self):
+        # A deliberate save is the session, reopened at the next login as main reopened it; with saving paused, the
+        # user may work on past it, so only the auto-ready that resumes saving marks it.
+        # A marker that cannot be read, or says what no build writes, counts as stopped, as automatic reads it.
+        for state, marked in ((None, True), ("ready", True), ("off", True), ("paused\nfoot: multiple windows", False),
+                              ("blocked", False), ("garbled", False), (b"\xff", False), ("a folder", False)):
+            with self.subTest(state=state), tempfile.TemporaryDirectory() as directory, \
+                    patch.dict("os.environ", {"XDG_RUNTIME_DIR": directory}), \
+                    patch.object(restore.spaces, "session_id", return_value="session"):
+                path = Path(directory) / "flow/session.json"
+                path.parent.mkdir()
+                if state == "a folder":
+                    restore.recovery_marker().mkdir()
+                elif isinstance(state, bytes):
+                    restore.recovery_marker().write_bytes(state)
+                elif state is not None:
+                    restore.recovery_marker().write_text(state)
+
+                def saved(target):
+                    target.write_text("{}")
+                    return {"message": "Saved 1 open windows.", "written": True}
+                with patch.object(restore, "state_path", return_value=path), \
+                        patch.object(sys, "argv", ["flow-recovery", "save"]), \
+                        patch.object(restore, "save_locked", side_effect=saved), \
+                        patch.object(restore.group_store, "load", return_value=[]), \
+                        patch("sys.stdout", io.StringIO()) as printed:
+                    restore.main()
+                self.assertIn("Saved", printed.getvalue())
+                self.assertEqual(restore.current_mark(path).exists(), marked)
+        # A Save session refused (a Group mid-change) leaves session.json as it was, and unmarked.
+        with tempfile.TemporaryDirectory() as directory, patch.dict("os.environ", {"XDG_RUNTIME_DIR": directory}), \
+                patch.object(restore.spaces, "session_id", return_value="session"):
+            path = Path(directory) / "flow/session.json"
+            path.parent.mkdir()
+            path.write_text("{}")
+            restore.recovery_marker().write_text("ready")
+            with patch.object(restore, "state_path", return_value=path), \
+                    patch.object(sys, "argv", ["flow-recovery", "save"]), \
+                    patch.object(restore, "save_locked", side_effect=restore.Refused("A Group is changing")), \
+                    patch.object(restore.group_store, "load", return_value=[]), \
+                    patch("sys.stdout", io.StringIO()), patch("sys.stderr", io.StringIO()):
+                try:
+                    restore.main()
+                except (restore.Refused, SystemExit):
+                    pass
+            self.assertFalse(restore.current_mark(path).exists())
+
+    def test_a_recovery_command_the_shell_pauses_on_unmarks_the_saved_session(self):
+        # An error from auto-start or auto-ready, raised before automatic() could pause (a set-aside that could not
+        # be moved): the shell pauses on it, so session.json is no longer kept what is open.
+        for op in ("auto-start", "auto-ready"):
+            with self.subTest(op), tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / "session.json"
+                path.write_text("{}")
+                restore.current_mark(path).write_text("")
+                with patch.object(restore, "state_path", return_value=path), \
+                        patch.object(sys, "argv", ["flow-recovery", op]), \
+                        patch.object(restore, "automatic", side_effect=OSError("Read-only file system")), \
+                        self.assertRaises(OSError):
+                    restore.main()
+                self.assertFalse(restore.current_mark(path).exists())
+
+    def test_an_automatic_save_pauses_under_flows_locks(self):
+        # So a Save session cannot come between the refused save and its pause, mark session.json as current, and
+        # have that undone by the pause after it.
+        held = []
+
+        def unmark(path):
+            with (path.parent / "session.lock").open("a") as other:
+                try:
+                    fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    held.append(False)
+                except BlockingIOError:
+                    held.append(True)
+        with tempfile.TemporaryDirectory() as directory:
+            stack, patches = self.saving(directory, [window(1, "one", 1), window(2, "one", 2)])
+            with stack, patch.object(restore, "not_current", side_effect=unmark):
+                for item in patches:
+                    stack.enter_context(item)
+                path = Path(directory) / "flow/session.json"
+                restore.automatic("auto-ready", path)
+                self.assertTrue(restore.automatic("auto-save", path, wait=False)["refused"])  # paused
+                restore.automatic("auto-ready", path)  # Save session, say
+                with patch.object(restore, "save_locked", side_effect=OSError("No space left on device")):
+                    restore.automatic("auto-save", path, wait=False)
+            self.assertEqual(held, [True, True])
 
     def saving(self, directory, windows, groups=()):
         """What an automatic save reads, patched: a ready marker in ``directory``, one workspace of windows."""
