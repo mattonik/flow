@@ -1,0 +1,80 @@
+hold start 2026-12-02T12:39:30Z system /nix/store/21hmcjz155m8dmsaa9i9p6xq3fr14vp8-nixos-system-floe-test-26.11.20261107.f4a03c0
+=== main 12:39:30
+exit 1
+4
+{"check": "graceful restart: no temporary file left", "ok": false, "detail": "['session.json.current']"}
+Niri shell restart (controller) test failed: graceful restart: no temporary file left: ['session.json.current']
+=== fix 12:39:43
+exit 0
+60
+{"result": "pass", "two_displays": false, "niri": "Compositor version: 26.04 (Nixpkgs)\nCLI version:        26.04 (Nixpkgs)"}
+hold end 2026-12-02T12:40:52Z
+--- main.out
+{"check": "first start: every pin's shortcut reached it", "ok": true, "detail": "2 pins"}
+{"check": "setup: the shell has automatic recovery on", "ok": true}
+{"check": "setup: pins on one display, a side-by-side Group, automatic recovery saved the session", "ok": true}
+{"check": "graceful restart: state files whole and unchanged as the shell's controller exits", "ok": true}
+{"check": "graceful restart: no temporary file left", "ok": false, "detail": "['session.json.current']"}
+Niri shell restart (controller) test failed: graceful restart: no temporary file left: ['session.json.current']
+--- fix.out
+{"check": "first start: every pin's shortcut reached it", "ok": true, "detail": "2 pins"}
+{"check": "setup: the shell has automatic recovery on", "ok": true}
+{"check": "setup: pins on one display, a side-by-side Group, automatic recovery saved the session", "ok": true}
+{"check": "graceful restart: state files whole and unchanged as the shell's controller exits", "ok": true}
+{"check": "graceful restart: no temporary file left", "ok": true, "detail": "[]"}
+{"check": "graceful restart: the windows are untouched while no shell runs", "ok": true}
+{"check": "graceful restart: same windows, focus, state files, settings and shell view; one controller", "ok": true}
+{"check": "graceful restart: every pin's shortcut reached it", "ok": true, "detail": "2 pins"}
+{"check": "graceful restart, after the shortcuts: same windows, focus, state files, settings and shell view; one controller", "ok": true}
+{"check": "crash restart: state files whole and unchanged as the shell's controller exits", "ok": true}
+{"check": "crash restart: no temporary file left", "ok": true, "detail": "[]"}
+{"check": "crash restart: the windows are untouched while no shell runs", "ok": true}
+{"check": "crash restart: same windows, focus, state files, settings and shell view; one controller", "ok": true}
+{"check": "crash restart: every pin's shortcut reached it", "ok": true, "detail": "2 pins"}
+{"check": "crash restart, after the shortcuts: same windows, focus, state files, settings and shell view; one controller", "ok": true}
+{"check": "the controller killed alone: same windows, focus, state files, settings and shell view; one controller", "ok": true}
+{"check": "the controller killed alone: the shell receives the controller's updates", "ok": true}
+{"check": "the controller killed alone, after a focus change: same windows, focus, state files, settings and shell view; one controller", "ok": true}
+{"check": "restart before SIGKILL mid-refresh (groups.write): state files whole and unchanged as the shell's controller exits", "ok": true}
+{"check": "restart before SIGKILL mid-refresh (groups.write): no temporary file left", "ok": true, "detail": "[]"}
+{"check": "restart before SIGKILL mid-refresh (groups.write): the windows are untouched while no shell runs", "ok": true}
+{"check": "a shell that pauses at groups.write: same windows, focus, state files, settings and shell view; one controller", "ok": true}
+{"check": "SIGKILL mid-refresh (groups.write): the pause is the controller's", "ok": true, "detail": "pid 3105"}
+{"check": "SIGKILL mid-refresh (groups.write): state files whole and unchanged as the shell's controller exits", "ok": true}
+{"check": "SIGKILL mid-refresh (groups.write): no temporary file left", "ok": true, "detail": "[]"}
+{"check": "SIGKILL mid-refresh (groups.write): the windows are untouched while no shell runs", "ok": true}
+{"check": "SIGKILL mid-refresh (groups.write): neither file was replaced", "ok": true}
+{"check": "SIGKILL mid-refresh (groups.write): the change and nothing else", "ok": true}
+{"check": "after a SIGKILL at groups.write: every pin's shortcut reached it", "ok": true, "detail": "2 pins"}
+{"check": "restart before SIGKILL mid-refresh (spaces.write): state files whole and unchanged as the shell's controller exits", "ok": true}
+{"check": "restart before SIGKILL mid-refresh (spaces.write): no temporary file left", "ok": true, "detail": "[]"}
+{"check": "restart before SIGKILL mid-refresh (spaces.write): the windows are untouched while no shell runs", "ok": true}
+{"check": "a shell that pauses at spaces.write: same windows, focus, state files, settings and shell view; one controller", "ok": true}
+{"check": "SIGKILL mid-refresh (spaces.write): the pause is the controller's", "ok": true, "detail": "pid 3251"}
+{"check": "SIGKILL mid-refresh (spaces.write): state files whole and unchanged as the shell's controller exits", "ok": true}
+{"check": "SIGKILL mid-refresh (spaces.write): no temporary file left", "ok": true, "detail": "[]"}
+{"check": "SIGKILL mid-refresh (spaces.write): the windows are untouched while no shell runs", "ok": true}
+{"check": "SIGKILL mid-refresh (spaces.write): groups.json has the change, spaces.json not yet", "ok": true, "detail": "('flow-restart-ba69b3eb-b', 'flow-restart-ba69b3eb-a')"}
+{"check": "SIGKILL mid-refresh (spaces.write): the change and nothing else", "ok": true}
+{"check": "after a SIGKILL at spaces.write: every pin's shortcut reached it", "ok": true, "detail": "2 pins"}
+{"check": "restart before SIGKILL mid-automatic-save (session.write): state files whole and unchanged as the shell's controller exits", "ok": true}
+{"check": "restart before SIGKILL mid-automatic-save (session.write): no temporary file left", "ok": true, "detail": "[]"}
+{"check": "restart before SIGKILL mid-automatic-save (session.write): the windows are untouched while no shell runs", "ok": true}
+{"check": "a shell that pauses at session.write: same windows, focus, state files, settings and shell view; one controller", "ok": true}
+{"check": "SIGKILL mid-automatic-save (session.write): the pause is the controller's", "ok": true, "detail": "pid 3377"}
+{"check": "SIGKILL mid-automatic-save (session.write): state files whole and unchanged as the shell's controller exits", "ok": true}
+{"check": "SIGKILL mid-automatic-save (session.write): no temporary file left", "ok": true, "detail": "[]"}
+{"check": "SIGKILL mid-automatic-save (session.write): the windows are untouched while no shell runs", "ok": true}
+{"check": "SIGKILL mid-automatic-save (session.write): groups.json and spaces.json have the change, session.json is the old one", "ok": true, "detail": "('flow-restart-ba69b3eb-a', 'flow-restart-ba69b3eb-a'), saved focus flow-restart-ba69b3eb-b"}
+{"check": "SIGKILL mid-automatic-save (session.write): the change and nothing else", "ok": true}
+{"check": "after a SIGKILL at session.write: every pin's shortcut reached it", "ok": true, "detail": "2 pins"}
+{"check": "5 restarts within a few seconds: same windows, focus, state files, settings and shell view; one controller", "ok": true}
+{"check": "5 restarts: never two controllers listening", "ok": true, "detail": "803 samples, at most 1"}
+{"check": "5 restarts: the old controllers are gone", "ok": true}
+{"check": "a new shell beside a stopped controller: same windows, focus, state files, settings and shell view; one controller", "ok": true}
+{"check": "a new shell beside a stopped controller: never two controllers listening", "ok": true, "detail": "739 samples, at most 1"}
+{"check": "a new shell beside a stopped controller: the new controller took over once the old one exited", "ok": true, "detail": "old [3623], waiting [3665], now [3665]"}
+{"check": "after the rapid restarts: every pin's shortcut reached it", "ok": true, "detail": "2 pins"}
+{"check": "after the rapid restarts: the shell receives the controller's updates", "ok": true}
+{"check": "after the rapid restarts and a focus change: same windows, focus, state files, settings and shell view; one controller", "ok": true}
+{"result": "pass", "two_displays": false, "niri": "Compositor version: 26.04 (Nixpkgs)\nCLI version:        26.04 (Nixpkgs)"}
