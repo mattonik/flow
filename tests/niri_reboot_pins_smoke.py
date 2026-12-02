@@ -20,8 +20,9 @@ recovery after it is the default's, which the shell then writes back.
 - ``check RUN --after reboot|relogin``: waits for automatic recovery and checks everything again, and that a new
   window put between the pins ends up after them.
 - ``put-back RUN``: closes the windows the test opened and puts the real state, settings, desktop entries and
-  markers back byte for byte, with the shell stopped meanwhile; starts it again whatever happens. Once a run is put
-  back, it does nothing more.
+  markers back byte for byte, with the shell stopped meanwhile; starts it again whatever happens. In a Niri session
+  after a restart it pauses recovery, which removes the real ``session.json.current`` as any pause does. Once a run
+  is put back, it does nothing more.
 
 ``tests/run_reboot_pins_smoke.sh`` runs the phases from the host. Each phase runs in the guest as the session's
 user, over ssh or not: it reads the Niri session's environment from ``systemctl --user show-environment``. With
@@ -52,8 +53,12 @@ NAMES = {app: name for name, app in APPS.items()} | {NEW: "new"}
 COLUMNS = [["mail"], ["studio", "notes"], ["files"], ["scratch"]]
 GROUP_LABEL = "Studio + Notes"
 STATE_FILES = ("spaces.json", "groups.json", "session.json")
-# What else may be in the state folder. A writer's leftover temporary file may not.
-KNOWN = {*STATE_FILES, "groups.initialized", "session.lock", "spaces.lock", "layer-shapes.json", "spaces.v1.json"}
+# The mark that automatic saving keeps session.json what is open (restore.CURRENT_BESIDE): a later login reopens
+# session.json only with it there, and every pause removes it.
+CURRENT = "session.json.current"
+# What else may be in the state folder. A writer's leftover temporary file, or anything else, may not.
+KNOWN = {*STATE_FILES, CURRENT, "groups.initialized", "session.lock", "spaces.lock", "layer-shapes.json",
+         "spaces.v1.json"}
 # Thunderbird's first start without its dialogs: no account set-up, no default-client question, no start page.
 THUNDERBIRD_PREFS = """user_pref("mail.provider.suppress_dialog_on_startup", true);
 user_pref("mail.shell.checkDefaultClient", false);
@@ -397,12 +402,18 @@ def verify(how, record, session):
         except ValueError as exc:
             raise Failed(f"{how}: {name} is not valid JSON: {exc}") from None
     check(f"{how}: spaces.json, groups.json and session.json parse", True)
-    check(f"{how}: no temporary file in the state folder", not stray(), str(stray()))
+    # A writer's temporary file (.flow-write-…) lives a moment, and the controller saves every few seconds; one left
+    # behind stays.
+    wait_for(lambda: not stray(), lambda: f"{how}: no unknown or temporary file in the state folder: {stray()}",
+             timeout=5)
+    check(f"{how}: no unknown or temporary file in the state folder", True)
     saved = wait_for(lambda: session_shape(load("session.json")) == expected_session(record)
                      and load("session.json"),
                      lambda: f"{how}: session.json to hold {expected_session(record)}, it holds "
                              f"{session_shape(load('session.json'))}", timeout=60)
     check(f"{how}: session.json holds the five apps in their columns and the Group", True)
+    wait_for(lambda: (state_folder() / CURRENT).exists(), f"{how}: {CURRENT} beside session.json", timeout=60)
+    check(f"{how}: {CURRENT} beside session.json: saving keeps it what is open", True)
     return ids, saved
 
 
@@ -712,6 +723,7 @@ def put_back(run):
     if record["phase"] == "put back":
         return {"result": "already put back"}  # a second put-back must not restore an old backup over newer state
     restored = False
+    unmarked = False  # the real mark, removed by the pause below: everything else comes back byte for byte
     try:
         for w in test_windows(run):
             niri("action", "close-window", "--id", w["id"])
@@ -742,22 +754,36 @@ def put_back(run):
                 if (backup / name).exists():
                     shutil.copy2(backup / name, runtime() / name)
         switched_off = settings.exists() and re.search(r"(?m)^sessionRecovery=false$", settings.read_text())
-        if not switched_off and niri_session() != record["session"]:
+        paused = not switched_off and niri_session() != record["session"]
+        if paused:
             # With the real setting on, a shell starting in this new Niri session with no marker would restore the
             # real saved session now. Paused instead: the user reviews it, as after any recovery that needs review.
             write_marker("blocked")
+            # A pause removes the mark, durably, as restore.pause_marker does: the next login then sets the real
+            # session.json aside instead of reopening it as what is open, however long the user works on paused.
+            if (state / CURRENT).exists():
+                (state / CURRENT).unlink()
+                folder = os.open(state, os.O_RDONLY)
+                try:
+                    os.fsync(folder)
+                finally:
+                    os.close(folder)
+                unmarked = True
         files = sorted(p.relative_to(state) for p in state.rglob("*")) if state.exists() else None
-        saved = sorted(p.relative_to(backup / "flow") for p in (backup / "flow").rglob("*")) \
+        saved = sorted(p.relative_to(backup / "flow") for p in (backup / "flow").rglob("*")
+                       if not (unmarked and p.name == CURRENT and p.parent == backup / "flow")) \
             if record["state_existed"] else None
         restored = (files == saved
                     and all((state / p).read_bytes() == (backup / "flow" / p).read_bytes()
                             for p in files or () if (state / p).is_file())
                     and (settings.read_bytes() == (backup / "flow-settings.ini").read_bytes()
                          if record["settings_existed"] else not settings.exists())
-                    and not any(Path(e).exists() for e in record["entries"]))
+                    and not any(Path(e).exists() for e in record["entries"])
+                    and not (paused and (state / CURRENT).exists()))
     finally:
         subprocess.run(["systemctl", "--user", "start", "flow-shell"], check=False, timeout=60)
-        check("put-back: the real state, settings and desktop entries back byte for byte; the shell started",
+        check("put-back: the real state, settings and desktop entries back byte for byte (the real "
+              f"{CURRENT} removed if recovery is paused); the shell started",
               restored or record["phase"] == "backing up")
     if restored:
         record["phase"] = "put back"

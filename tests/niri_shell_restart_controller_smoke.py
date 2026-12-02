@@ -50,7 +50,9 @@ from isolated_state import IsolatedState
 STATE_FILES = ("spaces.json", "groups.json", "session.json")
 # What else may be in the state folder; a new state file belongs here too. A temporary file of a writer stopped
 # by SIGTERM does not.
-KNOWN = {*STATE_FILES, "groups.initialized", "session.lock", "spaces.lock", "layer-shapes.json", "spaces.v1.json"}
+# session.json.current: the mark that automatic saving keeps session.json what is open (restore.CURRENT_BESIDE).
+KNOWN = {*STATE_FILES, "session.json.current", "groups.initialized", "session.lock", "spaces.lock",
+         "layer-shapes.json", "spaces.v1.json"}
 INSTALLED_SHELL = "/etc/flow/shell.qml"
 
 
