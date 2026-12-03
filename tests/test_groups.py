@@ -57,7 +57,7 @@ class GroupRegistryTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             state = Path(directory)
             self.assertEqual(groups.load(state), [])
-            self.assertEqual(groups.load(state, migrate=False), [])
+            self.assertEqual(groups.load(state, create=False), [])
             (state / "groups.json").unlink()
             with self.assertRaisesRegex(ValueError, "registry is missing"):
                 groups.load(state)

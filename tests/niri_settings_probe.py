@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """The automatic-recovery setting as Qt's Settings keeps it, run in Quickshell from the shell's own source.
 
-The setting is ``sessionRecovery``, on by default. This runs the shell's ``Core.Settings`` block for it (cut from SHELL, default the repository's ``session/shell.qml``)
-in a windowless Quickshell, with a config folder of its own, and checks:
+The setting is ``sessionRecovery``, on by default. This runs the shell's ``Core.Settings`` block for it (cut from
+SHELL, default the repository's ``session/shell.qml``) in a windowless Quickshell, with a config folder of its own, and checks:
 
 - **A file without the key:** a file holding only ``appMenuEnabled=false`` starts with recovery on, and the shell
   writes ``sessionRecovery=true`` back.

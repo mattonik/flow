@@ -107,19 +107,19 @@ def write(path, groups):
     state_files.replace_durably(path, json.dumps(data, ensure_ascii=False).encode(), pause="groups.write")
 
 
-def load(directory, migrate=True):
-    """The registered Groups. Without ``migrate`` nothing is created or marked, as for a preview that must
+def load(directory, create=True):
+    """The registered Groups. Without ``create`` nothing is created or marked, as for a preview that must
     change nothing (ADR-0012)."""
     path = directory / "groups.json"
     marker = directory / "groups.initialized"
     if path.exists():
         result = validate(json.loads(path.read_text(encoding="utf-8")))
-        if migrate and not marker.exists():
+        if create and not marker.exists():
             mark_initialized(directory)
         return result
     if marker.exists():
         raise ValueError("Group registry is missing; state was not changed")
-    if not migrate:
+    if not create:
         return []
     write(path, [])
     mark_initialized(directory)

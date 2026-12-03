@@ -1074,7 +1074,7 @@ def export_snapshot(state, target):
     """Write the focused workspace as a portable snapshot to a new file (ADR-0012)."""
     import snapshot
     with flow_locks(state):
-        groups = group_store.load(state, migrate=False)
+        groups = group_store.load(state, create=False)
         pins, displays = pin_store.read(state / "spaces.json")
         workspace, windows, outputs, _ = spaces.full_state()
         display = snapshot_display(workspace, outputs, displays, pins)
@@ -1117,7 +1117,7 @@ def launchable(path):
 def import_plan(state, data, dirs):
     """The import's plan for this machine as it is now, and what it was computed from. Call under Flow's locks."""
     import snapshot
-    groups = group_store.load(state, migrate=False)
+    groups = group_store.load(state, create=False)
     pins, displays = pin_store.read(state / "spaces.json")
     pinned_apps(pins)
     workspace, windows, outputs, workspaces = spaces.full_state()
@@ -1166,7 +1166,7 @@ def import_snapshot(state, data, confirm, dirs):
 
     def checked_state():
         with flow_locks(state):
-            now_groups = group_store.load(state, migrate=False)
+            now_groups = group_store.load(state, create=False)
             now_pins = pin_store.read(state / "spaces.json")[0]
             current = spaces.snapshot()
             if (not groups_unchanged_or_focused(expected, now_groups, *current)
@@ -1191,7 +1191,7 @@ def import_snapshot(state, data, confirm, dirs):
     opened, broken = [], []
     with flow_locks(state):
         current, live = spaces.snapshot()
-        registered = group_store.load(state, migrate=False)
+        registered = group_store.load(state, create=False)
         for space in report["open"]:
             apps = [snapshot.app_id(d) for d in space["apps"]]
             found = [w for w in live if w.get("app_id") in apps and w.get("workspace_id") == workspace["id"]]
