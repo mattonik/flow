@@ -2,7 +2,7 @@
 """Several windows of one app, on the installed system, after a log out and back in: every window comes back.
 
 Two Kate windows and two foot windows, Kate's first and foot's first stacked as the Group *Notes*, the others
-spaces of their own: ``[Kate, foot] [Kate] [foot]``, the last foot pinned. Automatic saving saves all four (it used
+spaces of their own; foot's second window pinned, which puts it first: ``[foot] [Kate, foot] [Kate]``. Automatic saving saves all four (it used
 to pause at a second window of one app), and automatic recovery at the next login reopens all four, rebuilds the
 Group from one window of each app and binds it to them, and binds foot's pin to its second window, leaving the
 others spaces of their own. While recovery opens foot's second window, the resident controller has bound the pin to
@@ -42,8 +42,10 @@ from niri_reboot_pins_smoke import Failed, check, wait_for, niri, read, ipc, loa
 KATE, FOOT = "org.kde.kate", "foot"
 NAMES = {KATE: "kate", FOOT: "foot"}
 GROUP_LABEL = "Notes"
-# Left to right, by app: the Group (Kate over foot), then Kate's second window, then foot's.
-COLUMNS = [["kate", "foot"], ["kate"], ["foot"]]
+# Left to right, by app, before the pin: the Group (Kate over foot), then Kate's second window, then foot's.
+STACKED = [["kate", "foot"], ["kate"], ["foot"]]
+# Pinned, foot's second window goes first, as Flow puts pinned spaces.
+COLUMNS = [["foot"], ["kate", "foot"], ["kate"]]
 
 
 def columns():
@@ -88,7 +90,7 @@ def saved_shape():
 
 
 # The Group's two marked, and foot's second window pinned: an app pin with a second window of its app.
-EXPECTED = [(KATE, 1, True, False), (FOOT, 1, True, False), (KATE, 2, False, False), (FOOT, 3, False, True)]
+EXPECTED = [(FOOT, 1, False, True), (KATE, 2, True, False), (FOOT, 2, True, False), (KATE, 3, False, False)]
 
 
 def foot_pin():
@@ -101,9 +103,9 @@ def group():
 
 def verify(how, session):
     wait_for(lambda: columns() == COLUMNS, lambda: f"{how}: columns {COLUMNS}, have {columns()}", timeout=60)
-    check(f"{how}: two Kate and two foot windows, Kate's first over foot's first, then the others, no other window",
+    check(f"{how}: two Kate and two foot windows: the pinned foot, Kate's first over foot's first, Kate's second, no other window",
           True, str(columns()))
-    stacked = in_column(1)
+    stacked = in_column(2)
     found = group()
     check(f"{how}: the Group keeps its members, in order", found["members"] == [KATE, FOOT], json.dumps(found))
 
@@ -117,7 +119,7 @@ def verify(how, session):
     check(f"{how}: the Group is bound to the stacked windows in this Niri session, not to the others of its apps",
           binding is not None, json.dumps(group().get("bound")))
 
-    pinned = in_column(3)
+    pinned = in_column(1)
 
     def pin_bound():
         found_pins = foot_pin()
@@ -217,7 +219,7 @@ def prepare(run, kate):
     wait_for(lambda: columns() == [["kate"], ["foot"], ["kate"], ["foot"]], lambda: f"four in a row, have {columns()}")
     niri("action", "focus-window", "--id", first)
     base.spaces("stack")
-    wait_for(lambda: columns() == COLUMNS, lambda: f"Kate over foot, have {columns()}")
+    wait_for(lambda: columns() == STACKED, lambda: f"Kate over foot, have {columns()}")
     group_id = next(s["group_id"] for s in base.spaces("create-group")["spaces"] if s.get("group_id"))
     renamed = base.subprocess.run(["flow-recovery", "rename-group", group_id, GROUP_LABEL], text=True,
                                   stdout=base.subprocess.PIPE, timeout=60)
@@ -225,6 +227,7 @@ def prepare(run, kate):
         raise Failed(f"rename-group: {renamed.stdout}")
     niri("action", "focus-window", "--id", in_column(3)[0])
     base.spaces("pin")
+    wait_for(lambda: columns() == COLUMNS, lambda: f"the pinned foot first, have {columns()}")
     base.spaces("refresh")
     wait_for(lambda: (state.joinpath("session.json").exists() and saved_shape() == EXPECTED),
              lambda: "the automatic save of all four windows: " + (

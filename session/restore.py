@@ -1107,9 +1107,8 @@ def restore_windows(data, workspace, windows, dirs, launch, get_snapshot, action
                                 and set(members) == set(group_apps) and len(saved_matches) == len(membership_matches) == 1
                                 and valid(saved_matches[0].get("members"))
                                 and set(saved_matches[0]["members"]) == set(group_apps))
-                claimed_here = {app for pin in claiming_pins for app in pin.get("members", [pin.get("app_id")])}
                 pinned_elsewhere = {app for pin in pinned_groups if isinstance(pin, dict) and claimed_elsewhere(pin)
-                                    for app in pin.get("members", [pin.get("app_id")])} - claimed_here
+                                    for app in pin.get("members", [pin.get("app_id")])}
                 pinned_member = any(app in pinned and app not in pinned_elsewhere for app in group_apps)
                 # A stack of windows of one app is no Group, but is put back as one.
                 if (not 2 <= n <= group_store.MAX_MEMBERS or any(not app for app in group_apps)
