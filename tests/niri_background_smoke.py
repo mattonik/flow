@@ -21,13 +21,14 @@ Checked:
 - focus overshooting to another space and back for 4 s: the save after it leaves the saved session as it was;
 - a space whose snapshot is over a minute old: taken again when it settles;
 - a window joining another's column with focus unchanged, which changes only the spaces: saved;
-- a second window of one app (recovery cannot tell them apart) closed again after the save that found it: no
-  pause, and saving goes on; one that stays: saving pauses at the next save, a toast and Settings say so with
+- a second window of one app: saved, both windows, with no pause;
+- a window of an app with no desktop entry (recovery cannot reopen it) closed again after the save that found it:
+  no pause, and saving goes on; one that stays: saving pauses at the next save, a toast and Settings say so with
   the Desk left closed, and a change after it is tried but not saved; a shell restart while it is paused says so
-  again in a toast, keeps the reason, leaves the Desk closed and keeps trying (the pause lifts); once the second
-  window closes, the next save lifts the pause: a toast says so, session.json has the app once and is marked
-  current; a second window again, then closed, twice: the first of those pauses and its lift are told, the second
-  and its lift, within ten minutes, are not (told once while saving flaps).
+  again in a toast, keeps the reason, leaves the Desk closed and keeps trying (the pause lifts); once that window
+  closes, the next save lifts the pause: a toast says so, session.json leaves the app out and is marked current;
+  such a window again, then closed, twice: the first of those pauses and its lift are told, the second and its
+  lift, within ten minutes, are not (told once while saving flaps).
 
 Automatic saves are the controller's (it reports them on its socket), or main's ``flow-recovery auto-save`` runs.
 
@@ -46,6 +47,7 @@ from isolated_state import IsolatedState
 from niri_performance_smoke import RECORDER, NiriSocket, controller_stats, cpu, niri, read, runs, wait_for
 
 SPACES = "abcde"
+UNKNOWN = "x"  # a terminal's app ID with no desktop entry: recovery could not reopen it, so saving refuses it
 # s on each space. A focus change reaches the shell with the controller's next refresh, up to 1 s later (its
 # maximum wait); the space then settles for 0.7 s before its snapshot, which takes about 0.1 s.
 DWELL = 2.5
@@ -252,12 +254,27 @@ def main():
             check("a window joining another's column, focus unchanged: saved", took, f"< {SAVE_EVERY + 5}",
                   took is not None and took < SAVE_EVERY + 5, "s")
 
-            # A second window of one app, which recovery cannot tell apart, closed again after the save that found
-            # it: a quick command in a second terminal. Saving goes on, and nothing opens over the work.
+            # A second window of one app: saved, both of them, as recovery reopens each.
             start = time.time()
-            terminal(SPACES[0])
+            second = terminal(SPACES[0])
             try:
-                wait_for(lambda: saves(start), "the save that finds the second window", timeout=SAVE_EVERY + 10)
+                wait_for(lambda: second in saved_columns(), "the save of the second window", timeout=SAVE_EVERY + 10)
+            except RuntimeError:
+                pass
+            apps = [w.get("app_id") for w in json.loads(session.read_text()).get("windows", [])]
+            state = json.loads(ipc("recovery_state") or "{}")
+            check("a second window of one app: saved, both windows, no pause",
+                  f"saved {apps}, paused {state.get('paused')}", "True",
+                  apps.count(f"flow-bg-{SPACES[0]}") == 2 and not state.get("paused"))
+            terminals[-1].terminate()
+            terminals[-1].wait(timeout=10)
+
+            # A window recovery could not reopen (no desktop entry), closed again after the save that found it: a
+            # quick command in a terminal. Saving goes on, and nothing opens over the work.
+            start = time.time()
+            terminal(UNKNOWN)
+            try:
+                wait_for(lambda: saves(start), "the save that finds the window", timeout=SAVE_EVERY + 10)
             except RuntimeError:
                 pass
             terminals[-1].terminate()
@@ -269,14 +286,14 @@ def main():
             except RuntimeError:
                 pass
             went_on = bool(saves(closed)) and ipc("desk_state") == "closed"
-            check("a second window of one app, closed after the save that found it: saving goes on", went_on,
+            check("a window recovery could not reopen, closed after the save that found it: saving goes on", went_on,
                   "True", went_on)
             if ipc("desk_state") != "closed":
                 ipc("leave")
 
             # One that stays: saving pauses at the next save. A toast says so and Settings holds the reason, but
             # the Desk stays closed over the user's work. Nothing is saved after it.
-            terminal(SPACES[0])
+            terminal(UNKNOWN)
             seen = {"toast": "", "desk": set()}
 
             def paused_now():
@@ -294,8 +311,8 @@ def main():
                 paused = None
             state = json.loads(ipc("recovery_state"))
             shown = (paused is not None and bool(seen["toast"]) and seen["desk"] == {"closed"}
-                     and state["message"].startswith("Automatic saving paused") and "multiple windows" in state["message"])
-            check("a second window of one app that stays: automatic saving pauses, a toast and Settings say why, "
+                     and state["message"].startswith("Automatic saving paused") and "no matching installed" in state["message"])
+            check("a window recovery could not reopen that stays: automatic saving pauses, a toast and Settings say why, "
                   "the Desk stays closed", f"toast {seen['toast']!r}, desk {sorted(seen['desk'])}, settings "
                   f"{state['message']!r}", "True", shown)
             def toasts_for(seconds):
@@ -341,13 +358,13 @@ def main():
                 state = json.loads(ipc("recovery_state") or "{}")
                 told = (bool(seen["toast"]) and seen["desk"] == {"closed"} and state.get("paused")
                         and state.get("lifts") and state.get("saving")
-                        and "multiple windows" in state.get("pause_reason", ""))  # the reason from before
+                        and "no matching installed" in state.get("pause_reason", ""))  # the reason from before
                 check("a shell restart while paused: a toast, the reason kept, the Desk closed, saving tried",
                       f"toast {seen['toast']!r}, desk {sorted(seen['desk'])}, reason {state.get('pause_reason')!r}, "
                       f"lifts {state.get('lifts')}, saving {state.get('saving')}", "True", told)
 
-                # The second window closes: the next save lifts the pause, a toast says so, and session.json holds
-                # the app once, as recovery can reopen it.
+                # The window closes: the next save lifts the pause, a toast says so, and session.json leaves the app
+                # out, as recovery could not reopen it.
                 terminals[-1].terminate()
                 terminals[-1].wait(timeout=10)
                 seen = {"toast": ""}
@@ -364,8 +381,8 @@ def main():
                 apps = [w.get("app_id") for w in json.loads(session.read_text()).get("windows", [])]
                 current = session.with_name(session.name + ".current").exists()
                 lifted = (bool(seen["toast"]) and not state.get("paused") and state.get("saving")
-                          and apps.count(f"flow-bg-{SPACES[0]}") == 1 and current)
-                check("the second window closed: the pause lifts, a toast says so, the app saved once, marked current",
+                          and f"flow-bg-{UNKNOWN}" not in apps and current)
+                check("the window closed: the pause lifts, a toast says so, the app not saved, marked current",
                       f"toast {seen['toast']!r}, paused {state.get('paused')}, saved {apps}, current {current}",
                       "True", lifted)
 
@@ -390,7 +407,7 @@ def main():
                         while time.time() < end:
                             watch()
                             time.sleep(0.1)
-                    terminal(SPACES[0])
+                    terminal(UNKNOWN)
 
                     def paused_again():
                         watch()

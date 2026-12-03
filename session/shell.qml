@@ -424,7 +424,7 @@ ShellRoot {
     }
     property string recoveryMessage: ""
     property bool autoRecoveryBlocked: true
-    // The pause is automatic saving's own (a second window of one app, a save that failed): the controller keeps
+    // The pause is automatic saving's own (an app with no desktop entry, a save that failed): the controller keeps
     // saving, and the first clean save lifts it (restore.automatic, "lifts"). Any other waits for Save session.
     property bool autoSaveLifts: false
     // Each said once while saving flaps: a pause and its lift can follow each other (a save checks the focused
@@ -437,6 +437,13 @@ ShellRoot {
     // Why automatic saving is paused, kept apart from recoveryMessage, which the next recovery command replaces
     // (a Group rename, say). Settings shows it while the pause lasts.
     property string recoveryPauseReason: ""
+    // What automatic recovery at login noted with every saved window back (a window an app opened that was not
+    // saved): nobody reads its answer then, so it is said in a toast and Settings keeps it until Save session (auto-ready) or the next start.
+    property string recoveryLoginNotes: ""
+    function sayLoginNotes(command, result) {
+        root.recoveryLoginNotes = command === "auto-start" && !result.error && result.notices ? result.notices.join("; ") : ""
+        if (root.recoveryLoginNotes) root.showToast("Every saved window is back. Settings says what recovery left alone")
+    }
     // A saved session recovery set aside instead of reopening it, shown in Settings (the first automatic save soon
     // replaces recoveryMessage), with Reopen, which restores from that file itself: a copy put back as session.json
     // would be replaced by the next automatic save before Restore session read it. Read from disk at each start
@@ -769,6 +776,7 @@ ShellRoot {
                         root.autoSaveLifts = !!result.error && !!result.lifts  // first: autoSaveWanted stays as it is
                         root.autoRecoveryBlocked = !!result.error
                         if (!result.error) root.autoSaveResumedAt = Date.now()  // Save session resumed it, or a start
+                        root.sayLoginNotes(recoveryProcess.command[1], result)
                         if (result.error) root.recoveryPauseReason = result.error
                         // Nothing was reopened, and the saved session was moved aside: said, as the user expected it back.
                         if (result.set_aside) root.showToast("Nothing was reopened; the saved session was kept aside. See Settings")
@@ -1993,6 +2001,7 @@ ShellRoot {
                                     pause_told: root.autoSavePauseTold,
                                     working: root.recoveryWorking, saving: root.autoSaveWanted,
                                     message: root.recoveryMessage, pause_reason: root.recoveryPauseReason,
+                                    login_notes: root.recoveryLoginNotes,
                                     set_aside: root.recoverySetAside, set_aside_left: root.recoverySetAsideLeft,
                                     connected: controller.connected })
         }
@@ -2764,7 +2773,7 @@ ShellRoot {
                                 if (checked) { recoveryProcess.command = ["flow-recovery", "auto-pause"]; recoveryProcess.running = true }
                             }
                         }
-                        Text { text: "Save your documents, then save the current window list before restarting."; color: floeTheme.textMuted; width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 14; font.family: floeTheme.interfaceFont }
+                        Text { text: "Save your documents, then save the current window list before restarting. Recovery reopens the windows; what is in them comes back only where the app reopens it itself."; color: floeTheme.textMuted; width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 14; font.family: floeTheme.interfaceFont }
                         Flow {
                             width: parent.width; spacing: 8
                             FlowButton { id: saveSession; implicitHeight: 44; text: "Save session"; enabled: !root.recoveryWorking && !root.spacesWorking; onClicked: root.startSaveSession(false) }
@@ -2777,6 +2786,7 @@ ShellRoot {
                             FlowButton { id: reopenAside; visible: root.recoverySetAside !== "" && root.recoverySetAsideLeft === ""; implicitHeight: 44; variant: "quiet"; text: "Reopen it"; enabled: !root.recoveryWorking && !root.spacesWorking; onClicked: root.reopenSetAside() }
                             FlowButton { id: dismissAside; visible: root.recoverySetAside !== ""; implicitHeight: 44; variant: "quiet"; text: "Dismiss"; enabled: !root.recoveryWorking && !root.spacesWorking; onClicked: root.dismissSetAside() }
                         }
+                        Text { id: recoveryLoginNotesText; visible: root.recoveryLoginNotes !== ""; text: "At login: " + root.recoveryLoginNotes + "."; textFormat: Text.PlainText; color: floeTheme.textMuted; width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 14; font.family: floeTheme.interfaceFont }
                         Text { id: recoveryStatus; visible: root.recoveryMessage !== ""; text: root.recoveryMessage; textFormat: Text.PlainText; color: floeTheme.accent; width: parent.width; wrapMode: Text.Wrap }
                     }
                     Item {

@@ -266,12 +266,13 @@ def restore_input(report):
         apps = [app_id(d) for d in space["apps"]]
         group = space.get("group")
         side = bool(group) and group["layout"] == "side-by-side"
+        record = {"id": uuid.uuid4().hex, "label": group["name"].strip(), "members": apps, "named": True} if group else {}
         for index, app in enumerate(apps):
             if index == 0 or side:
                 column += 1
-            entries.append({"app_id": app, "column": column, "focused": False, "label": app})
+            entries.append({"app_id": app, "column": column, "focused": False, "label": app,
+                            **({"group": record["id"]} if group else {})})
         if group:
-            record = {"id": uuid.uuid4().hex, "label": group["name"].strip(), "members": apps, "named": True}
             if side:
                 record["layout"] = "side-by-side"
                 group_store.set_ratios(record, group["proportions"])

@@ -1,0 +1,27 @@
+system before proof: claude/multi-window-recovery@ece4880 with b721a8e's smoke: /nix/store/nw2aw01fcgmpyfvvm9hbvxs8d0gvah1v-nixos-system-floe-test-26.11.20261107.f4a03c0
+2026-12-03T12:02:25Z multi-window recovery smoke: proof: claude/multi-window-recovery@ece4880 with b721a8e's smoke installed /nix/store/ilvvdd7i7zrkawkfrgmbfdxw92a3az67-nixos-system-floe-test-26.11.20261107.f4a03c0 proof
+active
+{"check": "prepare: the installed shell runs with automatic recovery on, ready", "ok": true}
+{"check": "prepare: the controller's automatic save holds all four windows, foot's second one pinned, with no pause", "ok": true, "detail": "[('foot', 1, False, True), ('org.kde.kate', 2, True, False), ('foot', 2, True, False), ('org.kde.kate', 3, False, False)]"}
+{"check": "before the restart: two Kate and two foot windows: the pinned foot, Kate's first over foot's first, Kate's second, no other window", "ok": true, "detail": "[['foot'], ['kate', 'foot'], ['kate']]"}
+{"check": "before the restart: the Group keeps its members, in order", "ok": true, "detail": "{\"id\": \"3daa40d3b6404f5f96cc8af069a42cba\", \"label\": \"Notes\", \"members\": [\"org.kde.kate\", \"foot\"], \"bound\": {\"session\": \"2c7bf57e-f7bf-4513-ab7e-6f681b55d80d:/run/user/1000/niri.wayland-1.328378.sock:1716:1796298515914777685\", \"windows\": {\"org.kde.kate\": 20, \"foot\": 21}}, \"named\": true}"}
+{"check": "before the restart: the Group is bound to the stacked windows in this Niri session, not to the others of its apps", "ok": true, "detail": "{\"session\": \"2c7bf57e-f7bf-4513-ab7e-6f681b55d80d:/run/user/1000/niri.wayland-1.328378.sock:1716:1796298515914777685\", \"windows\": {\"org.kde.kate\": 20, \"foot\": 21}}"}
+{"check": "before the restart: foot's pin is bound to foot's second window in this Niri session, not to the Group's foot", "ok": true, "detail": "[{\"id\": \"45163cfd040041c3b1d45f1ac202fde0\", \"label\": \"floe@floe-test: ~/work-multiwindow-20261203\", \"app_id\": \"foot\", \"window_id\": 23, \"session\": \"2c7bf57e-f7bf-4513-ab7e-6f681b55d80d:/run/user/1000/niri.wayland-1.328378.sock:1716:1796298515914777685\", \"display\": \"port:Virtual-1|Red Hat, Inc.|QEMU Monitor\"}]"}
+{"check": "before the restart: the shell shows the Group once and foot's pin on its second window; the others are spaces of their own", "ok": true}
+{"check": "before the restart: no Flow error in the shell", "ok": true}
+{"check": "before the restart: session.json holds all four windows, the Group's two marked", "ok": true, "detail": "[('foot', 1, False, True), ('org.kde.kate', 2, True, False), ('foot', 2, True, False), ('org.kde.kate', 3, False, False)]"}
+{"check": "before the restart: automatic saving on and not paused", "ok": true, "detail": "{\"setting\": true, \"paused\": false, \"lifts\": false, \"pause_told\": false, \"working\": false, \"saving\": true, \"message\": \"Saved 4 open windows. Save documents in each app before restarting: Flow reopens the windows, and what is in them comes back only where the app reopens it itself.\", \"pause_reason\": \"\", \"set_aside\": \"\", \"set_aside_left\": \"\", \"connected\": true}"}
+{"result": "prepared", "group": "3daa40d3b6404f5f96cc8af069a42cba", "niri": "Compositor version: 26.04 (Nixpkgs)\nCLI version:        26.04 (Nixpkgs)"}
+{"check": "logout: the settings file has no sessionRecovery, and autoRecovery=false", "ok": true, "detail": "[General] autoRecovery=false appMenuEnabled=false clockPill=off notchPanel= "}
+{"check": "logout: the Niri session ended", "ok": true}
+{"check": "logout: logged in again, a new Niri session", "ok": true}
+{"result": "logged in again", "niri": "Compositor version: 26.04 (Nixpkgs)\nCLI version:        26.04 (Nixpkgs)"}
+{"check": "relogin: the same boot, a new Niri session", "ok": true, "detail": "2c7bf57e-f7bf-4513-ab7e-6f681b55d80d:/run/user/1000/niri.wayland-1.369159.sock:1941:1796299387382778100"}
+Multi-window recovery test failed: relogin: automatic recovery paused: Session, Groups or pinned spaces changed; session recovery stopped Automatic saving is paused; review and save the session.
+{"check": "put-back: the real state, settings and desktop entries back byte for byte (the real session.json.current removed if recovery is paused); the shell started", "ok": true}
+{"result": "put back", "niri": "Compositor version: 26.04 (Nixpkgs)\nCLI version:        26.04 (Nixpkgs)"}
+proof run: 1 (expected 1, at the relogin)
+system before main@14c700c: /nix/store/ilvvdd7i7zrkawkfrgmbfdxw92a3az67-nixos-system-floe-test-26.11.20261107.f4a03c0
+2026-12-03T12:03:21Z multi-window recovery smoke: main@14c700c installed /nix/store/nw2aw01fcgmpyfvvm9hbvxs8d0gvah1v-nixos-system-floe-test-26.11.20261107.f4a03c0 main
+active
+system after: /nix/store/nw2aw01fcgmpyfvvm9hbvxs8d0gvah1v-nixos-system-floe-test-26.11.20261107.f4a03c0

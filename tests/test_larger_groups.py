@@ -303,7 +303,8 @@ class LargerGroupTest(unittest.TestCase):
     def test_unpinned_three_app_side_group_recovers_proportions(self):
         group = three("side-by-side", side_ratios=[0.5, 0.25, 0.25])
         data = {"version": 1, "session": "old", "groups": [group],
-                "windows": [{"app_id": a, "column": c, "focused": c == 1} for a, c in (("a", 1), ("b", 2), ("c", 3))]}
+                "windows": [{"app_id": a, "column": c, "focused": c == 1, "group": group["id"]}
+                            for a, c in (("a", 1), ("b", 2), ("c", 3))]}
         niri = FakeNiri([[1], [2], [3]], APPS, 1)
         ws, windows = niri.snapshot()
         with patch.object(spaces, "display_state", side_effect=niri.display_state):
