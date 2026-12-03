@@ -1522,8 +1522,9 @@ def main():
             def bind(groups_found, pins_found, ours=()):
                 """Bind the windows recovery found to their Groups and app pins in this Niri session (restore's
                 ``bind``): in groups.json and spaces.json, and in what each later check compares them with. ``ours``:
-                the windows recovery restored or opened. A Group or pin that the other open windows (the user's, beside
-                a set-aside session reopened) still make up, intact as Flow knows it on their workspace, keeps them; what was kept is returned, for the report."""
+                the windows recovery restored or opened. Beside a set-aside session reopened (``here``), a Group or pin
+                that the user's open windows still make up, intact as Flow knows it on their workspace, keeps them;
+                otherwise the saved records win over windows that happen to be open; what was kept is returned, for the report."""
                 kept = []
                 with flow_locks(path.parent):
                     _, live = checked_locked()
@@ -1540,8 +1541,8 @@ def main():
                             continue  # bound to these windows already (a choice the user made stays marked)
                         members = spaces.group_members(group, rest)
                         candidate = {"group_id": group["id"], "members": group["members"], "session": None}
-                        if all(members) and spaces.group_windows(candidate, {"id": members[0].get("workspace_id")}, rest,
-                                                                 session, now_groups):
+                        if here and all(members) and spaces.group_windows(
+                                candidate, {"id": members[0].get("workspace_id")}, rest, session, now_groups):
                             kept.append(f"Group {group.get('label') or ' + '.join(group['members'])}: stays with "
                                         "its open windows; the reopened ones are not bound to it")
                             continue
@@ -1553,7 +1554,8 @@ def main():
                         if pin.get("session") == session and pin.get("window_id") == found:
                             continue
                         held = spaces.resolve(pin, rest, session)
-                        if held and spaces.pin_window(pin, {"id": held.get("workspace_id")}, rest, session, now_groups):
+                        if here and held and spaces.pin_window(pin, {"id": held.get("workspace_id")}, rest, session,
+                                                               now_groups):
                             kept.append(f"{pin.get('app_id')}: its pin stays with its open window; the reopened one "
                                         "is a space of its own")
                             continue

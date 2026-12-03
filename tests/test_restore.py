@@ -2732,6 +2732,33 @@ class SeveralWindowsTest(unittest.TestCase):
             pins = json.loads((state / "spaces.json").read_text())["pins"]
             self.assertEqual((pins[0]["session"], pins[0]["window_id"]), ("now", by_title["one"]))
 
+    def test_after_a_crash_windows_the_user_opened_side_by_side_do_not_hold_a_side_by_side_group_or_a_pin(self):
+        # The saved records win over windows that happen to be open: the user's Kate and foot, opened at login
+        # in adjacent columns, look like the side-by-side Group Work but were never bound to it.
+        group = {"id": "g", "label": "Work", "members": ["kate", "foot"], "layout": "side-by-side",
+                 "side_ratio": 0.6, "bound": {"session": "earlier", "windows": {"kate": 1, "foot": 2}}}
+        pin = {"id": "p", "app_id": "term", "label": "Term", "session": "earlier", "window_id": 5}
+        earlier = [titled(1, "kate", 1, "a"), titled(2, "foot", 2, "f"), titled(3, "kate", 3, "b"),
+                   titled(4, "foot", 4, "h"), titled(5, "term", 5, "one"), titled(6, "term", 6, "two")]
+        with tempfile.TemporaryDirectory() as directory:
+            state = Path(directory) / "flow"
+            state.mkdir()
+            restore.group_store.write(state / "groups.json", [group])
+            (state / "groups.initialized").touch()
+            restore.pin_store.write(state / "spaces.json", [pin], {})
+            restore.save(state / "session.json", {"id": 1}, earlier, "earlier", pins=[pin], registered=[group])
+            ws, windows = {"id": 1, "idx": 1}, [titled(50, "kate", 1, "Welcome"), titled(51, "foot", 2, "~"),
+                                                titled(52, "term", 3, "~ term")]
+            apps = OpeningApps(windows, {"kate": [[("a", 1)], [("b", 1)]], "foot": [[("f", 1)], [("h", 1)]],
+                                         "term": [[("one", 1)], [("two", 1)]]})
+            answer = self.main_restore(directory, ws, windows, apps)
+            self.assertNotIn("stays with", answer["message"])
+            by_title = {w["title"]: w["id"] for w in windows}
+            self.assertEqual(json.loads((state / "groups.json").read_text())["groups"][0]["bound"],
+                             {"session": "now", "windows": {"kate": by_title["a"], "foot": by_title["f"]}})
+            pins = json.loads((state / "spaces.json").read_text())["pins"]
+            self.assertEqual((pins[0]["session"], pins[0]["window_id"]), ("now", by_title["one"]))
+
     def test_windows_are_put_back_in_saved_order_across_apps(self):
         saved = {"version": 1, "windows": [{"app_id": "term", "label": "x", "column": 1},
                                            {"app_id": "kate", "label": "k", "column": 2},
@@ -2800,7 +2827,12 @@ class SeveralWindowsTest(unittest.TestCase):
         # user's windows make them up again only as the one window of each app.
         self.reopen_beside_users("earlier")
 
-    def reopen_beside_users(self, bound_in):
+    def test_reopening_beside_windows_that_make_up_no_group_or_pin_binds_the_reopened_ones(self):
+        # Since it was saved, the user moved foot out of the stack and made the terminal a Layer: the user's
+        # windows hold neither, so the reopened ones take them.
+        self.reopen_beside_users("earlier", intact=False)
+
+    def reopen_beside_users(self, bound_in, intact=True):
         group = {"id": "g", "label": "Notes", "members": ["kate", "foot"],
                  "bound": {"session": bound_in, "windows": {"kate": 1, "foot": 2}}}
         pin = {"id": "p", "app_id": "term", "label": "Term", "session": bound_in, "window_id": 3}
@@ -2820,6 +2852,9 @@ class SeveralWindowsTest(unittest.TestCase):
             (state / "session.json").rename(aside)
             (state / "session.json").write_text(json.dumps({"version": 1, "windows": []}))
             files = {name: (state / name).read_bytes() for name in ("groups.json", "spaces.json")}
+            if not intact:
+                users[1]["layout"]["pos_in_scrolling_layout"] = [3, 1]
+                users[2]["is_floating"] = True
             opened = []
             apps = OpeningApps(opened, {"kate": [[("a", 1)]], "foot": [[("build", 1)]], "term": [[("one", 1)]]})
             niri = NiriActions({"id": 1}, opened)
@@ -2848,6 +2883,14 @@ class SeveralWindowsTest(unittest.TestCase):
             answer = json.loads(out.getvalue())
             self.assertNotIn("error", answer)
             self.assertEqual(sorted(apps.launched), ["foot", "kate", "term"])
+            if not intact:
+                self.assertNotIn("stays with", answer["message"])
+                by_title = {w["title"]: w["id"] for w in opened}
+                self.assertEqual(json.loads((state / "groups.json").read_text())["groups"][0]["bound"],
+                                 {"session": "now", "windows": {"kate": by_title["a"], "foot": by_title["build"]}})
+                pins = json.loads((state / "spaces.json").read_text())["pins"]
+                self.assertEqual((pins[0]["session"], pins[0]["window_id"]), ("now", by_title["one"]))
+                return
             self.assertEqual({name: (state / name).read_bytes() for name in files}, files)
             self.assertIn("Group Notes: stays with its open windows; the reopened ones are not bound to it",
                           answer["message"])
