@@ -2470,6 +2470,88 @@ class SeveralWindowsTest(unittest.TestCase):
                          {"a — Kate": [1, 1], "build": [1, 2], "b — Kate": [2, 1], "logs": [3, 1]})
         self.assertEqual(ws["active_window_id"], by_title["build"]["id"])
 
+    def test_a_window_the_user_opened_with_a_default_title_is_not_taken_for_a_record_of_that_title(self):
+        # Fresh windows get the same title, as the guest recorded: every Kate "Welcome — Kate", every foot
+        # "floe@floe-test: ~". At the new login the user's terminal is open already with that title. It could be
+        # either saved terminal, the Group's among them: Flow starts foot for both, names the user's and leaves it.
+        group = {"id": "g", "label": "Notes", "members": ["kate", "foot"]}
+        saved = {"version": 1, "session": "earlier", "groups": [group], "windows": [
+            {"app_id": "kate", "label": "Welcome — Kate", "column": 1, "group": "g", "window_id": 1},
+            {"app_id": "foot", "label": "floe@floe-test: ~", "column": 1, "group": "g", "window_id": 2},
+            {"app_id": "kate", "label": "Welcome — Kate", "column": 2, "window_id": 3},
+            {"app_id": "foot", "label": "floe@floe-test: ~", "column": 3, "window_id": 4}]}
+        for workspace_id in (1, 2):
+            with self.subTest(workspace_id=workspace_id):
+                users = titled(50, "foot", 1, "floe@floe-test: ~")
+                users["workspace_id"] = workspace_id
+                ws, windows = {"id": 1}, [users]
+                apps = OpeningApps(windows, {"kate": [[("Welcome — Kate", 1)], [("Welcome — Kate", 1)]],
+                                             "foot": [[("floe@floe-test: ~", 1)], [("floe@floe-test: ~", 1)]]})
+                bind, actions = Mock(return_value=[]), Mock(side_effect=NiriActions(ws, windows))
+                with tempfile.TemporaryDirectory() as directory:
+                    report, count = restore.restore(saved, ws, windows, self.apps(directory, "kate", "foot"),
+                                                    apps.launch, lambda: (ws, windows), actions, wait=apps.wait,
+                                                    session="now", registered=[group], bind=bind)
+                self.assertEqual(apps.launched, ["kate", "foot", "kate", "foot"])
+                self.assertEqual((report, count), (["foot: an open window has a saved window's title "
+                                                    "(floe@floe-test: ~) but Flow cannot tell which saved window it "
+                                                    "is; it stays where it is"], 4))
+                self.assertEqual(bind.call_args.args[:2], ({"g": {"kate": 101, "foot": 102}}, {}))
+                self.assertFalse([c for c in actions.call_args_list if "50" in map(str, c.args)])
+                self.assertEqual(users["workspace_id"], workspace_id)
+
+    def test_a_window_the_user_opens_while_recovery_waits_for_another_app_is_theirs(self):
+        # The user presses the terminal shortcut while Kate starts: foot has not been started yet, so that window
+        # is the user's, and the Group's terminal is started for its record.
+        group = {"id": "g", "label": "Notes", "members": ["kate", "foot"]}
+        saved = {"version": 1, "session": "earlier", "groups": [group], "windows": [
+            {"app_id": "kate", "label": "notes.md — Kate", "column": 1, "group": "g"},
+            {"app_id": "foot", "label": "nvim notes.md", "column": 1, "group": "g"},
+            {"app_id": "foot", "label": "htop", "column": 2}]}
+        ws, windows = {"id": 1}, []
+        apps = OpeningApps(windows, {"kate": [[("notes.md — Kate", 1)]], "foot": [[("htop", 1)],
+                                                                                 [("nvim notes.md", 1)]]})
+        users = titled(77, "foot", 9, "me@host: ~")
+        wait = apps.wait
+
+        def user_opens_a_terminal(seconds):
+            wait(seconds)
+            if apps.polls == 1:
+                windows.append(users)
+        bind, actions = Mock(return_value=[]), Mock(side_effect=NiriActions(ws, windows))
+        with tempfile.TemporaryDirectory() as directory:
+            report, count = restore.restore(saved, ws, windows, self.apps(directory, "kate", "foot"), apps.launch,
+                                            lambda: (ws, windows), actions, wait=user_opens_a_terminal,
+                                            session="now", registered=[group], bind=bind)
+        self.assertEqual(apps.launched, ["kate", "foot", "foot"])
+        self.assertEqual((report, count), ([], 3))
+        foot = next(w["id"] for w in windows if w["title"] == "nvim notes.md")
+        self.assertEqual(bind.call_args.args[0], {"g": {"kate": 100, "foot": foot}})
+        self.assertFalse([c for c in actions.call_args_list if "77" in map(str, c.args)])
+        self.assertNotIn(77, bind.call_args.args[2])
+
+    def test_a_layer_an_app_opens_with_its_window_is_not_one_of_its_saved_windows(self):
+        # Kate opens a dialog as a Layer beside its window; saves never keep Layers, so it is no saved window and
+        # Kate is started again for the second.
+        saved = {"version": 1, "windows": [{"app_id": "kate", "label": "a — Kate", "column": 1},
+                                           {"app_id": "kate", "label": "b — Kate", "column": 2}]}
+        ws, windows = {"id": 1}, []
+        apps = OpeningApps(windows, {"kate": [[("a — Kate", 1), ("Restore session? — Kate", 1)],
+                                              [("b — Kate", 1)]]})
+        wait = apps.wait
+
+        def dialog_floats(seconds):
+            wait(seconds)
+            for window in windows:
+                if window["title"].startswith("Restore"):
+                    window["is_floating"] = True
+        with tempfile.TemporaryDirectory() as directory:
+            report, count = restore.restore(saved, ws, windows, self.apps(directory, "kate"), apps.launch,
+                                            lambda: (ws, windows), NiriActions(ws, windows), wait=dialog_floats,
+                                            session="now")
+        self.assertEqual(apps.launched, ["kate", "kate"])
+        self.assertEqual((report, count), ([], 2))
+
     def test_a_window_the_user_opened_is_not_taken_for_one_of_several_records_of_its_app(self):
         # At the new login a terminal is open already, its title in no record. Which of the two saved terminals it
         # would be is a guess: both are opened again (as fresh shells, their titles in no record either, so they are
@@ -2545,7 +2627,8 @@ class SeveralWindowsTest(unittest.TestCase):
         windows = [titled(1, "foot", 2, "one"), titled(2, "foot", 1, "two")]
         actions = Mock()
         report, count = restore.restore(saved, ws, windows, [], Mock(), lambda: (ws, windows), actions)
-        self.assertEqual((report, count), (["foot: window unavailable, on another workspace, or ambiguous"], 0))
+        # Neither is taken: Flow would start foot for the record, but it has no desktop entry here.
+        self.assertEqual((report, count), (["foot: no matching installed application"], 0))
         actions.assert_not_called()
         windows[1]["title"] = "build"  # the title tells: that one
         report, count = restore.restore(saved, ws, windows, [], Mock(), lambda: (ws, windows), Mock())

@@ -756,26 +756,31 @@ SETTLE_POLLS = 4
 
 
 def pair_windows(saved, live, mine=None):
-    """One app's saved records paired with its open windows: a record with the title of an open window first, then
-    the rest in order, saved order against the order the windows opened (Niri's IDs grow), tiled windows before
-    Layers. Returns the pairs and the records left without a window. ``mine``: the IDs of the windows recovery
-    opened. A window open before (the user's) is paired in order only with an app's one record, and only when no
-    other window of the app is left: otherwise which record it is would be a guess, so it is paired by title or not
-    at all."""
-    free = sorted(live, key=lambda w: (bool(w.get("is_floating")), w["id"]))
+    """One app's saved records paired with its open tiled windows: a record with the title of an open window first,
+    then the rest in order, saved order against the order the windows opened (Niri's IDs grow). Returns the pairs
+    and the records left without a window.
+
+    ``mine``: the IDs of the windows recovery started for the app. Any other window is the user's, and Flow does
+    not guess which record it is: of an app with one record it takes that record only when it is the app's one
+    window left; of an app with several it takes only a record whose title it has, when no other record of the app
+    has that title (a fresh window's default title, "Welcome — Kate", fits them all) and the record is no Group's
+    and no pin's. ``None``: every window counts as recovery's."""
+    free = sorted((w for w in live if not w.get("is_floating")), key=lambda w: w["id"])
+    own = free if mine is None else [w for w in free if w["id"] in mine]
+    titles = Counter(e.get("label") for e in saved)
     pairs, left = [], []
     for entry in saved:
         title = entry.get("label")
-        same = next((w for w in free if title and (w.get("title") or w.get("app_id")) == title), None)
+        sure = len(saved) == 1 or (titles[title] == 1 and not entry.get("group") and not entry.get("pin"))
+        same = next((w for w in sorted(free, key=lambda w: w not in own)
+                     if title and (w.get("title") or w.get("app_id")) == title and (w in own or sure)), None)
         if same:
             free.remove(same)
             pairs.append((entry, same))
         else:
             left.append(entry)
-    if mine is not None and len(saved) > 1:
-        free = [w for w in free if w["id"] in mine]
-    elif mine is not None and len(free) > len(left) and any(w["id"] not in mine for w in free):
-        return pairs, left
+    if len(saved) > 1 or len(free) > len(left) or any(w in own for w in free):
+        free = [w for w in free if w in own]
     pairs += zip(left, free)
     return pairs, left[len(free):]
 
@@ -869,7 +874,6 @@ def restore_windows(data, workspace, windows, dirs, launch, get_snapshot, action
 
     same_session = bool(session and data.get("session") == session)
 
-    opened_before = {w.get("id") for w in windows}  # not opened by recovery's launches
     saved_apps = {}  # each app's records left to match, in saved order
     taken = set()  # windows matched to a record
     exact_pairs = []
@@ -885,26 +889,20 @@ def restore_windows(data, workspace, windows, dirs, launch, get_snapshot, action
             exact_pairs.append((entry, exact[0]))
         else:
             saved_apps.setdefault(app_id, []).append(entry)
+    # Each app's windows when recovery first started it. Those, and every window of an app it did not start, are
+    # the user's: open before recovery, or opened while it waited for another app.
+    before_launch = {}
+
+    def mine(app_id):  # the windows recovery started for the app
+        return {w["id"] for w in windows if w.get("app_id") == app_id and app_id in before_launch
+                and w["id"] not in before_launch[app_id]}
 
     def free(app_id):
-        return [w for w in windows if w.get("app_id") == app_id and w.get("id") not in taken]
+        return [w for w in windows if w.get("app_id") == app_id and w.get("id") not in taken
+                and not w.get("is_floating")]
 
-    def usable(app_id):
-        """The app's free windows that can take a record: of an app with several, a window open before recovery
-        only by its title (pair_windows)."""
-        found = free(app_id)
-        if len(saved_apps[app_id]) < 2:
-            return found
-        titles = Counter(e.get("label") for e in saved_apps[app_id] if e.get("label"))
-        usable = []
-        for w in found:
-            if w.get("id") in opened_before:
-                title = w.get("title") or app_id
-                if not titles[title]:
-                    continue
-                titles[title] -= 1  # each record's title takes one window, as pair_windows pairs them
-            usable.append(w)
-        return usable
+    def usable(app_id):  # the app's windows that take one of its records, as pair_windows pairs them
+        return pair_windows(saved_apps[app_id], free(app_id), mine(app_id))[0]
 
     def named(entry):  # which of an app's windows, when it had several
         several = sum(e["app_id"] == entry["app_id"] for e in entries) > 1
@@ -927,6 +925,7 @@ def restore_windows(data, workspace, windows, dirs, launch, get_snapshot, action
         # The app's first start: its windows may keep coming (an app that reopens its own).
         first = not started[app_id] and not any(w.get("app_id") == app_id for w in windows)
         count = len(usable(app_id))
+        before_launch.setdefault(app_id, {w["id"] for w in windows if w.get("app_id") == app_id})
         try:
             launch(desktop)
         except (OSError, subprocess.SubprocessError):
@@ -956,15 +955,21 @@ def restore_windows(data, workspace, windows, dirs, launch, get_snapshot, action
             workspace, windows = checked_snapshot()
     pairs = list(exact_pairs)
     for app_id, saved in saved_apps.items():
-        found, left = pair_windows(saved, free(app_id), {w["id"] for w in free(app_id) if w["id"] not in opened_before})
+        found, left = pair_windows(saved, free(app_id), mine(app_id))
         taken.update(w["id"] for _, w in found)
         pairs += found
         for entry in () if told.get(app_id) else left:
             report.append(f"{named(entry)}: window unavailable, on another workspace, or ambiguous")
+        titles = Counter(e.get("label") for e in saved)
+        unsure = {e.get("label") for e in saved if len(saved) > 1 and (titles[e.get("label")] > 1 or e.get("group")
+                                                                         or e.get("pin"))}
         for extra in free(app_id):
-            if extra.get("id") not in opened_before and not extra.get("is_floating"):
-                report.append(f"{app_id}: a window that was not saved opened ({extra.get('title') or app_id}); "
-                              "it stays where it is")
+            title = extra.get("title") or app_id
+            if extra["id"] in mine(app_id):
+                report.append(f"{app_id}: a window that was not saved opened ({title}); it stays where it is")
+            elif title in unsure:  # the user's, with a title pair_windows does not trust
+                report.append(f"{app_id}: an open window has a saved window's title ({title}) but Flow cannot tell "
+                              "which saved window it is; it stays where it is")
     for entry, match in pairs:
         valid_group_window = (id(entry) in group_ids and match.get("workspace_id") == workspace["id"]
                               and not match.get("is_floating")
@@ -979,7 +984,7 @@ def restore_windows(data, workspace, windows, dirs, launch, get_snapshot, action
                     for gid in {e.get("group") for e, _ in restored} if isinstance(gid, str)}
     found_pins = {e["pin"]: w["id"] for e, w in restored if isinstance(e.get("pin"), str)}
     if bind and session and (found_groups or found_pins):
-        ours = {w["id"] for _, w in restored} | {w["id"] for w in windows if w.get("id") not in opened_before}
+        ours = {w["id"] for _, w in restored}.union(*(mine(app) for app in before_launch))
         report.extend(bind(found_groups, found_pins, ours) or [])
     desired_focus = next((w["id"] for e, w in restored if e.get("focused")), original)
     try:
