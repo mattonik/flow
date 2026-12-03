@@ -1,4 +1,7 @@
+import json
 from pathlib import Path
+import shutil
+import subprocess
 import unittest
 
 
@@ -35,10 +38,33 @@ class ShellTextTest(unittest.TestCase):
                       'reopens the windows; what is in them comes back only where the app reopens it itself."', qml)
 
     def test_notes_from_recovery_at_login_are_said_and_kept_in_settings(self):
-        # A wording check: that the shell reads auto-start's notices and shows them; the guest shows it on screen.
+        # sayLoginNotes run in node against a stub of the shell, as test_shell_autosave runs autoSaved. No smoke
+        # opens a window of the user's at login, so none sees the toast or the line on screen.
         qml = (Path(__file__).parents[1] / "session/shell.qml").read_text()
-        self.assertIn('root.recoveryLoginNotes = recoveryProcess.command[1] === "auto-start" && result.notices '
-                      '? result.notices.join("; ") : ""', qml)
+        body = qml[qml.index("    function sayLoginNotes(command, result) {"):]
+        body = body[body.index("{") + 1:body.index("\n    }\n")]
+        run = r"""
+const [body, steps] = JSON.parse(require("fs").readFileSync(0, "utf8"));
+const out = [];
+for (const [command, result] of steps) {
+    const root = {recoveryLoginNotes: "earlier", toasts: [], showToast(text) { this.toasts.push(text); }};
+    new Function("root", "command", "result", "with (root) {" + body + "}")(root, command, result);
+    out.push([root.recoveryLoginNotes, root.toasts]);
+}
+console.log(JSON.stringify(out));
+"""
+        steps = [["auto-start", {"message": "ready", "notices": ["foot: a", "kate: b"]}],
+                 ["auto-start", {"message": "ready"}], ["auto-ready", {"message": "ready", "notices": ["x"]}],
+                 ["auto-start", {"error": "paused", "notices": ["x"]}]]
+        if not shutil.which("node"):
+            self.skipTest("node is not installed")
+        result = subprocess.run(["node", "-e", run], input=json.dumps([body, steps]), text=True,
+                                capture_output=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout), [
+            ["foot: a; kate: b", ["Every saved window is back. Settings says what recovery left alone"]],
+            ["", []], ["", []], ["", []]])
+        self.assertIn("root.sayLoginNotes(recoveryProcess.command[1], result)", qml)
         self.assertIn('text: "At login: " + root.recoveryLoginNotes + "."', qml)
 
 if __name__ == "__main__":
