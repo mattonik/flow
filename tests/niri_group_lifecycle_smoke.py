@@ -135,45 +135,46 @@ def main():
             state = Path(tmp) / 'flow'
             state.mkdir()
             env = dict(os.environ, XDG_STATE_HOME=tmp)
-            legacy_id = 'legacy-' + uuid.uuid4().hex
+            seeded_id = 'seeded-' + uuid.uuid4().hex
             snapshot = {'version': 1, 'session': 'old',
                         'windows': [{'app_id': app, 'window_id': ident, 'label': app,
                                      'focused': index == 0, 'column': 1}
                                     for index, (app, ident) in enumerate(zip(apps, ids))],
-                        'groups': [{'id': legacy_id, 'label': 'Old name', 'members': apps}]}
+                        'groups': [{'id': seeded_id, 'label': 'Old name', 'members': apps}]}
             snapshot_path = state / 'session.json'
             snapshot_bytes = json.dumps(snapshot).encode()
             snapshot_path.write_bytes(snapshot_bytes)
             registry = state / 'groups.json'
             pins = state / 'spaces.json'
-            pins.write_text(json.dumps([{'id': 'legacy-pin', 'label': 'Old name',
-                                         'app_id': apps[0], 'window_id': ids[0], 'window_ids': ids,
-                                         'session': 'old', 'group_id': legacy_id, 'members': apps}]))
+            registry.write_text(json.dumps({'version': 1, 'groups': snapshot['groups']}))
+            pins.write_text(json.dumps({'version': 2, 'displays': {}, 'pins': [
+                {'id': 'seeded-pin', 'label': 'Old name', 'app_id': apps[0], 'window_id': ids[0], 'window_ids': ids,
+                 'session': 'old', 'group_id': seeded_id, 'members': apps, 'display': None}]}))
             def unchanged():
                 if snapshot_path.read_bytes() != snapshot_bytes:
                     raise RuntimeError('Recovery snapshot was unexpectedly modified')
             def saved():
                 return json.loads(registry.read_text())['groups']
             migrated = cli(env, 'spaces.py', 'refresh')
-            assert saved()[0]['id'] == legacy_id and saved()[0]['label'] == 'Old name'
-            assert any(space.get('group_id') == legacy_id for space in migrated['spaces'])
-            assert migrated['pins'][0]['id'] == 'legacy-pin' and migrated['pins'][0]['group_id'] == legacy_id
+            assert saved()[0]['id'] == seeded_id and saved()[0]['label'] == 'Old name'
+            assert any(space.get('group_id') == seeded_id for space in migrated['spaces'])
+            assert migrated['pins'][0]['id'] == 'seeded-pin' and migrated['pins'][0]['group_id'] == seeded_id
             unchanged()
-            cli(env, 'restore.py', 'rename-group', legacy_id, 'Renamed Group')
-            assert saved()[0]['id'] == legacy_id and saved()[0]['label'] == 'Renamed Group'
+            cli(env, 'restore.py', 'rename-group', seeded_id, 'Renamed Group')
+            assert saved()[0]['id'] == seeded_id and saved()[0]['label'] == 'Renamed Group'
             unchanged()
             pinned = cli(env, 'spaces.py', 'refresh')
-            assert pinned['pins'][0]['label'] == 'Renamed Group' and pinned['pins'][0]['id'] == 'legacy-pin'
+            assert pinned['pins'][0]['label'] == 'Renamed Group' and pinned['pins'][0]['id'] == 'seeded-pin'
             unchanged()
-            rejected = cli(env, 'spaces.py', 'dissolve-group', legacy_id, expect_ok=False)
-            assert 'error' in rejected and saved()[0]['id'] == legacy_id
+            rejected = cli(env, 'spaces.py', 'dissolve-group', seeded_id, expect_ok=False)
+            assert 'error' in rejected and saved()[0]['id'] == seeded_id
             unchanged()
-            cli(env, 'spaces.py', 'unpin', 'legacy-pin')
-            assert not json.loads(pins.read_text())['pins'] and saved()[0]['id'] == legacy_id
-            pinned = cli(env, 'spaces.py', 'pin-group', legacy_id)
-            assert len(pinned['pins']) == 1 and pinned['pins'][0]['group_id'] == legacy_id
+            cli(env, 'spaces.py', 'unpin', 'seeded-pin')
+            assert not json.loads(pins.read_text())['pins'] and saved()[0]['id'] == seeded_id
+            pinned = cli(env, 'spaces.py', 'pin-group', seeded_id)
+            assert len(pinned['pins']) == 1 and pinned['pins'][0]['group_id'] == seeded_id
             cli(env, 'spaces.py', 'unpin', pinned['pins'][0]['id'])
-            cli(env, 'spaces.py', 'dissolve-group', legacy_id)
+            cli(env, 'spaces.py', 'dissolve-group', seeded_id)
             wait(lambda: grouped(False), 'dissolved Group')
             assert not saved()
             unchanged()
@@ -184,7 +185,7 @@ def main():
             wait(lambda: grouped(True), 'restacked windows')
             created = cli(env, 'spaces.py', 'create-group')
             groups = saved()
-            assert len(groups) == 1 and groups[0]['id'] != legacy_id and set(groups[0]['members']) == set(apps)
+            assert len(groups) == 1 and groups[0]['id'] != seeded_id and set(groups[0]['members']) == set(apps)
             new_id = groups[0]['id']
             assert any(s.get('group_id') == new_id for s in created['spaces'])
             cli(env, 'restore.py', 'rename-group', new_id, 'New Group')
@@ -238,8 +239,8 @@ def main():
             wait(lambda: grouped(False), 'new Group dissolved')
             assert not saved()
             unchanged()
-            result = {'result': 'pass', 'migration': True, 'snapshot_unchanged': True,
-                      'legacy_group_rename_pin_unpin_dissolve': True,
+            result = {'result': 'pass', 'snapshot_unchanged': True,
+                      'seeded_group_rename_pin_unpin_dissolve': True,
                       'new_group_create_rename_rejoin_pin_unpin_dissolve': True,
                       'pinned_group_rejoin_preserves_pin': True, 'missing_member_reopened_and_rejoined': True}
     finally:

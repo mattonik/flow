@@ -46,7 +46,7 @@ class IdentityTest(unittest.TestCase):
     def test_a_twin_monitor_keeps_its_port_identity_when_the_other_is_unplugged(self):
         displays = {}
         both, _ = pin_store.identities({"DP-1": MONITOR, "DP-2": MONITOR})
-        pin_store.migrate([], displays, 2, both, lambda pin: None)
+        pin_store.migrate([], displays, both, lambda pin: None)
         alone, ambiguous = pin_store.identities({"DP-1": MONITOR}, pin_store.shared_serials(displays))
         self.assertEqual(alone["DP-1"]["key"], "port:DP-1|Dell|U2723QE")
         self.assertEqual(ambiguous, {MONITOR_KEY})
@@ -62,7 +62,7 @@ class NoEdidTest(unittest.TestCase):
         displays = {}
         for connected in outputs:
             found, _ = pin_store.identities(connected, pin_store.shared_serials(displays), displays)
-            pin_store.migrate([], displays, 2, found, lambda pin: None)
+            pin_store.migrate([], displays, found, lambda pin: None)
             pin_store.assign_numbers(displays, [found[name]["key"] for name in sorted(found)])
         return displays
 
@@ -73,7 +73,7 @@ class NoEdidTest(unittest.TestCase):
         found, _ = pin_store.identities({"eDP-1": LAPTOP, "Virtual-1": NO_EDID}, frozenset(), displays)
         self.assertEqual(found["Virtual-1"]["key"], QEMU_KEY)
         self.assertEqual(found["Virtual-1"]["label"], "Red Hat, Inc. QEMU Monitor")
-        pin_store.migrate([], displays, 2, found, lambda pin: None)
+        pin_store.migrate([], displays, found, lambda pin: None)
         pin_store.assign_numbers(displays, [LAPTOP_KEY, QEMU_KEY])
         # No placeholder record, and the stored make, model and number are not overwritten by "Unknown".
         self.assertEqual(json.dumps(displays, sort_keys=True), before)
@@ -167,32 +167,25 @@ class MigrationTest(unittest.TestCase):
     def connected(self, outputs):
         return pin_store.identities(outputs)[0]
 
-    def test_single_display_legacy_pins_keep_their_order_on_that_display(self):
-        pins = [{"id": "1", "app_id": "a"}, {"id": "2", "app_id": "b", "display": "eDP-1"}, {"id": "3", "app_id": "c"}]
-        displays = pin_store.migrate(pins, {}, 1, self.connected({"eDP-1": LAPTOP}), lambda pin: None)
+    def test_single_display_unassigned_pins_keep_their_order_on_that_display(self):
+        pins = [{"id": n, "app_id": n, "display": None} for n in "123"]
+        displays = pin_store.migrate(pins, {}, self.connected({"eDP-1": LAPTOP}), lambda pin: None)
         self.assertEqual([p["display"] for p in pins], [LAPTOP_KEY] * 3)
         self.assertEqual(set(displays), {LAPTOP_KEY})
 
-    def test_legacy_connector_waits_for_its_output_and_unassigned_pins_are_not_guessed(self):
-        pins = [{"id": "1", "app_id": "a", "display": "HDMI-A-1"}, {"id": "2", "app_id": "b"},
-                {"id": "3", "app_id": "c"}]
+    def test_unassigned_pins_are_not_guessed_between_displays(self):
+        pins = [{"id": "1", "app_id": "a", "display": None}, {"id": "2", "app_id": "b", "display": None}]
         connected = self.connected({"eDP-1": LAPTOP, "DP-1": MONITOR})
-        displays = pin_store.migrate(pins, {}, 1, connected, lambda pin: "DP-1" if pin["id"] == "3" else None)
-        self.assertEqual([p["display"] for p in pins], ["legacy:HDMI-A-1", None, MONITOR_KEY])
+        displays = pin_store.migrate(pins, {}, connected, lambda pin: "DP-1" if pin["id"] == "2" else None)
+        self.assertEqual([p["display"] for p in pins], [None, MONITOR_KEY])
         self.assertEqual(pin_store.status(None, connected, set()), "unassigned")
-        self.assertEqual(pin_store.status("legacy:HDMI-A-1", connected, set()), "disconnected")
-        later = self.connected({"eDP-1": LAPTOP, "HDMI-A-1": {**MONITOR, "serial": "SN2"}})
-        pin_store.migrate(pins, displays, 2, later, lambda pin: None)
-        self.assertEqual(pins[0]["display"], "edid:Dell|U2723QE|SN2")
-        self.assertNotIn("legacy:HDMI-A-1", displays)
-        self.assertIsNone(pins[1]["display"])
-        pin_store.migrate(pins, displays, 2, self.connected({"eDP-1": LAPTOP}), lambda pin: None)
-        self.assertEqual(pins[1]["display"], LAPTOP_KEY)
+        pin_store.migrate(pins, displays, self.connected({"eDP-1": LAPTOP}), lambda pin: None)
+        self.assertEqual(pins[0]["display"], LAPTOP_KEY)
 
     def test_monitor_on_a_new_connector_keeps_pins_and_records_the_new_connector(self):
         pins = [{"id": "1", "app_id": "a", "display": MONITOR_KEY}]
         displays = {MONITOR_KEY: {"connector": "DP-1", "label": "Dell U2723QE"}}
-        pin_store.migrate(pins, displays, 2, self.connected({"DP-3": MONITOR}), lambda pin: None)
+        pin_store.migrate(pins, displays, self.connected({"DP-3": MONITOR}), lambda pin: None)
         self.assertEqual((pins[0]["display"], displays[MONITOR_KEY]["connector"]), (MONITOR_KEY, "DP-3"))
 
     def test_order_and_moves_are_per_display(self):
@@ -208,20 +201,14 @@ class MigrationTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "already pinned"):
             pin_store.move_here(pins, "m2", "l")
 
-    def test_read_rejects_unknown_formats_and_write_keeps_a_rollback_copy(self):
+    def test_read_rejects_unknown_formats(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "spaces.json"
             for bad in ({"version": 3}, {"version": 2, "displays": {}, "pins": [{"id": "1", "display": "gone"}]},
-                        [{"id": "1"}, {"id": "1"}]):
+                        [{"id": "1", "app_id": "a"}], {"version": 2, "displays": {}, "pins": [{"id": "1"}, {"id": "1"}]}):
                 path.write_text(json.dumps(bad))
                 with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "Invalid saved spaces"):
                     pin_store.read(path)
-            legacy = [{"id": "1", "app_id": "a"}]
-            path.write_text(json.dumps(legacy))
-            pins, displays, version = pin_store.read(path)
-            pin_store.write(path, pins, displays, version)
-            self.assertEqual(json.loads((path.parent / "spaces.v1.json").read_text()), legacy)
-            self.assertEqual(pin_store.read(path)[2], 2)
 
 
 class RoutingTest(unittest.TestCase):
@@ -382,8 +369,8 @@ class RoutingTest(unittest.TestCase):
         self.assertEqual((key, connected), ("port:DP-1|Dell|U2723QE", {"port:DP-1|Dell|U2723QE"}))
 
     def test_observing_neither_writes_state_nor_moves_windows(self):
-        legacy = [{"id": "m", "label": "Mail", "app_id": "mail"}]
-        (self.state / "spaces.json").write_text(json.dumps(legacy))
+        unassigned = {"version": 2, "displays": {}, "pins": [{"id": "m", "label": "Mail", "app_id": "mail", "display": None}]}
+        (self.state / "spaces.json").write_text(json.dumps(unassigned))
         before = (self.state / "spaces.json").read_bytes()
         result = self.invoke("observe")
         self.assertEqual((self.state / "spaces.json").read_bytes(), before)
@@ -397,16 +384,18 @@ class RoutingTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Move this pin"):
             self.invoke("right", "t")
 
-    def test_legacy_list_is_migrated_once_and_kept_for_rollback(self):
-        legacy = [{"id": "m", "label": "Mail", "app_id": "mail"},
-                  {"id": "t", "label": "Terminal", "app_id": "terminal", "display": "DP-1"},
-                  {"id": "z", "label": "Closed", "app_id": "closed"}]
-        (self.state / "spaces.json").write_text(json.dumps(legacy))
+    def test_unassigned_pins_are_assigned_once_by_where_their_windows_are(self):
+        unassigned = {"version": 2, "displays": {}, "pins": [
+            {"id": "m", "label": "Mail", "app_id": "mail", "display": None},
+            {"id": "t", "label": "Terminal", "app_id": "terminal", "display": None},
+            {"id": "z", "label": "Closed", "app_id": "closed", "display": None}]}
+        (self.state / "spaces.json").write_text(json.dumps(unassigned))
         self.invoke("refresh")
-        pins, displays, version = pin_store.read(self.state / "spaces.json")
-        self.assertEqual(version, 2)
+        pins, displays = pin_store.read(self.state / "spaces.json")
         self.assertEqual([p["display"] for p in pins], [LAPTOP_KEY, MONITOR_KEY, None])
-        self.assertEqual(json.loads((self.state / "spaces.v1.json").read_text()), legacy)
+        inode = (self.state / "spaces.json").stat().st_ino
+        self.invoke("refresh")
+        self.assertEqual((self.state / "spaces.json").stat().st_ino, inode, "an unchanged file is not written again")
         before = (self.state / "spaces.json").read_bytes()
         self.invoke("refresh")
         self.assertEqual((self.state / "spaces.json").read_bytes(), before)

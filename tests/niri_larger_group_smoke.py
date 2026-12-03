@@ -12,7 +12,6 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import shutil
 import signal
 import subprocess
 import sys
@@ -241,20 +240,6 @@ def main():
             if json.loads((state / "groups.json").read_text())["groups"]:
                 raise RuntimeError("Dissolved Group remains saved")
 
-            # Migrate a copy of the real legacy pin file without touching the original.
-            legacy = real_state / "spaces.json"
-            migrated = None
-            if legacy.exists():
-                shutil.copy2(legacy, state / "spaces.json")
-                before = legacy.read_bytes()
-                spaces("refresh")
-                migrated = json.loads((state / "spaces.json").read_text())
-                if isinstance(json.loads(before), list):
-                    if (state / "spaces.v1.json").read_bytes() != before:
-                        raise RuntimeError("Legacy pin file was not kept for rollback")
-                    if [p["id"] for p in migrated["pins"]] != [p["id"] for p in json.loads(before)]:
-                        raise RuntimeError("Migration changed pin order")
-                steps.append("migrated legacy pins: " + json.dumps([p.get("display") for p in migrated["pins"]]))
             result = {"result": "pass", "niri": niri("version").strip(), "display": display,
                       "four_app_widths": widths, "steps": steps}
     finally:

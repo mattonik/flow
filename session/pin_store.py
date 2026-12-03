@@ -14,8 +14,6 @@ of its own is the display last seen on its connector, when exactly one record wi
 seen there and no connected output may be that record's monitor (same make and model, and serials that
 do not differ); a flaky dock, KVM switch or virtual
 GPU can return a known monitor that way. Otherwise it is keyed by port like any other output without a serial.
-Legacy pins stored a connector name; they keep it under a ``legacy:`` key until an output with
-that connector is seen. Version 1 files are copied to ``spaces.v1.json`` before conversion.
 """
 import json
 
@@ -89,38 +87,30 @@ def identities(outputs, shared=frozenset(), displays=None):
 
 
 def read(path):
-    """Return (pins, displays, version) without changing anything; reject unknown formats."""
+    """Return (pins, displays) without changing anything; reject unknown formats."""
     if not path.exists():
-        return [], {}, 2
+        return [], {}
     data = json.loads(path.read_text(encoding="utf-8"))
-    if isinstance(data, list):
-        pins, displays, version = data, {}, 1
-    elif isinstance(data, dict) and data.get("version") == 2:
-        pins, displays, version = data.get("pins"), data.get("displays"), 2
+    if isinstance(data, dict) and data.get("version") == 2:
+        pins, displays = data.get("pins"), data.get("displays")
     else:
         raise ValueError("Invalid saved spaces; state was not changed")
     if (not isinstance(pins, list) or not isinstance(displays, dict)
             or any(not isinstance(pin, dict) or not isinstance(pin.get("id"), str) for pin in pins)
             or len({pin["id"] for pin in pins}) != len(pins)
             or any(not isinstance(key, str) or not isinstance(record, dict) for key, record in displays.items())
-            or (version == 2 and any(pin.get("display") is not None and pin["display"] not in displays
-                                     for pin in pins))):
+            or any(pin.get("display") is not None and pin["display"] not in displays for pin in pins)):
         raise ValueError("Invalid saved spaces; state was not changed")
-    return pins, displays, version
+    return pins, displays
 
 
-def write(path, pins, displays, version):
+def write(path, pins, displays):
     import state_files  # here, not above: flow-spaces runs after every burst of Niri events and mostly only reads
-    rollback = path.parent / "spaces.v1.json"
-    if version == 1 and path.exists() and not rollback.exists():
-        # Keep the original single-display list for rollback before the first conversion. A copy cut short would be
-        # kept, as it exists, while the original it stands for is replaced: it is made whole or not at all, first.
-        state_files.replace_durably(rollback, path.read_bytes(), like=path)
     data = json.dumps({"version": 2, "displays": displays, "pins": pins}, ensure_ascii=False)
     state_files.replace_durably(path, data.encode(), pause="spaces.write")
 
 
-def migrate(pins, displays, version, connected, locate):
+def migrate(pins, displays, connected, locate):
     """Bring stored displays and pins up to date with the connected outputs, in place.
 
     ``connected`` maps connector to identity record; ``locate(pin)`` returns the connector whose
@@ -128,24 +118,6 @@ def migrate(pins, displays, version, connected, locate):
     assigned only when its live window says where it is, or when one display is all there is.
     """
     by_key = {record["key"]: record for record in connected.values()}
-    if version == 1:
-        for pin in pins:
-            name = pin.get("display")
-            if isinstance(name, str) and name:
-                key = connected[name]["key"] if name in connected else "legacy:" + name
-                displays.setdefault(key, {"connector": name, "label": name})
-                pin["display"] = key
-            else:
-                pin["display"] = None
-    for key, record in list(displays.items()):
-        if key.startswith("legacy:"):
-            live = connected.get(record.get("connector"))
-            if live:
-                # The first output seen on a legacy connector inherits its pins.
-                for pin in pins:
-                    if pin.get("display") == key:
-                        pin["display"] = live["key"]
-                del displays[key]
     for key, record in by_key.items():
         stored = displays.setdefault(key, {})
         stored.update({k: record[k] for k in ("connector", "make", "model", "serial", "label", "shared_serial")

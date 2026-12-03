@@ -30,7 +30,7 @@ def pins_unchanged_or_rebound(before, after, session, windows, workspace=None, g
         if old == new:
             continue
         if old.get("display") is None and new.get("display") is not None:
-            # Assigning an unassigned legacy pin to its display is not a user change.
+            # Assigning an unassigned pin to its display is not a user change.
             old = {**old, "display": new["display"]}
             if old == new:
                 continue
@@ -202,8 +202,7 @@ DISMISSED = ".dismissed"
 # session from before the pause, and the pause itself lasts only as long as its Niri instance (the marker is in
 # XDG_RUNTIME_DIR). A pause only removes, so a full disk (the save that failed) does not keep it; a folder where
 # nothing can be removed (read-only after a disk error) does, and the next login reopens as before. A later login
-# sets aside a session.json without it, however old, rather than reopen it: one written since this mark was
-# (``"current_beside": true``), as an older one never had it.
+# sets aside a session.json without it, however old, rather than reopen it.
 CURRENT_BESIDE = ".current"
 
 
@@ -268,12 +267,12 @@ def not_current(path):
 
 
 def stale_after_pause(path):
-    """Whether session.json carries ``current_beside`` and its mark is gone: saving stopped after it was written."""
+    """Whether session.json has no mark: saving stopped after it was written."""
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return False  # unreadable: the restore says what is wrong
-    return isinstance(data, dict) and data.get("current_beside") is True and not current_mark(path).exists()
+    return isinstance(data, dict) and not current_mark(path).exists()
 
 
 def pause_marker(marker, path, reason="", lifts=False):
@@ -438,16 +437,6 @@ def work_under_way():
     return (["an app without an ID"] if any(not w.get("app_id") for w in windows) else []) + apps
 
 
-def from_before_reopening(path):
-    """Whether the saved session was written before snapshots said they may be reopened at login: by a version
-    with automatic recovery off by default, possibly a Save session made long ago for a manual restore."""
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return False  # unreadable: the restore says what is wrong
-    return isinstance(data, dict) and data.get("reopen_at_login") is not True
-
-
 def recovery_marker():
     """This Niri instance's recovery marker (``automatic``)."""
     return Path(os.environ["XDG_RUNTIME_DIR"]) / ("flow-recovery-" + hashlib.sha256(spaces.session_id().encode()).hexdigest())
@@ -478,9 +467,7 @@ def automatic(op, path, wait=True, pause=True):
     started again finds the marker: ``ready``, ``paused`` (automatic saving's own pause, which its next clean save
     lifts: ``"lifts": true``), ``blocked`` (any other pause, until Save session; with its reason: ``"paused": true``,
     the user was told when it came) or ``off`` (recovery switched on since, by hand: nothing is reopened into the
-    windows already there). A shell of a version from before the
-    marker wrote none, but every snapshot it wrote lacks ``reopen_at_login``, and none of those is reopened:
-    the upgrade's restart mid-session, or its first login, reopens nothing. With no marker, windows open
+    windows already there). With no marker, windows open
     (``work_under_way``) in an instance past UNDER_WAY_AFTER on the boot clock mean it is under way: a rollback
     and back, or a shell that failed at login and was started later; nothing is reopened into them. A login's
     first shell asks within seconds of Niri's start, and an app started with the session may be open then. Whenever
@@ -517,11 +504,6 @@ def automatic(op, path, wait=True, pause=True):
                 answer = set_aside_answer("Automatic session recovery is ready. Automatic saving stopped, or "
                                           "recovery did not finish, in an earlier session, so the saved session may "
                                           "be out of date; it was not reopened.", path)
-                marker.write_text("ready")
-                return answer
-            if path.exists() and from_before_reopening(path):
-                answer = set_aside_answer("Automatic session recovery is ready. The saved session is from before it "
-                                          "reopened sessions at login, so it was not reopened.", path)
                 marker.write_text("ready")
                 return answer
             open_apps = work_under_way() if path.exists() and under_way_long_enough() else []
@@ -718,8 +700,7 @@ def save(path, workspace, windows, session=None, pins=(), registered=None, displ
         if len(matches) == 1 and not any(g["id"] == matches[0]["id"]
                                          and set(g["members"]) == set(matches[0]["members"]) for g in groups):
             raise ValueError("Rejoin or unpin the separated pinned Group before saving; session was not replaced")
-    # reopen_at_login: written since automatic recovery is on by default; older snapshots are not reopened at login.
-    data = {"version": 1, "reopen_at_login": True, "current_beside": True, "session": session, "windows": entries,
+    data = {"version": 1, "session": session, "windows": entries,
             "groups": groups}
     if display:
         data["display"] = display
@@ -1093,8 +1074,8 @@ def export_snapshot(state, target):
     """Write the focused workspace as a portable snapshot to a new file (ADR-0012)."""
     import snapshot
     with flow_locks(state):
-        groups = group_store.load(state, migrate=False)
-        pins, displays, _ = pin_store.read(state / "spaces.json")
+        groups = group_store.load(state, create=False)
+        pins, displays = pin_store.read(state / "spaces.json")
         workspace, windows, outputs, _ = spaces.full_state()
         display = snapshot_display(workspace, outputs, displays, pins)
         spaces.SESSION = spaces.session_id()  # this session's Group bindings tell same-app windows apart
@@ -1136,8 +1117,8 @@ def launchable(path):
 def import_plan(state, data, dirs):
     """The import's plan for this machine as it is now, and what it was computed from. Call under Flow's locks."""
     import snapshot
-    groups = group_store.load(state, migrate=False)
-    pins, displays, _ = pin_store.read(state / "spaces.json")
+    groups = group_store.load(state, create=False)
+    pins, displays = pin_store.read(state / "spaces.json")
     pinned_apps(pins)
     workspace, windows, outputs, workspaces = spaces.full_state()
     display = snapshot_display(workspace, outputs, displays, pins)
@@ -1185,7 +1166,7 @@ def import_snapshot(state, data, confirm, dirs):
 
     def checked_state():
         with flow_locks(state):
-            now_groups = group_store.load(state, migrate=False)
+            now_groups = group_store.load(state, create=False)
             now_pins = pin_store.read(state / "spaces.json")[0]
             current = spaces.snapshot()
             if (not groups_unchanged_or_focused(expected, now_groups, *current)
@@ -1210,7 +1191,7 @@ def import_snapshot(state, data, confirm, dirs):
     opened, broken = [], []
     with flow_locks(state):
         current, live = spaces.snapshot()
-        registered = group_store.load(state, migrate=False)
+        registered = group_store.load(state, create=False)
         for space in report["open"]:
             apps = [snapshot.app_id(d) for d in space["apps"]]
             found = [w for w in live if w.get("app_id") in apps and w.get("workspace_id") == workspace["id"]]

@@ -48,68 +48,16 @@ class GroupRegistryTest(unittest.TestCase):
                     groups.load(state)
                 self.assertEqual(path.read_bytes(), before)
 
-    def test_invalid_optional_layout_field_prevents_snapshot_migration(self):
-        with tempfile.TemporaryDirectory() as directory:
-            state = Path(directory)
-            path = state / "session.json"
-            path.write_text(json.dumps({"version": 1, "windows": [], "groups": [
-                {"id": "g", "label": "Work", "members": ["a", "b"], "pending_layout": None}]}))
-            before = path.read_bytes()
-            with self.assertRaisesRegex(ValueError, "Invalid saved Groups"):
-                groups.load(state)
-            self.assertEqual(path.read_bytes(), before)
-            self.assertFalse((state / "groups.json").exists())
-
     def test_pending_layout_must_differ_from_current_layout(self):
         for group in ({"pending_layout": "stack"}, {"layout": "side-by-side", "pending_layout": "side-by-side"}):
             with self.subTest(group=group), self.assertRaisesRegex(ValueError, "Invalid saved Groups"):
                 groups.validate({"version": 1, "groups": [{"id": "g", "label": "Work", "members": ["a", "b"], **group}]})
 
-    def test_migration_preserves_snapshot_pins_and_group_identity(self):
+    def test_a_missing_registry_is_not_taken_for_an_empty_one_once_it_was_created(self):
         with tempfile.TemporaryDirectory() as directory:
             state = Path(directory)
-            legacy = {"version": 1, "windows": [], "groups": [{"id": "g", "label": "Writing", "members": ["a", "b"], "extra": 4}]}
-            snapshot = state / "session.json"
-            pins = state / "spaces.json"
-            snapshot.write_text(json.dumps(legacy))
-            pins.write_text('[{"id":"pin","group_id":"g","app_id":"a","members":["a","b"]}]')
-            before = snapshot.read_bytes(), pins.read_bytes()
-            self.assertEqual(groups.load(state), legacy["groups"])
-            self.assertEqual((snapshot.read_bytes(), pins.read_bytes()), before)
-            self.assertEqual(groups.load(state), legacy["groups"])
-            self.assertEqual((snapshot.read_bytes(), pins.read_bytes()), before)
-
-    def test_invalid_legacy_snapshot_is_not_replaced_or_migrated(self):
-        with tempfile.TemporaryDirectory() as directory:
-            state = Path(directory)
-            path = state / "session.json"
-            path.write_text('{"version":1,"groups":[{"id":"g"}]}')
-            before = path.read_bytes()
-            with self.assertRaises(ValueError):
-                groups.load(state)
-            self.assertEqual(path.read_bytes(), before)
-            self.assertFalse((state / "groups.json").exists())
-
-    def test_ambiguous_legacy_groups_are_not_migrated(self):
-        with tempfile.TemporaryDirectory() as directory:
-            state = Path(directory)
-            data = {"version": 1, "windows": [], "groups": [
-                {"id": "one", "label": "One", "members": ["a", "b"]},
-                {"id": "two", "label": "Two", "members": ["b", "c"]}]}
-            snapshot = state / "session.json"
-            snapshot.write_text(json.dumps(data))
-            before = snapshot.read_bytes()
-            with self.assertRaisesRegex(ValueError, "Ambiguous"):
-                groups.load(state)
-            self.assertEqual(snapshot.read_bytes(), before)
-            self.assertFalse((state / "groups.json").exists())
-
-    def test_missing_registry_after_migration_never_resurrects_old_groups(self):
-        with tempfile.TemporaryDirectory() as directory:
-            state = Path(directory)
-            (state / "session.json").write_text('{"version":1,"windows":[],"groups":[{"id":"g","label":"Work","members":["a","b"]}]}')
-            self.assertEqual(groups.load(state)[0]["id"], "g")
-            groups.write(state / "groups.json", [])
+            self.assertEqual(groups.load(state), [])
+            self.assertEqual(groups.load(state, create=False), [])
             (state / "groups.json").unlink()
             with self.assertRaisesRegex(ValueError, "registry is missing"):
                 groups.load(state)

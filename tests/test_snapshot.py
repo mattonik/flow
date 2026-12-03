@@ -147,7 +147,7 @@ class GroupNames(unittest.TestCase):
 
     def test_a_read_only_load_writes_nothing(self):
         with tempfile.TemporaryDirectory() as tmp:
-            self.assertEqual(group_store.load(Path(tmp), migrate=False), [])
+            self.assertEqual(group_store.load(Path(tmp), create=False), [])
             self.assertEqual(list(Path(tmp).iterdir()), [])
 
 
