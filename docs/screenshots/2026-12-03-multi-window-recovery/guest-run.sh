@@ -14,7 +14,7 @@ install() { # tree-tar label
   sleep 5; systemctl --user is-active flow-shell
 }
 smoke="python3 $W/tests/niri_multi_window_recovery_smoke.py"
-install $W/branch.tar "claude/multi-window-recovery@89f45aa" branch || exit 1
+install $W/branch.tar "claude/multi-window-recovery@b721a8e" branch || exit 1
 grep -c "def pair_windows" $(dirname $(readlink -f $(command -v flow-recovery)))/../share/flow/session/restore.py 2>/dev/null || grep -rl "def pair_windows" /nix/store/*flow*/ 2>/dev/null | head -2
 $smoke prepare $W/run --kate $W/kate && $smoke logout $W/run && $smoke check $W/run; r=$?
 $smoke put-back $W/run || r=1
@@ -29,7 +29,7 @@ systemctl --user start flow-shell; sleep 3; systemctl --user is-active flow-shel
 echo "background smoke: $b"; grep -c '"ok": true' $W/background.log; grep '"ok": false' $W/background.log; tail -2 $W/background.log
 rm -rf $W/tree
 grep -q '"phase": "put back"' $W/run/record.json && rm -rf $W/run
-install $W/main.tar "main@1e3f5e7" main || exit 1
+install $W/main.tar "main@14c700c" main || exit 1
 $smoke prepare $W/run-main --kate $W/kate; m=$?
 $smoke put-back $W/run-main || m=put-back-failed
 echo "main prepare: $m (expected 1)"
