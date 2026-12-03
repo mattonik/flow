@@ -216,6 +216,13 @@ in {
     # Screen readers reach the shell and apps over AT-SPI, and so does the opt-in app menu (flow-appmenu).
     # Without it the session bus cannot start the accessibility bus and nothing is exposed.
     services.gnome.at-spi2-core.enable = true;
+    # at-spi's registry is started by the accessibility bus as a transient unit of its own (dbus-:1.N-org.a11y.atspi.Registry@0),
+    # outside the bus's unit, and it does not exit when its bus goes. Each time the bus stops (the graphical session
+    # ends, or anything restarts it) the next client activates a new registry, so a user manager that outlives the
+    # session (a linger, an ssh login) piled up one ~5 MiB process per cycle: 15 in 10 hours on the test guest.
+    # Stopping the registries with the bus leaves exactly one.
+    systemd.user.services.at-spi-dbus-bus.serviceConfig.ExecStopPost =
+      "-${pkgs.systemd}/bin/systemctl --user stop 'dbus-*-org.a11y.atspi.Registry@*.service'";
     environment.systemPackages = (with pkgs; [
       foot quickshell swaylock firefox nautilus gnome-control-center networkmanagerapplet spaces appmenu keyboard wvkbd wifiSettings niriAppearanceSync grim
       # Search's Lock screen runs it as Super+L does.
