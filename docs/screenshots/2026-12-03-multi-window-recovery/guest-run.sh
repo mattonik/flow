@@ -14,7 +14,7 @@ install() { # tree-tar label
   sleep 5; systemctl --user is-active flow-shell
 }
 smoke="python3 $W/tests/niri_multi_window_recovery_smoke.py"
-install $W/branch.tar "claude/multi-window-recovery@a88c6e6" branch || exit 1
+install $W/branch.tar "claude/multi-window-recovery@89f45aa" branch || exit 1
 grep -c "def pair_windows" $(dirname $(readlink -f $(command -v flow-recovery)))/../share/flow/session/restore.py 2>/dev/null || grep -rl "def pair_windows" /nix/store/*flow*/ 2>/dev/null | head -2
 $smoke prepare $W/run --kate $W/kate && $smoke logout $W/run && $smoke check $W/run; r=$?
 $smoke put-back $W/run || r=1
