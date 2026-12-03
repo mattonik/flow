@@ -772,24 +772,26 @@ SETTLE_POLLS = 4
 
 
 def pair_windows(saved, live, mine=None):
-    """One app's saved records paired with its open tiled windows: a record with the title of an open window first,
+    """One app's saved records paired with its open tiled windows (``live``, Layers left out): a record with the title of an open window first,
     then the rest in order, saved order against the order the windows opened (Niri's IDs grow). Returns the pairs
     and the records left without a window.
 
     ``mine``: the IDs of the windows recovery started for the app. Any other window is the user's, and Flow does
-    not guess which record it is: of an app with one record it takes that record only when it is the app's one
-    window left; of an app with several it takes only a record whose title it has, when no other record of the app
-    has that title (a fresh window's default title, "Welcome — Kate", fits them all) and the record is no Group's
-    and no pin's. ``None``: every window counts as recovery's."""
-    free = sorted((w for w in live if not w.get("is_floating")), key=lambda w: w["id"])
+    not guess which record it is. It takes a record by title only when no other record of the app and no other of
+    the user's windows of it has that title (a fresh window's default title, "Welcome — Kate", fits them all), and,
+    of an app with several records, only a record that is no Group's and no pin's. It takes an app's one record by
+    order only when it is the app's one window left. ``None``: every window counts as recovery's."""
+    free = sorted(live, key=lambda w: w["id"])
     own = free if mine is None else [w for w in free if w["id"] in mine]
     titles = Counter(e.get("label") for e in saved)
+    users = Counter(w.get("title") or w.get("app_id") for w in free if w not in own)
     pairs, left = [], []
     for entry in saved:
         title = entry.get("label")
-        sure = len(saved) == 1 or (titles[title] == 1 and not entry.get("group") and not entry.get("pin"))
-        same = next((w for w in sorted(free, key=lambda w: w not in own)
-                     if title and (w.get("title") or w.get("app_id")) == title and (w in own or sure)), None)
+        sure = (titles[title] == 1 and users[title] == 1
+                and (len(saved) == 1 or not (entry.get("group") or entry.get("pin"))))
+        same = next((w for w in free if title and (w.get("title") or w.get("app_id")) == title
+                     and (w in own or sure)), None)
         if same:
             free.remove(same)
             pairs.append((entry, same))
@@ -976,14 +978,12 @@ def restore_windows(data, workspace, windows, dirs, launch, get_snapshot, action
         pairs += found
         for entry in () if told.get(app_id) else left:
             report.append(f"{named(entry)}: window unavailable, on another workspace, or ambiguous")
-        titles = Counter(e.get("label") for e in saved)
-        unsure = {e.get("label") for e in saved if len(saved) > 1 and (titles[e.get("label")] > 1 or e.get("group")
-                                                                         or e.get("pin"))}
+        labels = {e.get("label") for e in saved}
         for extra in free(app_id):
             title = extra.get("title") or app_id
             if extra["id"] in mine(app_id):
                 report.append(f"{app_id}: a window that was not saved opened ({title}); it stays where it is")
-            elif title in unsure:  # the user's, with a title pair_windows does not trust
+            elif title in labels:  # the user's, with a title pair_windows does not trust
                 report.append(f"{app_id}: an open window has a saved window's title ({title}) but Flow cannot tell "
                               "which saved window it is; it stays where it is")
     for entry, match in pairs:

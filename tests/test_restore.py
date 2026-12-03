@@ -2380,6 +2380,18 @@ class SeveralWindowsTest(unittest.TestCase):
                 self.assertEqual(saved["groups"], [])
                 self.assertFalse([e for e in saved["windows"] if "group" in e])
 
+    def test_at_a_new_login_a_group_open_on_another_workspace_is_not_saved_with_this_one(self):
+        group = {"id": "g", "label": "Notes", "members": ["kate", "foot"],
+                 "bound": {"session": "earlier", "windows": {"kate": 1, "foot": 2}}}
+        windows = [titled(1, "kate", 1, "a"), titled(2, "foot", 1, "b", row=2), titled(3, "foot", 1, "c")]
+        windows[0]["workspace_id"] = windows[1]["workspace_id"] = 7
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "session.json"
+            self.assertEqual(restore.save(path, {"id": 1}, windows, "now", registered=[group]), 1)
+            saved = json.loads(path.read_text())
+        self.assertEqual((saved["groups"], [(e["label"], e.get("group")) for e in saved["windows"]]),
+                         ([], [("c", None)]))
+
     def test_at_a_new_login_two_stacks_that_could_each_be_the_group_stop_saving(self):
         group = {"id": "g", "label": "Notes", "members": ["kate", "foot"],
                  "bound": {"session": "earlier", "windows": {"kate": 1, "foot": 2}}}
@@ -2547,6 +2559,27 @@ class SeveralWindowsTest(unittest.TestCase):
                 self.assertEqual(bind.call_args.args[:2], ({"g": {"kate": 101, "foot": 102}}, {}))
                 self.assertFalse([c for c in actions.call_args_list if "50" in map(str, c.args)])
                 self.assertEqual(users["workspace_id"], workspace_id)
+
+    def test_a_window_the_user_opened_with_a_groups_or_a_pins_own_title_is_not_taken_for_it(self):
+        # Even a title no other record shares does not tell which window the user meant to be the Group's member
+        # or the pin's: of an app with several records, the app is started for that record and the user's window
+        # is named. A plain record with that title would take it.
+        for mark, title in (({"group": "g"}, "nvim notes.md"), ({"pin": "p"}, "nvim notes.md"), ({}, "nvim notes.md")):
+            with self.subTest(mark=mark):
+                group = {"id": "g", "label": "Notes", "members": ["kate", "foot"]}
+                saved = {"version": 1, "session": "earlier", "groups": [group], "windows": [
+                    {"app_id": "kate", "label": "notes.md — Kate", "column": 1, "group": "g"},
+                    {"app_id": "foot", "label": title, "column": 1 if "group" in mark else 2, **mark},
+                    {"app_id": "foot", "label": "htop", "column": 3}]}
+                ws, windows = {"id": 1}, [titled(50, "foot", 1, title)]
+                apps = OpeningApps(windows, {"kate": [[("notes.md — Kate", 1)]],
+                                             "foot": [[("foot", 1)], [("htop", 1)]]})
+                with tempfile.TemporaryDirectory() as directory:
+                    report, _ = restore.restore(saved, ws, windows, self.apps(directory, "kate", "foot"), apps.launch,
+                                                lambda: (ws, windows), NiriActions(ws, windows), wait=apps.wait,
+                                                session="now", registered=[group], bind=Mock(return_value=[]))
+                self.assertEqual(apps.launched, ["kate", "foot", "foot"] if mark else ["kate", "foot"])
+                self.assertEqual(any("cannot tell which saved window" in line for line in report), bool(mark))
 
     def test_a_window_the_user_opens_while_recovery_waits_for_another_app_is_theirs(self):
         # The user presses the terminal shortcut while Kate starts: foot has not been started yet, so that window
@@ -2909,18 +2942,39 @@ class SeveralWindowsTest(unittest.TestCase):
             self.assertNotIn("error", answer)
             self.assertEqual((state / "groups.json").read_bytes(), before)
 
-    def test_windows_the_user_opened_count_once_for_each_record_with_their_title(self):
-        # Two terminals titled "~" are open at login; one record has that title, the other is htop's.
+    def test_windows_the_user_opened_with_one_records_title_take_it_only_when_one_of_them_has_it(self):
+        # Two terminals titled "~" are open at login; one record has that title, the other is htop's. Either could
+        # be the saved "~": foot is started for both records and the user's two are named. With one of them titled
+        # "~", it is that record's, and foot is started for htop only.
         saved = {"version": 1, "session": "earlier", "windows": [{"app_id": "foot", "label": "~", "column": 1},
                                                                  {"app_id": "foot", "label": "htop", "column": 2}]}
-        ws, windows = {"id": 1}, [titled(1, "foot", 1, "~"), titled(2, "foot", 2, "~")]
-        apps = OpeningApps(windows, {"foot": [[("htop", 1)]]})
+        named = "foot: an open window has a saved window's title (~) but Flow cannot tell which saved window it is; " \
+                "it stays where it is"
+        for second, launched, report in (("~", ["foot", "foot"], [named, named]), ("logs", ["foot"], [])):
+            with self.subTest(second=second):
+                ws, windows = {"id": 1}, [titled(1, "foot", 1, "~"), titled(2, "foot", 2, second)]
+                apps = OpeningApps(windows, {"foot": [[("htop", 1)], [("foot", 1)]]})
+                with tempfile.TemporaryDirectory() as directory:
+                    result = restore.restore(saved, ws, windows, self.apps(directory, "foot"), apps.launch,
+                                             lambda: (ws, windows), NiriActions(ws, windows), wait=apps.wait,
+                                             session="now")
+                self.assertEqual((apps.launched, result), (launched, (report, 2)))
+
+    def test_two_windows_the_user_opened_with_an_apps_one_saved_title_take_neither(self):
+        group = {"id": "g", "label": "Notes", "members": ["kate", "foot"]}
+        saved = {"version": 1, "session": "earlier", "groups": [group], "windows": [
+            {"app_id": "kate", "label": "a — Kate", "column": 1, "group": "g"},
+            {"app_id": "foot", "label": "me@host: ~", "column": 1, "group": "g"}]}
+        ws = {"id": 1}
+        windows = [titled(1, "foot", 1, "me@host: ~"), titled(2, "foot", 2, "me@host: ~")]
+        apps = OpeningApps(windows, {"kate": [[("a — Kate", 1)]], "foot": [[("me@host: ~", 1)]]})
+        bind = Mock(return_value=[])
         with tempfile.TemporaryDirectory() as directory:
-            report, count = restore.restore(saved, ws, windows, self.apps(directory, "foot"), apps.launch,
-                                            lambda: (ws, windows), NiriActions(ws, windows), wait=apps.wait,
-                                            session="now")
-        self.assertEqual(apps.launched, ["foot"])
-        self.assertEqual((report, count), ([], 2))
+            restore.restore(saved, ws, windows, self.apps(directory, "kate", "foot"), apps.launch,
+                            lambda: (ws, windows), NiriActions(ws, windows), wait=apps.wait, session="now",
+                            registered=[group], bind=bind)
+        self.assertEqual(apps.launched, ["kate", "foot"])
+        self.assertEqual(bind.call_args.args[0], {"g": {"kate": 102, "foot": 103}})
 
     def test_after_a_crash_windows_the_user_opened_first_do_not_hold_the_group_or_the_pin(self):
         # Saved in an earlier Niri session: the Group Notes (Kate over foot), another Kate and foot, and two
