@@ -788,6 +788,16 @@ def restore(data, workspace, windows, dirs, launch, get_snapshot, action, wait=t
     pin's app stays a space of its own. With ``here`` (a set-aside session reopened on an empty workspace, while the
     user's work is open elsewhere) recovery sees only ``workspace``'s windows, in every reading: a saved app or Group
     is matched only there, so the work is never taken for it or moved."""
+    kept, spaces.SESSION = spaces.SESSION, session  # this session's Group bindings, as ``bind`` makes them, count
+    try:
+        return restore_windows(data, workspace, windows, dirs, launch, get_snapshot, action, wait, pinned, session,
+                               pinned_groups, registered, display, here, bind)
+    finally:
+        spaces.SESSION = kept
+
+
+def restore_windows(data, workspace, windows, dirs, launch, get_snapshot, action, wait, pinned, session,
+                    pinned_groups, registered, display, here, bind):
     side_groups = [g for g in registered or [] if g.get("layout") == "side-by-side"]
     if (any(g.get("pending_layout") for g in registered or []) or
             any(not valid_side_pins(g, pinned_groups) or
@@ -854,76 +864,85 @@ def restore(data, workspace, windows, dirs, launch, get_snapshot, action, wait=t
     same_session = bool(session and data.get("session") == session)
 
     opened_before = {w.get("id") for w in windows}  # not opened by recovery's launches
-    saved_apps = {}  # each app's records, in saved order
-    for entry in entries:
-        if not entry["app_id"]:
-            report.append("Unknown application: reopen manually")
-        else:
-            saved_apps.setdefault(entry["app_id"], []).append(entry)
+    saved_apps = {}  # each app's records left to match, in saved order
     taken = set()  # windows matched to a record
+    exact_pairs = []
+    for entry in entries:
+        app_id, window_id = entry["app_id"], entry.get("window_id")
+        if not app_id:
+            report.append("Unknown application: reopen manually")
+            continue
+        exact = [w for w in windows if same_session and isinstance(window_id, int) and not isinstance(window_id, bool)
+                 and window_ids[window_id] == 1 and w.get("id") == window_id and w.get("app_id") == app_id]
+        if exact:
+            taken.add(window_id)
+            exact_pairs.append((entry, exact[0]))
+        else:
+            saved_apps.setdefault(app_id, []).append(entry)
+
+    def free(app_id):
+        return [w for w in windows if w.get("app_id") == app_id and w.get("id") not in taken]
+
+    def named(entry):  # which of an app's windows, when it had several
+        several = sum(e["app_id"] == entry["app_id"] for e in entries) > 1
+        return f"{entry['app_id']} ({entry.get('label') or entry['app_id']})" if several else entry["app_id"]
+    # Launched in saved order, so windows open in it, an app started again only for a record its windows do not
+    # cover yet; told: an app whose windows did not open, and why (reported once).
+    needed, started, told = Counter(), Counter(), {}
+    for entry in entries:
+        app_id = entry["app_id"]
+        if app_id not in saved_apps or not any(e is entry for e in saved_apps[app_id]):
+            continue
+        needed[app_id] += 1
+        if len(free(app_id)) >= needed[app_id] or app_id in told:
+            continue
+        desktop = spaces.desktop_file(app_id, dirs)
+        if not desktop:
+            report.append(f"{app_id}: no matching installed application")
+            told[app_id] = True
+            continue
+        # The app's first start: its windows may keep coming (an app that reopens its own).
+        first = not started[app_id] and not any(w.get("app_id") == app_id for w in windows)
+        count = len(free(app_id))
+        try:
+            launch(desktop)
+        except (OSError, subprocess.SubprocessError):
+            report.append(f"{app_id}: launch failed")
+            told[app_id] = True
+            continue
+        started[app_id] += 1
+        seen, steady = count, 0
+        for _ in range(30):
+            wait(0.5)
+            workspace, windows = checked_snapshot()
+            now = len(free(app_id))
+            if now >= len(saved_apps[app_id]) or (now > count and not first):
+                break
+            steady = steady + 1 if now > count and now == seen else 0
+            seen = now
+            if steady >= SETTLE_POLLS:
+                break
+        if len(free(app_id)) <= count:
+            told[app_id] = False  # nothing came (an app that only raises a window it has open): not started again
+    pairs = list(exact_pairs)
     for app_id, saved in saved_apps.items():
-        several = len(saved) > 1
-        rest, exact_pairs = [], []
-        for entry in saved:
-            window_id = entry.get("window_id")
-            exact = [w for w in windows if same_session and isinstance(window_id, int) and not isinstance(window_id, bool)
-                     and window_ids[window_id] == 1 and w.get("id") == window_id and w.get("app_id") == app_id]
-            if exact:
-                taken.add(window_id)
-                exact_pairs.append((entry, exact[0]))
-            else:
-                rest.append(entry)
-
-        def free():
-            return [w for w in windows if w.get("app_id") == app_id and w.get("id") not in taken]
-        missing, told = len(rest) - len(free()), False  # told: why this app's windows did not open is reported
-        if missing > 0:
-            desktop = spaces.desktop_file(app_id, dirs)
-            if not desktop:
-                report.append(f"{app_id}: no matching installed application")
-                told = True
-            running = any(w.get("app_id") == app_id for w in windows)
-            for attempt in range(missing if desktop else 0):
-                count = len(free())
-                try:
-                    launch(desktop)
-                except (OSError, subprocess.SubprocessError):
-                    report.append(f"{app_id}: launch failed")
-                    told = True
-                    break
-                first = not attempt and not running  # the app's first start: its windows may keep coming
-                seen, steady = count, 0
-                for _ in range(30):
-                    wait(0.5)
-                    workspace, windows = checked_snapshot()
-                    now = len(free())
-                    if now >= len(rest) or (now > count and not first):
-                        break
-                    steady = steady + 1 if now > count and now == seen else 0
-                    seen = now
-                    if steady >= SETTLE_POLLS:
-                        break
-                if not count < len(free()) < len(rest):
-                    break  # nothing came (an app that only raises a window it has open), or every window did
-        pairs, left = pair_windows(rest, free(), {w["id"] for w in free() if w["id"] not in opened_before})
-
-        def named(entry):  # which of an app's windows, when it had several
-            return f"{app_id} ({entry.get('label') or app_id})" if several else app_id
-        for entry in () if told else left:
+        found, left = pair_windows(saved, free(app_id), {w["id"] for w in free(app_id) if w["id"] not in opened_before})
+        taken.update(w["id"] for _, w in found)
+        pairs += found
+        for entry in () if told.get(app_id) else left:
             report.append(f"{named(entry)}: window unavailable, on another workspace, or ambiguous")
-        for entry, match in exact_pairs + pairs:
-            taken.add(match["id"])
-            valid_group_window = (id(entry) in group_ids and match.get("workspace_id") == workspace["id"]
-                                  and not match.get("is_floating")
-                                  and match.get("layout", {}).get("pos_in_scrolling_layout"))
-            if not (spaces.eligible(match, workspace, windows) or valid_group_window):
-                report.append(f"{named(entry)}: window unavailable, on another workspace, or ambiguous")
-                continue
-            restored.append((entry, match))
-        for extra in free():
+        for extra in free(app_id):
             if extra.get("id") not in opened_before and not extra.get("is_floating"):
                 report.append(f"{app_id}: a window that was not saved opened ({extra.get('title') or app_id}); "
                               "it stays where it is")
+    for entry, match in pairs:
+        valid_group_window = (id(entry) in group_ids and match.get("workspace_id") == workspace["id"]
+                              and not match.get("is_floating")
+                              and match.get("layout", {}).get("pos_in_scrolling_layout"))
+        if not (spaces.eligible(match, workspace, windows) or valid_group_window):
+            report.append(f"{named(entry)}: window unavailable, on another workspace, or ambiguous")
+            continue
+        restored.append((entry, match))
     saved_order = {id(entry): index for index, entry in enumerate(entries)}
     restored.sort(key=lambda pair: saved_order[id(pair[0])])
     if bind and session:
@@ -1517,7 +1536,6 @@ def main():
             # A set-aside session may predate Groups registered since: only those it saved are its own, as an
             # import passes only the Groups it created.
             saved_ids = {g.get("id") for g in data.get("groups") or [] if isinstance(g, dict)}
-            spaces.SESSION = session  # this session's Group bindings tell same-app windows apart, as recovery binds them
             try:
                 report, count = restore(data, workspace, windows, dirs, launch, checked_state, spaces.command,
                                         pinned=pinned_apps(pins), session=session, pinned_groups=pins,
@@ -1537,8 +1555,6 @@ def main():
                 print(json.dumps({"error": why + ".", "launched": len(launched),
                                   **({"recorded": True} if isinstance(exc, Recorded) else {})}))
                 sys.exit(1)
-            finally:
-                spaces.SESSION = None
             done = (f"Reopened {count} of {len(data['windows'])} windows on an empty workspace." if here
                     else f"Restored {count} windows.")
             if here and launched and not started:
