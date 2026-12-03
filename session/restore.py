@@ -269,10 +269,10 @@ def not_current(path):
 def stale_after_pause(path):
     """Whether session.json has no mark: saving stopped after it was written."""
     try:
-        json.loads(path.read_text(encoding="utf-8"))
+        data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return False  # unreadable: the restore says what is wrong
-    return not current_mark(path).exists()
+    return isinstance(data, dict) and not current_mark(path).exists()
 
 
 def pause_marker(marker, path, reason="", lifts=False):

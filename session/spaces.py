@@ -1926,7 +1926,7 @@ def _run_locked(state, op, arg, reshape=True):
                 workspace, windows, notice = move_to_display(pins, groups, arg, connected, workspaces, workspace,
                                                              windows, socket, outputs, state)
             except (ValueError, OSError, subprocess.SubprocessError):
-                if before != json.dumps([pins, displays, 2], sort_keys=True):
+                if before != json.dumps([pins, displays], sort_keys=True):
                     pin_store.write(path, pins, displays)
                 raise
             before_groups = json.dumps(groups, sort_keys=True) if notice else before_groups
@@ -1990,7 +1990,7 @@ def _run_locked(state, op, arg, reshape=True):
                 if op == "dissolve-group":
                     raise ValueError("Could not confirm Group update; if it remains saved, stack its apps and retry") from exc
                 raise ValueError("Could not confirm Group update; check the Group state before retrying") from exc
-        if op != "observe" and before != json.dumps([pins, displays, 2], sort_keys=True):
+        if op != "observe" and before != json.dumps([pins, displays], sort_keys=True):
             pin_store.write(path, pins, displays)
         ordered = sorted((w for w in windows if w.get("workspace_id") == workspace["id"]),
                          key=lambda w: (position(w) or [99999, 0]))

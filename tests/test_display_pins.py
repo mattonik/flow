@@ -393,6 +393,9 @@ class RoutingTest(unittest.TestCase):
         self.invoke("refresh")
         pins, displays = pin_store.read(self.state / "spaces.json")
         self.assertEqual([p["display"] for p in pins], [LAPTOP_KEY, MONITOR_KEY, None])
+        inode = (self.state / "spaces.json").stat().st_ino
+        self.invoke("refresh")
+        self.assertEqual((self.state / "spaces.json").stat().st_ino, inode, "an unchanged file is not written again")
         before = (self.state / "spaces.json").read_bytes()
         self.invoke("refresh")
         self.assertEqual((self.state / "spaces.json").read_bytes(), before)
