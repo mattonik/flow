@@ -405,10 +405,38 @@ At idle, both runs used about 540 MB. Quickshell held 81–86 MiB (proportional 
 **What this does not show.**
 - Graphics memory: virgl keeps the GPU's memory on the Mac, but an integrated GPU takes it from the same RAM.
 - A slow CPU: HVF gives the VM Apple's cores, and compressing pages into zram costs more on a small ARM core.
-- `nixos-rebuild` on a 1 GB device.
+- `nixos-rebuild` on a 1 GB device (measured since: below).
 - A larger zram, and Electron apps.
 - Whether Flow's own surfaces still open within their limits once their pages have moved into zram.
 
 **What it means.** Without swap, 1 GB holds the shell, a terminal and Files, with about 330 MiB to spare. A single Firefox tab of an ordinary page is too much: the system spends over a third of its time waiting for memory, and the kernel kills Firefox. With zram the same session stays responsive, with four tabs. The first step for small devices is zram in the module (NixOS's `zramSwap`). After that come what the session runs at idle (the shell, the compositor, Xwayland, two desktop portals, nm-applet and Flow's Python helpers, about 300 MiB together) and recovery reopening every saved window at once.
 
 The logs and scripts are in [`screenshots/2026-12-03-1gb-memory`](screenshots/2026-12-03-1gb-memory): `mem.sh` takes each sample, and `stages.sh` runs the stages in the clone.
+
+### After the first fixes (2026-12-03)
+
+Three changes on `claude/1gb-memory` came out of the run above:
+
+- **zram in the module.** zstd, twice the memory's size and at most 4 GiB (1.8 GiB in the clone), through NixOS's `zramSwap`.
+- **No X11 bell.** PipeWire's X11 bell module connected to the X display when PipeWire started. Niri starts Xwayland on the first X connection, so Xwayland ran at every login for no X app. The module now turns the bell off (`module.x11.bell = false`), and Xwayland starts with the first X app.
+- **The screenshot portal exits when idle.** Flow's screenshot portal stayed running from its first use, which the portal broker makes at login. It now releases its D-Bus name after 60 s with no request open, answers anything already sent to it, and exits. D-Bus starts it again for the next request.
+
+The branch was installed in the clone. `nixos-rebuild switch` took 77 s at 1 GiB, with 1 GiB of zram turned on by hand. At its lowest it left 57 MiB available, and it used up to 840 MiB of zram; without swap it would probably not have finished. Each run below started from a fresh boot, with the same stages as above.
+
+The first version also changed four kernel settings, after omarchy-a: `vm.swappiness` 180, `vm.page-cluster` 0, `vm.watermark_scale_factor` 125 and `vm.watermark_boost_factor` 0. Runs 1 to 3 set them back to the kernel's defaults after boot. The last run is the earlier run's 512 MiB of zram on this build. *Stall in all* is how long, over the whole run, every task was waiting for memory (`full total` in `/proc/pressure/memory`).
+
+| Run | Idle: available | Four tabs: available | Four tabs: swap used | New terminal | Stall in all | Firefox killed |
+|---|---|---|---|---|---|---|
+| zram 2×, the four kernel settings | 423 MiB | 277 MiB | 810 MiB | 562 ms | 19.4 s | no |
+| zram 2×, kernel defaults, run 1 | 430 MiB | 317 MiB | 768 MiB | 637 ms | 19.9 s | no |
+| zram 2×, kernel defaults, run 2 | 443 MiB | 324 MiB | 861 MiB | 329 ms | 20.1 s | no |
+| zram 2×, kernel defaults, run 3 | 462 MiB | 245 MiB | 744 MiB | 1,170 ms | 20.3 s | no |
+| zram 512 MiB, kernel defaults | 453 MiB | 245 MiB | 511 MiB, full | 527 ms | 21.7 s | no |
+
+- **Idle.** No Xwayland and no screenshot portal ran at idle in any of these runs. The session's proportional set size at idle fell from 541 to 486 MiB, and 423–462 MiB was available, against 384–391 MiB before.
+- **The kernel settings.** They made no difference that this test can see: the stall in all was 19.4 s with them and 19.9–20.3 s without. They are left out. omarchy-a measured them on an iPad 5, whose slow cores compress pages far more slowly than the Mac's; a slow ARM device may still show a difference.
+- **The zram size.** It didn't change the stall either: 21.7 s with 512 MiB. The earlier run's 3.3 s did not repeat on this build, so it was most likely a lucky run, not an effect of its smaller zram. What the size changes is headroom. 512 MiB was full at one tab, and the kernel then had to drop file cache. Twice the memory still had about 1 GB free at four tabs. omarchy-a found the same on a 1 GB iPad Air: Firefox filled zram the size of the memory, and systemd-oomd killed it; with twice the memory, it ran.
+- **Response.** With a 1.8 GiB zram, a new terminal appeared in 329–1,170 ms under four tabs ([`zram2x-firefox-1-tab.png`](screenshots/2026-12-03-1gb-memory/zram2x-firefox-1-tab.png) is the one-tab page, rendered).
+
+**What the portal change costs.** The broker reads the portal's version once its name appears. A request that starts the portal arrives before that, so the broker skips its own permission check, and Flow's portal asks itself (see `session/screenshot_portal.py`, Consent). An app whose answer is stored, allow or deny, is asked again by a dialog for the first screenshot after each idle minute. Nothing is ever captured without a consent dialog or a stored allow. Before this change it happened only after the portal had left the bus, for example after a crash: the broker starts the portal at login and read its version then.
+

@@ -1058,6 +1058,13 @@ class Smoke:
         colour, marker = self.marker()
         state.set_permissions({a: p for a, p in state.permissions().items() if a != PROBE})
         shot_args = "('', {'interactive': <false>})"
+        # Flow's backend exits after a minute with no request open (screenshot_portal.IDLE_EXIT_S), and the broker
+        # checks stored answers only once it has read the backend's version. Start it, and give the broker a moment,
+        # as it has had by a user's second screenshot; the request after the backend left the bus is checked below.
+        subprocess.run(["busctl", "--user", "get-property", "org.freedesktop.impl.portal.desktop.flow",
+                        "/org/freedesktop/portal/desktop", "org.freedesktop.impl.portal.Screenshot", "version"],
+                       timeout=30, check=True, capture_output=True)
+        time.sleep(1)
 
         # Denied: no file, and the choice is kept.
         before = set(windows())

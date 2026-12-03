@@ -40,7 +40,7 @@
       assert config.services.pipewire.enable && config.services.pipewire.wireplumber.enable;
       # Small devices (docs/performance.md, "One gigabyte of memory"): zram twice the memory, and no X11 bell in
       # PipeWire, whose X connection made Niri start Xwayland at every login (checked below in the files PipeWire reads).
-      assert config.zramSwap.enable && config.zramSwap.memoryPercent == 200 && config.boot.kernel.sysctl."vm.swappiness" == 180;
+      assert config.zramSwap.enable && config.zramSwap.memoryPercent == 200;
       pkgs.runCommand "flow-module-check" { } ''
       ${lib.getExe pkgs.jq} -e '."context.properties"."module.x11.bell" == false' \
         ${config.environment.etc.pipewire.source}/pipewire.conf.d/90-flow-no-x11-bell.conf

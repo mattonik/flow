@@ -276,6 +276,12 @@ class IdleExit:
             self.quit()
         return False
 
+    def terminate(self):
+        """SIGTERM. After the release, systemd may stop the unit for having left the bus: a request that arrived
+        meanwhile is answered first."""
+        if not (self.releasing and self.busy):
+            self.quit()
+
 
 def main():
     from gi.repository import Gio, GLib
@@ -301,7 +307,7 @@ def main():
     def bus_acquired(connection, _name):
         # Before the name is owned: D-Bus activation delivers the call that started us as soon as it is, and a call
         # to a path not yet registered would fail.
-        idle = IdleExit(GLib, lambda: Gio.bus_unown_name(holder["owner"]), loop.quit)
+        holder["idle"] = idle = IdleExit(GLib, lambda: Gio.bus_unown_name(holder["owner"]), loop.quit)
         holder["backend"] = Backend(connection, Gio, GLib, idle.busy_changed)
         connection.register_object(PATH, node.interfaces[0], method, get_property, None)
 
@@ -310,8 +316,9 @@ def main():
         holder["failed"] = True
         loop.quit()
 
-    for number in (signal.SIGTERM, signal.SIGINT):
-        GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, number, lambda: loop.quit() or False)
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGINT, lambda: loop.quit() or False)
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM,
+                         lambda: (holder["idle"].terminate() if "idle" in holder else loop.quit()) or True)
     holder["owner"] = Gio.bus_own_name(Gio.BusType.SESSION, NAME, Gio.BusNameOwnerFlags.NONE, bus_acquired, None, lost)
     loop.run()
     sys.exit(1 if holder.get("failed") else 0)

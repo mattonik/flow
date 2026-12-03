@@ -267,6 +267,19 @@ class IdleExitTest(unittest.TestCase):
         self.idle.busy_changed(False)
         self.assertEqual(self.events, ["release", "quit"])
 
+    def test_a_stop_during_the_wait_answers_the_open_request_first(self):
+        self.clock.fire()
+        self.idle.busy_changed(True)
+        self.idle.terminate()
+        self.assertEqual(self.events, ["release"])
+        self.idle.busy_changed(False)
+        self.assertEqual(self.events, ["release", "quit"])
+
+    def test_a_stop_at_any_other_time_quits_at_once(self):
+        self.idle.busy_changed(True)
+        self.idle.terminate()
+        self.assertEqual(self.events, ["quit"], "a user's open dialog does not hold up a logout")
+
     def test_the_backend_reports_when_requests_are_open(self):
         GLib.timeouts = []
         busy = []
