@@ -2789,9 +2789,26 @@ class SeveralWindowsTest(unittest.TestCase):
             apps = OpeningApps(windows, {"kate": [[("a", 1)]]})
             answer = self.main_restore(directory, ws, windows, apps, snapshot=controller_refresh(state, ws, windows))
         self.assertEqual(apps.launched, ["kate"])
-        self.assertIn("foot (build): its pin is not restored to a saved window; Flow may pin the open window of "
+        self.assertIn("foot (build): its pin is not restored to its saved window; Flow may pin another window of "
                       "foot, as it does without recovery", answer["message"])
         self.assertNotIn("foot (htop): its pin", answer["message"])
+
+    def test_a_pin_whose_window_did_not_come_back_is_named(self):
+        # Nothing open at login; term's pinned window is one of two saved, and term reopens only the other. The
+        # controller pins that one while it is term's only window: the pinned record is named, its pin with it.
+        pin = {"id": "p", "app_id": "term", "label": "Term", "session": "earlier", "window_id": 1}
+        with tempfile.TemporaryDirectory() as directory:
+            state = flow_state(directory, [], [pin])
+            restore.save(state / "session.json", {"id": 1}, [titled(1, "term", 1, "one"), titled(2, "term", 2, "two")],
+                         "earlier", pins=[pin])
+            ws, windows = {"id": 1, "idx": 1}, []
+            apps = OpeningApps(windows, {"term": [[("two", 1)], []]})
+            answer = self.main_restore(directory, ws, windows, apps, snapshot=controller_refresh(state, ws, windows))
+        self.assertIn("term (one): window unavailable, on another workspace, or ambiguous", answer["message"])
+        self.assertIn("term (one): its pin is not restored to its saved window; Flow may pin another window of term, "
+                      "as it does without recovery", answer["message"])
+        self.assertNotIn("term (two): its pin", answer["message"])
+        self.assertFalse(answer["complete"])
 
     def test_a_group_with_a_member_not_reopened_is_named_and_not_bound_to_the_rest(self):
         # foot's window in Notes is one of two saved, and the user's terminal is open: Kate comes back, foot does

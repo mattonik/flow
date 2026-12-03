@@ -1020,9 +1020,6 @@ def restore_windows(data, workspace, windows, dirs, launch, get_snapshot, action
             for entry in saved:
                 report.append(f"{named(entry)}: not reopened, as a window of {app_id} that recovery did not open "
                               "is open; Flow does not guess which saved window it is")
-                if isinstance(entry.get("pin"), str):
-                    report.append(f"{named(entry)}: its pin is not restored to a saved window; Flow may pin the "
-                                  f"open window of {app_id}, as it does without recovery")
             continue
         found, left = pair_windows(saved, own(app_id))
         taken.update(w["id"] for _, w in found)
@@ -1037,6 +1034,14 @@ def restore_windows(data, workspace, windows, dirs, launch, get_snapshot, action
             report.append(f"{named(entry)}: window unavailable, on another workspace, or ambiguous")
             continue
         restored.append((entry, match))
+    # The pin of a record of an app with several that did not come back (blocked, or its window never opened):
+    # the resident controller may have pinned another window of the app meanwhile, as it does without recovery.
+    back = {id(entry) for entry, _ in restored}
+    for app_id, saved in saved_apps.items():
+        for entry in saved:
+            if isinstance(entry.get("pin"), str) and id(entry) not in back:
+                report.append(f"{named(entry)}: its pin is not restored to its saved window; Flow may pin another "
+                              f"window of {app_id}, as it does without recovery")
     saved_order = {id(entry): index for index, entry in enumerate(entries)}
     restored.sort(key=lambda pair: saved_order[id(pair[0])])
     found_groups = {gid: {e["app_id"]: w["id"] for e, w in restored if e.get("group") == gid}
