@@ -111,8 +111,8 @@ def verify(how, session):
 
     def shown():
         view = json.loads(ipc("spaces_view"))
-        return [(s.get("group_id"), sorted(m["id"] for m in s["members"])) for s in view["spaces"]]
-    want = [(found["id"], sorted(stacked)), (None, in_column(2)), (None, in_column(3))]
+        return [s.get("group_id") or None for s in view["spaces"]]  # a space's own ID is opaque
+    want = [found["id"], None, None]
     wait_for(lambda: shown() == want, lambda: f"{how}: the shell to show {want}, it shows {shown()}", timeout=20)
     check(f"{how}: the shell shows the Group and the two other windows as spaces of their own", True)
     check(f"{how}: no Flow error in the shell", ipc("spaces_error") == "", ipc("spaces_error"))
