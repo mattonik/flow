@@ -14,8 +14,12 @@ install() { # tree-tar label
   sleep 5; systemctl --user is-active flow-shell
 }
 smoke="python3 $W/tests/niri_multi_window_recovery_smoke.py"
-install $W/branch.tar "claude/multi-window-recovery@1dd3ac7" branch || exit 1
-grep -c "def pair_windows" $(dirname $(readlink -f $(command -v flow-recovery)))/../share/flow/session/restore.py 2>/dev/null || grep -rl "def pair_windows" /nix/store/*flow*/ 2>/dev/null | head -2
+install $W/branch.tar "claude/multi-window-recovery@e4fbed6" branch || exit 1
+# Which code is installed: the tar's commit, and markers only the final code has, in the active system's closure.
+echo "tar commit: $(cat $W/branch.commit)"
+for marker in "its pin is not restored to its saved window" "id: recoveryLoginNotesText"; do
+  echo "marker '$marker': $(grep -rlF "$marker" $(nix-store -qR /run/current-system | grep -E -- '-flow-(session-python|shell)$') 2>/dev/null | tr '\n' ' ')"
+done
 $smoke prepare $W/run --kate $W/kate && $smoke logout $W/run && $smoke check $W/run; r=$?
 $smoke put-back $W/run || r=1
 echo "branch run: $r"
