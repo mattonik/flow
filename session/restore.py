@@ -741,7 +741,6 @@ def save_windows(path, workspace, windows, session, pins, registered, display, i
             continue
         member_of.update((id(entry), groups[-1]["id"]) for entry in members)
     for entry in entries:
-        entry.pop("group", None)  # a reopened member's record copied from the last save says its Group again here
         if id(entry) in member_of:
             entry["group"] = member_of[id(entry)]
     for pin in pins:

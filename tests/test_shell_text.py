@@ -28,5 +28,10 @@ class ShellTextTest(unittest.TestCase):
         self.assertIn('switcherContent.implicitHeight', qml)
 
 
+    def test_recovery_settings_say_documents_come_back_only_where_the_app_reopens_them(self):
+        qml = (Path(__file__).parents[1] / "session/shell.qml").read_text()
+        self.assertIn('text: "Save your documents, then save the current window list before restarting. Recovery '
+                      'reopens the windows; what is in them comes back only where the app reopens it itself."', qml)
+
 if __name__ == "__main__":
     unittest.main()

@@ -2422,6 +2422,22 @@ class SeveralWindowsTest(unittest.TestCase):
         self.assertEqual([(e["app_id"], e["label"], e["column"], e.get("group")) for e in saved["windows"]],
                          [("kate", "a", 1, "g"), ("foot", "build", 1, "g"), ("term", "one", 2, None)])
 
+    def test_a_stack_beside_a_group_with_a_closed_member_keeps_its_own_order(self):
+        # The Group's foot is closed and saved from its record; another stack has foot over Kate. Only the Group's
+        # column is put in its members' order, so the other stack is not saved upside down.
+        group = {"id": "g", "label": "Notes", "members": ["kate", "foot"],
+                 "bound": {"session": "now", "windows": {"kate": 1, "foot": 2}}}
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "session.json"
+            path.write_text(json.dumps({"version": 1, "session": "now", "groups": [group], "windows": [
+                {"app_id": "kate", "label": "a", "column": 1, "window_id": 1, "group": "g"},
+                {"app_id": "foot", "label": "build", "column": 1, "window_id": 2, "group": "g"}]}))
+            restore.save(path, {"id": 1}, [titled(1, "kate", 1, "a"), titled(6, "foot", 2, "top"),
+                                           titled(7, "kate", 2, "bottom", row=2)], "now", registered=[group])
+            saved = json.loads(path.read_text())
+        self.assertEqual([(e["label"], e["column"], e.get("group")) for e in saved["windows"]],
+                         [("a", 1, "g"), ("build", 1, "g"), ("top", 2, None), ("bottom", 2, None)])
+
     def test_an_automatic_save_of_two_windows_of_one_app_is_written(self):
         with tempfile.TemporaryDirectory() as directory:
             stack, patches = RecoveryTest.saving(self, directory, [window(1, "one", 1), window(2, "one", 2)])
@@ -2561,6 +2577,34 @@ class SeveralWindowsTest(unittest.TestCase):
         self.assertEqual(bind.call_args.args[0], {"g": {"kate": 100, "foot": foot}})
         self.assertFalse([c for c in actions.call_args_list if "77" in map(str, c.args)])
         self.assertNotIn(77, bind.call_args.args[2])
+
+    def test_an_app_slow_to_open_its_first_window_is_waited_for_before_it_is_started_again(self):
+        # Kate's first window comes after 5 s (10 polls): up to 15 s are given to it, so Kate is started a second
+        # time only after it, for the second saved window, not given up on.
+        saved = {"version": 1, "windows": [{"app_id": "kate", "label": "a — Kate", "column": 1},
+                                           {"app_id": "kate", "label": "b — Kate", "column": 2}]}
+        ws, windows = {"id": 1}, []
+        apps = OpeningApps(windows, {"kate": [[("a — Kate", 10)], [("b — Kate", 1)]]})
+        with tempfile.TemporaryDirectory() as directory:
+            report, count = restore.restore(saved, ws, windows, self.apps(directory, "kate"), apps.launch,
+                                            lambda: (ws, windows), NiriActions(ws, windows), wait=apps.wait,
+                                            session="now")
+        self.assertEqual(apps.launched, ["kate", "kate"])
+        self.assertEqual((report, count), ([], 2))
+
+    def test_an_app_already_running_is_started_again_as_soon_as_its_new_window_opens(self):
+        # The user's terminal is open, so foot runs: a start of it opens one window and nothing else is waited
+        # for, 1 poll for each start and the settle before pairing, not a settle after the first start.
+        saved = {"version": 1, "windows": [{"app_id": "foot", "label": "build", "column": 1},
+                                           {"app_id": "foot", "label": "logs", "column": 2}]}
+        ws, windows = {"id": 1}, [titled(1, "foot", 1, "me@host: ~")]
+        apps = OpeningApps(windows, {"foot": [[("build", 1)], [("logs", 1)]]})
+        with tempfile.TemporaryDirectory() as directory:
+            report, count = restore.restore(saved, ws, windows, self.apps(directory, "foot"), apps.launch,
+                                            lambda: (ws, windows), NiriActions(ws, windows), wait=apps.wait,
+                                            session="now")
+        self.assertEqual((apps.launched, report, count), (["foot", "foot"], [], 2))
+        self.assertEqual(apps.polls, 2 + restore.SETTLE_POLLS)
 
     def test_a_layer_an_app_opens_with_its_window_is_not_one_of_its_saved_windows(self):
         # Kate opens a dialog as a Layer beside its window; saves never keep Layers, so it is no saved window and
@@ -2736,6 +2780,39 @@ class SeveralWindowsTest(unittest.TestCase):
                 contextlib.redirect_stdout(io.StringIO()) as out:
             restore.main()
         return json.loads(out.getvalue())
+
+    def test_a_group_whose_members_changed_since_the_save_is_not_bound_to_a_window_that_left_it(self):
+        group = {"id": "g", "label": "Notes", "members": ["kate", "foot"]}
+        with tempfile.TemporaryDirectory() as directory:
+            state = Path(directory) / "flow"
+            state.mkdir()
+            (state / "groups.initialized").touch()
+            restore.save(state / "session.json", {"id": 1}, [titled(1, "kate", 1, "a"), titled(2, "foot", 1, "b", row=2),
+                                                            titled(3, "foot", 2, "c")], "earlier",
+                         registered=[dict(group, bound={"session": "earlier", "windows": {"kate": 1, "foot": 2}})])
+            restore.group_store.write(state / "groups.json", [dict(group, members=["kate", "term"])])
+            ws, windows = {"id": 1, "idx": 1}, []
+            apps = OpeningApps(windows, {"kate": [[("a", 1)]], "foot": [[("b", 1)], [("c", 1)]]})
+            answer = self.main_restore(directory, ws, windows, apps)
+            self.assertEqual(answer["message"],
+                             "Restored 3 windows. Saved Group was dissolved or changed; group not restored")
+            self.assertNotIn("bound", restore.group_store.load(state)[0])
+
+    def test_without_a_niri_session_nothing_is_bound(self):
+        # Bindings count only in the Niri session that wrote them; with no session ID there is none to write.
+        group = {"id": "g", "label": "Notes", "members": ["kate", "foot"]}
+        saved = {"version": 1, "session": "earlier", "groups": [group], "windows": [
+            {"app_id": "kate", "label": "a", "column": 1, "group": "g"},
+            {"app_id": "foot", "label": "b", "column": 1, "group": "g"}]}
+        ws, windows = {"id": 1}, []
+        apps = OpeningApps(windows, {"kate": [[("a", 1)]], "foot": [[("b", 1)]]})
+        bind = Mock(return_value=[])
+        with tempfile.TemporaryDirectory() as directory:
+            restore.restore(saved, ws, windows, self.apps(directory, "kate", "foot"), apps.launch,
+                            lambda: (ws, windows), NiriActions(ws, windows), wait=apps.wait, session=None,
+                            registered=[group], bind=bind)
+        self.assertEqual(apps.launched, ["kate", "foot"])
+        bind.assert_not_called()
 
     def test_flow_recovery_restore_rebuilds_a_side_by_side_group_beside_another_window_of_its_app(self):
         # The binding recovery writes is the one its later steps find the Group's windows by.
