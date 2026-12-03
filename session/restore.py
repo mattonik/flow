@@ -23,6 +23,11 @@ def state_path():
     return Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "flow" / "session.json"
 
 
+class Notice(str):
+    """A line of recovery's result that is no failure: every saved window came back, and this says what else is
+    there (the user's own window left alone, a window the app opened that was not saved)."""
+
+
 def pins_unchanged_or_rebound(before, after, session, windows, workspace=None, groups=()):
     if len(before) != len(after):
         return False
@@ -34,8 +39,21 @@ def pins_unchanged_or_rebound(before, after, session, windows, workspace=None, g
             old = {**old, "display": new["display"]}
             if old == new:
                 continue
+        bindings = ("session", "window_id", "window_ids", "last_focused_app")
+        if old.get("session") != session and new.get("session") == session:
+            # A pin from an earlier Niri session bound now: Flow's own work, not the user's. The controller binds it
+            # to its app's one window while recovery opens more of them; recovery binds it to the window its
+            # record names at the end. Only the binding may differ, and only to open windows of its own apps.
+            if {k: v for k, v in old.items() if k not in bindings} != {k: v for k, v in new.items() if k not in bindings}:
+                return False
+            apps = set(old.get("members") or [old.get("app_id")])
+            by_id = {w.get("id"): w for w in windows}
+            ids = [new.get("window_id"), *(new.get("window_ids") or [])]
+            if not all(i in by_id and by_id[i].get("app_id") in apps for i in ids):
+                return False
+            continue
         if "members" in old:
-            excluded = ("session", "window_id", "window_ids", "last_focused_app")
+            excluded = bindings
             if ({k: v for k, v in old.items() if k not in excluded} != {k: v for k, v in new.items() if k not in excluded}
                     or not workspace or new.get("session") != session):
                 return False
@@ -50,14 +68,7 @@ def pins_unchanged_or_rebound(before, after, session, windows, workspace=None, g
                 if not active or new.get("last_focused_app") != active.get("app_id"):
                     return False
             continue
-        if old.get("session") == session or new.get("session") != session:
-            return False
-        if {k: v for k, v in old.items() if k not in ("session", "window_id")} != {
-                k: v for k, v in new.items() if k not in ("session", "window_id")}:
-            return False
-        matches = [w for w in windows if w.get("app_id") == old.get("app_id")]
-        if len(matches) != 1 or matches[0].get("id") != new.get("window_id"):
-            return False
+        return False  # an app pin's binding changed within this Niri session, or was dropped
     return True
 
 
@@ -528,7 +539,7 @@ def automatic(op, path, wait=True, pause=True):
                     pause_marker(marker, path, "Automatic recovery failed; the saved session was preserved.")
                     return {"error": "Automatic recovery failed; the saved session was preserved."}
                 message = output.get("message", "")
-                if result.returncode or not (message.startswith("Restored ") and message.endswith(" windows.")):
+                if result.returncode or not (message.startswith("Restored ") and output.get("complete")):
                     error = (output.get("error") or message or "Automatic recovery failed") + " " + PAUSED
                     pause_marker(marker, path, error)
                     return {"error": error}
@@ -626,7 +637,16 @@ def save(path, workspace, windows, session=None, pins=(), registered=None, displ
 
 
 def save_windows(path, workspace, windows, session, pins, registered, display, if_changed):
-    side_groups = [g for g in registered or [] if g.get("layout") == "side-by-side"]
+    # A Layer of a Group app is not another member candidate; only tiled windows count.
+    tiled = [w for w in windows if not w.get("is_floating")]
+
+    def unknown(group):
+        """A registered Group (groups.json keeps it) not bound in this Niri session, as at a new login, with an
+        app that has several windows: which are its own is a guess, and Spaces shows none of them as the Group.
+        It is saved as no Group."""
+        return (registered is not None and not (session and (group.get("bound") or {}).get("session") == session)
+                and any(sum(w.get("app_id") == app for w in tiled) > 1 for app in group["members"]))
+    side_groups = [g for g in registered or [] if g.get("layout") == "side-by-side" and not unknown(g)]
     if any(g.get("pending_layout") for g in registered or []):
         raise ValueError("Finish Group layout changes before saving; the snapshot was not replaced")
     for group in side_groups:
@@ -643,8 +663,6 @@ def save_windows(path, workspace, windows, session, pins, registered, display, i
                            if not w.get("is_floating") else None)} for w in current]
     previous = spaces.saved_groups(path) if registered is None else registered
     old = json.loads(path.read_text(encoding="utf-8")) if previous and path.exists() else {}
-    # A Layer of a Group app is not another member candidate; only tiled windows count.
-    tiled = [w for w in windows if not w.get("is_floating")]
     group_ids = {}  # each Group's open windows, by ID
     for group in previous:
         apps = group["members"]
@@ -652,24 +670,9 @@ def save_windows(path, workspace, windows, session, pins, registered, display, i
             continue
         candidates = [spaces.member_candidates(group, app, tiled) for app in apps]
         found = [match or (others[0] if len(others) == 1 else None) for match, others in candidates]
-        if (registered is not None and not (session and (group.get("bound") or {}).get("session") == session)
-                and any(len(others) > 1 for _, others in candidates)):
-            # A registered Group (groups.json keeps it) not bound in this Niri session, at a new login, with an app
-            # that has several windows: it is open here only where one column holds windows of two or more of its
-            # members, one of each. Open nowhere here, it is not saved as open; in two places, which is a guess.
-            stacks = {}
-            for app, (_, others) in zip(apps, candidates):
-                for w in others:
-                    column = (w.get("layout", {}).get("pos_in_scrolling_layout") or [None])[0]
-                    if w.get("workspace_id") == workspace["id"] and column is not None:
-                        stacks.setdefault(column, {}).setdefault(app, []).append(w)
-            stacks = [by_app for by_app in stacks.values() if len(by_app) > 1]
-            if not stacks:
-                continue
-            if len(stacks) > 1 or any(len(ws) > 1 for ws in stacks[0].values()):
-                raise ValueError("Saved Group members are ambiguous or on another workspace; session was not replaced")
-            found = [stacks[0].get(app, [None])[0] for app in apps]
-        elif (any(not match and len(others) > 1 for match, others in candidates)
+        if unknown(group):
+            continue
+        if (any(not match and len(others) > 1 for match, others in candidates)
                 or any(w and w.get("workspace_id") != workspace["id"] for w in found)):
             raise ValueError("Saved Group members are ambiguous or on another workspace; session was not replaced")
         group_ids[group["id"]] = {w["id"] for w in found if w}
@@ -982,10 +985,10 @@ def restore_windows(data, workspace, windows, dirs, launch, get_snapshot, action
         for extra in free(app_id):
             title = extra.get("title") or app_id
             if extra["id"] in mine(app_id):
-                report.append(f"{app_id}: a window that was not saved opened ({title}); it stays where it is")
+                report.append(Notice(f"{app_id}: a window that was not saved opened ({title}); it stays where it is"))
             elif title in labels:  # the user's, with a title pair_windows does not trust
-                report.append(f"{app_id}: an open window has a saved window's title ({title}) but Flow cannot tell "
-                              "which saved window it is; it stays where it is")
+                report.append(Notice(f"{app_id}: an open window has a saved window's title ({title}) but Flow "
+                                     "cannot tell which saved window it is; it stays where it is"))
     for entry, match in pairs:
         valid_group_window = (id(entry) in group_ids and match.get("workspace_id") == workspace["id"]
                               and not match.get("is_floating")
@@ -1083,9 +1086,16 @@ def restore_windows(data, workspace, windows, dirs, launch, get_snapshot, action
                         report.append("Saved Group was dissolved or changed; group not restored")
                         groups_ok = False
                         continue
-                # An app pin a record outside this column carries is another window of its app: not this one's.
-                elsewhere = {e.get("pin") for e in entries if not any(e is member for member in group)} - {None}
-                claiming_pins = [pin for pin in pinned_groups if isinstance(pin, dict) and pin.get("id") not in elsewhere
+                # A pin whose window's record is outside this column (an app pin's record, a pinned Group's
+                # records) holds other windows of its apps: it does not claim this column's.
+                outside = [e for e in entries if not any(e is member for member in group)]
+                pins_elsewhere = {e.get("pin") for e in outside} - {None}
+                groups_elsewhere = {e.get("group") for e in outside} - {None}
+
+                def claimed_elsewhere(pin):
+                    return (pin.get("group_id") in groups_elsewhere if "members" in pin
+                            else pin.get("id") in pins_elsewhere)
+                claiming_pins = [pin for pin in pinned_groups if isinstance(pin, dict) and not claimed_elsewhere(pin)
                                  and any(app in pin.get("members", [pin.get("app_id")]) for app in group_apps)]
                 pin = claiming_pins[0] if len(claiming_pins) == 1 else {}
                 members = pin.get("members")
@@ -1097,8 +1107,9 @@ def restore_windows(data, workspace, windows, dirs, launch, get_snapshot, action
                                 and set(members) == set(group_apps) and len(saved_matches) == len(membership_matches) == 1
                                 and valid(saved_matches[0].get("members"))
                                 and set(saved_matches[0]["members"]) == set(group_apps))
-                pinned_elsewhere = {pin.get("app_id") for pin in pinned_groups
-                                    if isinstance(pin, dict) and "members" not in pin and pin.get("id") in elsewhere}
+                claimed_here = {app for pin in claiming_pins for app in pin.get("members", [pin.get("app_id")])}
+                pinned_elsewhere = {app for pin in pinned_groups if isinstance(pin, dict) and claimed_elsewhere(pin)
+                                    for app in pin.get("members", [pin.get("app_id")])} - claimed_here
                 pinned_member = any(app in pinned and app not in pinned_elsewhere for app in group_apps)
                 # A stack of windows of one app is no Group, but is put back as one.
                 if (not 2 <= n <= group_store.MAX_MEMBERS or any(not app for app in group_apps)
@@ -1650,19 +1661,20 @@ def main():
                 print(json.dumps({"error": why + ".", "launched": len(launched),
                                   **({"recorded": True} if isinstance(exc, Recorded) else {})}))
                 sys.exit(1)
+            failures = [line for line in report if not isinstance(line, Notice)]  # notices: every window is back
             done = (f"Reopened {count} of {len(data['windows'])} windows on an empty workspace." if here
                     else f"Restored {count} windows.")
             if here and launched and not started:
                 nothing_started()
             elif here and launched:
                 # If this cannot be written, ``started`` stays, and still refuses a second reopen.
-                write_record(record, "partial" if report else "complete",
+                write_record(record, "partial" if failures else "complete",
                              done.removesuffix(" on an empty workspace.").lower())
             elif here:
                 back_to(started_from, workspace)
             # Complete: every saved window is back. Settings offers a set-aside session until then, or until
             # anything was launched; once it is complete, Settings shows the next one there is (``"aside"``).
-            print(json.dumps({"message": done + (" " + "; ".join(report) if report else ""), "complete": not report,
+            print(json.dumps({"message": done + (" " + "; ".join(report) if report else ""), "complete": not failures,
                               "launched": len(launched), **(aside_answer(path) if here else {})}))
         return
     raise ValueError("Unknown recovery action")

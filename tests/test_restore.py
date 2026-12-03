@@ -206,7 +206,7 @@ class RecoveryTest(unittest.TestCase):
     def test_automatic_start_restores_only_once_per_compositor_session(self):
         with tempfile.TemporaryDirectory() as directory, patch.dict("os.environ", {"XDG_RUNTIME_DIR": directory}), \
                 patch.object(restore.spaces, "session_id", return_value="session"), no_windows(), \
-                patch.object(restore.subprocess, "run", return_value=Mock(returncode=0, stdout='{"message":"Restored 2 windows."}')) as run:
+                patch.object(restore.subprocess, "run", return_value=Mock(returncode=0, stdout='{"message":"Restored 2 windows.","complete":true}')) as run:
             path = Path(directory) / "session.json"
             path.write_text("saved")
             self.assertIn("ready", restore.automatic("auto-start", path)["message"])
@@ -221,7 +221,7 @@ class RecoveryTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory, patch.dict("os.environ", {"XDG_RUNTIME_DIR": directory}), \
                 patch.object(restore.spaces, "session_id", return_value="session"), \
                 patch.object(restore.subprocess, "run",
-                             return_value=Mock(returncode=0, stdout='{"message":"Restored 2 windows."}')) as run:
+                             return_value=Mock(returncode=0, stdout='{"message":"Restored 2 windows.","complete":true}')) as run:
             path = Path(directory) / "session.json"
             path.write_text(saved)
             restore.current_mark(path).write_text("")
@@ -253,7 +253,7 @@ class RecoveryTest(unittest.TestCase):
                         patch.object(restore.spaces, "query",
                                      return_value=([], [window(n, app, n) for n, app in enumerate(open_apps, 1)])), \
                         patch.object(restore.subprocess, "run",
-                                     return_value=Mock(returncode=0, stdout='{"message":"Restored 2 windows."}')) as run:
+                                     return_value=Mock(returncode=0, stdout='{"message":"Restored 2 windows.","complete":true}')) as run:
                     path = Path(directory) / "session.json"
                     path.write_text(saved)
                     restore.current_mark(path).write_text("")
@@ -277,7 +277,7 @@ class RecoveryTest(unittest.TestCase):
                     patch.object(restore.spaces, "query",
                                  return_value=([], [window(n, app, n) for n, app in enumerate(open_apps, 1)])), \
                     patch.object(restore.subprocess, "run",
-                                 return_value=Mock(returncode=0, stdout='{"message":"Restored 1 windows."}')) as run:
+                                 return_value=Mock(returncode=0, stdout='{"message":"Restored 1 windows.","complete":true}')) as run:
                 path = Path(directory) / "session.json"
                 path.write_text(saved)
                 restore.current_mark(path).write_text("")
@@ -304,7 +304,7 @@ class RecoveryTest(unittest.TestCase):
                     patch.object(restore, "niri_age", return_value=3600), \
                     patch.object(restore.spaces, "query", return_value=([], open_windows)), \
                     patch.object(restore.subprocess, "run",
-                                 return_value=Mock(returncode=0, stdout='{"message":"Restored 1 windows."}')) as run:
+                                 return_value=Mock(returncode=0, stdout='{"message":"Restored 1 windows.","complete":true}')) as run:
                 path = Path(directory) / "session.json"
                 path.write_text(saved)
                 restore.current_mark(path).write_text("")
@@ -324,7 +324,7 @@ class RecoveryTest(unittest.TestCase):
                     patch.object(restore, "niri_age", return_value=age), \
                     patch.object(restore.spaces, "query", side_effect=failure), \
                     patch.object(restore.subprocess, "run",
-                                 return_value=Mock(returncode=0, stdout='{"message":"Restored 1 windows."}')) as run:
+                                 return_value=Mock(returncode=0, stdout='{"message":"Restored 1 windows.","complete":true}')) as run:
                 path = Path(directory) / "session.json"
                 path.write_text(saved)
                 restore.current_mark(path).write_text("")
@@ -979,7 +979,7 @@ class RecoveryTest(unittest.TestCase):
         import errno
         import state_files
         two = [window(1, "one", 1), window(2, None, 2)]  # a window it could not reopen: refused
-        restored = Mock(returncode=0, stdout='{"message":"Restored 1 windows."}')
+        restored = Mock(returncode=0, stdout='{"message":"Restored 1 windows.","complete":true}')
         for how, reopened in (("refused twice", False), ("Settings", False), ("a full disk", False),
                               ("a bug in saving", False), ("Flow's locks not taken", False),
                               ("a login's recovery failed", False),
@@ -1339,29 +1339,38 @@ class RecoveryTest(unittest.TestCase):
         bound = [{**old[0], "bound": {"session": "s", "windows": {"one": 1}}}]
         self.assertTrue(restore.groups_unchanged_or_focused(old, bound, ws, windows))
 
-    def test_recovery_accepts_only_unambiguous_rebinding_of_old_session_pin(self):
+    def test_recovery_accepts_an_old_session_pin_bound_now_to_a_window_of_its_app(self):
+        # The controller binds an earlier session's pin to its app's one window while recovery opens more; that is
+        # Flow's own binding, which recovery sets to the window its record names at the end.
         old = [{"id": "pin", "app_id": "files", "label": "Home", "session": "old", "window_id": 9}]
         new = [{**old[0], "session": "current", "window_id": 2}]
         windows = [window(2, "files", 1)]
         self.assertTrue(restore.pins_unchanged_or_rebound(old, new, "current", windows))
-        self.assertFalse(restore.pins_unchanged_or_rebound(old, new, "current", windows + [window(3, "files", 2)]))
+        self.assertTrue(restore.pins_unchanged_or_rebound(old, new, "current", windows + [window(3, "files", 2)]))
         self.assertFalse(restore.pins_unchanged_or_rebound(old, [{**new[0], "label": "Other"}], "current", windows))
         self.assertFalse(restore.pins_unchanged_or_rebound(old, [{**new[0], "window_id": 3}], "current", windows))
+        self.assertFalse(restore.pins_unchanged_or_rebound(old, [{**new[0], "window_id": 3}], "current",
+                                                           windows + [window(3, "other", 2)]))
         self.assertFalse(restore.pins_unchanged_or_rebound([{**old[0], "session": "current"}], new, "current", windows))
         self.assertFalse(restore.pins_unchanged_or_rebound(old, [], "current", windows))
 
-    def test_group_pin_rebind_requires_matching_group_windows_and_focus(self):
+    def test_group_pin_rebind_requires_its_groups_windows_and_in_this_session_its_focus(self):
         group = {"id": "g", "label": "Work", "members": ["one", "two"], "layout": "side-by-side"}
         old = [{"id": "p", "group_id": "g", "label": "Work", "app_id": "one", "members": ["one", "two"],
                 "session": "old", "window_id": 10, "window_ids": [10, 11], "last_focused_app": "one"}]
         new = [{**old[0], "session": "current", "window_id": 1, "window_ids": [1, 2], "last_focused_app": "two"}]
         ws, windows = {"id": 1, "active_window_id": 2}, [window(1, "one", 1), window(2, "two", 2)]
         self.assertTrue(restore.pins_unchanged_or_rebound(old, new, "current", windows, ws, [group]))
-        self.assertFalse(restore.pins_unchanged_or_rebound(old, [{**new[0], "window_ids": [2, 1]}], "current", windows, ws, [group]))
+        self.assertTrue(restore.pins_unchanged_or_rebound(old, new, "current", windows + [window(3, "one", 3)], ws, [group]))
         self.assertFalse(restore.pins_unchanged_or_rebound(old, [{**new[0], "label": "Changed"}], "current", windows, ws, [group]))
-        self.assertFalse(restore.pins_unchanged_or_rebound(old, new, "current", windows + [window(3, "one", 3)], ws, [group]))
-        self.assertFalse(restore.pins_unchanged_or_rebound(old, new, "current", windows, {"id": 1, "active_window_id": 1}, [group]))
+        self.assertFalse(restore.pins_unchanged_or_rebound(old, [{**new[0], "window_ids": [1, 5]}], "current",
+                                                           windows + [window(5, "other", 3)], ws, [group]))
         self.assertFalse(restore.pins_unchanged_or_rebound([{**old[0], "session": "current"}], new, "current", windows, ws, [group]))
+        # Bound in this session already: its windows and focus must still be the Group's.
+        now = [{**old[0], "session": "current", "window_id": 1, "window_ids": [1, 2], "last_focused_app": "two"}]
+        self.assertTrue(restore.pins_unchanged_or_rebound(now, now, "current", windows, ws, [group]))
+        self.assertFalse(restore.pins_unchanged_or_rebound(now, [{**now[0], "window_ids": [2, 1]}], "current", windows, ws, [group]))
+        self.assertFalse(restore.pins_unchanged_or_rebound(now, [{**now[0], "last_focused_app": "one"}], "current", windows, ws, [group]))
 
     def test_pinned_side_group_and_neighbor_preserve_snapshot_order(self):
         ws = {"id": 1, "active_window_id": 3}
@@ -2348,21 +2357,23 @@ class SeveralWindowsTest(unittest.TestCase):
         self.assertIs(restore.spaces.SESSION, None)
 
     def test_a_group_bound_in_this_session_is_saved_beside_other_windows_of_its_apps(self):
-        # Bound in this session or not (a new login), the Group is the one stack of its apps; Kate's other window
-        # is a space of its own.
+        # Bound in this session, the Group is its bound windows; Kate's other window is a space of its own. Not
+        # bound in this session (a new login), which stack is the Group is a guess, and Spaces shows it as none:
+        # the windows are saved, the Group is not, and saving goes on. groups.json keeps it.
         group = {"id": "g", "label": "Notes", "members": ["kate", "foot"]}
         windows = [titled(1, "kate", 1, "a"), titled(2, "foot", 1, "b", row=2), titled(3, "kate", 2, "c")]
-        for bound in (None, {"session": "earlier", "windows": {"kate": 1, "foot": 2}},
-                      {"session": "now", "windows": {"kate": 1, "foot": 2}}):
+        for bound, marks in ((None, [None, None, None]),
+                             ({"session": "earlier", "windows": {"kate": 1, "foot": 2}}, [None, None, None]),
+                             ({"session": "now", "windows": {"kate": 1, "foot": 2}}, ["g", "g", None])):
             with self.subTest(bound=bound), tempfile.TemporaryDirectory() as directory:
                 path = Path(directory) / "session.json"
                 group.pop("bound", None)
                 group.update({"bound": bound} if bound else {})
                 self.assertEqual(restore.save(path, {"id": 1}, windows, "now", registered=[group]), 3)
                 saved = json.loads(path.read_text())
-                self.assertEqual([g["id"] for g in saved["groups"]], ["g"])
+                self.assertEqual([g["id"] for g in saved["groups"]], ["g"] if marks[0] else [])
                 self.assertEqual([(e["label"], e.get("group")) for e in saved["windows"]],
-                                 [("a", "g"), ("b", "g"), ("c", None)])
+                                 list(zip("abc", marks)))
 
     def test_at_a_new_login_a_group_that_is_not_open_does_not_stop_saving(self):
         # Notes (Kate + foot) was bound in an earlier Niri session. Two terminals are open, no Kate: the Group is
@@ -2392,18 +2403,24 @@ class SeveralWindowsTest(unittest.TestCase):
         self.assertEqual((saved["groups"], [(e["label"], e.get("group")) for e in saved["windows"]]),
                          ([], [("c", None)]))
 
-    def test_at_a_new_login_two_stacks_that_could_each_be_the_group_stop_saving(self):
-        group = {"id": "g", "label": "Notes", "members": ["kate", "foot"],
-                 "bound": {"session": "earlier", "windows": {"kate": 1, "foot": 2}}}
-        for windows in ([titled(1, "kate", 1, "a"), titled(2, "foot", 1, "b", row=2),
-                         titled(3, "kate", 2, "c"), titled(4, "foot", 2, "d", row=2)],
-                        [titled(1, "kate", 1, "a"), titled(2, "foot", 1, "b", row=2),
-                         titled(3, "foot", 1, "c", row=3)]):
-            with self.subTest(windows=len(windows)), tempfile.TemporaryDirectory() as directory:
+    def test_at_a_new_login_a_group_with_several_windows_of_an_app_is_saved_as_no_group(self):
+        # Two stacks of its apps, a stack with two terminals, or a side-by-side Group beside a second window of
+        # its app: none is the Group for certain, so none is saved as it, and saving goes on.
+        stacked = {"id": "g", "label": "Notes", "members": ["kate", "foot"],
+                   "bound": {"session": "earlier", "windows": {"kate": 1, "foot": 2}}}
+        side = {**stacked, "layout": "side-by-side", "side_ratio": 0.5}
+        for group, windows in ((stacked, [titled(1, "kate", 1, "a"), titled(2, "foot", 1, "b", row=2),
+                                          titled(3, "kate", 2, "c"), titled(4, "foot", 2, "d", row=2)]),
+                               (stacked, [titled(1, "kate", 1, "a"), titled(2, "foot", 1, "b", row=2),
+                                          titled(3, "foot", 1, "c", row=3)]),
+                               (side, [titled(1, "kate", 1, "a"), titled(2, "foot", 2, "b"),
+                                       titled(3, "foot", 3, "c")])):
+            with self.subTest(layout=group.get("layout"), windows=len(windows)), \
+                    tempfile.TemporaryDirectory() as directory:
                 path = Path(directory) / "session.json"
-                with self.assertRaisesRegex(ValueError, "ambiguous"):
-                    restore.save(path, {"id": 1}, windows, "now", registered=[group])
-                self.assertFalse(path.exists())
+                self.assertEqual(restore.save(path, {"id": 1}, windows, "now", registered=[group]), len(windows))
+                saved = json.loads(path.read_text())
+                self.assertEqual((saved["groups"], [e for e in saved["windows"] if "group" in e]), ([], []))
 
     def test_a_stack_of_the_same_apps_beside_a_group_is_saved_as_no_group(self):
         group = {"id": "g", "label": "Notes", "members": ["kate", "foot"],
@@ -2813,6 +2830,125 @@ class SeveralWindowsTest(unittest.TestCase):
                 contextlib.redirect_stdout(io.StringIO()) as out:
             restore.main()
         return json.loads(out.getvalue())
+
+    def test_a_stack_holding_an_app_of_a_pinned_group_comes_back_beside_it(self):
+        # Notes (Kate + foot) is pinned; another stack holds a second foot. That stack's records name no Group and
+        # no pin, so the pin is not its business: it is stacked again, as is the Group.
+        group = {"id": "g", "label": "Notes", "members": ["kate", "foot"]}
+        pin = {"id": "gp", "app_id": "kate", "group_id": "g", "members": ["kate", "foot"], "label": "Notes",
+               "session": "earlier", "window_id": 2, "window_ids": [2, 3], "last_focused_app": "kate"}
+        for other in ("foot", "term"):
+            with self.subTest(other=other):
+                saved = {"version": 1, "session": "earlier", "groups": [group], "windows": [
+                    {"app_id": "kate", "label": "k", "column": 1, "group": "g"},
+                    {"app_id": "foot", "label": "f", "column": 1, "group": "g"},
+                    {"app_id": "foot", "label": "a", "column": 2}, {"app_id": other, "label": "b", "column": 2}]}
+                ws, windows = {"id": 1}, []
+                apps = OpeningApps(windows, {"kate": [[("k", 1)]], "foot": [[("f", 1)], [("a", 1)], [("b", 1)]],
+                                             "term": [[("b", 1)]]})
+                with tempfile.TemporaryDirectory() as directory:
+                    report, count = restore.restore(saved, ws, windows, self.apps(directory, "kate", "foot", "term"),
+                                                    apps.launch, lambda: (ws, windows), NiriActions(ws, windows),
+                                                    wait=apps.wait, pinned={"kate", "foot"}, session="now",
+                                                    pinned_groups=[pin], registered=[group],
+                                                    bind=Mock(return_value=[]))
+                self.assertEqual((report, count), ([], 4))
+                self.assertEqual(sorted((tuple(w["layout"]["pos_in_scrolling_layout"]), w["title"]) for w in windows),
+                                 [((1, 1), "k"), ((1, 2), "f"), ((2, 1), "a"), ((2, 2), "b")])
+
+    def test_a_pinned_group_beside_an_app_pin_on_another_window_of_its_app_comes_back(self):
+        # Notes (Kate + foot) is pinned, and so is a second terminal, in a column of its own. The terminal's pin
+        # does not claim the Group's foot, so the Group is the pinned Group's.
+        group = {"id": "g", "label": "Notes", "members": ["kate", "foot"]}
+        pins = [{"id": "gp", "app_id": "kate", "group_id": "g", "members": ["kate", "foot"], "label": "Notes",
+                 "session": "earlier", "window_id": 2, "window_ids": [2, 3], "last_focused_app": "kate"},
+                {"id": "tp", "app_id": "foot", "label": "Term", "session": "earlier", "window_id": 4}]
+        saved = {"version": 1, "session": "earlier", "groups": [group], "windows": [
+            {"app_id": "kate", "label": "k", "column": 1, "group": "g"},
+            {"app_id": "foot", "label": "f", "column": 1, "group": "g"},
+            {"app_id": "foot", "label": "t", "column": 2, "pin": "tp"}]}
+        ws, windows = {"id": 1}, []
+        apps = OpeningApps(windows, {"kate": [[("k", 1)]], "foot": [[("f", 1)], [("t", 1)]]})
+        with tempfile.TemporaryDirectory() as directory:
+            report, count = restore.restore(saved, ws, windows, self.apps(directory, "kate", "foot"), apps.launch,
+                                            lambda: (ws, windows), NiriActions(ws, windows), wait=apps.wait,
+                                            pinned={"kate", "foot"}, session="now", pinned_groups=pins,
+                                            registered=[group], bind=Mock(return_value=[]))
+        self.assertEqual((report, count), ([], 3))
+        self.assertEqual(sorted((tuple(w["layout"]["pos_in_scrolling_layout"]), w["title"]) for w in windows),
+                         [((1, 1), "k"), ((1, 2), "f"), ((2, 1), "t")])
+
+    def test_a_stack_of_a_side_by_side_groups_apps_is_saved_as_no_group(self):
+        group = {"id": "g", "label": "Work", "members": ["one", "two"], "layout": "side-by-side", "side_ratio": 0.5,
+                 "bound": {"session": "now", "windows": {"one": 1, "two": 2}}}
+        windows = [titled(1, "one", 1, "a"), titled(2, "two", 2, "b"), titled(3, "one", 3, "c"),
+                   titled(4, "two", 3, "d", row=2)]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "session.json"
+            self.assertEqual(restore.save(path, {"id": 1}, windows, "now", registered=[group]), 4)
+            saved = json.loads(path.read_text())
+        self.assertEqual([(e["label"], e.get("group")) for e in saved["windows"]],
+                         [("a", "g"), ("b", "g"), ("c", None), ("d", None)])
+
+    def test_a_users_window_named_in_the_result_does_not_pause_saving_after_recovery_at_login(self):
+        # Every saved window came back; the user's own terminal, with the default title both saved ones had, is
+        # named and left alone. That is no failure: automatic recovery is ready and the session is current.
+        with tempfile.TemporaryDirectory() as directory:
+            state = Path(directory) / "flow"
+            state.mkdir()
+            restore.group_store.write(state / "groups.json", [])
+            (state / "groups.initialized").touch()
+            restore.save(state / "session.json", {"id": 1}, [titled(1, "foot", 1, "~"), titled(2, "foot", 2, "~")],
+                         "earlier", registered=[])
+            ws, windows = {"id": 1, "idx": 1}, [titled(50, "foot", 1, "~")]
+            answer = self.main_restore(directory, ws, windows, OpeningApps(windows, {"foot": [[("~", 1)], [("~", 1)]]}))
+            self.assertEqual(answer["message"], "Restored 2 windows. foot: an open window has a saved window's title "
+                                                "(~) but Flow cannot tell which saved window it is; it stays where it is")
+            self.assertIs(answer["complete"], True)
+            path = state / "session.json"
+            restore.mark_current(path)
+            with patch.dict("os.environ", {"XDG_RUNTIME_DIR": directory}), \
+                    patch.object(restore.spaces, "session_id", return_value="now"), \
+                    patch.object(restore, "under_way_long_enough", return_value=False), \
+                    patch.object(restore.subprocess, "run", return_value=subprocess.CompletedProcess(
+                        [], 0, json.dumps(answer), "")):
+                self.assertEqual(restore.automatic("auto-start", path),
+                                 {"message": "Automatic session recovery is ready."})
+                self.assertEqual(restore.recovery_marker().read_text(), "ready")
+            self.assertTrue(restore.current_mark(path).exists())
+
+    def test_the_controller_binding_a_pin_while_recovery_opens_its_apps_second_window_does_not_stop_it(self):
+        # A pinned terminal, a second terminal and a Kate, saved in an earlier Niri session. While recovery waits,
+        # the resident controller binds the pin to foot's one window, as its refresh does; then foot's second
+        # window opens. Recovery goes on, and binds the pin to the window its record names.
+        pin = {"id": "p", "app_id": "foot", "label": "Term", "session": "earlier", "window_id": 1}
+        with tempfile.TemporaryDirectory() as directory:
+            state = Path(directory) / "flow"
+            state.mkdir()
+            restore.group_store.write(state / "groups.json", [])
+            (state / "groups.initialized").touch()
+            restore.pin_store.write(state / "spaces.json", [pin], {})
+            restore.save(state / "session.json", {"id": 1}, [titled(1, "foot", 1, "~"), titled(2, "foot", 2, "~"),
+                                                            titled(3, "kate", 3, "Welcome — Kate")],
+                         "earlier", pins=[pin], registered=[])
+            ws, windows = {"id": 1, "idx": 1}, []
+            apps = OpeningApps(windows, {"foot": [[("~", 1)], [("~", 1)]], "kate": [[("Welcome — Kate", 1)]]})
+            wait = apps.wait
+
+            def controller_refreshes(seconds):
+                wait(seconds)
+                pins, displays = restore.pin_store.read(state / "spaces.json")
+                for each in pins:
+                    found = restore.spaces.resolve(each, windows, "now")
+                    if found and (each.get("session") != "now" or each.get("window_id") != found["id"]):
+                        each["session"], each["window_id"] = "now", found["id"]
+                        restore.pin_store.write(state / "spaces.json", pins, displays)
+            apps.wait = controller_refreshes
+            answer = self.main_restore(directory, ws, windows, apps)
+            self.assertEqual(answer["message"], "Restored 3 windows.")
+            self.assertEqual(apps.launched, ["foot", "foot", "kate"])
+            first = next(w["id"] for w in windows if w["layout"]["pos_in_scrolling_layout"][0] == 1)
+            self.assertEqual(restore.pin_store.read(state / "spaces.json")[0][0]["window_id"], first)
 
     def test_a_group_whose_members_changed_since_the_save_is_not_bound_to_a_window_that_left_it(self):
         group = {"id": "g", "label": "Notes", "members": ["kate", "foot"]}

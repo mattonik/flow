@@ -2,9 +2,11 @@
 """Several windows of one app, on the installed system, after a log out and back in: every window comes back.
 
 Two Kate windows and two foot windows, Kate's first and foot's first stacked as the Group *Notes*, the others
-spaces of their own: ``[Kate, foot] [Kate] [foot]``. Automatic saving saves all four (it used to pause at a second
-window of one app), and automatic recovery at the next login reopens all four, rebuilds the Group from one window of
-each app and binds it to them, leaving the others spaces of their own.
+spaces of their own: ``[Kate, foot] [Kate] [foot]``, the last foot pinned. Automatic saving saves all four (it used
+to pause at a second window of one app), and automatic recovery at the next login reopens all four, rebuilds the
+Group from one window of each app and binds it to them, and binds foot's pin to its second window, leaving the
+others spaces of their own. While recovery opens foot's second window, the resident controller has bound the pin to
+foot's first, the only one then: recovery must not take that for the user's edit.
 
 Phases, one command each, sharing a run folder, with the helpers of ``niri_reboot_pins_smoke.py`` (beside this
 file), whose state handling this follows:
@@ -12,8 +14,8 @@ file), whose state handling this follows:
 - ``prepare RUN --kate KATE``: backs up the real Flow state, settings file and recovery markers into RUN, empties the
   state folder, turns automatic recovery on, and adds a desktop entry for Kate (from the store path given, with its
   configuration and data in RUN, so the real home gets none). Opens the four windows from their desktop entries as
-  Flow does, stacks Kate's first over foot's first, makes them a Group and waits for the controller's automatic
-  save. Checks the baseline.
+  Flow does, stacks Kate's first over foot's first, makes them a Group, pins foot's second window and waits for the
+  controller's automatic save. Checks the baseline.
 - ``logout RUN``: stops the shell, takes the recovery setting out of the settings file (recovery after it is the
   default's), ends the Niri session and restarts the display manager, which logs in again.
 - ``check RUN``: waits for automatic recovery and checks the four windows, the Group and its binding, and the save
@@ -81,10 +83,16 @@ def open_window(app):
 
 
 def saved_shape():
-    return [(e.get("app_id"), e.get("column"), bool(e.get("group"))) for e in load("session.json")["windows"]]
+    return [(e.get("app_id"), e.get("column"), bool(e.get("group")), bool(e.get("pin")))
+            for e in load("session.json")["windows"]]
 
 
-EXPECTED = [(KATE, 1, True), (FOOT, 1, True), (KATE, 2, False), (FOOT, 3, False)]
+# The Group's two marked, and foot's second window pinned: an app pin with a second window of its app.
+EXPECTED = [(KATE, 1, True, False), (FOOT, 1, True, False), (KATE, 2, False, False), (FOOT, 3, False, True)]
+
+
+def foot_pin():
+    return [p for p in load("spaces.json")["pins"] if p.get("app_id") == FOOT and "members" not in p]
 
 
 def group():
@@ -109,12 +117,27 @@ def verify(how, session):
     check(f"{how}: the Group is bound to the stacked windows in this Niri session, not to the others of its apps",
           binding is not None, json.dumps(group().get("bound")))
 
+    pinned = in_column(3)
+
+    def pin_bound():
+        found_pins = foot_pin()
+        return (found_pins if len(found_pins) == 1 and found_pins[0].get("session") == session
+                and [found_pins[0].get("window_id")] == pinned else None)
+    try:
+        wait_for(pin_bound, f"{how}: foot's pin bound to its second window", timeout=20)
+    except Failed:
+        pass
+    check(f"{how}: foot's pin is bound to foot's second window in this Niri session, not to the Group's foot",
+          pin_bound() is not None, json.dumps(foot_pin()))
+
     def shown():
         view = json.loads(ipc("spaces_view"))
-        return [s.get("group_id") or None for s in view["spaces"]]  # a space's own ID is opaque
-    want = [found["id"], None, None]
+        groups = [s.get("group_id") for s in view["spaces"] if s.get("group_id")]  # a space's own ID is opaque
+        return groups, [p["window_ids"] for p in view["pins"]]
+    want = ([found["id"]], [pinned])
     wait_for(lambda: shown() == want, lambda: f"{how}: the shell to show {want}, it shows {shown()}", timeout=20)
-    check(f"{how}: the shell shows the Group and the two other windows as spaces of their own", True)
+    check(f"{how}: the shell shows the Group once and foot's pin on its second window; the others are spaces of "
+          "their own", True)
     check(f"{how}: no Flow error in the shell", ipc("spaces_error") == "", ipc("spaces_error"))
     wait_for(lambda: saved_shape() == EXPECTED,
              lambda: f"{how}: session.json to hold {EXPECTED}, it holds {saved_shape()}", timeout=90, step=0.5)
@@ -200,11 +223,13 @@ def prepare(run, kate):
                                   stdout=base.subprocess.PIPE, timeout=60)
     if renamed.returncode or "error" in json.loads(renamed.stdout):
         raise Failed(f"rename-group: {renamed.stdout}")
+    niri("action", "focus-window", "--id", in_column(3)[0])
+    base.spaces("pin")
     base.spaces("refresh")
     wait_for(lambda: (state.joinpath("session.json").exists() and saved_shape() == EXPECTED),
              lambda: "the automatic save of all four windows: " + (
                  str(saved_shape()) if state.joinpath("session.json").exists() else "none yet"), timeout=90, step=0.5)
-    check("prepare: the controller's automatic save holds all four windows, with no pause", not recovery()["paused"],
+    check("prepare: the controller's automatic save holds all four windows, foot's second one pinned, with no pause", not recovery()["paused"],
           str(saved_shape()))
     verify("before the restart", base.niri_session())
     screenshot(run, "1-before.png")
