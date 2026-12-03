@@ -834,9 +834,9 @@ def restore(data, workspace, windows, dirs, launch, get_snapshot, action, wait=t
 def restore_windows(data, workspace, windows, dirs, launch, get_snapshot, action, wait, pinned, session,
                     pinned_groups, registered, display, here, bind):
     # A side-by-side Group the file does not name (a save left it out, unknown at that login) is no part of it.
-    named = {g.get("id") for g in data.get("groups") or [] if isinstance(g, dict)} \
+    in_file = {g.get("id") for g in data.get("groups") or [] if isinstance(g, dict)} \
         if isinstance(data.get("groups", []), list) else set()
-    side_groups = [g for g in registered or [] if g.get("layout") == "side-by-side" and g.get("id") in named]
+    side_groups = [g for g in registered or [] if g.get("layout") == "side-by-side" and g.get("id") in in_file]
     if (any(g.get("pending_layout") for g in registered or []) or
             any(not valid_side_pins(g, pinned_groups) or
                 (set(g["members"]) & set(pinned) and not any(p.get("group_id") == g["id"] for p in pinned_groups))
@@ -923,6 +923,12 @@ def restore_windows(data, workspace, windows, dirs, launch, get_snapshot, action
         return [w for w in windows if w.get("app_id") == app_id and w.get("id") not in taken
                 and not w.get("is_floating") and app_id in before_launch and w["id"] not in before_launch[app_id]]
 
+    def usable(entry, match):  # a window a record may take, judged against ``windows`` as they are now
+        valid_group_window = (id(entry) in group_ids and match.get("workspace_id") == workspace["id"]
+                              and not match.get("is_floating")
+                              and match.get("layout", {}).get("pos_in_scrolling_layout"))
+        return spaces.eligible(match, workspace, windows) or valid_group_window
+
     def named(entry):  # which of an app's windows, when it had several
         several = app_counts[entry["app_id"]] > 1
         return f"{entry['app_id']} ({entry.get('label') or entry['app_id']})" if several else entry["app_id"]
@@ -957,10 +963,10 @@ def restore_windows(data, workspace, windows, dirs, launch, get_snapshot, action
                     matches = [w for w in windows if w.get("app_id") == app_id]
                     if matches:
                         break
-            if len(matches) != 1:
+            if len(matches) != 1 or not usable(entry, matches[0]):
                 report.append(f"{app_id}: window unavailable, on another workspace, or ambiguous")
                 continue
-            pairs.append((entry, matches[0]))
+            restored.append((entry, matches[0]))
             continue
         if app_id in blocked or app_id in told:
             continue
@@ -1014,6 +1020,9 @@ def restore_windows(data, workspace, windows, dirs, launch, get_snapshot, action
             for entry in saved:
                 report.append(f"{named(entry)}: not reopened, as a window of {app_id} that recovery did not open "
                               "is open; Flow does not guess which saved window it is")
+                if isinstance(entry.get("pin"), str):
+                    report.append(f"{named(entry)}: its pin is not restored to a saved window; Flow may pin the "
+                                  f"open window of {app_id}, as it does without recovery")
             continue
         found, left = pair_windows(saved, own(app_id))
         taken.update(w["id"] for _, w in found)
@@ -1024,10 +1033,7 @@ def restore_windows(data, workspace, windows, dirs, launch, get_snapshot, action
             report.append(Notice(f"{app_id}: a window that was not saved opened "
                                  f"({extra.get('title') or app_id}); it stays where it is"))
     for entry, match in pairs:
-        valid_group_window = (id(entry) in group_ids and match.get("workspace_id") == workspace["id"]
-                              and not match.get("is_floating")
-                              and match.get("layout", {}).get("pos_in_scrolling_layout"))
-        if not (spaces.eligible(match, workspace, windows) or valid_group_window):
+        if not usable(entry, match):
             report.append(f"{named(entry)}: window unavailable, on another workspace, or ambiguous")
             continue
         restored.append((entry, match))
@@ -1037,7 +1043,9 @@ def restore_windows(data, workspace, windows, dirs, launch, get_snapshot, action
                     for gid in {e.get("group") for e, _ in restored} if isinstance(gid, str)}
     found_pins = {e["pin"]: w["id"] for e, w in restored if isinstance(e.get("pin"), str)}
     if bind and session and (found_groups or found_pins):
-        ours = {w["id"] for _, w in restored}
+        # Every window recovery opened is its own, a paired one or one that was not saved (the controller may
+        # have bound a pin to it while it was the app's only window); a blocked app's windows never are.
+        ours = {w["id"] for _, w in restored} | {w["id"] for app in before_launch for w in own(app)}
         report.extend(bind(found_groups, found_pins, ours) or [])
     desired_focus = next((w["id"] for e, w in restored if e.get("focused")), original)
     try:
@@ -1589,7 +1597,8 @@ def main():
                 """Bind the windows recovery found to their Groups and app pins in this Niri session (restore's
                 ``bind``): in groups.json and spaces.json, and in what each later check compares them with. ``ours``:
                 the windows recovery restored. A Group or pin bound in this Niri session to an open window that is
-                not recovery's (the user's) stays with it: recovery never takes it from them, and names it."""
+                not recovery's (the user's) stays with it: recovery never takes it from them, and names it. A Group with a member
+                missing is not bound to the rest, and is named."""
                 kept = []
                 with flow_locks(path.parent):
                     _, live = checked_locked()
@@ -1611,6 +1620,10 @@ def main():
                             kept.append(f"Group {group.get('label') or ' + '.join(group['members'])}: not rebuilt, as "
                                         "it holds open windows recovery did not open; the reopened ones are spaces "
                                         "of their own")
+                            continue
+                        if set(found) != set(group["members"]):
+                            kept.append(f"Group {group.get('label') or ' + '.join(group['members'])}: not rebuilt, as "
+                                        "not every member came back")
                             continue
                         groups_to_bind[group["id"]] = found
                     for pin in now_pins:

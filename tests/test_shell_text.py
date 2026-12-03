@@ -1,4 +1,5 @@
 import json
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -39,7 +40,7 @@ class ShellTextTest(unittest.TestCase):
 
     def test_notes_from_recovery_at_login_are_said_and_kept_in_settings(self):
         # sayLoginNotes run in node against a stub of the shell, as test_shell_autosave runs autoSaved. No smoke
-        # opens a window of the user's at login, so none sees the toast or the line on screen.
+        # has an app open a window that was not saved, so none sees the toast or the line on screen.
         qml = (Path(__file__).parents[1] / "session/shell.qml").read_text()
         body = qml[qml.index("    function sayLoginNotes(command, result) {"):]
         body = body[body.index("{") + 1:body.index("\n    }\n")]
@@ -66,6 +67,16 @@ console.log(JSON.stringify(out));
             ["", []], ["", []], ["", []]])
         self.assertIn("root.sayLoginNotes(recoveryProcess.command[1], result)", qml)
         self.assertIn('text: "At login: " + root.recoveryLoginNotes + "."', qml)
+
+    def test_no_element_id_shares_a_name_with_a_root_property(self):
+        # An id outranks a root property in QML's lookup: a bare write to the property from a function on the root
+        # then writes to the element and throws, which stops the handler that called it. A Settings Text named as
+        # the login-notes property did so, and a shell restarted while paused lost its toast and its reason.
+        qml = (Path(__file__).parents[1] / "session/shell.qml").read_text()
+        properties = set(re.findall(r"^    (?:readonly )?property \S+ (\w+)", qml, re.M))
+        ids = set(re.findall(r"(?:^\s*|\{\s*)id: (\w+)\s*(?:;|$)", qml, re.M))
+        self.assertEqual(properties & ids, set())
+        self.assertIn("recoveryLoginNotesText", ids)
 
 if __name__ == "__main__":
     unittest.main()
