@@ -2314,6 +2314,17 @@ def titled(ident, app, column, title, row=1):
             "layout": {"pos_in_scrolling_layout": [column, row]}}
 
 
+def flow_state(directory, groups, pins=None):
+    """Flow's state folder in ``directory``: ``groups`` registered, and ``pins`` in spaces.json if given."""
+    state = Path(directory) / "flow"
+    state.mkdir()
+    restore.group_store.write(state / "groups.json", groups)
+    (state / "groups.initialized").touch()
+    if pins is not None:
+        restore.pin_store.write(state / "spaces.json", pins, {})
+    return state
+
+
 class OpeningApps:
     """Apps that open windows when launched, as Niri reports them: each launch of an app takes the next of its
     ``opens`` (a list of windows, as ``(title, polls)``: the window appears that many 0.5 s polls after the launch),
@@ -2782,27 +2793,12 @@ class SeveralWindowsTest(unittest.TestCase):
         earlier = [titled(1, "term", 1, "two"), titled(2, "kate", 2, "a"), titled(3, "foot", 2, "build", row=2),
                    titled(4, "kate", 3, "b"), titled(5, "foot", 4, "logs"), titled(6, "term", 5, "one")]
         with tempfile.TemporaryDirectory() as directory:
-            state = Path(directory) / "flow"
-            state.mkdir()
-            restore.group_store.write(state / "groups.json", [group])
-            (state / "groups.initialized").touch()
-            restore.pin_store.write(state / "spaces.json", [pin], {})
+            state = flow_state(directory, [group], [pin])
             restore.save(state / "session.json", {"id": 1}, earlier, "earlier", pins=[pin], registered=[group])
             ws, windows = {"id": 1, "idx": 1}, []
             apps = OpeningApps(windows, {"term": [[("two", 1)], [("one", 1)]], "kate": [[("a", 1)], [("b", 1)]],
                                          "foot": [[("build", 1)], [("logs", 1)]]})
-            with patch.dict("os.environ", {"XDG_STATE_HOME": directory}), \
-                    patch.object(sys, "argv", ["flow-recovery", "restore"]), \
-                    patch.object(restore.spaces, "snapshot", side_effect=lambda: (ws, windows)), \
-                    patch.object(restore.spaces, "command", side_effect=NiriActions(ws, windows)), \
-                    patch.object(restore.spaces, "desktop_file", side_effect=lambda app, _: Path(f"/apps/{app}.desktop")), \
-                    patch.object(restore.spaces, "session_id", return_value="now"), \
-                    patch.object(restore, "focused_display", return_value=(None, set())), \
-                    patch.object(restore.subprocess, "run", side_effect=lambda argv, **_: apps.launch(Path(argv[-1]))), \
-                    patch.object(restore.time, "sleep", side_effect=apps.wait), \
-                    contextlib.redirect_stdout(io.StringIO()) as out:
-                restore.main()
-            answer = json.loads(out.getvalue())
+            answer = self.main_restore(directory, ws, windows, apps)
             self.assertIs(restore.spaces.SESSION, None)
             by_title = {w["title"]: w for w in windows}
             self.assertEqual(answer["message"], "Restored 6 windows.")
@@ -2816,20 +2812,42 @@ class SeveralWindowsTest(unittest.TestCase):
             self.assertEqual((pins[0]["session"], pins[0]["window_id"]), ("now", by_title["two"]["id"]))
 
 
-    def main_restore(self, directory, ws, windows, apps):
-        """``flow-recovery restore`` in ``directory``'s state folder, Niri and the apps faked; its answer."""
-        with patch.dict("os.environ", {"XDG_STATE_HOME": directory}), \
-                patch.object(sys, "argv", ["flow-recovery", "restore"]), \
-                patch.object(restore.spaces, "snapshot", side_effect=lambda: (ws, windows)), \
-                patch.object(restore.spaces, "command", side_effect=NiriActions(ws, windows)), \
-                patch.object(restore.spaces, "desktop_file", side_effect=lambda app, _: Path(f"/apps/{app}.desktop")), \
-                patch.object(restore.spaces, "session_id", return_value="now"), \
-                patch.object(restore, "focused_display", return_value=(None, set())), \
-                patch.object(restore.subprocess, "run", side_effect=lambda argv, **_: apps.launch(Path(argv[-1]))), \
-                patch.object(restore.time, "sleep", side_effect=apps.wait), \
-                contextlib.redirect_stdout(io.StringIO()) as out:
+    def main_restore(self, directory, ws, windows, apps, aside=None, command=None, snapshot=None, query=None):
+        """``flow-recovery restore`` (of the set-aside file ``aside``) in ``directory``'s state folder, Niri and the
+        apps faked; its answer."""
+        with contextlib.ExitStack() as stack:
+            for patcher in (
+                    patch.dict("os.environ", {"XDG_STATE_HOME": directory}),
+                    patch.object(sys, "argv", ["flow-recovery", "restore", *([str(aside)] if aside else [])]),
+                    patch.object(restore.spaces, "snapshot", side_effect=snapshot or (lambda: (ws, windows))),
+                    patch.object(restore.spaces, "command", side_effect=command or NiriActions(ws, windows)),
+                    patch.object(restore.spaces, "desktop_file", side_effect=lambda app, _: Path(f"/apps/{app}.desktop")),
+                    patch.object(restore.spaces, "session_id", return_value="now"),
+                    patch.object(restore, "focused_display", return_value=(None, set())),
+                    patch.object(restore.subprocess, "run", side_effect=lambda argv, **_: apps.launch(Path(argv[-1]))),
+                    patch.object(restore.time, "sleep", side_effect=apps.wait),
+                    *([patch.object(restore.spaces, "query", side_effect=query)] if query else [])):
+                stack.enter_context(patcher)
+            out = stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
             restore.main()
         return json.loads(out.getvalue())
+
+    def reopen_aside(self, directory, aside, users, apps, opened):
+        """Reopen the set-aside ``aside`` while ``users`` are open on workspace 9, onto empty workspace 1."""
+        workspaces = [{"id": 9, "idx": 1, "output": "V"}, {"id": 1, "idx": 2, "output": "V"}]
+        focused = {"id": 9}
+        niri = NiriActions({"id": 1}, opened)
+
+        def world():
+            return dict(next(w for w in workspaces if w["id"] == focused["id"]), is_focused=True), users + opened
+
+        def command(_kind, action, *args):
+            if action == "focus-workspace":
+                focused["id"] = next(w["id"] for w in workspaces if w["idx"] == args[0])
+            else:
+                niri(_kind, action, *args)
+        return self.main_restore(directory, None, None, apps, aside=aside, command=command, snapshot=world,
+                                 query=lambda *_: (workspaces, users + opened))
 
     def test_a_stack_holding_an_app_of_a_pinned_group_comes_back_beside_it(self):
         # Notes (Kate + foot) is pinned; another stack holds a second foot. That stack's records name no Group and
@@ -2898,11 +2916,7 @@ class SeveralWindowsTest(unittest.TestCase):
         for live in ([titled(10, "kate", 1, "a"), titled(11, "foot", 2, "~"), titled(12, "foot", 3, "~")],
                      [titled(10, "foot", 1, "~"), titled(11, "foot", 2, "~")]):
             with self.subTest(windows=len(live)), tempfile.TemporaryDirectory() as directory:
-                state = Path(directory) / "flow"
-                state.mkdir()
-                restore.group_store.write(state / "groups.json", [group])
-                (state / "groups.initialized").touch()
-                restore.pin_store.write(state / "spaces.json", [], {})
+                state = flow_state(directory, [group], [])
                 self.assertEqual(restore.save(state / "session.json", {"id": 1}, live, "between",
                                               registered=[group]), len(live))
                 ws, windows = {"id": 1, "idx": 1}, []
@@ -2917,10 +2931,7 @@ class SeveralWindowsTest(unittest.TestCase):
         # offers, in the same Niri session: Kate's window is from that earlier run, not this one, so it takes no
         # record and Kate is not started again (no duplicate windows); its records are named for the user to finish.
         with tempfile.TemporaryDirectory() as directory:
-            state = Path(directory) / "flow"
-            state.mkdir()
-            restore.group_store.write(state / "groups.json", [])
-            (state / "groups.initialized").touch()
+            state = flow_state(directory, [])
             restore.save(state / "session.json", {"id": 1}, [titled(1, "kate", 1, "a.txt — Kate"),
                                                             titled(2, "kate", 2, "b.txt — Kate"),
                                                             titled(3, "foot", 3, "htop")], "earlier", registered=[])
@@ -2944,11 +2955,7 @@ class SeveralWindowsTest(unittest.TestCase):
         pin = {"id": "gp", "app_id": "kate", "group_id": "g", "members": ["kate", "foot"], "label": "Notes",
                "session": "now", "window_id": 1, "window_ids": [1, 2], "last_focused_app": "kate", "display": None}
         with tempfile.TemporaryDirectory() as directory:
-            state = Path(directory) / "flow"
-            state.mkdir()
-            restore.group_store.write(state / "groups.json", [group])
-            (state / "groups.initialized").touch()
-            restore.pin_store.write(state / "spaces.json", [pin], {})
+            state = flow_state(directory, [group], [pin])
             (state / "session.json").write_text(json.dumps({"version": 1, "session": "now", "groups": [
                 {"id": "g", "label": "Notes", "members": ["kate", "foot"]}], "windows": [
                 {"app_id": "kate", "label": "a", "column": 1, "window_id": 1, "group": "g", "focused": True},
@@ -2973,18 +2980,7 @@ class SeveralWindowsTest(unittest.TestCase):
                             refreshed.append(ids)
                 finally:
                     restore.spaces.SESSION = kept
-            with patch.dict("os.environ", {"XDG_STATE_HOME": directory}), \
-                    patch.object(sys, "argv", ["flow-recovery", "restore"]), \
-                    patch.object(restore.spaces, "snapshot", side_effect=lambda: (ws, windows)), \
-                    patch.object(restore.spaces, "command", side_effect=command), \
-                    patch.object(restore.spaces, "desktop_file", side_effect=lambda app, _: Path(f"/apps/{app}.desktop")), \
-                    patch.object(restore.spaces, "session_id", return_value="now"), \
-                    patch.object(restore, "focused_display", return_value=(None, set())), \
-                    patch.object(restore.subprocess, "run", side_effect=lambda argv, **_: apps.launch(Path(argv[-1]))), \
-                    patch.object(restore.time, "sleep", side_effect=apps.wait), \
-                    contextlib.redirect_stdout(io.StringIO()) as out:
-                restore.main()
-            answer = json.loads(out.getvalue())
+            answer = self.main_restore(directory, ws, windows, apps, command=command)
             self.assertEqual((answer["message"], answer["complete"]), ("Restored 3 windows.", True))
             ids = [next(w["id"] for w in windows if w["title"] == t) for t in ("a", "b")]
             self.assertEqual(restore.pin_store.read(state / "spaces.json")[0][0]["window_ids"], ids)
@@ -3066,11 +3062,7 @@ class SeveralWindowsTest(unittest.TestCase):
         # bound to the reopened one. Every later check compares the pins with that binding, not the one before.
         pin = {"id": "p", "app_id": "foot", "label": "Term", "session": "now", "window_id": 1}
         with tempfile.TemporaryDirectory() as directory:
-            state = Path(directory) / "flow"
-            state.mkdir()
-            restore.group_store.write(state / "groups.json", [])
-            (state / "groups.initialized").touch()
-            restore.pin_store.write(state / "spaces.json", [pin], {})
+            state = flow_state(directory, [], [pin])
             restore.save(state / "session.json", {"id": 1}, [titled(1, "foot", 1, "~"), titled(2, "kate", 2, "k"),
                                                             titled(3, "foot", 3, "logs")], "now", pins=[pin],
                          registered=[])
@@ -3085,10 +3077,7 @@ class SeveralWindowsTest(unittest.TestCase):
         # Every saved window came back; foot opened a third window, which is named and left where it is. That is
         # no failure: automatic recovery is ready, the session is current, and the notice goes to the shell.
         with tempfile.TemporaryDirectory() as directory:
-            state = Path(directory) / "flow"
-            state.mkdir()
-            restore.group_store.write(state / "groups.json", [])
-            (state / "groups.initialized").touch()
+            state = flow_state(directory, [])
             restore.save(state / "session.json", {"id": 1}, [titled(1, "foot", 1, "a"), titled(2, "foot", 2, "b")],
                          "earlier", registered=[])
             ws, windows = {"id": 1, "idx": 1}, []
@@ -3116,11 +3105,7 @@ class SeveralWindowsTest(unittest.TestCase):
         # window opens. Recovery goes on, and binds the pin to the window its record names.
         pin = {"id": "p", "app_id": "foot", "label": "Term", "session": "earlier", "window_id": 1}
         with tempfile.TemporaryDirectory() as directory:
-            state = Path(directory) / "flow"
-            state.mkdir()
-            restore.group_store.write(state / "groups.json", [])
-            (state / "groups.initialized").touch()
-            restore.pin_store.write(state / "spaces.json", [pin], {})
+            state = flow_state(directory, [], [pin])
             restore.save(state / "session.json", {"id": 1}, [titled(1, "foot", 1, "~"), titled(2, "foot", 2, "~"),
                                                             titled(3, "kate", 3, "Welcome — Kate")],
                          "earlier", pins=[pin], registered=[])
@@ -3181,10 +3166,7 @@ class SeveralWindowsTest(unittest.TestCase):
         group = {"id": "g", "label": "Work", "members": ["one", "two"], "layout": "side-by-side", "side_ratio": 0.6,
                  "bound": {"session": "earlier", "windows": {"one": 1, "two": 2}}}
         with tempfile.TemporaryDirectory() as directory:
-            state = Path(directory) / "flow"
-            state.mkdir()
-            restore.group_store.write(state / "groups.json", [group])
-            (state / "groups.initialized").touch()
+            state = flow_state(directory, [group])
             restore.save(state / "session.json", {"id": 1}, [titled(1, "one", 1, "a"), titled(2, "two", 2, "b"),
                                                             titled(3, "one", 3, "c")], "earlier", registered=[group])
             ws, windows = {"id": 1, "idx": 1}, []
@@ -3200,10 +3182,7 @@ class SeveralWindowsTest(unittest.TestCase):
         group = {"id": "g", "label": "Notes", "members": ["kate", "foot"],
                  "bound": {"session": "now", "windows": {"kate": 1, "foot": 2}}}
         with tempfile.TemporaryDirectory() as directory:
-            state = Path(directory) / "flow"
-            state.mkdir()
-            restore.group_store.write(state / "groups.json", [group])
-            (state / "groups.initialized").touch()
+            state = flow_state(directory, [group])
             restore.save(state / "session.json", {"id": 1}, [titled(1, "kate", 1, "a"), titled(2, "foot", 1, "build", row=2)],
                          "now", registered=[group])
             ws, windows = {"id": 1, "idx": 1}, [titled(1, "kate", 1, "a")]
@@ -3219,10 +3198,7 @@ class SeveralWindowsTest(unittest.TestCase):
         group = {"id": "g", "label": "Notes", "members": ["kate", "foot"]}
         windows = [titled(1, "kate", 1, "a"), titled(2, "foot", 1, "build", row=2)]
         with tempfile.TemporaryDirectory() as directory:
-            state = Path(directory) / "flow"
-            state.mkdir()
-            restore.group_store.write(state / "groups.json", [group])
-            (state / "groups.initialized").touch()
+            state = flow_state(directory, [group])
             restore.save(state / "session.json", {"id": 1}, windows, "now", registered=[group])
             answer = self.main_restore(directory, {"id": 1, "idx": 1}, windows, OpeningApps(windows, {}))
             self.assertNotIn("stays with", answer["message"])
@@ -3262,10 +3238,7 @@ class SeveralWindowsTest(unittest.TestCase):
                  "bound": {"session": "now", "windows": {"kate": 1, "foot": 2}, "chosen": True}}
         windows = [titled(1, "kate", 1, "a"), titled(2, "foot", 1, "build", row=2), titled(3, "foot", 2, "logs")]
         with tempfile.TemporaryDirectory() as directory:
-            state = Path(directory) / "flow"
-            state.mkdir()
-            restore.group_store.write(state / "groups.json", [group])
-            (state / "groups.initialized").touch()
+            state = flow_state(directory, [group])
             restore.save(state / "session.json", {"id": 1}, windows, "now", registered=[group])
             before = (state / "groups.json").read_bytes()
             ws = {"id": 1, "idx": 1}
@@ -3348,44 +3321,15 @@ class SeveralWindowsTest(unittest.TestCase):
         users = [titled(1, "term", 1, "one"), titled(2, "term", 2, "two")]
         for w in users:
             w["workspace_id"] = 9
-        workspaces = [{"id": 9, "idx": 1, "output": "V"}, {"id": 1, "idx": 2, "output": "V"}]
-        focused = {"id": 9}
         with tempfile.TemporaryDirectory() as directory:
-            state = Path(directory) / "flow"
-            state.mkdir()
-            restore.group_store.write(state / "groups.json", [])
-            (state / "groups.initialized").touch()
-            restore.pin_store.write(state / "spaces.json", [], {})
+            state = flow_state(directory, [], [])
             restore.save(state / "session.json", {"id": 9}, users, "earlier", pins=[], registered=[])
             aside = state / restore.SET_ASIDE.format("20261203T080000Z-00")
             (state / "session.json").rename(aside)
             (state / "session.json").write_text(json.dumps({"version": 1, "windows": []}))
             opened = []
             apps = OpeningApps(opened, {"term": [[("one", 1), ("two", 1), ("three", 1)]]})
-            niri = NiriActions({"id": 1}, opened)
-
-            def world():
-                ws = dict(next(w for w in workspaces if w["id"] == focused["id"]), is_focused=True)
-                return ws, users + opened
-
-            def command(_kind, action, *args):
-                if action == "focus-workspace":
-                    focused["id"] = next(w["id"] for w in workspaces if w["idx"] == args[0])
-                else:
-                    niri(_kind, action, *args)
-            with patch.dict("os.environ", {"XDG_STATE_HOME": directory}), \
-                    patch.object(sys, "argv", ["flow-recovery", "restore", str(aside)]), \
-                    patch.object(restore.spaces, "query", side_effect=lambda *_: (workspaces, users + opened)), \
-                    patch.object(restore.spaces, "snapshot", side_effect=world), \
-                    patch.object(restore.spaces, "command", side_effect=command), \
-                    patch.object(restore.spaces, "desktop_file", side_effect=lambda app, _: Path(f"/apps/{app}.desktop")), \
-                    patch.object(restore.spaces, "session_id", return_value="now"), \
-                    patch.object(restore, "focused_display", return_value=(None, set())), \
-                    patch.object(restore.subprocess, "run", side_effect=lambda argv, **_: apps.launch(Path(argv[-1]))), \
-                    patch.object(restore.time, "sleep", side_effect=apps.wait), \
-                    contextlib.redirect_stdout(io.StringIO()) as out:
-                restore.main()
-            answer = json.loads(out.getvalue())
+            answer = self.reopen_aside(directory, aside, users, apps, opened)
             self.assertEqual(apps.launched, ["term"])
             self.assertIn("term: a window that was not saved opened (three); it stays where it is", answer["message"])
             self.assertTrue(answer["complete"])
@@ -3398,14 +3342,8 @@ class SeveralWindowsTest(unittest.TestCase):
         users = [titled(1, "kate", 1, "a"), titled(2, "foot", 1, "build", row=2), titled(3, "term", 2, "one")]
         for w in users:
             w["workspace_id"] = 9
-        workspaces = [{"id": 9, "idx": 1, "output": "V"}, {"id": 1, "idx": 2, "output": "V"}]
-        focused = {"id": 9}
         with tempfile.TemporaryDirectory() as directory:
-            state = Path(directory) / "flow"
-            state.mkdir()
-            restore.group_store.write(state / "groups.json", [group])
-            (state / "groups.initialized").touch()
-            restore.pin_store.write(state / "spaces.json", [pin], {})
+            state = flow_state(directory, [group], [pin])
             restore.save(state / "session.json", {"id": 9}, users, bound_in, pins=[pin], registered=[group])
             aside = state / restore.SET_ASIDE.format("20261203T080000Z-00")
             (state / "session.json").rename(aside)
@@ -3413,30 +3351,7 @@ class SeveralWindowsTest(unittest.TestCase):
             files = {name: (state / name).read_bytes() for name in ("groups.json", "spaces.json")}
             opened = []
             apps = OpeningApps(opened, {"kate": [[("a", 1)]], "foot": [[("build", 1)]], "term": [[("one", 1)]]})
-            niri = NiriActions({"id": 1}, opened)
-
-            def world():
-                ws = dict(next(w for w in workspaces if w["id"] == focused["id"]), is_focused=True)
-                return ws, users + opened
-
-            def command(_kind, action, *args):
-                if action == "focus-workspace":
-                    focused["id"] = next(w["id"] for w in workspaces if w["idx"] == args[0])
-                else:
-                    niri(_kind, action, *args)
-            with patch.dict("os.environ", {"XDG_STATE_HOME": directory}), \
-                    patch.object(sys, "argv", ["flow-recovery", "restore", str(aside)]), \
-                    patch.object(restore.spaces, "query", side_effect=lambda *_: (workspaces, users + opened)), \
-                    patch.object(restore.spaces, "snapshot", side_effect=world), \
-                    patch.object(restore.spaces, "command", side_effect=command), \
-                    patch.object(restore.spaces, "desktop_file", side_effect=lambda app, _: Path(f"/apps/{app}.desktop")), \
-                    patch.object(restore.spaces, "session_id", return_value="now"), \
-                    patch.object(restore, "focused_display", return_value=(None, set())), \
-                    patch.object(restore.subprocess, "run", side_effect=lambda argv, **_: apps.launch(Path(argv[-1]))), \
-                    patch.object(restore.time, "sleep", side_effect=apps.wait), \
-                    contextlib.redirect_stdout(io.StringIO()) as out:
-                restore.main()
-            answer = json.loads(out.getvalue())
+            answer = self.reopen_aside(directory, aside, users, apps, opened)
             self.assertNotIn("error", answer)
             self.assertEqual(sorted(apps.launched), ["foot", "kate", "term"])
             if bound_in == "earlier":
