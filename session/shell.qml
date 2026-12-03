@@ -424,7 +424,7 @@ ShellRoot {
     }
     property string recoveryMessage: ""
     property bool autoRecoveryBlocked: true
-    // The pause is automatic saving's own (a second window of one app, a save that failed): the controller keeps
+    // The pause is automatic saving's own (an app with no desktop entry, a save that failed): the controller keeps
     // saving, and the first clean save lifts it (restore.automatic, "lifts"). Any other waits for Save session.
     property bool autoSaveLifts: false
     // Each said once while saving flaps: a pause and its lift can follow each other (a save checks the focused

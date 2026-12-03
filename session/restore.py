@@ -535,8 +535,8 @@ def automatic(op, path, wait=True, pause=True):
                 mark_current(path)  # every saved window is back: what is open again
             marker.write_text("ready")
             return {"message": "Automatic session recovery is ready."}
-        # Automatic saving's own pause lifts at its next clean save: what it refused (a second window of one app, a
-        # Niri that did not answer) or failed on (a full disk) may not last. Any other pause waits for Save session.
+        # Automatic saving's own pause lifts at its next clean save: what it refused (an app with no desktop entry,
+        # a Niri that did not answer) or failed on (a full disk) may not last. Any other pause waits for Save session.
         if state not in ("ready", "paused"):
             return {"error": PAUSED}
         lifting = state == "paused"
@@ -749,8 +749,9 @@ def save_windows(path, workspace, windows, session, pins, registered, display, i
 
 
 # After an app's first launch, how long its window count must stay the same before Flow starts it again for the
-# saved windows still missing: an app that reopens its own windows (Kate with a session of two windows, measured
-# in the guest: both within 0.3 s of one launch) would otherwise get each one twice. In polls of 0.5 s.
+# saved windows still missing, so an app that reopens its own windows does not get each one twice. A window that
+# comes later than this still takes its record by title, in one more settle after the launches; the window started
+# for it is named. In polls of 0.5 s.
 SETTLE_POLLS = 4
 
 
@@ -936,6 +937,13 @@ def restore_windows(data, workspace, windows, dirs, launch, get_snapshot, action
                 break
         if len(usable(app_id)) <= count:
             told[app_id] = False  # nothing came (an app that only raises a window it has open): not started again
+    if any(started[app] and len(records) > 1 for app, records in saved_apps.items()):
+        # An app reopening windows of its own may still add one, or title one, after the last start: one more
+        # settle before records are paired, so a late window takes its record and the window started for it is
+        # named.
+        for _ in range(SETTLE_POLLS):
+            wait(0.5)
+            workspace, windows = checked_snapshot()
     pairs = list(exact_pairs)
     for app_id, saved in saved_apps.items():
         found, left = pair_windows(saved, free(app_id), {w["id"] for w in free(app_id) if w["id"] not in opened_before})

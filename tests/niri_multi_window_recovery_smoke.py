@@ -22,7 +22,7 @@ file), whose state handling this follows:
   byte for byte (``niri_reboot_pins_smoke.put_back``).
 
 Run it in the guest as the session's user; with ``--screen-lock PATH`` each phase holds that lock. Kate, as shipped,
-does not reopen its own windows (measured, 2026-12-03): recovery starts it twice. Its windows come back empty, as
+does not reopen its own windows: recovery starts it twice. Its windows come back empty, as
 "Welcome — Kate": what was in them comes back only where an app reopens it itself. Prints one JSON line per check;
 exits 1 at the first that fails.
 """
@@ -125,6 +125,7 @@ def verify(how, session):
 
 def screenshot(run, name):
     niri("action", "focus-column-first")
+    niri("action", "focus-column-right")  # the middle column in the middle, so Overview shows all three
     niri("action", "open-overview")
     time.sleep(1.5)
     base.subprocess.run(["grim", str(run / name)], check=False, timeout=30)

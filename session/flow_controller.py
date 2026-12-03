@@ -319,7 +319,7 @@ class Controller:
 
         The save reads Niri afresh. Should that catch a state on its way to another (focus overshooting and
         coming back), the events that follow it refresh, and the next save records where it came to rest. A
-        state it refuses (a second window of one app) may not last either: the first refusal is kept from the
+        state it refuses (a window of an app with no desktop entry) may not last either: the first refusal is kept from the
         clients and leaves the change unsaved, and only a refusal at the next save, an interval later, pauses.
         """
         started = time.perf_counter()
