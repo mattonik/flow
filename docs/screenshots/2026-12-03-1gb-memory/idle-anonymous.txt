@@ -1,0 +1,20 @@
+# The clone at idle after a fresh boot (branch 3189ab1): anonymous memory per process, the part the kernel cannot
+# drop and read back from disk (MiB: anonymous + its share in zram, anonymous, PSS). AnonPages: 287576 kB.
+  47.1   47.1  108.1  quickshell (Flow's shell)
+  35.4   31.5   73.0  niri
+  21.0   19.6   26.9  nm-applet
+  16.7   16.7   19.7  xdg-desktop-portal (the broker)
+  14.6   14.6   15.6  nsncd
+  12.5   12.5   13.3  polkitd
+  12.2   12.2   23.3  wireplumber
+  11.9   11.1   16.4  NetworkManager
+  11.5   11.5   25.2  xdg-desktop-portal-gnome
+  11.4   11.4   18.1  python3 -m flow_controller
+  10.6   10.6   11.0  at-spi2-core (bus launcher or registry)
+   6.7    5.8    7.9  systemd (a system service)
+   6.3    5.0    9.8  sddm (the display manager, after automatic login)
+   5.8    5.8    8.4  systemd (PID 1)
+   5.6    5.6   11.5  xdg-desktop-portal-gtk
+   4.9    4.9    6.4  gnome-keyring
+   4.9    4.9    6.0  gcr-ssh-agent
+   2.8    1.2    6.5  sddm (second process)

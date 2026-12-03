@@ -1,0 +1,20 @@
+# The clone at idle after a fresh boot (branch 3189ab1), from breakdown.py (/proc/<pid>/smaps, Pss by mapping).
+# The bare Quickshell ran alone, with Flow's shell stopped, so that shared libraries are not split between the two.
+== Flow's shell (Quickshell 0.3.2, /etc/flow/shell.qml), 9 threads: PSS 108.6 MiB, SwapPss 0.0 MiB
+      62.4 MiB  libraries
+      36.9 MiB  anon (heap, JS, Qt objects)
+       4.9 MiB  other files: .quickshell-wrapped
+       2.1 MiB  shared buffers (memfd/shm)
+       1.4 MiB  fonts
+       0.4 MiB  caches (qmlc, fontconfig)
+       0.1 MiB  GPU buffers (/dev/dri)
+== bare Quickshell (one PanelWindow with one Text), after 15 s: PSS 86.7 MiB
+      57.1 MiB  libraries
+      22.8 MiB  anon (heap, JS, Qt objects)
+       4.4 MiB  other files: .quickshell-wrapped
+       1.1 MiB  shared buffers (memfd/shm)
+== niri 26.04: PSS 73.6 MiB, SwapPss 4.1 MiB
+      27.7 MiB  libraries
+      27.6 MiB  anon
+      15.9 MiB  the niri binary
+== Flow's shell restarted with MALLOC_ARENA_MAX=2, after 45 s: PSS 108 MiB; restarted without: 108 MiB

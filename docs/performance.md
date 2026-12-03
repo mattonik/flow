@@ -438,5 +438,42 @@ The first version also changed four kernel settings, after omarchy-a: `vm.swappi
 - **The zram size.** It didn't change the stall either: 21.7 s with 512 MiB. The earlier run's 3.3 s did not repeat on this build, so it was most likely a lucky run, not an effect of its smaller zram. What the size changes is headroom. 512 MiB was full at one tab, and the kernel then had to drop file cache. Twice the memory still had about 1 GB free at four tabs. omarchy-a found the same on a 1 GB iPad Air: Firefox filled zram the size of the memory, and systemd-oomd killed it; with twice the memory, it ran.
 - **Response.** With a 1.8 GiB zram, a new terminal appeared in 329–1,170 ms under four tabs ([`zram2x-firefox-1-tab.png`](screenshots/2026-12-03-1gb-memory/zram2x-firefox-1-tab.png) is the one-tab page, rendered).
 
-**What the portal change costs.** The broker reads the portal's version once its name appears. A request that starts the portal arrives before that, so the broker skips its own permission check, and Flow's portal asks itself (see `session/screenshot_portal.py`, Consent). An app whose answer is stored, allow or deny, is asked again by a dialog for the first screenshot after each idle minute. Nothing is ever captured without a consent dialog or a stored allow. Before this change it happened only after the portal had left the bus, for example after a crash: the broker starts the portal at login and read its version then.
+**What the portal change costs.** The broker reads the portal's version once its name appears. A request that starts the portal arrives before that, so the broker skips its own permission check, and Flow's portal asks itself (see `session/screenshot_portal.py`, Consent). An app whose answer is stored, allow or deny, is asked again by a dialog for the first screenshot after each idle minute. Nothing is ever captured without a consent dialog or a stored allow. In the clone, the portals smoke's `screenshot` check passed with the branch; it now wakes the portal first. Without that step, run after the portal had exited, it failed at its first request: the app's Deny answered 1 (the portal's own Cancel) and stored nothing, where the broker's check answers 2 and stores "no". Before this change it happened only after the portal had left the bus, for example after a crash: the broker starts the portal at login and read its version then.
+
+### Other memory options, measured (2026-12-03)
+
+These ran in the same clone, on the branch, with zram twice the memory and the kernel's default settings.
+
+**Which memory counts.** Proportional set size overstates what a process costs a small device: its shared libraries are pages the kernel can drop and read back from disk. That is why the shell and Niri fell to about 10 MiB each once Firefox needed the room. The memory that stays is anonymous memory (the heap, JavaScript, Qt's objects). At idle it came to 281 MiB in all ([`idle-anonymous.txt`](screenshots/2026-12-03-1gb-memory/idle-anonymous.txt)):
+
+| Process | Anonymous memory |
+|---|---|
+| Quickshell (Flow's shell) | 47 MiB |
+| Niri | 35 MiB |
+| nm-applet | 21 MiB |
+| the portal broker | 17 MiB |
+| nsncd | 15 MiB |
+| polkitd | 12.5 MiB |
+| WirePlumber | 12 MiB |
+| NetworkManager | 12 MiB |
+| the GNOME portal | 11.5 MiB |
+| Flow's controller | 11 MiB |
+| at-spi | 11 MiB |
+| SDDM, after the automatic login | 9 MiB |
+
+**The shell's own QML is small.** Flow's shell used 108.6 MiB. A bare Quickshell, with one bar and run alone, used 86.7 MiB ([`shell-breakdown.txt`](screenshots/2026-12-03-1gb-memory/shell-breakdown.txt), from `breakdown.py`). So Flow's 51 windows and 4,500 lines of QML cost about 22 MiB, 14 MiB of it anonymous. Building the panels only when they first open would save at most that much. Most of the rest is Qt's and the graphics stack's libraries, which the kernel can drop.
+
+**`MALLOC_ARENA_MAX=2` does nothing for the shell.** Restarted with it, the shell used 108 MiB; restarted without it, 108 MiB.
+
+**Firefox's settings help a little.** omarchy-a's settings went into the profile's `user.js` ([`firefox-settings-user.js`](screenshots/2026-12-03-1gb-memory/firefox-settings-user.js)), with no pre-launched content process added:
+- two content processes;
+- unload tabs when memory is low;
+- no link prefetching.
+
+At four tabs Firefox ran 12 processes instead of 15, and zram held 682 MiB instead of 744–861 MiB. The stall in all was 17.2 s, against 19.4–21.7 s in every other run ([`firefox-settings-stages.log`](screenshots/2026-12-03-1gb-memory/firefox-settings-stages.log)). That is one run, and the change is small. Firefox's site isolation gives each site a process of its own whatever `dom.ipc.processCount` says, and turning that isolation off would weaken its security. The module could set these settings through NixOS's `programs.firefox.preferences`.
+
+**Not measured.**
+- Qt's depth and stencil buffers (`QSG_NO_DEPTH_BUFFER`, `QSG_NO_STENCIL_BUFFER`): under virgl, the GPU's memory is the Mac's.
+- The kernel's multi-generational LRU: only its base is on (`/sys/kernel/mm/lru_gen/enabled` is `0x0001`, and `min_ttl_ms` is 0).
+- systemd-oomd watching the user's slice.
 
