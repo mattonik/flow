@@ -766,7 +766,7 @@ Each of these fails at least one test: no sweep, no age check, ASCII-only JSON i
 
 The restart smoke still sees a leftover: the development checks read the folder before a new shell starts, and a file that young is never removed.
 
-### F-003 acceptance: pinned spaces after a reboot and a new login (2026-11-25, passed 2026-11-25, as shipped 2026-11-26, and with the mark 2026-12-02)
+### F-003 acceptance: pinned spaces after a reboot and a new login (2026-11-25, passed 2026-11-25, as shipped 2026-11-26, and with the mark 2026-12-02, after #101 2026-12-03)
 
 The spec's line is "Main/1 Mail and Main/2 Studio+Notes stay leftmost after restart; dynamic windows follow". F-003 passes when every check below holds after both restarts below, in the guest, on the installed code built from the change's tree.
 
@@ -808,6 +808,8 @@ Checks 3 to 6 and 8 also hold before the first restart, so the baseline is right
 - `put-back` pauses this Niri session's recovery after a restart (above); a pause removes the mark, as `restore.pause_marker` does, so it now removes the real one and syncs the folder, and its byte-for-byte check requires it gone. Before, a guest with a real mark was left paused but marked, and its next login would have reopened the session from before the test however long it was used meanwhile.
 
 With these, the runner passed 74 checks, exit 0, twice, the second time as committed. After the reboot the row came back as Mail, Studio over Notes, Files, Scratch, recovery finished 10 s into the check; after the swapped log out as the Group, Mail, Files, Scratch, within 8 s. The guest's real state folder has no `session.json`; a mark was put there before each of those runs, and `put-back` removed it and left recovery `blocked`, the rest byte for byte. With that removal switched off, `put-back` fails. The run before the 5 s wait is the one that failed on `.flow-write-…`. The guest's open windows, left by other runs, were closed first. Screenshots and every run's output: [2026-12-02-f003-reboot-current-mark](screenshots/2026-12-02-f003-reboot-current-mark).
+
+**Results after the removal of code for earlier state (2026-12-03).** After #101, the runner passed the same 74 checks, exit 0. The phases after the reboot and after the log in each check that main 1e3f5e7's build (system `nw2aw01f…`, logged in `installs.log`) is the installed system; the 22 checks before the reboot record no system. Another session had installed its branch and put main back at 08:27:14Z, and a check on the guest 17 s into `prepare`, with the screen lock held, found `nw2aw01f…` installed. As after every run, `put-back` left the guest's real recovery `blocked` and the rest byte for byte. The run's output and install lines: [2026-12-03-f003-reboot-after-state-cleanup](screenshots/2026-12-03-f003-reboot-after-state-cleanup).
 
 On 2026-11-25 no Flow change was needed: automatic recovery (F-005's *A Group recovered after its apps closed*) already did all of it in a real restart. So there is no fix to neutralise. To show the checks are not blind, two variants were run through the log out, with the test as it was before the review (no pin swap, the new window placed by Niri):
 - **Automatic recovery off** (the setting switched off before the log out): check 2 fails, and nothing reopens. The two pins stay in `spaces.json`, bound to the old session's windows. Super+1's command opens Thunderbird and focuses it. Super+2's answers *This pinned Group is unavailable or no longer one stack*. This is the path the acceptance does not take.
