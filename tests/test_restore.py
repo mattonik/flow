@@ -117,9 +117,9 @@ class RecoveryTest(unittest.TestCase):
         self.assertFalse(restore.saved_order_matches(entries, restored, ws, [a, c, b | {"layout": {"pos_in_scrolling_layout": [3, 1]}}]))
         self.assertFalse(restore.saved_order_matches(entries, restored[:-1], ws, [a, b, c]))
 
-    def test_automatic_save_refuses_ambiguous_windows_without_overwriting_snapshot(self):
+    def test_automatic_save_refuses_windows_it_could_not_reopen_without_overwriting_snapshot(self):
         with tempfile.TemporaryDirectory() as directory:
-            stack, patches = self.saving(directory, [window(1, "app", 1), window(2, "app", 2)])
+            stack, patches = self.saving(directory, [window(1, "app", 1), window(2, None, 2)])
             with stack:
                 for item in patches:
                     stack.enter_context(item)
@@ -130,13 +130,13 @@ class RecoveryTest(unittest.TestCase):
                 marker = next(p for p in Path(directory).glob("flow-recovery-*") if p.suffix != ".lock")
                 once = restore.automatic("auto-save", path, wait=False, pause=False)
                 self.assertTrue(once["refused"], once)
-                self.assertIn("multiple windows", once["error"])
+                self.assertIn("without an application ID", once["error"])
                 self.assertEqual(marker.read_text(), "ready")  # a refusal without pause leaves recovery ready
                 paused = restore.automatic("auto-save", path, wait=False)
                 self.assertTrue(paused["refused"], paused)
                 state, _, reason = marker.read_text().partition("\n")
                 self.assertEqual(state, "paused")  # automatic saving's own: its next clean save lifts it
-                self.assertIn("multiple windows", reason)  # kept for a shell started again later
+                self.assertIn("without an application ID", reason)  # kept for a shell started again later
                 still = restore.automatic("auto-save", path, wait=False)  # tried again, refused again: still paused
                 self.assertEqual((still["refused"], still["lifts"]), (True, True))
                 self.assertEqual(path.read_text(), "previous snapshot")
@@ -978,7 +978,7 @@ class RecoveryTest(unittest.TestCase):
         # login's recovery that reopened it all, makes it the session again.
         import errno
         import state_files
-        two = [window(1, "one", 1), window(2, "one", 2)]
+        two = [window(1, "one", 1), window(2, None, 2)]  # a window it could not reopen: refused
         restored = Mock(returncode=0, stdout='{"message":"Restored 1 windows."}')
         for how, reopened in (("refused twice", False), ("Settings", False), ("a full disk", False),
                               ("a bug in saving", False), ("Flow's locks not taken", False),
@@ -1064,7 +1064,7 @@ class RecoveryTest(unittest.TestCase):
         # Two windows of one app, or a save that failed, may not last: once the second window closes, the next
         # automatic save saves and resumes, session.json marked what is open again. While it lasts, each try keeps
         # the pause (its reason now), and a shell started again is told it lifts.
-        one, two = [window(1, "one", 1)], [window(1, "one", 1), window(2, "one", 2)]
+        one, two = [window(1, "one", 1)], [window(1, "one", 1), window(2, None, 2)]
         for how in ("refused", "a full disk", "Flow's locks not taken"):
             with self.subTest(how), tempfile.TemporaryDirectory() as directory:
                 stack, patches = self.saving(directory, one)
@@ -1089,7 +1089,7 @@ class RecoveryTest(unittest.TestCase):
                     self.assertTrue(answer["lifts"], answer)
                     self.assertTrue(marker.read_text().startswith("paused\n"))
                     self.assertFalse(restore.current_mark(path).exists())
-                    # Tried again, failing as it did (still two windows, the disk still full): still paused, lifts.
+                    # Tried again, failing as it did (still the window, the disk still full): still paused, lifts.
                     if how == "refused":
                         again = restore.automatic("auto-save", path, wait=False)
                         self.assertTrue(again["refused"])
@@ -1246,7 +1246,7 @@ class RecoveryTest(unittest.TestCase):
                 except BlockingIOError:
                     held.append(True)
         with tempfile.TemporaryDirectory() as directory:
-            stack, patches = self.saving(directory, [window(1, "one", 1), window(2, "one", 2)])
+            stack, patches = self.saving(directory, [window(1, "one", 1), window(2, None, 2)])
             with stack, patch.object(restore, "not_current", side_effect=unmark):
                 for item in patches:
                     stack.enter_context(item)
@@ -1395,7 +1395,7 @@ class RecoveryTest(unittest.TestCase):
             entries = [{"app_id": "known", "column": 1}, {"app_id": "known", "column": 2},
                        {"app_id": "missing", "column": None}, {"app_id": None, "column": 3}]
             warnings = restore.recovery_warnings(entries, [directory])
-            self.assertTrue(any("known: multiple windows" in warning for warning in warnings))
+            self.assertFalse(any("known:" in warning for warning in warnings))  # two windows of it: both reopen
             self.assertTrue(any("missing: no matching" in warning for warning in warnings))
             self.assertTrue(any("without an application ID" in warning for warning in warnings))
             self.assertTrue(any("Floating or untiled" in warning for warning in warnings))
@@ -1490,7 +1490,8 @@ class RecoveryTest(unittest.TestCase):
         windows[1]["layout"]["tile_size"] = [448, 700]
         group = {"id": "g", "label": "Work", "members": ["one", "two"], "layout": "side-by-side", "side_ratio": 0.65}
         saved = {"version": 1, "session": "current", "groups": [group],
-                 "windows": [{"app_id": "one", "column": 1}, {"app_id": "two", "column": 2, "focused": True}]}
+                 "windows": [{"app_id": "one", "column": 1, "group": "g"},
+                             {"app_id": "two", "column": 2, "focused": True, "group": "g"}]}
         for outputs, expected in (
                 ({"eDP-1": {"logical": {"width": 1280, "height": 800}}}, []),
                 ({}, ["Group proportions were not checked: Niri did not report the display's size"])):
@@ -1526,8 +1527,8 @@ class RecoveryTest(unittest.TestCase):
 
     def test_side_group_recovery_beside_a_window_opened_at_login(self):
         group = {"id": "g", "label": "Work", "members": ["one", "two"], "layout": "side-by-side", "side_ratio": 0.6}
-        saved = {"version": 1, "groups": [group], "windows": [{"app_id": "one", "column": 1},
-                                                                {"app_id": "two", "column": 2}]}
+        saved = {"version": 1, "groups": [group], "windows": [{"app_id": "one", "column": 1, "group": "g"},
+                                                                {"app_id": "two", "column": 2, "group": "g"}]}
         ws = {"id": 1, "active_window_id": 2}
         # Before the Group, the window opened at login is a space of its own, and the saved split is applied.
         windows = [window(9, "login", 1), window(1, "one", 2), window(2, "two", 3)]
@@ -1550,8 +1551,8 @@ class RecoveryTest(unittest.TestCase):
         ws = {"id": 1, "active_window_id": 1}
         windows = [window(1, "one", 2), window(2, "two", 1)]
         group = {"id": "g", "label": "Work", "members": ["one", "two"], "layout": "side-by-side"}
-        saved = {"version": 1, "groups": [group], "windows": [{"app_id": "one", "column": 1},
-                                                                    {"app_id": "two", "column": 2}]}
+        saved = {"version": 1, "groups": [group], "windows": [{"app_id": "one", "column": 1, "group": "g"},
+                                                                    {"app_id": "two", "column": 2, "group": "g"}]}
         actions = Mock()
         report, count = restore.restore(saved, ws, windows, [], Mock(), lambda: (ws, windows), actions,
                                         session="current", registered=[group])
@@ -1764,18 +1765,18 @@ class RecoveryTest(unittest.TestCase):
         self.assertEqual((report, count), ([], 1))
         actions.assert_any_call("action", "move-column-to-index", 1)
 
-    def test_duplicate_or_unknown_windows_are_not_launched(self):
+    def test_unknown_windows_are_not_launched(self):
         launch = Mock()
         saved = {"version": 1, "windows": [{"app_id": "one"}, {"app_id": "one"}, {"app_id": None}]}
         report, count = restore.restore(saved, {"id": 1}, [], [], launch, Mock(), Mock())
         self.assertEqual(count, 0)
-        self.assertEqual(len(report), 3)
+        self.assertEqual(report, ["Unknown application: reopen manually", "one: no matching installed application"])
         launch.assert_not_called()
 
-    def test_duplicate_windows_resolve_only_in_the_original_session(self):
+    def test_saved_window_ids_match_only_in_the_original_session(self):
         saved = {"version": 1, "session": "old", "windows": [
-            {"app_id": "term", "window_id": 2, "focused": True},
-            {"app_id": "term", "window_id": 1}]}
+            {"app_id": "term", "window_id": 2, "label": "build", "focused": True},
+            {"app_id": "term", "window_id": 1, "label": "logs"}]}
         windows = [window(1, "term", 1), window(2, "term", 2)]
         ws = {"id": 1, "active_window_id": 1}
         launch, action = Mock(), Mock()
@@ -1784,24 +1785,33 @@ class RecoveryTest(unittest.TestCase):
         action.assert_any_call("action", "focus-window", "--id", 2)
         action.assert_any_call("action", "focus-window", "--id", 1)
         action.assert_called_with("action", "focus-window", "--id", 2)
-        report, count = restore.restore(saved, ws, windows, [], launch, lambda: (ws, windows), Mock(), session="new")
-        self.assertEqual((len(report), count), (2, 0))
+        # In another Niri session the IDs mean nothing: the titles say which window is which.
+        windows[0]["title"], windows[1]["title"] = "build", "logs"
+        action = Mock()
+        report, count = restore.restore(saved, ws, windows, [], launch, lambda: (ws, windows), action, session="new")
+        self.assertEqual((report, count), ([], 2))
+        action.assert_called_with("action", "focus-window", "--id", 1)  # "build", saved focused
         launch.assert_not_called()
 
-    def test_missing_duplicate_is_never_relaunched(self):
-        saved = {"version": 1, "session": "old", "windows": [
-            {"app_id": "term", "window_id": 1}, {"app_id": "term", "window_id": 2}]}
-        launch = Mock()
-        ws, windows = {"id": 1}, [window(1, "term", 1)]
-        report, count = restore.restore(saved, ws, windows, [], launch, lambda: (ws, windows), Mock(), session="old")
-        self.assertEqual((len(report), count), (1, 1))
-        launch.assert_not_called()
+    def test_a_missing_window_of_an_app_with_others_open_is_launched_again(self):
+        with tempfile.TemporaryDirectory() as directory:
+            (Path(directory) / "applications").mkdir()
+            (Path(directory) / "applications/term.desktop").touch()
+            saved = {"version": 1, "session": "old", "windows": [
+                {"app_id": "term", "window_id": 1, "column": 1}, {"app_id": "term", "window_id": 2, "column": 2}]}
+            ws, windows = {"id": 1}, [window(1, "term", 1)]
+            launch = Mock(side_effect=lambda _: windows.append(window(3, "term", 2)))
+            report, count = restore.restore(saved, ws, windows, [directory], launch, lambda: (ws, windows), Mock(),
+                                            session="old", wait=Mock())
+            self.assertEqual((report, count), ([], 2))
+            launch.assert_called_once()
 
     def test_reused_saved_id_does_not_match_two_entries_to_one_window(self):
         saved = {"version": 1, "session": "old", "windows": [
-            {"app_id": "term", "window_id": 1}, {"app_id": "term", "window_id": 1}]}
-        report, count = restore.restore(saved, {"id": 1}, [window(1, "term", 1)], [], Mock(), Mock(), Mock(), session="old")
-        self.assertEqual((len(report), count), (2, 0))
+            {"app_id": "term", "window_id": 1, "column": 1}, {"app_id": "term", "window_id": 1, "column": 2}]}
+        ws, windows = {"id": 1}, [window(1, "term", 1)]
+        report, count = restore.restore(saved, ws, windows, [], Mock(), lambda: (ws, windows), Mock(), session="old")
+        self.assertEqual((report, count), (["term: no matching installed application"], 1))
 
     def test_restores_saved_group_for_adjacent_unique_windows(self):
         ws = {"id": 1, "active_window_id": 2}
@@ -1831,8 +1841,8 @@ class RecoveryTest(unittest.TestCase):
         action.assert_any_call("action", "consume-window-into-column")
         self.assertEqual([w["layout"]["pos_in_scrolling_layout"] for w in work], [[1, 1], [2, 1]])
         group = {"id": "g", "label": "Work", "members": ["one", "two"], "layout": "side-by-side"}
-        side = {"version": 1, "groups": [group], "windows": [{"app_id": "one", "column": 1},
-                                                              {"app_id": "two", "column": 2}]}
+        side = {"version": 1, "groups": [group], "windows": [{"app_id": "one", "column": 1, "group": "g"},
+                                                              {"app_id": "two", "column": 2, "group": "g"}]}
         reopened = [here(1, "one", 1), here(2, "two", 2)]
         actions = Mock()
         report, count = restore.restore(side, ws, reopened + work, [], Mock(), lambda: (ws, reopened + work), actions,
