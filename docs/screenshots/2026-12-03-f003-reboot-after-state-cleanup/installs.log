@@ -1,0 +1,4 @@
+2026-12-03T08:26:14Z reboot pins and controller smokes: main@1e3f5e7 (current main, PR 101) installed /nix/store/nw2aw01fcgmpyfvvm9hbvxs8d0gvah1v-nixos-system-floe-test-26.11.20261107.f4a03c0 main
+2026-12-03T08:26:29Z multi-window recovery smoke: claude/multi-window-recovery@7decb88 installed /nix/store/6ranl4cxybadmswqpq2nal7s27wvk8za-nixos-system-floe-test-26.11.20261107.f4a03c0 branch
+2026-12-03T08:27:14Z multi-window recovery smoke: main@1e3f5e7 installed /nix/store/nw2aw01fcgmpyfvvm9hbvxs8d0gvah1v-nixos-system-floe-test-26.11.20261107.f4a03c0 main
+2026-12-03T08:31:06Z reboot pins and controller smokes finished (passed on main@1e3f5e7); real state put back, ~/flow-f003 deleted; guest is free
