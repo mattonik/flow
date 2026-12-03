@@ -783,13 +783,15 @@ def pair_windows(saved, live, mine=None):
 def restore(data, workspace, windows, dirs, launch, get_snapshot, action, wait=time.sleep, pinned=(), session=None,
             pinned_groups=(), registered=None, display=None, here=False, bind=None):
     """Reopen ``data``'s windows on ``workspace``; the report and how many were restored. A saved window is taken as
-    restored by an open window of its app, anywhere, matched by title, then in order (pair_windows). An app with
-    fewer windows open than saved is started once; once its windows stop coming (SETTLE_POLLS), it is started again
+    restored by an open window of its app, anywhere, matched by title, then in order (pair_windows); of an app with
+    several saved windows, a window open before recovery only by title, so the app is started for the others. An
+    app with fewer windows open than saved is started once; once its windows stop coming (SETTLE_POLLS), it is started again
     for each saved window still missing, as an app may reopen its own windows. Only windows come back: what is in
     them only where the app reopens it itself. A window recovery cannot place stays where it is and is named in the
-    report. ``bind(groups, pins)`` binds the windows found to their Groups (``{group ID: {app: window ID}}``) and app
+    report. ``bind(groups, pins, ours)`` binds the windows found to their Groups (``{group ID: {app: window ID}}``) and app
     pins (``{pin ID: window ID}``) in this Niri session, before anything moves, so a second window of a Group's or a
-    pin's app stays a space of its own. With ``here`` (a set-aside session reopened on an empty workspace, while the
+    pin's app stays a space of its own; ``ours`` are the windows recovery restored or opened, and a Group or pin that
+    the other open windows still make up keeps them (what is kept comes back for the report). With ``here`` (a set-aside session reopened on an empty workspace, while the
     user's work is open elsewhere) recovery sees only ``workspace``'s windows, in every reading: a saved app or Group
     is matched only there, so the work is never taken for it or moved."""
     kept, spaces.SESSION = spaces.SESSION, session  # this session's Group bindings, as ``bind`` makes them, count
@@ -893,8 +895,16 @@ def restore_windows(data, workspace, windows, dirs, launch, get_snapshot, action
         found = free(app_id)
         if len(saved_apps[app_id]) < 2:
             return found
-        titles = {e.get("label") for e in saved_apps[app_id]} - {None, ""}
-        return [w for w in found if w.get("id") not in opened_before or (w.get("title") or app_id) in titles]
+        titles = Counter(e.get("label") for e in saved_apps[app_id] if e.get("label"))
+        usable = []
+        for w in found:
+            if w.get("id") in opened_before:
+                title = w.get("title") or app_id
+                if not titles[title]:
+                    continue
+                titles[title] -= 1  # each record's title takes one window, as pair_windows pairs them
+            usable.append(w)
+        return usable
 
     def named(entry):  # which of an app's windows, when it had several
         several = sum(e["app_id"] == entry["app_id"] for e in entries) > 1
@@ -969,7 +979,8 @@ def restore_windows(data, workspace, windows, dirs, launch, get_snapshot, action
                     for gid in {e.get("group") for e, _ in restored} if isinstance(gid, str)}
     found_pins = {e["pin"]: w["id"] for e, w in restored if isinstance(e.get("pin"), str)}
     if bind and session and (found_groups or found_pins):
-        report.extend(bind(found_groups, found_pins) or [])
+        ours = {w["id"] for _, w in restored} | {w["id"] for w in windows if w.get("id") not in opened_before}
+        report.extend(bind(found_groups, found_pins, ours) or [])
     desired_focus = next((w["id"] for e, w in restored if e.get("focused")), original)
     try:
         if side_groups:
@@ -1508,15 +1519,16 @@ def main():
                 with flow_locks(path.parent):
                     return checked_locked()
 
-            def bind(groups_found, pins_found):
+            def bind(groups_found, pins_found, ours=()):
                 """Bind the windows recovery found to their Groups and app pins in this Niri session (restore's
-                ``bind``): in groups.json and spaces.json, and in what each later check compares them with. A Group
-                or pin bound in this session to other windows that are still open (the user's, beside a set-aside
-                session reopened) keeps them; what was kept is returned, for the report."""
+                ``bind``): in groups.json and spaces.json, and in what each later check compares them with. ``ours``:
+                the windows recovery restored or opened. A Group or pin that the other open windows (the user's,
+                beside a set-aside session reopened) still make up keeps them; what was kept is returned, for the
+                report."""
                 kept = []
                 with flow_locks(path.parent):
                     _, live = checked_locked()
-                    open_ids = {w.get("id") for w in live}
+                    rest = [w for w in live if w.get("id") not in set(ours)]
                     now_groups = group_store.load(path.parent)
                     now_pins, displays = pin_store.read(pins_path)
                     groups_to_bind, pins_to_bind = {}, {}
@@ -1525,10 +1537,9 @@ def main():
                         if not found or not set(found) <= set(group["members"]):
                             continue
                         bound = group.get("bound") or {}
-                        held = set(bound.get("windows", {}).values()) if bound.get("session") == session else set()
-                        if held == set(found.values()):
+                        if bound.get("session") == session and bound.get("windows") == found:
                             continue  # bound to these windows already (a choice the user made stays marked)
-                        if held & open_ids:
+                        if all(spaces.group_members(group, rest)):
                             kept.append(f"Group {group.get('label') or ' + '.join(group['members'])}: stays with "
                                         "its open windows; the reopened ones are not bound to it")
                             continue
@@ -1537,10 +1548,9 @@ def main():
                         found = pins_found.get(pin.get("id"))
                         if found is None or "members" in pin:
                             continue
-                        held = pin.get("window_id") if pin.get("session") == session else None
-                        if held == found:
+                        if pin.get("session") == session and pin.get("window_id") == found:
                             continue
-                        if held in open_ids:
+                        if spaces.resolve(pin, rest, session):
                             kept.append(f"{pin.get('app_id')}: its pin stays with its open window; the reopened one "
                                         "is a space of its own")
                             continue
