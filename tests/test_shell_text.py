@@ -29,9 +29,17 @@ class ShellTextTest(unittest.TestCase):
 
 
     def test_recovery_settings_say_documents_come_back_only_where_the_app_reopens_them(self):
+        # A wording check of the source, not proof that Settings shows it.
         qml = (Path(__file__).parents[1] / "session/shell.qml").read_text()
         self.assertIn('text: "Save your documents, then save the current window list before restarting. Recovery '
                       'reopens the windows; what is in them comes back only where the app reopens it itself."', qml)
+
+    def test_notes_from_recovery_at_login_are_said_and_kept_in_settings(self):
+        # A wording check: that the shell reads auto-start's notices and shows them; the guest shows it on screen.
+        qml = (Path(__file__).parents[1] / "session/shell.qml").read_text()
+        self.assertIn('root.recoveryLoginNotes = recoveryProcess.command[1] === "auto-start" && result.notices '
+                      '? result.notices.join("; ") : ""', qml)
+        self.assertIn('text: "At login: " + root.recoveryLoginNotes + "."', qml)
 
 if __name__ == "__main__":
     unittest.main()

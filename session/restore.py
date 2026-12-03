@@ -23,13 +23,19 @@ def state_path():
     return Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "flow" / "session.json"
 
 
+# restore's argument from auto-start: recovery at a login, where a binding made in this Niri session is the
+# controller's, not the user's.
+AT_LOGIN = "--at-login"
+
+
 class Notice(str):
     """A line of recovery's result that is no failure: every saved window came back, and this says what else is
-    there (the user's own window left alone, a window the app opened that was not saved) or what is not as saved
-    (the order, where pinned spaces keep theirs)."""
+    there: the user's own window, Group or pin left alone, or a window the app opened that was not saved."""
 
 
-PINNED_ORDER = Notice("Pinned spaces keep their positions; session order needs manual recovery")
+# Not a notice: automatic recovery confirms the saved order (2026-11-22), so one it cannot confirm pauses saving
+# rather than let the next save replace it.
+PINNED_ORDER = "Pinned spaces keep their positions; session order needs manual recovery"
 
 
 def pins_unchanged_or_rebound(before, after, session, windows, workspace=None, groups=()):
@@ -539,7 +545,7 @@ def automatic(op, path, wait=True, pause=True):
                 return answer
             pause_marker(marker, path)  # until it is known how the restore went: killed or hung, it stays paused
             if path.exists():
-                result = subprocess.run([sys.executable, __file__, "restore"], capture_output=True, text=True)
+                result = subprocess.run([sys.executable, __file__, "restore", AT_LOGIN], capture_output=True, text=True)
                 try:
                     output = json.loads(result.stdout)
                 except json.JSONDecodeError:
@@ -551,6 +557,10 @@ def automatic(op, path, wait=True, pause=True):
                     pause_marker(marker, path, error)
                     return {"error": error}
                 mark_current(path)  # every saved window is back: what is open again
+                notes = [line for line in output.get("notices") or [] if isinstance(line, str)]
+                if notes:  # nobody reads the restore's answer at a login: what it noted is the shell's to show
+                    marker.write_text("ready")
+                    return {"message": "Automatic session recovery is ready.", "notices": notes}
             marker.write_text("ready")
             return {"message": "Automatic session recovery is ready."}
         # Automatic saving's own pause lifts at its next clean save: what it refused (an app with no desktop entry,
@@ -762,7 +772,7 @@ def save_windows(path, workspace, windows, session, pins, registered, display, i
         raise ValueError("Mixed stacked and side-by-side Groups cannot yet be saved; the snapshot was not replaced")
     for pin in pins:
         matches = [g for g in previous if g["id"] == pin.get("group_id")]
-        if len(matches) == 1 and not any(g["id"] == matches[0]["id"]
+        if len(matches) == 1 and not unknown(matches[0]) and not any(g["id"] == matches[0]["id"]
                                          and set(g["members"]) == set(matches[0]["members"]) for g in groups):
             raise ValueError("Rejoin or unpin the separated pinned Group before saving; session was not replaced")
     data = {"version": 1, "session": session, "windows": entries,
@@ -784,7 +794,8 @@ SETTLE_POLLS = 4
 def pair_windows(saved, live, mine=None):
     """One app's saved records paired with its open tiled windows (``live``, Layers left out): a record with the
     title of an open window first, then the rest in order, saved order against the order the windows opened (Niri's IDs grow). Returns the pairs
-    and the records left without a window.
+    and the records left without a window. A title several of recovery's windows share (a fresh window's default
+    title) tells none of them apart: those go in order.
 
     ``mine``: the IDs of the windows recovery started for the app. Any other window is the user's, and Flow does
     not guess which record it is. It takes a record by title only when no other record of the app and no other of
@@ -795,12 +806,13 @@ def pair_windows(saved, live, mine=None):
     own = free if mine is None else [w for w in free if w["id"] in mine]
     titles = Counter(e.get("label") for e in saved)
     users = Counter(w.get("title") or w.get("app_id") for w in free if w not in own)
+    owns = Counter(w.get("title") or w.get("app_id") for w in own)
     pairs, left = [], []
     for entry in saved:
         title = entry.get("label")
         sure = titles[title] == 1 and users[title] == 1 and not (entry.get("group") or entry.get("pin"))
         same = next((w for w in free if title and (w.get("title") or w.get("app_id")) == title
-                     and (w in own or sure)), None)
+                     and (w in own and owns[title] == 1 or sure)), None)
         if same:
             free.remove(same)
             pairs.append((entry, same))
@@ -1497,9 +1509,10 @@ def main():
     if op == "status":
         print(json.dumps({"saved": path.exists()}))
         return
+    at_login = op == "restore" and sys.argv[2:] == [AT_LOGIN]  # auto-start's, never Restore session's
     if op == "restore" and len(sys.argv) > 3:
         raise ValueError("Restore reads session.json or one set-aside saved session")
-    source = set_aside_source(path, sys.argv[2]) if op == "restore" and len(sys.argv) == 3 else path
+    source = set_aside_source(path, sys.argv[2]) if op == "restore" and len(sys.argv) == 3 and not at_login else path
     here = source != path
     if op in ("save", "rename-group", "restore"):
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -1575,11 +1588,10 @@ def main():
                     others = {w.get("id") for w in rest}
 
                     def still_bound(bound_in, bound_ids):
-                        # A file saved in this Niri session (restored by hand) and a binding made since, to windows
-                        # still open and not recovery's: the user's. A file from an earlier one (a login): the
-                        # controller binds pins and Groups to whatever window is there, so the records win.
-                        return (data.get("session") == session and bound_in == session
-                                and bool(set(bound_ids) & others))
+                        # Restored by hand, a binding made in this Niri session to windows still open and not
+                        # recovery's: the user's. At a login (auto-start) the controller binds pins and Groups to
+                        # whatever window is there before recovery opens its own, so the records win.
+                        return not at_login and bound_in == session and bool(set(bound_ids) & others)
                     now_groups = group_store.load(path.parent)
                     now_pins, displays = pin_store.read(pins_path)
                     groups_to_bind, pins_to_bind = {}, {}
@@ -1595,8 +1607,8 @@ def main():
                         if (still_bound(bound.get("session"), (bound.get("windows") or {}).values())
                                 or here and all(members) and spaces.group_windows(
                                     candidate, {"id": members[0].get("workspace_id")}, rest, session, now_groups)):
-                            kept.append(f"Group {group.get('label') or ' + '.join(group['members'])}: stays with "
-                                        "its open windows; the reopened ones are not bound to it")
+                            kept.append(Notice(f"Group {group.get('label') or ' + '.join(group['members'])}: stays "
+                                               "with its open windows; the reopened ones are not bound to it"))
                             continue
                         groups_to_bind[group["id"]] = found
                     for pin in now_pins:
@@ -1604,13 +1616,13 @@ def main():
                         if found is None:
                             continue
                         if pin.get("session") == session and pin.get("window_id") == found:
-                            continue
+                            continue  # bound to it already (the controller, say): no keep for a user's window to win
                         held = spaces.resolve(pin, rest, session)
                         if (still_bound(pin.get("session"), [pin.get("window_id")])
                                 or here and held and spaces.pin_window(pin, {"id": held.get("workspace_id")}, rest,
                                                                        session, now_groups)):
-                            kept.append(f"{pin.get('app_id')}: its pin stays with its open window; the reopened one "
-                                        "is a space of its own")
+                            kept.append(Notice(f"{pin.get('app_id')}: its pin stays with its open window; the reopened "
+                                               "one is a space of its own"))
                             continue
                         pins_to_bind[pin["id"]] = found
                     for group in now_groups + registered:
@@ -1675,6 +1687,7 @@ def main():
                                   **({"recorded": True} if isinstance(exc, Recorded) else {})}))
                 sys.exit(1)
             failures = [line for line in report if not isinstance(line, Notice)]  # notices: every window is back
+            notices = [str(line) for line in report if isinstance(line, Notice)]
             done = (f"Reopened {count} of {len(data['windows'])} windows on an empty workspace." if here
                     else f"Restored {count} windows.")
             if here and launched and not started:
@@ -1688,6 +1701,7 @@ def main():
             # Complete: every saved window is back. Settings offers a set-aside session until then, or until
             # anything was launched; once it is complete, Settings shows the next one there is (``"aside"``).
             print(json.dumps({"message": done + (" " + "; ".join(report) if report else ""), "complete": not failures,
+                              **({"notices": notices} if notices else {}),
                               "launched": len(launched), **(aside_answer(path) if here else {})}))
         return
     raise ValueError("Unknown recovery action")

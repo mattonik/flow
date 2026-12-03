@@ -2694,9 +2694,10 @@ class SeveralWindowsTest(unittest.TestCase):
         self.assertEqual(sorted(tuple(w["layout"]["pos_in_scrolling_layout"]) for w in windows),
                          [(1, row) for row in range(1, 6)])
 
-    def test_an_order_pinned_spaces_keep_is_a_notice_when_every_window_is_back(self):
+    def test_an_order_pinned_spaces_keep_stays_a_failure_when_every_window_is_back(self):
         # Kate reopens both its windows from one launch, beside a pinned Mail: recovery does not reorder past a
-        # pin, so they sit together. Every saved window is back, so the line does not make the result incomplete.
+        # pin, so they sit together. Every saved window is back, but not in its saved order: automatic recovery
+        # confirms that order, so the line pauses saving rather than let the next save replace it.
         saved = {"version": 1, "session": "earlier", "windows": [
             {"app_id": "mail", "label": "Inbox", "column": 1, "pin": "p"},
             {"app_id": "kate", "label": "a — Kate", "column": 2}, {"app_id": "foot", "label": "~", "column": 3},
@@ -2712,7 +2713,7 @@ class SeveralWindowsTest(unittest.TestCase):
                                             bind=Mock(return_value=[]))
         self.assertEqual((report, count), (["Pinned spaces keep their positions; session order needs manual "
                                             "recovery"], 4))
-        self.assertIsInstance(report[0], restore.Notice)
+        self.assertNotIsInstance(report[0], restore.Notice)
 
     def test_a_users_window_takes_its_own_title_though_a_window_recovery_opened_has_it_too(self):
         # The user's terminal "x" is the one window of theirs with that title: it takes the record "x". The window
@@ -2888,10 +2889,11 @@ class SeveralWindowsTest(unittest.TestCase):
             self.assertEqual((pins[0]["session"], pins[0]["window_id"]), ("now", by_title["two"]["id"]))
 
 
-    def main_restore(self, directory, ws, windows, apps):
-        """``flow-recovery restore`` in ``directory``'s state folder, Niri and the apps faked; its answer."""
+    def main_restore(self, directory, ws, windows, apps, *args):
+        """``flow-recovery restore`` in ``directory``'s state folder, Niri and the apps faked; its answer. ``args``:
+        restore's own, such as auto-start's ``--at-login``."""
         with patch.dict("os.environ", {"XDG_STATE_HOME": directory}), \
-                patch.object(sys, "argv", ["flow-recovery", "restore"]), \
+                patch.object(sys, "argv", ["flow-recovery", "restore", *args]), \
                 patch.object(restore.spaces, "snapshot", side_effect=lambda: (ws, windows)), \
                 patch.object(restore.spaces, "command", side_effect=NiriActions(ws, windows)), \
                 patch.object(restore.spaces, "desktop_file", side_effect=lambda app, _: Path(f"/apps/{app}.desktop")), \
@@ -3014,12 +3016,83 @@ class SeveralWindowsTest(unittest.TestCase):
                         dict(group, bound={"session": "now", "windows": {"kate": 50, "foot": 51}})])
                     windows = [titled(50, "kate", 1, "k"), titled(51, "foot", 2, "~")]
                     apps = OpeningApps(windows, {"kate": [[("k", 1)], [("k", 1)]], "foot": [[("~", 1)], [("~", 1)]]})
-                answer = self.main_restore(directory, {"id": 1, "idx": 1}, windows, apps)
+                answer = self.main_restore(directory, {"id": 1, "idx": 1}, windows, apps, restore.AT_LOGIN)
                 self.assertIs(answer["complete"], True, answer)
                 if what == "pin":
                     self.assertNotEqual(restore.pin_store.read(state / "spaces.json")[0][0]["window_id"], 50)
                 else:
                     self.assertFalse({50, 51} & set(restore.group_store.load(state)[0]["bound"]["windows"].values()))
+
+    def test_restore_session_by_hand_leaves_a_group_the_user_rebuilt_in_this_niri_session_on_their_windows(self):
+        # An hour into a new login the user rebuilt Notes (Kate over foot) and Flow bound it now; then they press
+        # Restore session, whose file is from an earlier Niri session. Unlike at a login, that binding is theirs:
+        # Notes keeps both their windows, never half of them and half a reopened copy, and the answer says so.
+        group = {"id": "g", "label": "Notes", "members": ["kate", "foot"],
+                 "bound": {"session": "earlier", "windows": {"kate": 1, "foot": 2}}}
+        with tempfile.TemporaryDirectory() as directory:
+            state = Path(directory) / "flow"
+            state.mkdir()
+            (state / "groups.initialized").touch()
+            restore.group_store.write(state / "groups.json", [group])
+            restore.pin_store.write(state / "spaces.json", [], {})
+            restore.save(state / "session.json", {"id": 1},
+                         [titled(1, "kate", 1, "notes.md — Kate"), titled(2, "foot", 1, "me: ~/proj", row=2),
+                          titled(3, "kate", 2, "todo.md — Kate")], "earlier", registered=[group])
+            mine = {"session": "now", "windows": {"kate": 50, "foot": 51}}
+            restore.group_store.write(state / "groups.json", [dict(group, bound=mine)])
+            windows = [titled(50, "kate", 1, "draft.md — Kate"), titled(51, "foot", 1, "me: ~", row=2)]
+            apps = OpeningApps(windows, {"kate": [[("Welcome — Kate", 1)], [("Welcome — Kate", 1)]],
+                                         "foot": [[("me: ~", 1)]]})
+            answer = self.main_restore(directory, {"id": 1, "idx": 1}, windows, apps)
+            self.assertEqual(restore.group_store.load(state)[0]["bound"], mine)
+            self.assertIn("Group Notes: stays with its open windows; the reopened ones are not bound to it",
+                          answer["notices"])
+
+    def test_recoverys_windows_sharing_a_default_title_take_records_in_order(self):
+        # Work (Kate beside foot, or Kate over foot) and a second terminal. Both reopened terminals come up with the
+        # default title, which the second terminal's record also has: the title tells neither apart, so the first
+        # to open takes the Group's record, as order says, and the Group's apps stay next to each other.
+        for layout in ("side-by-side", "stacked"):
+            with self.subTest(layout=layout), tempfile.TemporaryDirectory() as directory:
+                group = {"id": "g", "label": "Work", "members": ["kate", "foot"], "layout": layout}
+                if layout == "side-by-side":
+                    group["side_ratio"] = 0.6
+                column = 2 if layout == "side-by-side" else 1
+                saved = {"version": 1, "session": "earlier", "groups": [group], "windows": [
+                    {"app_id": "kate", "label": "Welcome — Kate", "column": 1, "group": "g"},
+                    {"app_id": "foot", "label": "me@host: ~/proj", "column": column, "group": "g", "focused": True},
+                    {"app_id": "foot", "label": "me@host: ~", "column": column + 1}]}
+                ws, windows = {"id": 1}, []
+                apps = OpeningApps(windows, {"kate": [[("Welcome — Kate", 1)]],
+                                             "foot": [[("me@host: ~", 1)], [("me@host: ~", 1)]]})
+                def bind(groups, pins, ours):  # as main's: the Group bound in this Niri session
+                    group["bound"] = {"session": "now", "windows": dict(groups.get("g", {}))}
+                    return []
+                report, count = restore.restore(saved, ws, windows, self.apps(directory, "kate", "foot"), apps.launch,
+                                                lambda: (ws, windows), NiriActions(ws, windows), wait=apps.wait,
+                                                session="now", registered=[group], bind=bind)
+                feet = sorted(w["id"] for w in windows if w["app_id"] == "foot")
+                self.assertEqual((report, count), ([], 3))
+                self.assertEqual(group["bound"]["windows"]["foot"], feet[0])
+
+    def test_windows_take_records_in_the_order_they_opened_whatever_order_niri_lists_them_in(self):
+        saved = [{"app_id": "foot", "label": "~"}, {"app_id": "foot", "label": "~"}]
+        pairs, left = restore.pair_windows(saved, [titled(20, "foot", 1, "~"), titled(10, "foot", 2, "~")])
+        self.assertEqual(([w["id"] for _, w in pairs], left), ([10, 20], []))
+
+    def test_at_a_new_login_a_pinned_group_that_is_not_open_does_not_stop_saving(self):
+        # Notes is pinned and was not bound at this login (recovery set the session aside); Kate has a second
+        # window. Which Kate is Notes' would be a guess, so Notes is saved as no Group, and saving goes on.
+        group = {"id": "g", "label": "Notes", "members": ["kate", "foot"],
+                 "bound": {"session": "earlier", "windows": {"kate": 1, "foot": 2}}}
+        pin = {"id": "p", "group_id": "g", "members": ["kate", "foot"], "app_id": "kate", "label": "Notes",
+               "session": "earlier", "window_ids": [1, 2], "window_id": 1}
+        windows = [titled(10, "kate", 1, "Welcome — Kate"), titled(11, "foot", 1, "~", row=2),
+                   titled(12, "kate", 2, "Welcome — Kate")]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "session.json"
+            self.assertEqual(restore.save(path, {"id": 1}, windows, "now", pins=[pin], registered=[group]), 3)
+            self.assertEqual(json.loads(path.read_text())["groups"], [])
 
     def test_a_pin_bound_again_by_recovery_is_not_taken_for_an_edit_by_its_later_checks(self):
         # Restore session in the Niri session that saved the file: the pinned terminal had closed, so its pin is
@@ -3062,10 +3135,14 @@ class SeveralWindowsTest(unittest.TestCase):
                     patch.object(restore.spaces, "session_id", return_value="now"), \
                     patch.object(restore, "under_way_long_enough", return_value=False), \
                     patch.object(restore.subprocess, "run", return_value=subprocess.CompletedProcess(
-                        [], 0, json.dumps(answer), "")):
+                        [], 0, json.dumps(answer), "")) as run:
+                # Nobody reads the restore's answer at a login: what it named goes to the shell.
                 self.assertEqual(restore.automatic("auto-start", path),
-                                 {"message": "Automatic session recovery is ready."})
+                                 {"message": "Automatic session recovery is ready.", "notices": [
+                                     "foot: an open window has a saved window's title (~) but Flow cannot tell which "
+                                     "saved window it is; it stays where it is"]})
                 self.assertEqual(restore.recovery_marker().read_text(), "ready")
+                self.assertEqual(run.call_args.args[0][-2:], ["restore", restore.AT_LOGIN])  # a login's rules
             self.assertTrue(restore.current_mark(path).exists())
 
     def test_the_controller_binding_a_pin_while_recovery_opens_its_apps_second_window_does_not_stop_it(self):
@@ -3455,7 +3532,9 @@ class SeveralWindowsTest(unittest.TestCase):
                           answer["message"])
             self.assertIn("term: its pin stays with its open window; the reopened one is a space of its own",
                           answer["message"])
-            self.assertFalse(answer["complete"])
+            # Every saved window was reopened: what stayed with the user is said, and the reopen is complete.
+            self.assertTrue(answer["complete"])
+            self.assertEqual(len(answer["notices"]), 2)
 
 if __name__ == "__main__":
     unittest.main()
