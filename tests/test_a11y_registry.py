@@ -3,6 +3,8 @@
 at-spi2-registryd is started by the accessibility bus as a transient unit of its own, outside the bus's unit, and
 does not exit when its bus goes. Without a stop hook on the bus's unit every bus restart leaves one more registry
 running in a user manager that outlives the session. The guest showed 15 after 10 hours (2026-12-03).
+
+This polices the module's source text only; the behaviour was shown on the guest (PR description).
 """
 import re
 import unittest
@@ -28,7 +30,7 @@ class RegistryStopsWithBusTest(unittest.TestCase):
         self.assertFalse(regex.match("dbus-:1.5-org.freedesktop.Notifications@0.service"))
 
     def test_a_missing_registry_does_not_fail_the_bus_unit(self):
-        # No registry yet (nothing used the bus): systemctl stop finds no unit and fails; the "-" prefix ignores it.
+        # The "-" prefix keeps a failing systemctl (user manager shutting down) from failing the bus unit's stop.
         self.assertTrue(self.hook().startswith("-"))
 
 
