@@ -2675,6 +2675,32 @@ class SeveralWindowsTest(unittest.TestCase):
             self.assertEqual(json.loads((state / "groups.json").read_text())["groups"][0]["bound"],
                              {"session": "now", "windows": {"kate": 1, "foot": 2}})
 
+    def test_restoring_a_stale_session_by_hand_leaves_a_group_and_pin_on_the_windows_bound_now(self):
+        # Saving was off while the user rebuilt the Group and pin from new windows; Restore session then reopens
+        # the old records, whose windows are closed. The copies take neither from the user's open windows.
+        group = {"id": "g", "label": "Notes", "members": ["kate", "foot"],
+                 "bound": {"session": "now", "windows": {"kate": 10, "foot": 11}}}
+        pin = {"id": "p", "app_id": "term", "label": "Term", "session": "now", "window_id": 13}
+        stale = [titled(10, "kate", 1, "a"), titled(11, "foot", 1, "f", row=2), titled(12, "kate", 2, "b"),
+                 titled(13, "term", 3, "one"), titled(14, "term", 4, "two")]
+        with tempfile.TemporaryDirectory() as directory:
+            state = Path(directory) / "flow"
+            state.mkdir()
+            restore.save(state / "session.json", {"id": 1}, stale, "now", pins=[pin], registered=[group])
+            group["bound"]["windows"], pin["window_id"] = {"kate": 1, "foot": 2}, 3
+            restore.group_store.write(state / "groups.json", [group])
+            (state / "groups.initialized").touch()
+            restore.pin_store.write(state / "spaces.json", [pin], {})
+            files = {name: (state / name).read_bytes() for name in ("groups.json", "spaces.json")}
+            windows = [titled(1, "kate", 1, "x"), titled(2, "foot", 1, "y", row=2), titled(3, "term", 2, "z")]
+            apps = OpeningApps(windows, {"kate": [[("a", 1)], [("b", 1)]], "term": [[("one", 1)], [("two", 1)]]})
+            answer = self.main_restore(directory, {"id": 1, "idx": 1}, windows, apps)
+            self.assertEqual({name: (state / name).read_bytes() for name in files}, files)
+            self.assertIn("Group Notes: stays with its open windows; the reopened ones are not bound to it",
+                          answer["message"])
+            self.assertIn("term: its pin stays with its open window; the reopened one is a space of its own",
+                          answer["message"])
+
     def test_a_group_bound_to_its_windows_already_is_left_as_the_user_chose_it(self):
         group = {"id": "g", "label": "Notes", "members": ["kate", "foot"],
                  "bound": {"session": "now", "windows": {"kate": 1, "foot": 2}, "chosen": True}}
