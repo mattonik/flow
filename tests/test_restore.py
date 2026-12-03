@@ -2659,6 +2659,22 @@ class SeveralWindowsTest(unittest.TestCase):
             self.assertEqual(json.loads((state / "groups.json").read_text())["groups"][0]["bound"],
                              {"session": "now", "windows": {"kate": 1, "foot": windows[-1]["id"]}})
 
+    def test_restore_session_with_everything_open_binds_a_group_to_the_windows_it_found(self):
+        # Restore session in the Niri session that saved it, nothing closed, the Group not bound yet: the windows
+        # recovery found are its own, not the user's beside it.
+        group = {"id": "g", "label": "Notes", "members": ["kate", "foot"]}
+        windows = [titled(1, "kate", 1, "a"), titled(2, "foot", 1, "build", row=2)]
+        with tempfile.TemporaryDirectory() as directory:
+            state = Path(directory) / "flow"
+            state.mkdir()
+            restore.group_store.write(state / "groups.json", [group])
+            (state / "groups.initialized").touch()
+            restore.save(state / "session.json", {"id": 1}, windows, "now", registered=[group])
+            answer = self.main_restore(directory, {"id": 1, "idx": 1}, windows, OpeningApps(windows, {}))
+            self.assertNotIn("stays with", answer["message"])
+            self.assertEqual(json.loads((state / "groups.json").read_text())["groups"][0]["bound"],
+                             {"session": "now", "windows": {"kate": 1, "foot": 2}})
+
     def test_a_group_bound_to_its_windows_already_is_left_as_the_user_chose_it(self):
         group = {"id": "g", "label": "Notes", "members": ["kate", "foot"],
                  "bound": {"session": "now", "windows": {"kate": 1, "foot": 2}, "chosen": True}}
@@ -2687,6 +2703,34 @@ class SeveralWindowsTest(unittest.TestCase):
                                             session="now")
         self.assertEqual(apps.launched, ["foot"])
         self.assertEqual((report, count), ([], 2))
+
+    def test_after_a_crash_windows_the_user_opened_first_do_not_hold_the_group_or_the_pin(self):
+        # Saved in an earlier Niri session: the Group Notes (Kate over foot), another Kate and foot, and two
+        # terminals, the first pinned. At the new login, before recovery ran, the user opened a Kate and a foot
+        # in columns of their own, which are no Group, and a terminal as a Layer, which fills no pin.
+        group = {"id": "g", "label": "Notes", "members": ["kate", "foot"],
+                 "bound": {"session": "earlier", "windows": {"kate": 1, "foot": 2}}}
+        pin = {"id": "p", "app_id": "term", "label": "Term", "session": "earlier", "window_id": 5}
+        earlier = [titled(1, "kate", 1, "a"), titled(2, "foot", 1, "f", row=2), titled(3, "kate", 2, "b"),
+                   titled(4, "foot", 3, "h"), titled(5, "term", 4, "one"), titled(6, "term", 5, "two")]
+        with tempfile.TemporaryDirectory() as directory:
+            state = Path(directory) / "flow"
+            state.mkdir()
+            restore.group_store.write(state / "groups.json", [group])
+            (state / "groups.initialized").touch()
+            restore.pin_store.write(state / "spaces.json", [pin], {})
+            restore.save(state / "session.json", {"id": 1}, earlier, "earlier", pins=[pin], registered=[group])
+            layer = dict(titled(52, "term", 9, "~"), workspace_id=9, is_floating=True)
+            ws, windows = {"id": 1, "idx": 1}, [titled(50, "kate", 1, "Welcome"), titled(51, "foot", 2, "~"), layer]
+            apps = OpeningApps(windows, {"kate": [[("a", 1)], [("b", 1)]], "foot": [[("f", 1)], [("h", 1)]],
+                                         "term": [[("one", 1)], [("two", 1)]]})
+            answer = self.main_restore(directory, ws, windows, apps)
+            self.assertNotIn("stays with", answer["message"])
+            by_title = {w["title"]: w["id"] for w in windows}
+            self.assertEqual(json.loads((state / "groups.json").read_text())["groups"][0]["bound"],
+                             {"session": "now", "windows": {"kate": by_title["a"], "foot": by_title["f"]}})
+            pins = json.loads((state / "spaces.json").read_text())["pins"]
+            self.assertEqual((pins[0]["session"], pins[0]["window_id"]), ("now", by_title["one"]))
 
     def test_windows_are_put_back_in_saved_order_across_apps(self):
         saved = {"version": 1, "windows": [{"app_id": "term", "label": "x", "column": 1},
