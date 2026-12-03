@@ -38,6 +38,11 @@
       assert builtins.elem "flow-screenshot-portal-files" portalNames;
       assert builtins.elem "xdg-desktop-portal-gnome" portalNames && builtins.elem "xdg-desktop-portal-gtk" portalNames;
       assert config.services.pipewire.enable && config.services.pipewire.wireplumber.enable;
+      # Small devices (docs/performance.md, "One gigabyte of memory"): zram twice the memory, and no X11 bell in
+      # PipeWire, whose X connection made Niri start Xwayland at every login. The file is what PipeWire reads.
+      assert config.zramSwap.enable && config.zramSwap.memoryPercent == 200 && config.boot.kernel.sysctl."vm.swappiness" == 180;
+      assert lib.hasInfix ''"module.x11.bell":false''
+        (builtins.replaceStrings [ " " "\n" ] [ "" "" ] (builtins.readFile config.environment.etc."pipewire/pipewire.conf.d/90-flow-no-x11-bell.conf".source));
       pkgs.runCommand "flow-module-check" { } ''
       ${lib.getExe config.programs.niri.package} validate -c ${niriConfig}
       # With Reduce motion the user's include points at niri-still.kdl: Niri must accept it there too, or it would refuse

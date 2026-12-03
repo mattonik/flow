@@ -200,6 +200,27 @@ in {
         Restart = "on-failure";
       };
     };
+    # Compressed swap in memory, twice its size up to 4 GiB; nothing is written to storage. On 1 GiB without swap a
+    # single Firefox tab stalled the session (37% of the time waiting for memory) and the kernel killed Firefox; with
+    # zram the size of half the memory four tabs loaded but filled it (docs/performance.md, "One gigabyte of memory").
+    # The kernel settings make reclaim prefer compressing anonymous pages to dropping file cache, read one page at a
+    # time from zram (no read-ahead: there is no seek to save), and wake reclaim earlier, without the boost that
+    # follows each fragmentation event. omarchy-a ships the same on 1 GB iPads.
+    zramSwap = {
+      enable = lib.mkDefault true;
+      algorithm = lib.mkDefault "zstd";
+      memoryPercent = lib.mkDefault 200;
+      memoryMax = lib.mkDefault (4 * 1024 * 1024 * 1024);
+    };
+    boot.kernel.sysctl = lib.mkIf config.zramSwap.enable {
+      "vm.swappiness" = lib.mkDefault 180;
+      "vm.page-cluster" = lib.mkDefault 0;
+      "vm.watermark_scale_factor" = lib.mkDefault 125;
+      "vm.watermark_boost_factor" = lib.mkDefault 0;
+    };
+    # PipeWire's X11 bell module connects to the X display when PipeWire starts, so Niri started Xwayland at every
+    # login, for no X app (36 MiB on 1 GiB). Without it Xwayland starts when the first X app connects.
+    services.pipewire.extraConfig.pipewire."90-flow-no-x11-bell"."context.properties"."module.x11.bell" = false;
     security.pam.services.swaylock = {};
     hardware.graphics.enable = true;
     fonts.packages = with pkgs; [
