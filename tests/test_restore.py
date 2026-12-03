@@ -2348,18 +2348,50 @@ class SeveralWindowsTest(unittest.TestCase):
         self.assertIs(restore.spaces.SESSION, None)
 
     def test_a_group_bound_in_this_session_is_saved_beside_other_windows_of_its_apps(self):
-        # Without this session's binding the Group's windows cannot be told from the others: refused, as before.
+        # Bound in this session or not (a new login), the Group is the one stack of its apps; Kate's other window
+        # is a space of its own.
         group = {"id": "g", "label": "Notes", "members": ["kate", "foot"]}
         windows = [titled(1, "kate", 1, "a"), titled(2, "foot", 1, "b", row=2), titled(3, "kate", 2, "c")]
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "session.json"
-            with self.assertRaisesRegex(ValueError, "ambiguous"):
-                restore.save(path, {"id": 1}, windows, "now", registered=[group])
-            group["bound"] = {"session": "earlier", "windows": {"kate": 1, "foot": 2}}
-            with self.assertRaisesRegex(ValueError, "ambiguous"):
-                restore.save(path, {"id": 1}, windows, "now", registered=[group])
-            group["bound"]["session"] = "now"
-            self.assertEqual(restore.save(path, {"id": 1}, windows, "now", registered=[group]), 3)
+        for bound in (None, {"session": "earlier", "windows": {"kate": 1, "foot": 2}},
+                      {"session": "now", "windows": {"kate": 1, "foot": 2}}):
+            with self.subTest(bound=bound), tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / "session.json"
+                group.pop("bound", None)
+                group.update({"bound": bound} if bound else {})
+                self.assertEqual(restore.save(path, {"id": 1}, windows, "now", registered=[group]), 3)
+                saved = json.loads(path.read_text())
+                self.assertEqual([g["id"] for g in saved["groups"]], ["g"])
+                self.assertEqual([(e["label"], e.get("group")) for e in saved["windows"]],
+                                 [("a", "g"), ("b", "g"), ("c", None)])
+
+    def test_at_a_new_login_a_group_that_is_not_open_does_not_stop_saving(self):
+        # Notes (Kate + foot) was bound in an earlier Niri session. Two terminals are open, no Kate: the Group is
+        # open nowhere here, so the windows are saved and the Group is not. Its record stays in groups.json.
+        group = {"id": "g", "label": "Notes", "members": ["kate", "foot"],
+                 "bound": {"session": "earlier", "windows": {"kate": 1, "foot": 2}}}
+        for elsewhere in (False, True):
+            windows = [titled(10, "foot", 1, "one"), titled(11, "foot", 2, "two"), titled(12, "term", 3, "x")]
+            if elsewhere:
+                windows[1]["workspace_id"] = 7
+            with self.subTest(elsewhere=elsewhere), tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / "session.json"
+                self.assertEqual(restore.save(path, {"id": 1}, windows, "now", registered=[group]), 3 - elsewhere)
+                saved = json.loads(path.read_text())
+                self.assertEqual(saved["groups"], [])
+                self.assertFalse([e for e in saved["windows"] if "group" in e])
+
+    def test_at_a_new_login_two_stacks_that_could_each_be_the_group_stop_saving(self):
+        group = {"id": "g", "label": "Notes", "members": ["kate", "foot"],
+                 "bound": {"session": "earlier", "windows": {"kate": 1, "foot": 2}}}
+        for windows in ([titled(1, "kate", 1, "a"), titled(2, "foot", 1, "b", row=2),
+                         titled(3, "kate", 2, "c"), titled(4, "foot", 2, "d", row=2)],
+                        [titled(1, "kate", 1, "a"), titled(2, "foot", 1, "b", row=2),
+                         titled(3, "foot", 1, "c", row=3)]):
+            with self.subTest(windows=len(windows)), tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / "session.json"
+                with self.assertRaisesRegex(ValueError, "ambiguous"):
+                    restore.save(path, {"id": 1}, windows, "now", registered=[group])
+                self.assertFalse(path.exists())
 
     def test_a_stack_of_the_same_apps_beside_a_group_is_saved_as_no_group(self):
         group = {"id": "g", "label": "Notes", "members": ["kate", "foot"],

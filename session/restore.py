@@ -652,7 +652,24 @@ def save_windows(path, workspace, windows, session, pins, registered, display, i
             continue
         candidates = [spaces.member_candidates(group, app, tiled) for app in apps]
         found = [match or (others[0] if len(others) == 1 else None) for match, others in candidates]
-        if (any(not match and len(others) > 1 for match, others in candidates)
+        if (registered is not None and not (session and (group.get("bound") or {}).get("session") == session)
+                and any(len(others) > 1 for _, others in candidates)):
+            # A registered Group (groups.json keeps it) not bound in this Niri session, at a new login, with an app
+            # that has several windows: it is open here only where one column holds windows of two or more of its
+            # members, one of each. Open nowhere here, it is not saved as open; in two places, which is a guess.
+            stacks = {}
+            for app, (_, others) in zip(apps, candidates):
+                for w in others:
+                    column = (w.get("layout", {}).get("pos_in_scrolling_layout") or [None])[0]
+                    if w.get("workspace_id") == workspace["id"] and column is not None:
+                        stacks.setdefault(column, {}).setdefault(app, []).append(w)
+            stacks = [by_app for by_app in stacks.values() if len(by_app) > 1]
+            if not stacks:
+                continue
+            if len(stacks) > 1 or any(len(ws) > 1 for ws in stacks[0].values()):
+                raise ValueError("Saved Group members are ambiguous or on another workspace; session was not replaced")
+            found = [stacks[0].get(app, [None])[0] for app in apps]
+        elif (any(not match and len(others) > 1 for match, others in candidates)
                 or any(w and w.get("workspace_id") != workspace["id"] for w in found)):
             raise ValueError("Saved Group members are ambiguous or on another workspace; session was not replaced")
         group_ids[group["id"]] = {w["id"] for w in found if w}
