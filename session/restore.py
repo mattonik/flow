@@ -945,10 +945,11 @@ def restore_windows(data, workspace, windows, dirs, launch, get_snapshot, action
         restored.append((entry, match))
     saved_order = {id(entry): index for index, entry in enumerate(entries)}
     restored.sort(key=lambda pair: saved_order[id(pair[0])])
-    if bind and session:
-        bind({gid: {e["app_id"]: w["id"] for e, w in restored if e.get("group") == gid}
-              for gid in {e.get("group") for e, _ in restored} if isinstance(gid, str)},
-             {e["pin"]: w["id"] for e, w in restored if isinstance(e.get("pin"), str)})
+    found_groups = {gid: {e["app_id"]: w["id"] for e, w in restored if e.get("group") == gid}
+                    for gid in {e.get("group") for e, _ in restored} if isinstance(gid, str)}
+    found_pins = {e["pin"]: w["id"] for e, w in restored if isinstance(e.get("pin"), str)}
+    if bind and session and (found_groups or found_pins):
+        bind(found_groups, found_pins)
     desired_focus = next((w["id"] for e, w in restored if e.get("focused")), original)
     try:
         if side_groups:
@@ -1493,7 +1494,7 @@ def main():
                 with flow_locks(path.parent):
                     checked_locked()
                     now_groups = group_store.load(path.parent)
-                    now_pins, displays, version = pin_store.read(pins_path)
+                    now_pins, displays = pin_store.read(pins_path)
                     for group in now_groups + registered:
                         found = groups_found.get(group["id"])
                         if found and set(found) <= set(group["members"]):
@@ -1504,7 +1505,7 @@ def main():
                     if any(g.get("id") in groups_found for g in now_groups):
                         group_store.write(path.parent / "groups.json", now_groups)
                     if any(pin.get("id") in pins_found for pin in now_pins):
-                        pin_store.write(pins_path, now_pins, displays, version)
+                        pin_store.write(pins_path, now_pins, displays)
             launched = []  # tried
             # Launches gio reported done: their windows may land anywhere, or come late, so any keeps the record.
             # One gio reports failed is taken to have opened nothing: reasoned from GLib, not checked live

@@ -2490,7 +2490,7 @@ class SeveralWindowsTest(unittest.TestCase):
             state.mkdir()
             restore.group_store.write(state / "groups.json", [group])
             (state / "groups.initialized").touch()
-            restore.pin_store.write(state / "spaces.json", [pin], {}, 2)
+            restore.pin_store.write(state / "spaces.json", [pin], {})
             restore.save(state / "session.json", {"id": 1}, earlier, "earlier", pins=[pin], registered=[group])
             ws, windows = {"id": 1, "idx": 1}, []
             apps = OpeningApps(windows, {"term": [[("two", 1)], [("one", 1)]], "kate": [[("a", 1)], [("b", 1)]],
