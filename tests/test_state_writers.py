@@ -28,14 +28,11 @@ SESSION = Path(__file__).resolve().parents[1] / "session"
 
 WRITES = {
     "groups.json": lambda path: groups.write(path, [{"id": "g", "label": "Kept", "members": ["a", "b"]}]),
-    "spaces.json": lambda path: pin_store.write(path, [{"id": "p", "app_id": "a", "label": "A"}], {}, 2),
+    "spaces.json": lambda path: pin_store.write(path, [{"id": "p", "app_id": "a", "label": "A"}], {}),
     "session.json": lambda path: restore.write_snapshot(path, {"version": 1, "session": None, "windows": [],
                                                               "groups": []}),
     "session.json.current": lambda path: restore.mark_current(path.with_name("session.json")),
 }
-
-
-LEGACY = [{"id": "p", "app_id": "a", "label": "A", "window_id": 7}]  # a version-1 file: a bare list of pins
 
 
 class DurableWriteTest(unittest.TestCase):
@@ -115,34 +112,6 @@ class DurableWriteTest(unittest.TestCase):
         with patch("sys.stderr", io.StringIO()) as told:
             restore.not_current(target)  # gone already: nothing to do, nothing said
         self.assertEqual(told.getvalue(), "")
-
-    def test_the_rollback_copy_is_whole_and_durable_before_its_original_is_converted(self):
-        target = self.folder() / "spaces.json"
-        seen = self.record(lambda path: pin_store.write(path, LEGACY, {}, 1), target, LEGACY)
-        rollback = target.parent / "spaces.v1.json"
-        self.assertEqual(json.loads(rollback.read_text()), LEGACY)
-        self.assertEqual([event for event in seen if event[0] == "rename"],
-                         [("rename", "spaces.v1.json"), ("rename", "spaces.json")])
-        copied, converted = seen.index(("rename", "spaces.v1.json")), seen.index(("rename", "spaces.json"))
-        self.assertIn(self.identity(rollback), seen[:copied], "the copy, all its bytes, synced before its rename")
-        self.assertIn(self.identity(target.parent, folder=True), seen[copied + 1:converted],
-                      "the copy's name made durable before the original is replaced")
-        self.assertEqual(json.loads(target.read_text())["version"], 2)
-
-    def test_without_its_rollback_copy_the_original_is_not_converted(self):
-        target = self.folder() / "spaces.json"
-        target.write_text(json.dumps(LEGACY))
-        before, replace = target.read_bytes(), os.replace
-
-        def refused(source, destination):
-            if Path(destination).name == "spaces.v1.json":
-                raise OSError("No space left on device")
-            return replace(source, destination)
-
-        with patch("os.replace", refused), self.assertRaises(OSError):
-            pin_store.write(target, LEGACY, {}, 1)
-        self.assertEqual(target.read_bytes(), before)
-        self.assertEqual(sorted(p.name for p in target.parent.iterdir()), ["spaces.json"])
 
     def test_a_reopen_record_is_synced_before_it_is_put_in_place_and_its_folder_after(self):
         # Unsynced, a power cut could bring it back empty, which reads as ``started`` and refuses every reopen.
@@ -239,7 +208,7 @@ class FormatTest(unittest.TestCase):
         groups_data = [{"id": "g", "label": LABEL, "members": ["a", "b"]}]
         groups.write(folder / "groups.json", groups_data)
         pins = [{"id": "p", "app_id": "a", "label": LABEL}]
-        pin_store.write(folder / "spaces.json", pins, {}, 2)
+        pin_store.write(folder / "spaces.json", pins, {})
         snapshot = {"version": 1, "session": None, "windows": [{"app_id": "a", "label": LABEL}], "groups": []}
         restore.write_snapshot(folder / "session.json", snapshot)
         expected = {"groups.json": {"version": 1, "groups": groups_data},
@@ -251,15 +220,6 @@ class FormatTest(unittest.TestCase):
         self.assertEqual(groups.load(folder)[0]["label"], LABEL)
         self.assertEqual(pin_store.read(folder / "spaces.json")[0][0]["label"], LABEL)
 
-    def test_the_rollback_copy_keeps_the_originals_mode(self):
-        folder = Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, folder, True)
-        target = folder / "spaces.json"
-        target.write_text(json.dumps(LEGACY))
-        target.chmod(0o640)
-        pin_store.write(target, LEGACY, {}, 1)
-        self.assertEqual(stat.S_IMODE(os.stat(folder / "spaces.v1.json").st_mode), 0o640)
-
 
 # A child that writes the state folder as Flow's callers do, under its locks.
 LOCKED = """import sys
@@ -270,7 +230,7 @@ with restore.flow_locks(state):
     {write}
 """
 WRITE_GROUPS = "groups.write(state / 'groups.json', [{'id': 'g', 'label': 'New', 'members': ['a', 'b']}])"
-WRITE_PINS = "pin_store.write(state / 'spaces.json', [], {}, 2)"
+WRITE_PINS = "pin_store.write(state / 'spaces.json', [], {})"
 RECORD = "x.json" + restore.REOPENED
 WRITE_RECORD = f"assert restore.write_record(state / {RECORD!r}, 'started', 'a reopen started', first=True)"
 
@@ -315,86 +275,6 @@ class LeftBehindTest(unittest.TestCase):
                                 for name in stale))
         self.assertEqual(sorted(p.name for p in self.state.iterdir()),
                          sorted(fresh + kept + [state_files.TEMP_PREFIX + "folder"]))
-
-    def test_a_sweep_removes_a_reopen_records_temporary_file_from_before_state_files_once_stale(self):
-        now = time.time()
-        aside = "session-before-automatic-recovery-20261127T101500Z-00.json"
-        stale = [aside + ".reopened.4123.tmp", aside + ".reopened.7.tmp"]
-        fresh = [aside + ".reopened.4124.tmp"]
-        kept = [aside, aside + ".reopened", aside + ".dismissed", aside + ".reopened.tmp", aside + ".reopened.41a.tmp",
-                aside + ".reopened.4123.tmp.bak", aside + ".4123.tmp", "session.json.4123.tmp", ".reopened.4123.tmp",
-                "spaces.json.reopened.4123.tmp", "session-before-automatic-recovery-x.reopened.4123.tmp"]
-        for name in stale + fresh + kept:
-            (self.state / name).write_text("started\n")
-            age = state_files.STALE + 1 if name not in fresh else state_files.STALE - 60
-            os.utime(self.state / name, (now - age, now - age))
-        with patch("sys.stderr", new_callable=io.StringIO) as said:
-            self.assertEqual(sorted(state_files.sweep(self.state, now)), sorted(stale))
-        self.assertEqual(sorted(said.getvalue().splitlines()),
-                         sorted(f"flow: removed {self.state / name}, a temporary file left by a writer that was stopped"
-                                for name in stale))
-        self.assertEqual(sorted(p.name for p in self.state.iterdir()), sorted(fresh + kept))
-
-    def test_a_session_save_sweeps_a_reopen_records_temporary_file_from_before_state_files(self):
-        left = self.state / "session-before-automatic-recovery-20261127T101500Z-00.json.reopened.4123.tmp"
-        left.write_text("started\n")
-        os.utime(left, (time.time() - state_files.STALE - 1,) * 2)
-        with patch("sys.stderr", new_callable=io.StringIO):
-            restore.write_snapshot(self.state / "session.json", {"windows": []})
-        self.assertFalse(left.exists())
-
-    def test_a_sweep_removes_tempfiles_own_names_from_before_the_prefix_once_stale(self):
-        now = time.time()
-        stale = ["tmpk3_x9qz0", "tmp" + "_" * 8, "tmp00000000", "tmpabcdwxyz"]
-        fresh = ["tmpfresh0_1"]
-        # no two differing in case alone, which a case-insensitive folder (macOS) takes for one
-        kept = ["tmpk3_x9qz", "tmpk3_x9qz0a", "tmpWWWWWWWW", "tmpk3-x9qz0", "tmpk3.x9qz0", "xtmpk3_x9qz0", "TMPqqqqqqqq",
-                "tmpk3_x9qz0.json", "session.json", "spaces.json"]
-        for name in stale + fresh + kept:
-            (self.state / name).write_text("{}")
-            age = state_files.STALE + 1 if name not in fresh else state_files.STALE - 60
-            os.utime(self.state / name, (now - age, now - age))
-        (self.state / "tmpafolder1").mkdir()  # tempfile.mkdtemp's name, not a file: left, and no error
-        os.utime(self.state / "tmpafolder1", (now - 2 * state_files.STALE,) * 2)
-        with patch.dict(os.environ, XDG_STATE_HOME=str(self.tmp)), \
-                patch("sys.stderr", new_callable=io.StringIO) as said:
-            self.assertEqual(sorted(state_files.sweep(self.state, now)), sorted(stale))
-        self.assertEqual(sorted(said.getvalue().splitlines()),
-                         sorted(f"flow: removed {self.state / name}, a temporary file left by a writer that was stopped"
-                                for name in stale))
-        self.assertEqual(sorted(p.name for p in self.state.iterdir()), sorted(fresh + kept + ["tmpafolder1"]))
-
-    def test_a_session_save_sweeps_a_tempfile_name_from_before_the_prefix(self):
-        left = self.state / "tmpab12_cd3"
-        left.write_text('{"windows": []}')
-        os.utime(left, (time.time() - state_files.STALE - 1,) * 2)
-        with patch.dict(os.environ, XDG_STATE_HOME=str(self.tmp)), patch("sys.stderr", new_callable=io.StringIO):
-            restore.write_snapshot(restore.state_path(), {"windows": []})
-        self.assertFalse(left.exists())
-
-    def test_a_tempfile_name_is_swept_only_in_flows_state_folder(self):
-        now, old = time.time(), time.time() - state_files.STALE - 1
-        elsewhere, link = self.tmp / "elsewhere", self.tmp / "state-link"
-        elsewhere.mkdir()
-        link.symlink_to(self.state)
-        for folder in (self.state, elsewhere):
-            for name in ("tmpabcdefgh", state_files.TEMP_PREFIX + "x"):
-                (folder / name).write_text("{}")
-                os.utime(folder / name, (old, old))
-        with patch("sys.stderr", new_callable=io.StringIO):
-            with patch.dict(os.environ, XDG_STATE_HOME=str(self.tmp)):
-                self.assertEqual(state_files.sweep(elsewhere, now), [state_files.TEMP_PREFIX + "x"])
-            with patch.dict(os.environ, XDG_STATE_HOME=str(self.tmp / "other")):
-                self.assertEqual(state_files.sweep(self.state, now), [state_files.TEMP_PREFIX + "x"])
-            self.assertEqual(sorted(p.name for p in self.state.iterdir()), ["tmpabcdefgh"])
-            with patch.dict(os.environ, XDG_STATE_HOME="", HOME=str(self.tmp / "home")):
-                self.assertEqual(state_files.sweep(self.state, now), [])
-            (self.tmp / "home" / ".local" / "state").mkdir(parents=True)
-            (self.tmp / "home" / ".local" / "state" / "flow").symlink_to(self.state)
-            with patch.dict(os.environ, XDG_STATE_HOME="", HOME=str(self.tmp / "home")):
-                self.assertEqual(state_files.sweep(link, now), ["tmpabcdefgh"])
-        self.assertEqual(sorted(p.name for p in elsewhere.iterdir()), ["tmpabcdefgh"])
-        self.assertEqual(sorted(p.name for p in self.state.iterdir()), [])
 
     def test_the_next_write_removes_what_a_killed_writer_left_once_stale_and_says_so(self):
         flag = self.tmp / "paused"
@@ -442,7 +322,7 @@ class LeftBehindTest(unittest.TestCase):
                            FLOW_TEST_PAUSE=f"groups.write={flag}")
         self.paused(flag, first)
         beside = subprocess.run([sys.executable, "-c", "import sys, pin_store; from pathlib import Path; "
-                                 "pin_store.write(Path(sys.argv[1]) / 'spaces.json', [], {}, 2)", str(self.state)],
+                                 "pin_store.write(Path(sys.argv[1]) / 'spaces.json', [], {})", str(self.state)],
                                 env=self.env, stderr=subprocess.PIPE, text=True, timeout=30)
         self.assertEqual(beside.returncode, 0, beside.stderr)
         self.assertIsNone(first.poll(), "the first writer was still paused while the other one wrote")

@@ -237,13 +237,13 @@ def main():
             saved_pins = json.loads((temporary_state / "spaces.json").read_text())
             if {p["id"]: p.get("display") for p in saved_pins["pins"]} != {pin_id: display_key, neighbor_pin_id: display_key}:
                 raise RuntimeError("Pins did not record their display")
-            # Rewrite the pins as a version 1 list without displays, then confirm migration.
-            legacy = [{k: v for k, v in pin.items() if k != "display"} for pin in saved_pins["pins"]]
-            (temporary_state / "spaces.json").write_text(json.dumps(legacy))
+            # Unassign the pins, then confirm a refresh assigns them to their display again.
+            unassigned = {**saved_pins, "pins": [{**pin, "display": None} for pin in saved_pins["pins"]]}
+            (temporary_state / "spaces.json").write_text(json.dumps(unassigned))
             cli(cli_env, "refresh")
             migrated = json.loads((temporary_state / "spaces.json").read_text())
             if {p["id"]: p.get("display") for p in migrated["pins"]} != {pin_id: display_key, neighbor_pin_id: display_key}:
-                raise RuntimeError("Legacy pins were not assigned to their display")
+                raise RuntimeError("Unassigned pins were not assigned to their display")
             niri("action", "focus-window", "--id", ids[0])
 
             focused_id = focus().get("active_window_id")

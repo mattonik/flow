@@ -1831,8 +1831,8 @@ def _run_locked(state, op, arg, reshape=True):
     path = state / "spaces.json"
     with (state / "spaces.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        pins, displays, version = pin_store.read(path)
-        before = json.dumps([pins, displays, version], sort_keys=True)
+        pins, displays = pin_store.read(path)
+        before = json.dumps([pins, displays], sort_keys=True)
         workspace, windows, outputs, workspaces = full_state()
         connected, ambiguous = pin_store.identities(outputs, pin_store.shared_serials(displays), displays)
         socket = session_id()
@@ -1847,7 +1847,7 @@ def _run_locked(state, op, arg, reshape=True):
                       and pin_window(pin, ws, windows, socket, groups)]
             return places[0] if len(places) == 1 else None
 
-        pin_store.migrate(pins, displays, version, connected, locate)
+        pin_store.migrate(pins, displays, connected, locate)
         screen_order = [connected[name]["key"] for name in sorted(connected, key=lambda n: output_order(outputs, n))]
         pin_store.assign_numbers(displays, screen_order)
 
@@ -1927,7 +1927,7 @@ def _run_locked(state, op, arg, reshape=True):
                                                              windows, socket, outputs, state)
             except (ValueError, OSError, subprocess.SubprocessError):
                 if before != json.dumps([pins, displays, 2], sort_keys=True):
-                    pin_store.write(path, pins, displays, version)
+                    pin_store.write(path, pins, displays)
                 raise
             before_groups = json.dumps(groups, sort_keys=True) if notice else before_groups
             outputs, workspaces = display_state()
@@ -1991,7 +1991,7 @@ def _run_locked(state, op, arg, reshape=True):
                     raise ValueError("Could not confirm Group update; if it remains saved, stack its apps and retry") from exc
                 raise ValueError("Could not confirm Group update; check the Group state before retrying") from exc
         if op != "observe" and before != json.dumps([pins, displays, 2], sort_keys=True):
-            pin_store.write(path, pins, displays, version)
+            pin_store.write(path, pins, displays)
         ordered = sorted((w for w in windows if w.get("workspace_id") == workspace["id"]),
                          key=lambda w: (position(w) or [99999, 0]))
         visible = [{"id": w["id"], "label": w.get("title") or w.get("app_id") or "Application",

@@ -29,7 +29,7 @@ OLD = {"groups.json": {"version": 1, "groups": []},
        "session.json": {"version": 1, "session": None, "windows": [], "groups": []}}
 CALLS = {
     "groups.write": ("groups.json", "import groups; groups.write(path, [{'id': 'g', 'label': 'Kept', 'members': ['a', 'b']}])"),
-    "spaces.write": ("spaces.json", "import pin_store; pin_store.write(path, [{'id': 'p', 'app_id': 'a', 'label': 'A'}], {}, 2)"),
+    "spaces.write": ("spaces.json", "import pin_store; pin_store.write(path, [{'id': 'p', 'app_id': 'a', 'label': 'A'}], {})"),
     "session.write": ("session.json", "import restore; restore.write_snapshot(path, {'version': 1, 'session': None, "
                                       "'windows': [{'app_id': 'a', 'column': 1}] * 200, 'groups': []})"),
 }

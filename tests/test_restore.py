@@ -217,13 +217,14 @@ class RecoveryTest(unittest.TestCase):
         # A shell's first start in a Niri instance writes its marker whatever the setting (auto-start when on,
         # auto-seen when off). A shell started again 10 s later, with recovery switched on since, finds "off" and
         # reopens nothing into the windows already open; the saved session is set aside, not replaced unseen.
-        saved = json.dumps({"version": 1, "reopen_at_login": True, "windows": []})
+        saved = json.dumps({"version": 1, "windows": []})
         with tempfile.TemporaryDirectory() as directory, patch.dict("os.environ", {"XDG_RUNTIME_DIR": directory}), \
                 patch.object(restore.spaces, "session_id", return_value="session"), \
                 patch.object(restore.subprocess, "run",
                              return_value=Mock(returncode=0, stdout='{"message":"Restored 2 windows."}')) as run:
             path = Path(directory) / "session.json"
             path.write_text(saved)
+            restore.current_mark(path).write_text("")
             self.assertIn("off", restore.automatic("auto-seen", path)["message"])
             answer = restore.automatic("auto-start", path)
             self.assertNotIn("error", answer)
@@ -240,7 +241,7 @@ class RecoveryTest(unittest.TestCase):
         # it reopens the saved session: the wall clock ten minutes on and a socket made now are for a clock window
         # like the one the marker replaced, which, put back, fails here. With a window open past ten minutes it is
         # work under way (a shell that failed at login and was started later): nothing reopened, the session kept.
-        saved = json.dumps({"version": 1, "reopen_at_login": True, "windows": []})
+        saved = json.dumps({"version": 1, "windows": []})
         for open_apps, restores in (([], True), (["foot"], False)):
             with self.subTest(open_apps=open_apps), tempfile.TemporaryDirectory() as directory:
                 socket = Path(directory) / "niri.wayland-1.4242.sock"
@@ -255,35 +256,18 @@ class RecoveryTest(unittest.TestCase):
                                      return_value=Mock(returncode=0, stdout='{"message":"Restored 2 windows."}')) as run:
                     path = Path(directory) / "session.json"
                     path.write_text(saved)
+                    restore.current_mark(path).write_text("")
                     answer = restore.automatic("auto-start", path)
                     self.assertNotIn("error", answer)
                     self.assertEqual(run.call_count, 1 if restores else 0)
                     self.assertEqual((path.exists(), [p.read_text() for p in asides(directory)]),
                                      (True, []) if restores else (False, [saved]))
 
-    def test_automatic_start_does_not_reopen_a_snapshot_from_before_it_reopened_sessions(self):
-        # A Save session from before automatic recovery was on by default, possibly long ago, kept aside.
-        for data, restores in (({"version": 1, "windows": []}, False),
-                               ({"version": 1, "reopen_at_login": True, "windows": []}, True)):
-            with self.subTest(data=data), tempfile.TemporaryDirectory() as directory, \
-                    patch.dict("os.environ", {"XDG_RUNTIME_DIR": directory}), \
-                    patch.object(restore.spaces, "session_id", return_value="session"), no_windows(), \
-                    patch.object(restore.subprocess, "run",
-                                 return_value=Mock(returncode=0, stdout='{"message":"Restored 0 windows."}')) as run:
-                path = Path(directory) / "session.json"
-                path.write_text(json.dumps(data))
-                answer = restore.automatic("auto-start", path)
-                self.assertNotIn("error", answer)
-                self.assertEqual(run.call_count, 1 if restores else 0)
-                self.assertEqual(len(asides(directory)), 0 if restores else 1)
-                if not restores:
-                    self.assertIn(answer["set_aside"], answer["message"])
-
     def test_automatic_start_reopens_nothing_into_work_already_under_way(self):
         # No marker, but windows open in a Niri instance past ten minutes: a rollback and back, or a shell that
         # failed at login and was started later. The apps the saved session lists are work too (the user's usual
         # ones). Early, open windows are apps started with the session; with none open nothing is disturbed.
-        saved = json.dumps({"version": 1, "reopen_at_login": True, "windows": [{"app_id": "one", "column": 1}]})
+        saved = json.dumps({"version": 1, "windows": [{"app_id": "one", "column": 1}]})
         for open_apps, age, restores in ((["one", "editor"], 3600, False), (["one"], 3600, False),
                                          (["one", "editor"], 30, True), ([], 3600, True)):
             with self.subTest(open_apps=open_apps, age=age), tempfile.TemporaryDirectory() as directory, \
@@ -296,6 +280,7 @@ class RecoveryTest(unittest.TestCase):
                                  return_value=Mock(returncode=0, stdout='{"message":"Restored 1 windows."}')) as run:
                 path = Path(directory) / "session.json"
                 path.write_text(saved)
+                restore.current_mark(path).write_text("")
                 answer = restore.automatic("auto-start", path)
                 self.assertNotIn("error", answer)
                 self.assertEqual(run.call_count, 1 if restores else 0)
@@ -307,7 +292,7 @@ class RecoveryTest(unittest.TestCase):
         # A window Niri gives no app ID (missing or null) is still work: named once, first, before the apps that
         # have one, so the message's three names keep it even when app IDs sort ahead of it (capitals, "aa").
         # With only such windows open, nothing is reopened into them.
-        saved = json.dumps({"version": 1, "reopen_at_login": True, "windows": [{"app_id": "one", "column": 1}]})
+        saved = json.dumps({"version": 1, "windows": [{"app_id": "one", "column": 1}]})
         no_id = [window(1, None, 1), {"id": 3, "workspace_id": 1}]
         ahead = [window(n, app, n) for n, app in enumerate(("abc", "ab", "aa", "Alacritty"), 4)]  # not in order
         for open_windows, named in ((no_id, "an app without an ID"),
@@ -322,6 +307,7 @@ class RecoveryTest(unittest.TestCase):
                                  return_value=Mock(returncode=0, stdout='{"message":"Restored 1 windows."}')) as run:
                 path = Path(directory) / "session.json"
                 path.write_text(saved)
+                restore.current_mark(path).write_text("")
                 answer = restore.automatic("auto-start", path)
                 run.assert_not_called()
                 self.assertIn(f"Work was already open ({named}), so nothing was reopened", answer["message"])
@@ -329,7 +315,7 @@ class RecoveryTest(unittest.TestCase):
     def test_automatic_start_reopens_nothing_into_a_niri_it_cannot_read_past_ten_minutes(self):
         # Whether work is open cannot be told, so none is assumed: the session is set aside, Reopen it brings it
         # back. Early on, the restore itself reads Niri, and pauses if it cannot.
-        saved = json.dumps({"version": 1, "reopen_at_login": True, "windows": [{"app_id": "one", "column": 1}]})
+        saved = json.dumps({"version": 1, "windows": [{"app_id": "one", "column": 1}]})
         for failure, age, restores in ((OSError("no socket"), 3600, False), (ValueError("bad reply"), 3600, False),
                                        (OSError("no socket"), 30, True)):
             with self.subTest(failure=failure, age=age), tempfile.TemporaryDirectory() as directory, \
@@ -341,6 +327,7 @@ class RecoveryTest(unittest.TestCase):
                                  return_value=Mock(returncode=0, stdout='{"message":"Restored 1 windows."}')) as run:
                 path = Path(directory) / "session.json"
                 path.write_text(saved)
+                restore.current_mark(path).write_text("")
                 answer = restore.automatic("auto-start", path)
                 self.assertNotIn("error", answer)
                 self.assertEqual(run.call_count, 1 if restores else 0)
@@ -513,7 +500,7 @@ class RecoveryTest(unittest.TestCase):
             self.assertIsNone(json.loads(out.getvalue())["aside"])  # Dismiss covers the older one too
 
     def test_a_failed_recovery_keeps_its_reason_for_a_shell_started_again(self):
-        saved = json.dumps({"version": 1, "reopen_at_login": True, "windows": []})
+        saved = json.dumps({"version": 1, "windows": []})
         for stdout, reason in (('{"message":"Restored 1 windows. app: launch failed"}', "app: launch failed"),
                                ("not json", "Automatic recovery failed")):
             with self.subTest(stdout=stdout), tempfile.TemporaryDirectory() as directory, \
@@ -523,16 +510,11 @@ class RecoveryTest(unittest.TestCase):
                     patch.object(restore.subprocess, "run", return_value=Mock(returncode=0, stdout=stdout)):
                 path = Path(directory) / "session.json"
                 path.write_text(saved)
+                restore.current_mark(path).write_text("")
                 self.assertIn(reason, restore.automatic("auto-start", path)["error"])
                 again = restore.automatic("auto-start", path)
                 self.assertTrue(again.get("paused"))
                 self.assertIn(reason, again["error"])
-
-    def test_a_saved_session_says_it_may_be_reopened_at_login(self):
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "session.json"
-            restore.save(path, {"id": 1, "active_window_id": 1}, [window(1, "one", 1)])
-            self.assertIs(json.loads(path.read_text())["reopen_at_login"], True)
 
     def reopen_set_aside(self, missing=(), empty=True, registered=(), aside_session=None, focus_moves=True,
                          groups=(), leave_after_launch=False, crowded_on_focus=False, record_before=None,
@@ -625,7 +607,7 @@ class RecoveryTest(unittest.TestCase):
             aside_data["groups"] = list(groups)
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "session.json"
-            path.write_text(json.dumps({"version": 1, "reopen_at_login": True, "windows": []}))
+            path.write_text(json.dumps({"version": 1, "windows": []}))
             aside = path.with_name(restore.SET_ASIDE.format("20261126T102642Z-00"))
             if other_display:
                 aside_data["display"] = "other"
@@ -1163,8 +1145,8 @@ class RecoveryTest(unittest.TestCase):
     def test_each_set_aside_at_a_first_start_comes_before_ready(self):
         # Killed between the two, a start finds no marker and sets the session aside again; "ready" first would let
         # the next automatic save replace it unseen.
-        saved = {"version": 1, "reopen_at_login": True, "current_beside": True, "windows": []}
-        cases = {"saving stopped": (saved, None, 30, False), "from before reopening": ({"version": 1}, None, 30, True),
+        saved = {"version": 1, "windows": []}
+        cases = {"saving stopped": (saved, None, 30, False),
                  "work under way": (saved, ([], [window(1, "foot", 1)]), 3600, True),
                  "Niri unreadable": (saved, OSError("no socket"), 3600, True), "switched on since": (saved, None, 30, True)}
         for name, (data, niri, age, current) in cases.items():

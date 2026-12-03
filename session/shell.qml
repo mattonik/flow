@@ -134,9 +134,7 @@ ShellRoot {
         location: root.settingsFile
         property bool appMenuEnabled: false
     }
-    // Automatic recovery, on unless switched off. Its key was autoRecovery, off by default; every shell that
-    // started without it wrote autoRecovery=false back (above), so an old false was rarely the user's own. That
-    // key is no longer read: each install starts with recovery on once, and a later switch-off is kept.
+    // Automatic recovery, on unless switched off; a switch-off is kept.
     Core.Settings {
         id: recoveryPreferences
         location: root.settingsFile

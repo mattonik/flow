@@ -1,13 +1,11 @@
 #!/usr/bin/env python3
 """The automatic-recovery setting as Qt's Settings keeps it, run in Quickshell from the shell's own source.
 
-The shell used to keep the setting as ``autoRecovery``, off by default, and every shell that started without the key
-wrote ``autoRecovery=false`` back. The setting is now ``sessionRecovery``, on by default, and the old key is not read.
-This runs the shell's ``Core.Settings`` block for it (cut from SHELL, default the repository's ``session/shell.qml``)
+The setting is ``sessionRecovery``, on by default. This runs the shell's ``Core.Settings`` block for it (cut from SHELL, default the repository's ``session/shell.qml``)
 in a windowless Quickshell, with a config folder of its own, and checks:
 
-- **The migration:** a file as an old shell left it (``appMenuEnabled=false``, ``autoRecovery=false``) starts with
-  recovery on, and the shell writes ``sessionRecovery=true`` back.
+- **A file without the key:** a file holding only ``appMenuEnabled=false`` starts with recovery on, and the shell
+  writes ``sessionRecovery=true`` back.
 - **The user's choice holds:** switched off as the Settings switch does it (set, then ``sync()``), it is off at the
   next start, and at the one after.
 - **A first start:** no settings file at all starts with recovery on.
@@ -101,9 +99,9 @@ def main():
 
         old = tmp / "old"
         old.mkdir()
-        (old / "flow-settings.ini").write_text("[General]\nappMenuEnabled=false\nautoRecovery=false\n")
+        (old / "flow-settings.ini").write_text("[General]\nappMenuEnabled=false\n")
         loaded, text = start(old)
-        check("an old shell's file (autoRecovery=false): recovery on, and sessionRecovery=true written back",
+        check("a file without the key: recovery on, and sessionRecovery=true written back",
               loaded is True and keys(text).get("sessionRecovery") == "true", {"loaded": loaded, "file": keys(text)})
 
         loaded, text = start(old, switch_off=True)

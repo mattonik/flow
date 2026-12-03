@@ -52,7 +52,7 @@ STATE_FILES = ("spaces.json", "groups.json", "session.json")
 # by SIGTERM does not.
 # session.json.current: the mark that automatic saving keeps session.json what is open (restore.CURRENT_BESIDE).
 KNOWN = {*STATE_FILES, "session.json.current", "groups.initialized", "session.lock", "spaces.lock",
-         "layer-shapes.json", "spaces.v1.json"}
+         "layer-shapes.json"}
 INSTALLED_SHELL = "/etc/flow/shell.qml"
 
 

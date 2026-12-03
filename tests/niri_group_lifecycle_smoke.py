@@ -146,9 +146,10 @@ def main():
             snapshot_path.write_bytes(snapshot_bytes)
             registry = state / 'groups.json'
             pins = state / 'spaces.json'
-            pins.write_text(json.dumps([{'id': 'legacy-pin', 'label': 'Old name',
-                                         'app_id': apps[0], 'window_id': ids[0], 'window_ids': ids,
-                                         'session': 'old', 'group_id': legacy_id, 'members': apps}]))
+            registry.write_text(json.dumps({'version': 1, 'groups': snapshot['groups']}))
+            pins.write_text(json.dumps({'version': 2, 'displays': {}, 'pins': [
+                {'id': 'legacy-pin', 'label': 'Old name', 'app_id': apps[0], 'window_id': ids[0], 'window_ids': ids,
+                 'session': 'old', 'group_id': legacy_id, 'members': apps, 'display': None}]}))
             def unchanged():
                 if snapshot_path.read_bytes() != snapshot_bytes:
                     raise RuntimeError('Recovery snapshot was unexpectedly modified')

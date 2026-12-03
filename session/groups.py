@@ -35,7 +35,7 @@ def _fraction(value):
 
 
 def valid_ratios(group):
-    """Side proportions: legacy ``side_ratio`` for two apps, ``side_ratios`` for larger Groups."""
+    """Side proportions: ``side_ratio`` for two apps, ``side_ratios`` for larger Groups."""
     if "side_ratio" in group and (len(group["members"]) != 2 or not _fraction(group["side_ratio"])):
         return False
     ratios = group.get("side_ratios")
@@ -108,7 +108,7 @@ def write(path, groups):
 
 
 def load(directory, migrate=True):
-    """The registered Groups. Without ``migrate`` nothing is migrated or marked, as for a preview that must
+    """The registered Groups. Without ``migrate`` nothing is created or marked, as for a preview that must
     change nothing (ADR-0012)."""
     path = directory / "groups.json"
     marker = directory / "groups.initialized"
@@ -119,19 +119,11 @@ def load(directory, migrate=True):
         return result
     if marker.exists():
         raise ValueError("Group registry is missing; state was not changed")
-    snapshot = directory / "session.json"
-    if snapshot.exists():
-        data = json.loads(snapshot.read_text(encoding="utf-8"))
-        if not isinstance(data, dict) or data.get("version") != 1 or not isinstance(data.get("windows"), list):
-            raise ValueError("Invalid saved session; Groups were not migrated")
-        groups = validate({"version": 1, "groups": data.get("groups", [])})
-    else:
-        groups = []
     if not migrate:
-        return groups
-    write(path, groups)
+        return []
+    write(path, [])
     mark_initialized(directory)
-    return groups
+    return []
 
 
 def rename(groups, group_id, label):
