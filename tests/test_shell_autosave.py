@@ -88,7 +88,7 @@ class ShellAutoSaveTest(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("node"), "node runs the shell's handler")
     def test_a_pause_that_lifts_is_told_once_while_saving_flaps_and_again_after_a_resume_that_held(self):
-        refused = {"error": "foot: multiple windows need manual recovery after restart", "refused": True, "lifts": True}
+        refused = {"error": "foot: no matching installed application", "refused": True, "lifts": True}
         saved = {"message": "Saved 2 open windows.", "written": True, "resumed": True}
         paused = ["Automatic saving paused. Open Settings to review the session"]
         resumed = ["Automatic saving resumed"]

@@ -740,7 +740,7 @@ class AutoSaveTest(ClockedCase):
         self.assertEqual(self.controller.stats["auto_saves"], 1)
 
     def test_a_refusal_is_kept_back_once_and_only_the_next_pauses(self):
-        refused = {"error": "foot: multiple windows need manual recovery after restart", "refused": True}
+        refused = {"error": "foot: no matching installed application", "refused": True}
         self.answers = [refused, refused, {"message": "Saved", "written": True}]
         self.started()
         self.run_for(0.3)

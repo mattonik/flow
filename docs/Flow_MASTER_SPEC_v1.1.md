@@ -458,7 +458,7 @@ Three independently designed layers:
 
 1. **Files:** established sync such as Syncthing or Nextcloud; selective sync, conflict control and sharing.
 2. **User configuration:** pinned apps/spaces, naming, shortcuts, accessibility, preferences, saved Groups (exclude device secrets).
-3. **Semantic workspace restoration:** restore intended app/group membership and document context where apps cooperate, reflowing layout to available displays. **No pixel-perfect cross-device restore promise.**
+3. **Semantic workspace restoration:** restore intended app/group membership and document context where apps cooperate, reflowing layout to available displays. **No pixel-perfect cross-device restore promise.** Local recovery keeps one record per window, several of one app included, with no Niri ID as a lasting key (§23 question 12), so a later sync can read the same records.
 
 Requirements: per-user identity, device registration/revocation, encryption and key handling, offline-first operation, conflict resolution, version migration, user-controlled data export, and no inter-user leakage. A self-hostable coordinator (possibly on an always-on Raspberry Pi 5) is plausible but **not required** for a functional Flow client. Different device capabilities may prevent some apps from launching; represent them honestly.
 
@@ -641,7 +641,7 @@ For each, include host/VM model, GPU, compositor version, Nix revision, keyboard
 9. Which secure login/lock and screen-sharing portal configurations should be selected on NixOS/Niri?
 10. What is the first true touchscreen/pen hardware target? Which devices are realistic for native test coverage?
 11. What state and which user secrets may sync, and how do device conflicts and account revocations work?
-12. How should a pinned space handle multiple app instances, manually moved windows, dead apps, or closed documents?
+12. How should a pinned space handle multiple app instances, manually moved windows, dead apps, or closed documents? *Answered 2026-12-03 for several windows of one app, in local recovery:* every window is saved as a record of its own (app, title, column, Group and pin by Flow's own IDs, display by its EDID key; a Niri window ID only tells windows apart within the Niri session that saved it). At recovery each app is started once, given time to reopen windows of its own, and started again only for saved windows still missing. Windows are matched to records by title, then in order; a Group or a pin takes the window its record names and is bound to it, so the app's other windows stay spaces of their own. A window Flow cannot place is left where it is and named, never guessed. Document contents come back only where the app reopens them itself. The rest of the question (manually moved windows, dead apps, closed documents) is still open.
 13. How will Flatpak integrate permission-aware Flow API capabilities without overbroad bus access?
 14. What are measured shell/controller battery, memory, startup and animation costs on modest hardware?
 15. Should Flow support separate named workspace profiles (work/personal/travel) per account in a later phase?

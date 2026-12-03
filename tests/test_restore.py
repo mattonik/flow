@@ -937,10 +937,10 @@ class RecoveryTest(unittest.TestCase):
             self.assertTrue(answer.get("paused"))
             self.assertEqual(answer["error"], restore.PAUSED)
             marker = next(Path(directory).glob("flow-recovery-*[0-9a-f]"))
-            restore.pause_marker(marker, path, "app: multiple windows need manual recovery after restart")
+            restore.pause_marker(marker, path, "app: no matching installed application")
             answer = restore.automatic("auto-start", path)
             self.assertEqual((answer.get("paused"), answer["error"]),
-                             (True, "app: multiple windows need manual recovery after restart"))
+                             (True, "app: no matching installed application"))
 
     def test_automatic_recovery_preserves_snapshot_after_partial_restore(self):
         with tempfile.TemporaryDirectory() as directory, patch.dict("os.environ", {"XDG_RUNTIME_DIR": directory}), \
@@ -1175,7 +1175,7 @@ class RecoveryTest(unittest.TestCase):
         # A deliberate save is the session, reopened at the next login as main reopened it; with saving paused, the
         # user may work on past it, so only the auto-ready that resumes saving marks it.
         # A marker that cannot be read, or says what no build writes, counts as stopped, as automatic reads it.
-        for state, marked in ((None, True), ("ready", True), ("off", True), ("paused\nfoot: multiple windows", False),
+        for state, marked in ((None, True), ("ready", True), ("off", True), ("paused\nfoot: no matching installed application", False),
                               ("blocked", False), ("garbled", False), (b"\xff", False), ("a folder", False)):
             with self.subTest(state=state), tempfile.TemporaryDirectory() as directory, \
                     patch.dict("os.environ", {"XDG_RUNTIME_DIR": directory}), \
