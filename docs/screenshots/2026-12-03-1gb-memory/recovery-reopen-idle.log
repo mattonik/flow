@@ -1,0 +1,26 @@
+== noswap idle at 2026-12-03T19:19:34Z
+               total        used        free      shared  buff/cache   available
+Mem:             929         905          24         105         171          24
+Swap:              0           0           0
+MemTotal:         951988 kB
+MemAvailable:      25012 kB
+AnonPages:        657616 kB
+Shmem:            107728 kB
+Slab:              69192 kB
+SReclaimable:      17540 kB
+PageTables:        15016 kB
+PSS total: 695 MiB
+  248.7 MiB  x6  firefox  
+   62.7 MiB  x5  foot  
+   48.5 MiB  x1  quickshell  
+   48.1 MiB  x1  nautilus  
+   38.9 MiB  x1  niri  
+   20.1 MiB  x1  nm-applet  
+   19.1 MiB  x1  xdg-desktop-portal-gnome  
+   17.9 MiB  x1  Xwayland  
+   17.2 MiB  x1  python3 -m screenshot_portal
+   15.9 MiB  x1  nsncd  
+   13.6 MiB  x1  polkitd  
+   13.1 MiB  x1  xdg-desktop-portal  
+some avg10=35.84 avg60=32.51 avg300=13.46 total=49868932
+full avg10=34.34 avg60=31.35 avg300=13.04 total=48328601

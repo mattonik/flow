@@ -374,3 +374,41 @@ The smoke has 34 checks. In one hold (2026-11-29, from 18:27Z), in the guest wit
 | Desk's refresh answered by the controller | < 50 ms | 5.0, 4.0 ms | 199.4 ms ✗ | 4.6 ms | 3.7 ms | null ✗ |
 
 The first mutant's controller treats a client's ask as one more event (`Coalescer.now()` records an event instead of asking for a refresh at once). The second shell runs a 250 ms loop through `Qt.callLater` when Desk's window shows; the third runs it at once, in `onVisibleChanged`, which comes before `toggleDesk` sends the ask, so it shows the answer's check timing the controller alone. Each run failed only the checks marked; the other 32 passed. Across six rounds of this change's runs the first mutant's frame check read 202, 227, 201, 202, 194 and 201 ms: it passed once, which is why the controller's answer has a check of its own; its answer's median read 192–227 ms. This change's runs passed all 34 checks in every round that ran (the round on 7541685 stopped five checks in, on a name in the smoke that shadowed one of its functions, fixed in 9c23add); Desk's frame median ran from 44 to 140 ms between runs and the answer's from 2.7 to 10 ms.
+
+## One gigabyte of memory (2026-12-03)
+
+Flow is meant to run on devices with as little as 1 GB of memory. To see how far it is from that, the UTM test guest was cloned into a second VM with 1024 MiB (Linux sees 929 MiB), the same system (main 51b3c16, `xx4dz8sr…`), four cores, UTM QEMU with HVF and virgl, and no swap, as the module ships. The clone is an APFS copy-on-write copy of the guest's disk, taken after a `sync` in the guest; the shared guest was not touched. Each run below started from a fresh boot with an empty saved session, and the stages were:
+
+1. idle, about 80 s after automatic login;
+2. a terminal (foot) and Files (Nautilus), then 30 s;
+3. Firefox 159 with a new profile and one page, the Wikipedia article on Linux, then 60 s;
+4. two more tabs, GitHub's `torvalds/linux` and BBC News (a new profile also opens Firefox's privacy notice), then 30 s and 60 s;
+5. a new terminal, timed from the spawn until Niri lists its window.
+
+The second run had 512 MiB of zram (zstd) turned on by hand after boot. The Flow module sets up no swap. On this Mac, Firefox's profile was given the network's TLS-inspection certificates, without which no HTTPS page loads in the guest; that has nothing to do with Flow. *Available* is `MemAvailable`, and *stall* is the share of the last 10 s in which every task was waiting for memory (`full avg10` in `/proc/pressure/memory`).
+
+| Stage | No swap: available | No swap: stall | zram: available | zram: stall | zram: swap used |
+|---|---|---|---|---|---|
+| Idle | 391 MiB | 0% | 384 MiB | 0% | 1 MiB |
+| Terminal and Files | 331 MiB | 0% | 414 MiB | 0.3% | 118 MiB |
+| Firefox, one tab | 48 MiB | 37% | 346 MiB | 0.7% | 509 MiB |
+| Firefox, four tabs | 35 MiB | 40% | 226 MiB | 0% (0.6% over 60 s) | 511 MiB, full |
+| A new terminal appears | 4,987 ms | 46% after | 178 ms | 1.1% after | |
+| Firefox killed for lack of memory | once, 30 s after the last sample | | never | | |
+
+Without swap, the Wikipedia page was still blank after 60 s ([`noswap-firefox-1-tab.png`](screenshots/2026-12-03-1gb-memory/noswap-firefox-1-tab.png)), and BBC News was still loading when its 60 s were up. With zram it had rendered ([`zram-firefox-1-tab.png`](screenshots/2026-12-03-1gb-memory/zram-firefox-1-tab.png)), and all four tabs had loaded. At the end zram held 522 MB of pages in 106 MB compressed (4.9 to 1) and used 111 MB of memory in all. Its 512 MiB were full, so one more heavy tab would probably have brought the kernel's out-of-memory killer back; that was not tried. The no-swap run's stages also took longer than their waits: the measuring script itself took about 50 s to run under that stall.
+
+At idle, both runs used about 540 MB. Quickshell held 81–86 MiB (proportional set size) and Niri 63–64 MiB. Next came Xwayland (36–39 MiB), WirePlumber (30–31), the GNOME desktop portal (28–35), nm-applet (28–29), Flow's screenshot portal (Python, 21–23), the GTK desktop portal (17–21) and Flow's controller (15). With zram and Firefox open, Quickshell and Niri fell to about 10 MiB each, because their pages had moved into zram. A new terminal still appeared in 178 ms, but how long Overview or Desk take to open under that load was not measured. The 8 GiB guest, after 10 hours that day, used about 860 MB; 82 MiB of that was 15 copies of `at-spi2-registryd`, where one is expected. That is being fixed separately.
+
+**Recovery at login.** In an earlier run, the clone still held the previous run's saved session, and automatic recovery reopened Firefox and five terminals at login. Before anything was started, Firefox already held 249 MiB, 25 MiB was available, and the stall was at 34% ([`recovery-reopen-idle.log`](screenshots/2026-12-03-1gb-memory/recovery-reopen-idle.log); Firefox loaded no pages in that run, because its certificates were not set up yet). On a small device, reopening every saved window at once can by itself push the system into the out-of-memory killer.
+
+**What this does not show.**
+- Graphics memory: virgl keeps the GPU's memory on the Mac, but an integrated GPU takes it from the same RAM.
+- A slow CPU: HVF gives the VM Apple's cores, and compressing pages into zram costs more on a small ARM core.
+- `nixos-rebuild` on a 1 GB device.
+- A larger zram, and Electron apps.
+- Whether Flow's own surfaces still open within their limits once their pages have moved into zram.
+
+**What it means.** Without swap, 1 GB holds the shell, a terminal and Files, with about 330 MiB to spare. A single Firefox tab of an ordinary page is too much: the system spends over a third of its time waiting for memory, and the kernel kills Firefox. With zram the same session stays responsive, with four tabs. The first step for small devices is zram in the module (NixOS's `zramSwap`). After that come what the session runs at idle (the shell, the compositor, Xwayland, two desktop portals, nm-applet and Flow's Python helpers, about 300 MiB together) and recovery reopening every saved window at once.
+
+The logs and scripts are in [`screenshots/2026-12-03-1gb-memory`](screenshots/2026-12-03-1gb-memory): `mem.sh` takes each sample, and `stages.sh` runs the stages in the clone.
