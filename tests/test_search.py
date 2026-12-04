@@ -8,6 +8,7 @@ from pathlib import Path
 import unittest
 import sys
 import tempfile
+import threading
 import time
 import xml.etree.ElementTree as ET
 from types import SimpleNamespace
@@ -134,11 +135,10 @@ class SearchTest(unittest.TestCase):
                 self.assertEqual(search.recent_files(home / "none.xbel", home), [other.resolve()])
 
     def test_an_xbel_time_without_a_zone_counts_as_utc(self):
-        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {"TZ": "Asia/Tokyo"}):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {"TZ": "JST-9"}):
             time.tzset()
             try:
-                if time.timezone != -9 * 3600:
-                    self.skipTest("no Asia/Tokyo zone data here")
+                self.assertEqual(time.timezone, -9 * 3600)
                 home = Path(directory)
                 naive, aware = home / "naive", home / "aware"
                 naive.write_text("x")
@@ -250,6 +250,113 @@ class SearchTest(unittest.TestCase):
             self.assertEqual(len(found), 100)
             self.assertEqual(found[0], (home / "f104.txt").resolve())
             self.assertEqual(found[-1], (home / "f005.txt").resolve())
+
+    def test_junk_elsewhere_in_the_file_a_bom_and_a_fifo_do_not_hide_or_hang_the_list(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            (home / "good.txt").write_text("x")
+            (home / "other.txt").write_text("x")
+            config = home / "session"
+            config.write_bytes("\ufeff[Other]\njustaword\n  indented\nFile1[$e]=$HOME/other.txt\n[Recent Files]\nFile1[$e]=$HOME/good.txt\n"
+                               "[Document 1]\nmore junk\n".encode())
+            self.assertEqual(search.recent_files(home / "none.xbel", home, config), [(home / "good.txt").resolve()])
+            fifo = home / "fifo"
+            os.mkfifo(fifo)
+            reader = os.open(fifo, os.O_RDONLY | os.O_NONBLOCK)  # a reader, so a writer can fill the pipe
+            writer = os.open(fifo, os.O_WRONLY | os.O_NONBLOCK)
+            try:
+                os.write(writer, b"[Recent Files]\nFile1[$e]=$HOME/good.txt\n")
+                self.assertEqual(search.recent_files(home / "none.xbel", home, fifo), [])
+            finally:
+                os.close(writer)
+                os.close(reader)
+
+    def test_the_line_scanner_reads_what_kconfig_writes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            names = ["a.txt", "b.txt", "odd\x85name\x0c.txt", "last.txt", "plain.txt", "marked.txt", "ghost.txt"]
+            for name in names:
+                (home / name).write_text("x")
+            config = home / "rc"
+
+            def listed(text):
+                config.write_bytes(text.encode())
+                return [path.name for path in search.recent_files(home / "none.xbel", home, config)]
+
+            # a BOM before the group header, spaces and tabs around "=", CRLF, a header's [$i] marker
+            self.assertEqual(listed("\ufeff[Recent Files][$i]\r\nFile1 = $HOME/a.txt\r\n"), [])  # no [$e]: literal
+            self.assertEqual(listed("\ufeff[Recent Files]\r\nFile1[$e]\t=\t$HOME/a.txt\r\n"), ["a.txt"])
+            self.assertEqual(listed("[Recent Files][$i]\nFile1[$e] =$HOME/b.txt\n"), ["b.txt"])
+            self.assertEqual(listed("[Recent Files] x\nFile1[$e]=$HOME/a.txt\n"), [])  # another group
+            # a path with characters str.splitlines() would split on
+            self.assertEqual(listed("[Recent Files]\nFile1[$e]=$HOME/odd\x85name\x0c.txt\n"), ["odd\x85name\x0c.txt"])
+            # a repeated key keeps the last value; numbers sort numerically, and File1 before File1[$e]
+            self.assertEqual(listed("[Recent Files]\nFile1[$e]=$HOME/a.txt\nFile1[$e]=$HOME/last.txt\n"), ["last.txt"])
+            self.assertEqual(listed("[Recent Files]\nFile1[$e]=$HOME/marked.txt\nFile1=" + (home / "plain.txt").as_uri() + "\n"),
+                             ["plain.txt", "marked.txt"])
+            # only the first MAX_KDE_ENTRIES keys are read
+            lines = [f"File{number}=file:///outside{number}" for number in range(1, search.MAX_KDE_ENTRIES + 1)]
+            lines.append("File1001[$e]=$HOME/ghost.txt")
+            self.assertEqual(listed("[Recent Files]\n" + "\n".join(lines) + "\n"), [])
+
+    def test_a_fifo_nobody_writes_to_does_not_block_the_listing(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            fifo = home / "fifo"
+            os.mkfifo(fifo)
+            result = []
+            worker = threading.Thread(target=lambda: result.append(search.recent_files(home / "none.xbel", home, fifo)),
+                                      daemon=True)
+            worker.start()
+            worker.join(5)
+            self.assertFalse(worker.is_alive(), "reading the FIFO blocked")
+            self.assertEqual(result, [[]])
+
+    def test_the_xbels_rules_hold_in_the_merge(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            good, locked, folder = home / "good.txt", home / "locked.txt", home / "folder"
+            for path in (good, locked):
+                path.write_text("x")
+            (home / "remote.txt").write_text("x")
+            folder.mkdir()
+            locked.chmod(0)
+            untimed = home / "untimed.txt"
+            untimed.write_text("x")
+            root = ET.Element("xbel")
+            for href, stamp in [(folder.as_uri(), "2026-01-09T00:00:00Z"), (locked.as_uri(), "2026-01-08T00:00:00Z"),
+                                (f"file://remote.example{(home / 'remote.txt').as_posix()}", "2026-01-07T00:00:00Z"),
+                                (untimed.as_uri(), "not a time"), (good.as_uri(), "2026-01-01T00:00:00Z")]:
+                ET.SubElement(root, "bookmark", href=href, modified=stamp)
+            ET.ElementTree(root).write(home / "x.xbel")
+            config = home / "okularrc"
+            config.write_text("[Recent Files]\nFile1=" + (home / "kde.txt").as_uri() + "\n")
+            (home / "kde.txt").write_text("x")
+            expected = [(home / "kde.txt").resolve(), good.resolve(), untimed.resolve()]
+            if os.access(locked, os.R_OK):  # running as root: the mode proves nothing
+                expected.insert(1, locked.resolve())
+            try:
+                self.assertEqual(search.recent_files(home / "x.xbel", home, config), expected)
+            finally:
+                locked.chmod(0o600)
+
+    def test_recent_kde_lists_can_push_older_xbel_entries_out_of_the_100(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            old = home / "old.txt"
+            old.write_text("x")
+            root = ET.Element("xbel")
+            ET.SubElement(root, "bookmark", href=old.as_uri(), modified="2020-01-01T00:00:00Z")
+            ET.ElementTree(root).write(home / "x.xbel")
+            lines = []
+            for number in range(100):
+                (home / f"k{number}.txt").write_text("x")
+                lines.append(f"File{number + 1}[$e]=$HOME/k{number}.txt")
+            config = home / "okularrc"
+            config.write_text("[Recent Files]\n" + "\n".join(lines) + "\n")
+            found = search.recent_files(home / "x.xbel", home, config)
+            self.assertEqual(len(found), 100)
+            self.assertNotIn(old.resolve(), found)
 
     def test_recent_files_without_okulars_file_its_section_or_the_xbel(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -363,6 +470,27 @@ class SearchTest(unittest.TestCase):
                     patch.object(search.sys, "stdin", io.StringIO("report\n")), contextlib.redirect_stdout(out):
                 self.assertEqual(search.main(["--files"]), 0)
             self.assertEqual([r["title"] for r in json.loads(out.getvalue())], ["Quarterly report.txt"])
+
+    def test_json_lists_the_kde_apps_recent_files_found_through_the_xdg_folders(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory) / "home"
+            (home / "data/kate").mkdir(parents=True)
+            (home / "config").mkdir()
+            (home / "okular.pdf").write_text("x")
+            (home / "kate.txt").write_text("x")
+            (home / "config/okularrc").write_text("[Recent Files]\nFile1[$e]=$HOME/okular.pdf\n")
+            (home / "data/kate/anonymous.katesession").write_text("[Recent Files]\nFile1[$e]=$HOME/kate.txt\n")
+            gio = SimpleNamespace(AppInfo=SimpleNamespace(get_all=lambda: []))
+            repository = SimpleNamespace(Gio=gio)
+            out = io.StringIO()
+            with patch.dict(sys.modules, {"gi": SimpleNamespace(repository=repository), "gi.repository": repository}), \
+                 patch.dict(os.environ, {"XDG_DATA_HOME": str(home / "data"), "XDG_CONFIG_HOME": str(home / "config")}), \
+                 patch.object(search.Path, "home", return_value=home), \
+                 patch.object(search.subprocess, "check_output", side_effect=OSError), \
+                 contextlib.redirect_stdout(out):
+                self.assertEqual(search.main(["--json"]), 0)
+            files = {row["value"] for row in json.loads(out.getvalue()) if row["kind"] == "file"}
+            self.assertEqual(files, {(home / "okular.pdf").resolve().as_uri(), (home / "kate.txt").resolve().as_uri()})
 
     def test_json_lists_the_results_and_names_apps_by_their_desktop_file(self):
         app = Mock()
