@@ -144,6 +144,32 @@ class QuickSettingsTest(unittest.TestCase):
         self.assertIn('Accessible.name: microphone ? "Microphone level" : "Volume"', own(component("VolumeSlider")))
         self.assertIn('Accessible.name: text + " microphone"', button)
 
+    def test_the_bluetooth_row_reads_and_writes_the_default_adapter(self):
+        self.assertIn("import Quickshell.Bluetooth\n", SHELL)
+        self.assertIn("readonly property var btAdapter: Bluetooth.defaultAdapter", SHELL)
+        self.assertIn("readonly property bool btAvailable: !!btAdapter", SHELL)
+        self.assertIn("btAdapter.devices.values.filter(device => device.connected)", SHELL)
+        status = re.search(r"readonly property string btStatus: ([^\n]+\n[^\n]+)", SHELL).group(1)
+        self.assertIn('!btAvailable ? "No Bluetooth" : !btAdapter.enabled ? "Off" : btConnected.length === 0 ? "On" :', status)
+        self.assertIn('btConnected.length === 1 ? "On · " + (btConnected[0].name', status)
+        self.assertIn('"On · " + btConnected.length + " connected"', status)
+        self.assertIn("btAdapter.enabled = !btAdapter.enabled", function_body("toggleBluetooth"))
+        body = function_body("toggleBluetooth")  # no adapter: say so, write nothing
+        self.assertLess(body.index("!btAvailable"), body.index("btAdapter.enabled ="))
+        quick = panel("quickSettingsOpen")
+        self.assertIn('PanelValue { width: parent.width - bluetoothButton.width - parent.spacing; text: "Bluetooth"; value: root.btStatus }', quick)
+        button = next(b for b in objects(quick, "FlowButton") if "id: bluetoothButton" in b)
+        self.assertIn("enabled: root.btAvailable", button)
+        self.assertIn('text: root.btAvailable && root.btAdapter.enabled ? "Off" : "On"', button)
+        self.assertIn("onClicked: root.toggleBluetooth()", button)
+        self.assertIn('Accessible.name: "Turn Bluetooth " + text.toLowerCase()', button)
+        self.assertIn("function bluetooth_view(): string", SHELL)
+
+    def test_the_module_enables_bluez_powered_off(self):
+        module = (Path(__file__).parents[1] / "modules/flow.nix").read_text()
+        self.assertIn("hardware.bluetooth.enable = true;", module)
+        self.assertIn("hardware.bluetooth.powerOnBoot = false;", module)
+
 
 class WifiPickerTest(unittest.TestCase):
     """Source checks of the picker's password field and scanning. They read the shell's text, not what it does: the
@@ -192,8 +218,9 @@ class TouchTargetTest(unittest.TestCase):
             self.assert_size(component(name), name)
         blocks = [component("SystemPanel"), panel("quickSettingsOpen"), panel("notificationsOpen")]
         buttons = [b for block in blocks for b in objects(block, "FlowButton")]
-        self.assertGreaterEqual(len(buttons), 7)  # close, mute, mic mute, play, clear all, dismiss, actions
+        self.assertGreaterEqual(len(buttons), 8)  # close, mute, mic mute, Bluetooth, play, clear all, dismiss, actions
         self.assertEqual(sum("id: micMuteButton" in b for b in buttons), 1)
+        self.assertEqual(sum("id: bluetoothButton" in b for b in buttons), 1)
         for button in buttons:
             self.assert_size(button, button.split("\n", 2)[1].strip())
 

@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Shapes
 import QtCore as Core
 import Quickshell
+import Quickshell.Bluetooth
 import Quickshell.Io
 import Quickshell.Networking
 import Quickshell.Services.Pipewire
@@ -44,6 +45,12 @@ ShellRoot {
     readonly property bool micAvailable: !!(audioSource && audioSource.audio)
     readonly property string micStatus: !Pipewire.ready ? "Checking audio…" : !micAvailable ? "No microphone" :
         Math.round(audioSource.audio.volume * 100) + "%" + (audioSource.audio.muted ? " · muted" : "")
+    // Bluetooth is the default adapter BlueZ reports: on or off, and the devices connected to it.
+    readonly property var btAdapter: Bluetooth.defaultAdapter
+    readonly property bool btAvailable: !!btAdapter
+    readonly property var btConnected: btAdapter ? btAdapter.devices.values.filter(device => device.connected) : []
+    readonly property string btStatus: !btAvailable ? "No Bluetooth" : !btAdapter.enabled ? "Off" : btConnected.length === 0 ? "On" :
+        btConnected.length === 1 ? "On · " + (btConnected[0].name || btConnected[0].deviceName || btConnected[0].address) : "On · " + btConnected.length + " connected"
     readonly property var controllablePlayers: Mpris.players.values.filter(player => player.canTogglePlaying)
     readonly property var playingPlayers: controllablePlayers.filter(player => player.isPlaying)
     // shortcut: hide media controls when players are ambiguous; add a player picker if this occurs in practice.
@@ -294,6 +301,11 @@ ShellRoot {
         if (!micAvailable) { quickError = "Microphone control unavailable"; return }
         quickError = ""
         audioSource.audio.muted = !audioSource.audio.muted
+    }
+    function toggleBluetooth() {
+        if (!btAvailable) { quickError = "Bluetooth control unavailable"; return }
+        quickError = ""
+        btAdapter.enabled = !btAdapter.enabled
     }
     property bool appMenuOpen: false
     property bool appMenuFocusChanged: false
@@ -2422,7 +2434,7 @@ ShellRoot {
         // the item shows of the pointer: a home indicator lit, a search row tinted, a banner held (its time
         // stopped), the banner's × in its hover state, a panel row its hover tint. Names: home, overview_home
         // and desk_home (the home indicators), overview_row, search_shade, search_row:N (only while the row is
-        // wholly in view), banner, banner_dismiss, quick_network (Quick settings' Network row), quick_mic_mute and quick_mic_slider (the microphone's button and slider), app_button (the App
+        // wholly in view), banner, banner_dismiss, quick_network (Quick settings' Network row), quick_mic_mute and quick_mic_slider (the microphone's button and slider), quick_bluetooth_toggle (the Bluetooth button), app_button (the App
         // button), app_item:N (the open app menu's row N, only while wholly in view; "hovered": its hover state),
         // quick_row:TEXT (a row of Quick settings by its label: a Wi-Fi network's is its name) and quick_button:TEXT
         // (an enabled button there by its label).
@@ -2463,6 +2475,7 @@ ShellRoot {
                 quick_network: () => [quickSettingsWindow, networkRow, networkRow.hovered],
                 quick_mic_mute: () => [quickSettingsWindow, micMuteButton, micMuteButton.hovered],
                 quick_mic_slider: () => [quickSettingsWindow, micSlider, false],
+                quick_bluetooth_toggle: () => [quickSettingsWindow, bluetoothButton, bluetoothButton.hovered],
                 app_button: () => [appMenuTrigger, appMenuButton, appMenuButton.hovered]
             })[name]
             const [window, item, hovered] = found ? found() : row ? [searchPanel, row, row.tinted]
@@ -2484,6 +2497,12 @@ ShellRoot {
                                         security: WifiSecurityType.toString(n.security) })),
                                     open: root.wifiTarget ? root.wifiTarget.name : "", ask: root.wifiAsk, message: root.wifiMessage,
                                     pending: root.wifiPending ? root.wifiPending.name : "" })
+        }
+        // Read-only, for tests/niri_bluetooth_smoke.py: the Bluetooth row as the shell holds it.
+        function bluetooth_view(): string {
+            return JSON.stringify({ status: root.btStatus, available: root.btAvailable, enabled: root.btAvailable && root.btAdapter.enabled,
+                                    connected: root.btConnected.length, button_enabled: bluetoothButton.enabled, button_text: bluetoothButton.text,
+                                    error: root.quickError })
         }
         // Read-only, for tests/niri_microphone_smoke.py: the microphone row as the shell holds it.
         function microphone_view(): string {
@@ -4251,6 +4270,17 @@ ShellRoot {
                     text: root.micAvailable && root.audioSource.audio.muted ? "Unmute" : "Mute"
                     Accessible.name: text + " microphone"
                     onClicked: root.toggleMicMute()
+                }
+            }
+            Row {
+                width: parent.width; spacing: 12
+                PanelValue { width: parent.width - bluetoothButton.width - parent.spacing; text: "Bluetooth"; value: root.btStatus }
+                FlowButton {
+                    id: bluetoothButton
+                    width: 96; implicitHeight: 44; variant: "quiet"; enabled: root.btAvailable
+                    text: root.btAvailable && root.btAdapter.enabled ? "Off" : "On"
+                    Accessible.name: "Turn Bluetooth " + text.toLowerCase()
+                    onClicked: root.toggleBluetooth()
                 }
             }
             Row {
