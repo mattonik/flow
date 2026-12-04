@@ -5,9 +5,8 @@ that behaviour undone and its symbols kept. Each edit must match exactly once, o
     python3 neutralise.py CHECKOUT OUT_DIR
 
 CHECKOUT is a tree of this branch (modules/, session/ and tests/ are enough); OUT_DIR gets one folder per
-neutralisation. The shell ones (b1 to b6) are run as tests/run_bluetooth_smoke.sh is, with
-FLOW_SHELL=OUT_DIR/NAME/session/shell.qml and the smoke from CHECKOUT. The module one (z1) is installed in the guest
-(a NixOS switch from that copy) and then run with the branch's own shell and smoke. Each should fail at the step
+neutralisation (b1 to b6), each run as tests/run_bluetooth_smoke.sh is, with
+FLOW_SHELL=OUT_DIR/NAME/session/shell.qml and the smoke from CHECKOUT. Each should fail at the step
 neutralised.log names."""
 
 import os
@@ -28,9 +27,8 @@ NEUTRALISED = {
     # The no-adapter state: the words, and the button's disabled state, each undone with the other kept right.
     "b5-no-adapter-words": [(Q, '!btAvailable ? "No Bluetooth" :', '!btAvailable ? "Off" :')],
     "b6-button-always-enabled": [(Q, 'variant: "quiet"; enabled: root.btAvailable', 'variant: "quiet"; enabled: true')],
-    # The module: BlueZ not enabled at all (installed, not run as a shell copy). powerOnBoot = true is not neutralised: the
-    # smoke's vhci controller is powered at registration with powerOnBoot = false too (see the smoke), so no check can fail on it.
-    "z1-bluez-disabled": [(M, "hardware.bluetooth.enable = true;", "hardware.bluetooth.enable = false;")],
+    # Not here: the BlueZ enable in modules/flow.nix. The guest's configuration.nix enables BlueZ itself, so the module
+    # saying false is a conflicting definition (the build fails) and saying true changes nothing there; see neutralised.log.
 }
 
 

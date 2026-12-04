@@ -1601,6 +1601,42 @@ in the headset profile), *Checking audio…* before PipeWire is ready (it is rea
 second source arriving or the default changing while the panel shows, keyboard steps on the slider and the Tab order
 of the new controls, the narrow-screen layout, and the installed (not development) shell.
 
+### Bluetooth row (2026-12-04)
+
+Quick settings has a *Bluetooth* row under *Microphone*: `Bluetooth.defaultAdapter` (Quickshell 0.3.2's
+`Quickshell.Bluetooth`) says *Off*, *On*, *On · NAME* (one connected device), *On · N connected* (more) or *No
+Bluetooth* (no adapter, or BlueZ not answering), and an On/Off button sets the adapter's `enabled`. With no adapter
+the row stays and the button is disabled. `modules/flow.nix` now enables BlueZ (`hardware.bluetooth.enable`,
+`powerOnBoot = false`, so an adapter starts off and the button decides). A read-only `bluetooth_view()` IPC function
+serves the smoke. Not built, and next: pairing, scanning, a device list, connecting and disconnecting, and a
+settings button (GNOME Settings' Bluetooth panel is the likely target).
+
+`tests/niri_bluetooth_smoke.py` (`tests/run_bluetooth_smoke.sh`, in the guest, installed shell stopped) creates a
+virtual controller through `/dev/vhci` (module `hci_vhci`; opening it and writing `0xff 0x00` creates one, closing it
+removes it). A controller needs its HCI commands answered, or BlueZ never lists it, so the test answers them (a
+dozen return values, anything else a bare success). With the pointer: *No Bluetooth* and a disabled button before the
+controller; *Off* after (`bluetoothctl show`: `Powered: no`); a click on On (`Powered: yes`, row *On*); a click on Off
+(`Powered: no`); the controller removed, *No Bluetooth* and the button disabled. Run on main's build with this
+branch's shell, branch commit f395335: pass (`docs/screenshots/2026-12-04-bluetooth/smoke-development-shell.log`).
+`neutralised.log` undoes six behaviours (the enabled write, the write only ever turning on, the *Off* word, the *On*
+word, the no-adapter words, the button left enabled with no adapter), each failing at its own step.
+
+Findings from the guest:
+- The guest's own `configuration.nix` already sets `hardware.bluetooth.enable = true`, so BlueZ was installed and
+  `bluetooth.service` is merely skipped without an adapter (its unit has a condition on `/sys/class/bluetooth`).
+  So the smoke does not prove that Flow's module enables BlueZ, and that line could not be neutralised (a module
+  saying false conflicts with the guest's definition and the build fails; see `neutralised.log`). It is checked by
+  `tests/test_system_panels.py` as text only. A machine without that line is where it matters.
+- `bluetoothd` resident memory, idle: 8268 kB (RSS), the same with a virtual controller present and powered on.
+- A vhci controller is powered on at registration and BlueZ leaves it so with `AutoEnable=false`, so
+  `powerOnBoot = false` cannot be told from `true` here; the smoke powers the controller off with `bluetoothctl`
+  first. Whether a real adapter starts off with it was not checked.
+
+Not covered: a real adapter, any device (so *On · NAME* and *On · N connected* are source-checked only), headsets and
+their audio profiles, the row following a device connecting, rfkill blocking, the keyboard order of the new button,
+the narrow-screen layout and the installed (not development) shell. The smoke is run by hand; CI runs only the unit
+tests.
+
 ## What needs bare metal (2026-11-22)
 
 The UTM guest can test what reaches it as software or as a USB device: a simulated Wi-Fi network, and USB

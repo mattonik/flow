@@ -15,8 +15,8 @@ disabled too. The test, with a real pointer:
 
 The controller is a child run with sudo (``/dev/vhci`` is root's), that ends when the test's pipe to it closes, however the
 test ends. Nothing here pairs, scans or connects: no device exists, so "On · NAME" and "On · N connected" are source-checked
-only (tests/test_system_panels.py). The guest needs a Flow build with ``hardware.bluetooth.enable`` installed (bluetooth.service
-running, powered off at boot); the test refuses to run where a controller already exists.
+only (tests/test_system_panels.py). The guest needs BlueZ enabled (its own configuration.nix does; a Flow build does too, but the test cannot tell which
+is why bluetooth.service runs); the test refuses to run where a controller already exists.
 
 Run it with ``tests/run_bluetooth_smoke.sh`` in a Niri session where the installed shell is stopped
 (``systemctl --user stop flow-shell``), with ``bluetoothctl``, ``flow-pointer`` and ``grim``. ``FLOW_BT_SHOTS`` may name a
@@ -246,7 +246,7 @@ def main():
         raise RuntimeError(f"A controller exists already ({controllers()}): another run, or a real one. If it is a killed run's, "
                            "remove it with: python3 tests/niri_bluetooth_smoke.py --cleanup")
     if subprocess.run(["systemctl", "is-active", "--quiet", "bluetooth.service"]).returncode != 0:
-        raise RuntimeError("bluetooth.service is not running: install a Flow build with hardware.bluetooth.enable")
+        raise RuntimeError("bluetooth.service is not running: BlueZ is not enabled in this system")
     others = subprocess.run(["pgrep", "-a", "quickshell"], text=True, stdout=subprocess.PIPE).stdout.strip()
     if others:
         raise RuntimeError(f"Another shell is running; stop it (systemctl --user stop flow-shell) first: {others}")
