@@ -9,6 +9,7 @@ import Quickshell.Networking
 import Quickshell.Services.Pipewire
 import Quickshell.Services.Mpris
 import Quickshell.Services.Notifications
+import Quickshell.Services.UPower
 import Quickshell.Wayland
 
 ShellRoot {
@@ -51,6 +52,17 @@ ShellRoot {
     readonly property var btConnected: btAdapter ? btAdapter.devices.values.filter(device => device.connected) : []
     readonly property string btStatus: !btAvailable ? "No Bluetooth" : !btAdapter.enabled ? "Off" : btConnected.length === 0 ? "On" :
         btConnected.length === 1 ? "On · " + (btConnected[0].name || btConnected[0].deviceName || btConnected[0].address) : "On · " + btConnected.length + " connected"
+    // Battery is UPower's display device (a laptop's batteries summed into one). The row shows only when it is a laptop battery: a
+    // desktop has none, and "No battery" there is noise. Quickshell 0.3.2 gives percentage as 0-1, times in seconds.
+    readonly property var battery: UPower.displayDevice
+    readonly property bool batteryAvailable: !!battery && battery.isLaptopBattery
+    function batteryTime(seconds) {
+        const minutes = Math.round(seconds / 60)
+        return minutes >= 60 ? Math.floor(minutes / 60) + " h" + (minutes % 60 ? " " + minutes % 60 + " min" : "") : minutes + " min"
+    }
+    readonly property string batteryStatus: !batteryAvailable ? "" : Math.round(battery.percentage * 100) + "%" +
+        (battery.state === UPowerDeviceState.Charging ? " · charging" : battery.state === UPowerDeviceState.FullyCharged ? " · full" :
+        battery.state === UPowerDeviceState.Discharging && Math.round(battery.timeToEmpty / 60) > 0 ? " · " + batteryTime(battery.timeToEmpty) + " left" : "")
     readonly property var controllablePlayers: Mpris.players.values.filter(player => player.canTogglePlaying)
     readonly property var playingPlayers: controllablePlayers.filter(player => player.isPlaying)
     // shortcut: hide media controls when players are ambiguous; add a player picker if this occurs in practice.
@@ -2504,6 +2516,12 @@ ShellRoot {
                                     connected: root.btConnected.length, button_enabled: bluetoothButton.enabled, button_text: bluetoothButton.text,
                                     error: root.quickError })
         }
+        // Read-only, for tests/niri_battery_smoke.py: the Battery row as the shell holds it.
+        function battery_view(): string {
+            return JSON.stringify({ status: root.batteryStatus, available: root.batteryAvailable, row_visible: batteryRow.visible,
+                                    percentage: root.battery ? root.battery.percentage : -1, state: root.battery ? UPowerDeviceState.toString(root.battery.state) : "",
+                                    error: root.quickError })
+        }
         // Read-only, for tests/niri_microphone_smoke.py: the microphone row as the shell holds it.
         function microphone_view(): string {
             return JSON.stringify({ status: root.micStatus, available: root.micAvailable, source: root.audioSource ? root.audioSource.name : "",
@@ -4283,6 +4301,7 @@ ShellRoot {
                     onClicked: root.toggleBluetooth()
                 }
             }
+            PanelValue { id: batteryRow; visible: root.batteryAvailable; width: parent.width; text: "Battery"; value: root.batteryStatus }
             Row {
                 visible: !!root.mediaPlayer
                 width: parent.width; spacing: 8; topPadding: 8
