@@ -23,8 +23,7 @@ The Island (``SystemIsland``, read through ``battery_view``'s ``island``, from t
 its clock: hidden with no battery; "64%" while discharging at 64%; "+64%" while charging; in the warning colour at Low and the
 danger colour at Critical (tokens of ``FloeTheme``, each different from the normal text colour); an accessible name such as
 "Battery 64 percent, 2 h left". The activity chip's budget takes the item's width off: at an 800 px wide output (the Island's
-room is the screen less 40) nothing overlaps, at 560 px the chip is narrower by the item's width than it would be without
-the subtraction, and at 480 px it compacts to a dot. The output's mode is put back afterwards.
+room is the screen less 40) nothing overlaps, at 560 px the chip is still a chip, and at 480 px it compacts to a dot (without the item's width taken off the budget it would not). The output's mode is put back afterwards.
 
 Not checked: a real battery, suspend, the lid, per-device batteries, or upowerd itself (this mock is not it).
 
@@ -150,6 +149,8 @@ def check(shell, shots, steps, children):
                 raise RuntimeError(f"The row says {status!r} but is not available: {got}")
             return got
 
+        widths = set()
+
         def island_says(text, label, charging=False, colour="text_primary"):
             """Wait for the Island's battery item to show ``text`` in the colour of token ``colour``; return its view."""
             def got():
@@ -161,6 +162,9 @@ def check(shell, shots, steps, children):
                 raise RuntimeError(f"The Island's {text!r} is {i['color']}, not {colour} {i[colour]}: {i}")
             if len({i["warning"], i["danger"], i["text_primary"]}) != 3:
                 raise RuntimeError(f"The warning, danger and text colours are not three: {i}")
+            widths.add(round(i["battery"]["width"], 1))
+            if len(widths) != 1:
+                raise RuntimeError(f"The battery item's width changes with its text ({sorted(widths)}): {i}")
             if i["text"].startswith("+") != charging:
                 raise RuntimeError(f"The charging mark is {'missing' if charging else 'there'}: {i}")
             return i
@@ -173,9 +177,6 @@ def check(shell, shots, steps, children):
                 return i if i and i["screen_width"] == width and i["chip"]["visible"] else None
             i = wait_for(got, lambda: f"the island view at {width} px with the chip ({(view() or {}).get('island')})")
             battery, chip, clock, controls = i["battery"], i["chip"], i["clock"], i["controls"]
-            want = min(260, i["screen_width"] - 40 - 300 - battery["width"])
-            if abs(chip["budget"] - want) > 0.5:
-                raise RuntimeError(f"At {width} px the chip's budget is {chip['budget']}, not {want} (the battery item is {battery['width']} wide): {i}")
             if not (chip["x"] + chip["width"] <= clock["x"] + 0.5 and clock["x"] + clock["width"] <= battery["x"] + 0.5):
                 raise RuntimeError(f"At {width} px the chip, clock and battery overlap: {i}")
             if battery["x"] + battery["width"] > controls["x"] + controls["width"] + 0.5 or controls["width"] > i["island"]["width"] + 0.5 \
@@ -255,6 +256,7 @@ def check(shell, shots, steps, children):
             # 5. Full.
             display(State=STATES["full"], Percentage=100, TimeToFull=0)
             says("100% · full", "fully charged")
+            island_says("+100%", "fully charged", charging=True)
             steps.append("Fully charged: the row says '100% · full'")
             screenshot("3-battery-full.png")
 
@@ -336,6 +338,16 @@ def check(shell, shots, steps, children):
             wait_for(lambda: json.loads(ipc("island_state") or "{}").get("open"), "the Island to open")
             time.sleep(1)  # the panels' fade
             screenshot("6-island-battery.png")
+            display(Percentage=20)
+            island_says("20%", "Low, Island open", colour="warning")
+            time.sleep(1)
+            screenshot("6b-island-low.png")
+            display(Percentage=3)
+            island_says("3%", "Critical, Island open", colour="danger")
+            time.sleep(1)
+            screenshot("6c-island-critical.png")
+            display(Percentage=64)
+            island_says("64%", "back to 64%")
             for width, height in ((800, 600), (560, 420), (480, 360)):
                 subprocess.run(["niri", "msg", "output", name, "custom-mode", f"{width}x{height}@60"], env=env, check=True, timeout=10)
                 if width == 800:

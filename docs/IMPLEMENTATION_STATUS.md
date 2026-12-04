@@ -1694,22 +1694,25 @@ the installed shell, and what the user sees when the machine then sleeps.
 
 **The Island (2026-12-04).** `SystemIsland` (the resting Island on Desk and Overview, and the opened Island's card) shows the
 battery next to its clock: the rounded percentage ("64%") in the clock's font, size and tabular numbers, `+` before it
-while charging (or full; `batteryCharging`), only when `batteryAvailable`. The icon set (`iconPaths`) has no bolt and a new
+while charging (or full: "+100%"; `batteryCharging`), only when `batteryAvailable`. The icon set (`iconPaths`) has no bolt and a new
 hand-drawn path was ruled out, so the mark is a `+`. The text takes `FloeTheme.warning` at Low and `FloeTheme.danger` at
-Critical (`batteryLevel`, so only while discharging), the normal text colour otherwise. Its accessible name reuses
+Critical (`batteryLevel`, so only while discharging; Critical is also bold, because the two tokens are one shade apart in the dark appearance), the normal text colour otherwise. The item has a fixed width (that of "+100%"), so plugging in moves nothing. Its accessible name reuses
 `batteryStatus`: "Battery 64 percent, 2 h 10 min left" / "Battery 76 percent, charging". The activity chip's `budget` takes the
 item's width off while it shows (`room - 300 - width`), so a narrow screen compacts the chip to a dot instead of overflowing.
 `battery_view()` gained `island`: the item's visibility, text, colour (and the three tokens to compare it with), accessible
 name, and scene x and width of the item, the chip (with `budget` and `compact`), the clock, the controls and the Island, read from the items.
 The lock screen is swaylock (`session/flow-lock.sh`), which cannot draw this: it shows no battery, and that stays next.
-The smoke (`docs/screenshots/2026-12-04-island-battery/`) checks: no battery, no item; discharging at 64%, "64%" with no mark and the
-accessible name; charging, "+76%"; 20% in the warning colour and 3% in the danger colour (each token different from the text
-colour); an activity published to the private runtime's `flow-activities.json` with the output at 800 px (nothing overlaps, inside the
-Island and the screen), 560 px (budget 180: 40 px less than without the subtraction, still a chip) and 480 px (budget 100, a
-dot); the output's mode is put back; the battery removed, the item hides. `neutralised.log`/`neutralise.sh` undo six behaviours
-(always visible, no charging mark, no colour, no warning colour, no budget subtraction, a plain accessible name), each failing
-at its own check. Not covered: a real battery, the width of the item with a three-digit percentage on a screen at the
-compaction edge, and the opened Island's modal card (the item is read from it, but its overlap with the work row is not checked).
+The smoke (`docs/screenshots/2026-12-04-island-battery/`, dark run `smoke-development-shell.log`, light run `smoke-light.log` with `FLOW_BATTERY_LIGHT=1`) reads the **opened Island's** item
+(`workIslandContent`); Desk's and Overview's instances share the component but are not read. It checks: no battery, no item; discharging at 64%,
+"64%" with no mark and the accessible name; charging, "+76%"; full, "+100%"; the item's width the same for all of those; 20% in the warning colour and
+3% in the danger colour (each token different from the text colour); an activity published to the private runtime's
+`flow-activities.json` with the output at 800 px (the chip, clock and item in order, inside the Island and the screen), 560 px (still a
+chip) and 480 px (a dot); the battery removed, the item hides. The smoke changes the output's mode and puts it back in its `finally`
+(a SIGTERM or SIGINT runs it; SIGKILL would not). `neutralised.log`/`neutralise.sh` undo eight behaviours (always visible, no charging mark, no
+colour, no warning colour, no danger colour, no budget subtraction, a width that follows the text, a plain accessible name); each fails at a check
+of its own except that "no colour" and "no warning colour" stop at the same one. Not proven: the overlap and spill assertions (no
+mutation reached them; the budget one stops at the 480 px compaction first), and the chip-or-dot flip at the exact edge. Not covered: a real battery,
+and the overlap of the opened Island's card with its work row.
 
 Not built, and next: the battery on the lock screen, power profiles, and per-device batteries (mice, headsets).
 

@@ -2273,11 +2273,17 @@ ShellRoot {
                 // Low and Critical levels of the warnings (batteryLevel).
                 id: islandBattery
                 visible: root.batteryAvailable
-                width: implicitWidth + 12; height: 44; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+                // A fixed width, that of the widest text ("+100%"), so plugging in or 9% to 10% moves nothing and the chip's budget is steady.
+                width: batteryWidest.width + 12; height: 44; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
                 textFormat: Text.PlainText
                 text: (root.batteryCharging ? "+" : "") + (root.batteryAvailable ? Math.round(root.battery.percentage * 100) : 0) + "%"
                 color: root.batteryLevel === 2 ? floeTheme.danger : root.batteryLevel === 1 ? floeTheme.warning : floeTheme.textPrimary
-                font.pixelSize: 14; font.weight: Font.Medium; font.family: floeTheme.interfaceFont; font.features: { "tnum": 1 }
+                // Critical is also heavier: the warning and danger tokens are close in the dark appearance.
+                font.pixelSize: 14; font.weight: root.batteryLevel === 2 ? Font.Bold : Font.Medium; font.family: floeTheme.interfaceFont; font.features: { "tnum": 1 }
+                TextMetrics {
+                    id: batteryWidest
+                    text: "+100%"; font.pixelSize: 14; font.weight: Font.Bold; font.family: floeTheme.interfaceFont; font.features: { "tnum": 1 }
+                }
                 property string accessibleName: "Battery " + root.batteryStatus.replace("%", " percent").replace(" · ", ", ")
                 Accessible.role: Accessible.StaticText
                 Accessible.name: accessibleName

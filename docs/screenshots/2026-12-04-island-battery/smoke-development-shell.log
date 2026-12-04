@@ -18,9 +18,9 @@
   "At 3% (Critical) the Island's '3%' is in the danger colour",
   "Charging: both warnings are taken back (inbox empty, no banner)",
   "Unplugged again at 18%: exactly one 'Battery low' (the charge reset the guard; critical is not repeated)",
-  "At 800 px wide: the chip (budget 260, compact False), the clock and the battery item (40 wide) are in a row with nothing overlapping, inside the Island and the screen",
-  "At 560 px wide: the chip's budget is 180 (260 or the room less 300 less the battery item 40), compact False, nothing overlaps",
-  "At 480 px wide: the chip's budget is 100, so it compacts to a dot (compact True) and nothing overlaps",
+  "At 800 px wide: the chip (budget 260, compact False), the clock and the battery item (58 wide) are in a row with nothing overlapping, inside the Island and the screen",
+  "At 560 px wide: the chip's budget is 162 (260 or the room less 300 less the battery item 58), compact False, nothing overlaps",
+  "At 480 px wide: the chip's budget is 82, so it compacts to a dot (compact True) and nothing overlaps",
   "With the battery removed the row is hidden again",
   "With the battery removed the Island's item is hidden again"
  ]

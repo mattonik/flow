@@ -22,12 +22,14 @@ PY
   run $1
 }
 mut visible 'visible: root.batteryAvailable
-                width: implicitWidth + 12' 'visible: true
-                width: implicitWidth + 12'
+                // A fixed' 'visible: true
+                // A fixed'
 mut mark 'text: (root.batteryCharging ? "+" : "") +' 'text: "" +'
 mut colour 'color: root.batteryLevel === 2 ? floeTheme.danger : root.batteryLevel === 1 ? floeTheme.warning : floeTheme.textPrimary' 'color: floeTheme.textPrimary'
 mut warning 'root.batteryLevel === 1 ? floeTheme.warning : floeTheme.textPrimary' 'floeTheme.textPrimary'
+mut danger 'color: root.batteryLevel === 2 ? floeTheme.danger : root.batteryLevel' 'color: root.batteryLevel'
 mut budget 'room - 300 - (islandBattery.visible ? islandBattery.width : 0))' 'room - 300)'
+mut width 'width: batteryWidest.width + 12; height: 44' 'width: implicitWidth + 12; height: 44'
 mut a11y 'property string accessibleName: "Battery " + root.batteryStatus.replace("%", " percent").replace(" · ", ", ")' 'property string accessibleName: "Battery"'
 systemctl --user start flow-shell
 echo done
