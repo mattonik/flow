@@ -21,12 +21,6 @@ answers the interface instead:
 
 Every request is answered once: on a Close from the broker (the app gave up), a failure, or an exception in any
 step, and nothing is captured for a request already answered.
-
-**Exits when idle.** D-Bus starts the backend on the first request; it releases its name after ``IDLE_EXIT_S`` with no
-request open, answers anything already sent to it, and exits, so it costs no memory between screenshots (about 22 MiB
-of Python on a 1 GiB device). The next request starts it again. Such a first request arrives before the broker has
-read this backend's version, so the broker skips its own permission check and this backend asks (see Consent): one
-more dialog, never one fewer.
 """
 
 import datetime
@@ -60,9 +54,6 @@ XML = """<node>
 </node>"""
 REQUEST_XML = """<node><interface name="org.freedesktop.impl.portal.Request"><method name="Close"/></interface></node>"""
 SUCCESS, CANCELLED, OTHER = 0, 1, 2
-IDLE_EXIT_S = 60
-# After releasing the name: how long to wait for calls the bus sent before the release reached it.
-DRAIN_MS = 500
 
 
 def consent(app_name):
@@ -98,16 +89,9 @@ def pictures():
 
 
 class Backend:
-    def __init__(self, connection, Gio, GLib, on_busy=None):
-        """``on_busy(open)`` hears each change of whether any request is open (unanswered)."""
+    def __init__(self, connection, Gio, GLib):
         self.connection, self.Gio, self.GLib = connection, Gio, GLib
         self.request_info = Gio.DBusNodeInfo.new_for_xml(REQUEST_XML).interfaces[0]
-        self.open, self.on_busy = 0, on_busy or (lambda _open: None)
-
-    def opened(self, delta):
-        self.open += delta
-        if self.open == (1 if delta > 0 else 0):
-            self.on_busy(self.open > 0)
 
     def app_name(self, app_id):
         """The app's name from its desktop entry, else its ID: a sideloaded Flatpak may have no entry, and PyGObject
@@ -137,7 +121,6 @@ class Backend:
             state["answered"] = True
             self.connection.unregister_object(state["id"])
             invocation.return_value(self.GLib.Variant("(ua{sv})", (code, results or {})))
-            self.opened(-1)
 
         def on_close(_c, _s, _p, _i, _m, _params, close_invocation):
             close_invocation.return_value(None)
@@ -156,7 +139,6 @@ class Backend:
             return run
 
         state["id"] = self.connection.register_object(handle, self.request_info, on_close, None, None)
-        self.opened(+1)
         answer.done = lambda: state["answered"]
         answer.guard = guard
         return answer
@@ -237,52 +219,6 @@ class Backend:
         self.call(SHELL, "PickColor", None, "(a{sv})", answer.guard(picked), timeout=self.GLib.MAXINT)
 
 
-class IdleExit:
-    """Release the name after ``idle_s`` with no request open, then quit once the calls sent before the release
-    are answered: none within ``drain_ms``, or the last one that arrived meanwhile."""
-
-    def __init__(self, GLib, release, quit, idle_s=IDLE_EXIT_S, drain_ms=DRAIN_MS):
-        self.GLib, self.release, self.quit = GLib, release, quit
-        self.idle_s, self.drain_ms = idle_s, drain_ms
-        self.timer, self.busy, self.releasing = None, False, False
-        self.arm()
-
-    def arm(self):
-        self.cancel()
-        self.timer = self.GLib.timeout_add_seconds(self.idle_s, self.expired)
-
-    def cancel(self):
-        if self.timer is not None:
-            self.GLib.source_remove(self.timer)
-            self.timer = None
-
-    def busy_changed(self, busy):
-        self.busy = busy
-        if busy:
-            self.cancel()
-        elif self.releasing:
-            self.quit()
-        else:
-            self.arm()
-
-    def expired(self):
-        self.timer, self.releasing = None, True
-        self.release()
-        self.GLib.timeout_add(self.drain_ms, self.drained)
-        return False
-
-    def drained(self):
-        if not self.busy:
-            self.quit()
-        return False
-
-    def terminate(self):
-        """SIGTERM. After the release, systemd may stop the unit for having left the bus: a request that arrived
-        meanwhile is answered first."""
-        if not (self.releasing and self.busy):
-            self.quit()
-
-
 def main():
     from gi.repository import Gio, GLib
     loop = GLib.MainLoop()
@@ -307,8 +243,7 @@ def main():
     def bus_acquired(connection, _name):
         # Before the name is owned: D-Bus activation delivers the call that started us as soon as it is, and a call
         # to a path not yet registered would fail.
-        holder["idle"] = idle = IdleExit(GLib, lambda: Gio.bus_unown_name(holder["owner"]), loop.quit)
-        holder["backend"] = Backend(connection, Gio, GLib, idle.busy_changed)
+        holder["backend"] = Backend(connection, Gio, GLib)
         connection.register_object(PATH, node.interfaces[0], method, get_property, None)
 
     def lost(_connection, _name):
@@ -316,10 +251,9 @@ def main():
         holder["failed"] = True
         loop.quit()
 
-    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGINT, lambda: loop.quit() or False)
-    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM,
-                         lambda: (holder["idle"].terminate() if "idle" in holder else loop.quit()) or True)
-    holder["owner"] = Gio.bus_own_name(Gio.BusType.SESSION, NAME, Gio.BusNameOwnerFlags.NONE, bus_acquired, None, lost)
+    for number in (signal.SIGTERM, signal.SIGINT):
+        GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, number, lambda: loop.quit() or False)
+    Gio.bus_own_name(Gio.BusType.SESSION, NAME, Gio.BusNameOwnerFlags.NONE, bus_acquired, None, lost)
     loop.run()
     sys.exit(1 if holder.get("failed") else 0)
 
