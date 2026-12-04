@@ -152,6 +152,39 @@ class SearchTest(unittest.TestCase):
                 os.environ.pop("TZ", None)
         time.tzset()
 
+    def test_kates_recent_list_comes_from_its_session_files(self):
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            home = base / "home"
+            kate = home / ".local/share/kate"
+            (kate / "sessions").mkdir(parents=True)
+            names = {name: home / f"{name}.txt" for name in ("anon", "work", "old", "huge", "xbel")}
+            for path in names.values():
+                path.write_text("x")
+            january = datetime(2026, 1, 1, tzinfo=timezone.utc).timestamp()
+
+            def session(path, text, day):
+                path.write_text(text)
+                os.utime(path, (january + day * 86400, january + day * 86400))
+
+            plugins = "[Kate Plugins]\nkatesearchplugin=true\n\n"
+            session(kate / "anonymous.katesession", "[Document 0]\nURL=x\n\n" + plugins +
+                    "[Recent Files]\nFile1[$e]=$HOME/anon.txt\nName1[$e]=anon.txt\n", 1)
+            session(kate / "sessions/work.katesession", plugins + "[Recent Files]\nFile1[$e]=$HOME/work.txt\n", 3)
+            session(kate / "sessions/old.katesession", "[Recent Files]\nFile1[$e]=$HOME/old.txt\n", 0)
+            session(kate / "sessions/bad.katesession", "[Recent Files\nFile1=%(oops)s\n", 5)
+            session(kate / "sessions/huge.katesession",
+                    "[Recent Files]\nFile1[$e]=$HOME/huge.txt\n" + "#" * (1024 * 1024 + 1), 6)
+            root = ET.Element("xbel")
+            ET.SubElement(root, "bookmark", href=names["xbel"].as_uri(), modified="2026-01-04T12:00:00Z")
+            ET.ElementTree(root).write(base / "recently-used.xbel")
+            found = search.recent_files(base / "recently-used.xbel", home, base / "none", kate)
+            self.assertEqual(found, [names[name].resolve() for name in ("xbel", "work", "anon", "old")])
+            # by default the folder is kate/ next to the xbel
+            default = search.recent_files(kate.parent / "recently-used.xbel", home, base / "none")
+            self.assertEqual(default, [names[name].resolve() for name in ("work", "anon", "old")])
+            self.assertEqual(search.recent_files(base / "x.xbel", home, base / "none", base / "missing"), [])
+
     def test_recent_files_without_okulars_file_its_section_or_the_xbel(self):
         with tempfile.TemporaryDirectory() as directory:
             home = Path(directory)

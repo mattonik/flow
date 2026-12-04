@@ -36,13 +36,14 @@ def xbel_entries(history):
     return entries
 
 
-def okular_entries(config, home):
-    """(time, uri) for the files in Okular's own recent list, [Recent Files] File1, File2... of okularrc, newest
-    first (Okular records nothing in recently-used.xbel). The file has no times: its modification time stands
-    for all, so the order against the xbel is approximate (any write to okularrc moves all of them) and the
-    order within it stays. Up to 64 KiB is read; a missing or malformed file gives nothing."""
+def kde_entries(config, home, limit=64 * 1024):
+    """(time, uri) for the files in a KDE app's own recent list, the [Recent Files] File1, File2... of its config
+    file (okularrc, or a Kate session file), newest first. KDE apps record nothing in recently-used.xbel. The
+    file has no per-file times: its modification time stands for all, so the order against the xbel is
+    approximate (any write to the file moves all of them) and the order within it stays. Up to `limit` bytes are
+    read; a missing or malformed file gives nothing."""
     try:
-        if config.stat().st_size > 64 * 1024:
+        if config.stat().st_size > limit:
             return []
         parser = configparser.RawConfigParser(interpolation=None, strict=False)
         parser.optionxform = str
@@ -61,12 +62,27 @@ def okular_entries(config, home):
     return entries
 
 
-def recent_files(history, home, config=None):
-    """The recent local files in the user's home, newest first: recently-used.xbel (GTK and most apps) and Okular's
-    own list (okularrc in `config`, by default the XDG config folder), merged by time."""
+def kate_sessions(folder):
+    """Kate's session files, which hold its recent list (written when Kate quits): the anonymous session and the
+    20 most recently written named ones."""
+    try:
+        named = sorted(folder.glob("sessions/*.katesession"), key=lambda item: item.stat().st_mtime, reverse=True)
+    except OSError:
+        named = []
+    return [folder / "anonymous.katesession"] + named[:20]
+
+
+def recent_files(history, home, config=None, kate=None):
+    """The recent local files in the user's home, newest first: recently-used.xbel (GTK and most apps), Okular's
+    list (okularrc in `config`, by default the XDG config folder) and Kate's (its session files in the folder
+    `kate`, by default kate/ next to the xbel), merged by time."""
     if config is None:
         config = Path(os.environ.get("XDG_CONFIG_HOME") or home / ".config") / "okularrc"
-    candidates = xbel_entries(history) + okular_entries(config, home)
+    if kate is None:
+        kate = history.parent / "kate"
+    candidates = xbel_entries(history) + kde_entries(config, home)
+    for session in kate_sessions(kate):
+        candidates += kde_entries(session, home, 1024 * 1024)
     found = []
     seen = set()
     for _, href in sorted(candidates, key=lambda item: item[0], reverse=True):
