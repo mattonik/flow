@@ -19,11 +19,17 @@ absent otherwise: "76%", then " · charging", " · full", or " · 2 h 10 min lef
   none again at 3%; charging: both are taken back; unplugged at 18%: exactly one "Battery low" (critical is not repeated);
 - the battery goes: the row is hidden again.
 
+The Island (``SystemIsland``, read through ``battery_view``'s ``island``, from the items themselves) shows the battery next to
+its clock: hidden with no battery; "64%" while discharging at 64%; "+64%" while charging; in the warning colour at Low and the
+danger colour at Critical (tokens of ``FloeTheme``, each different from the normal text colour); an accessible name such as
+"Battery 64 percent, 2 h left". The activity chip's budget takes the item's width off: at an 800 px wide output (the Island's
+room is the screen less 40) nothing overlaps, at 560 px the chip is still a chip, and at 480 px it compacts to a dot (without the item's width taken off the budget it would not). The output's mode is put back afterwards.
+
 Not checked: a real battery, suspend, the lid, per-device batteries, or upowerd itself (this mock is not it).
 
 Run it with ``tests/run_battery_smoke.sh`` in a Niri session where the installed shell is stopped
 (``systemctl --user stop flow-shell``). The runner passes ``FLOW_DBUSMOCK_PYTHON`` (a python that imports dbusmock) and
-``FLOW_DBUSMOCK_PYTHONPATH`` (its PYTHONPATH, given to the mock alone). ``FLOW_BATTERY_SHOTS`` may name a directory for screenshots; ``FLOW_SHELL`` names the shell.qml.
+``FLOW_DBUSMOCK_PYTHONPATH`` (its PYTHONPATH, given to the mock alone). ``FLOW_BATTERY_SHOTS`` may name a directory for screenshots (``FLOW_BATTERY_LIGHT=1`` runs in the light appearance); ``FLOW_SHELL`` names the shell.qml.
 """
 
 import json
@@ -71,6 +77,8 @@ def check(shell, shots, steps, children):
         runtime.mkdir(mode=0o700)
         (Path(tmp) / "config").mkdir()
         (Path(tmp) / "config" / "flow-settings.ini").write_text("[General]\nsessionRecovery=false\n")
+        if os.environ.get("FLOW_BATTERY_LIGHT"):
+            (Path(tmp) / "config" / "floe-appearance.ini").write_text("[General]\nlightMode=true\n")
 
         # A private bus, with the mock on it: nothing here touches the real system bus.
         bus = subprocess.Popen(["dbus-daemon", "--session", "--nofork", "--print-address=1"], stdout=subprocess.PIPE, text=True)
@@ -141,7 +149,44 @@ def check(shell, shots, steps, children):
                 raise RuntimeError(f"The row says {status!r} but is not available: {got}")
             return got
 
+        widths = set()
+
+        def island_says(text, label, charging=False, colour="text_primary"):
+            """Wait for the Island's battery item to show ``text`` in the colour of token ``colour``; return its view."""
+            def got():
+                v = view()
+                i = v and v["island"]
+                return i if i and i["visible"] and i["text"] == text else None
+            i = wait_for(got, lambda: f"the Island to show {text!r} ({label}; {(view() or {}).get('island')})")
+            if i["color"] != i[colour]:
+                raise RuntimeError(f"The Island's {text!r} is {i['color']}, not {colour} {i[colour]}: {i}")
+            if len({i["warning"], i["danger"], i["text_primary"]}) != 3:
+                raise RuntimeError(f"The warning, danger and text colours are not three: {i}")
+            widths.add(round(i["battery"]["width"], 1))
+            if len(widths) != 1:
+                raise RuntimeError(f"The battery item's width changes with its text ({sorted(widths)}): {i}")
+            if i["text"].startswith("+") != charging:
+                raise RuntimeError(f"The charging mark is {'missing' if charging else 'there'}: {i}")
+            return i
+
+        def narrow_check(width, steps_label):
+            """The chip and the battery item on an output ``width`` px wide: where they are, and that nothing overlaps."""
+            def got():
+                v = view()
+                i = v and v["island"]
+                return i if i and i["screen_width"] == width and i["chip"]["visible"] else None
+            i = wait_for(got, lambda: f"the island view at {width} px with the chip ({(view() or {}).get('island')})")
+            battery, chip, clock, controls = i["battery"], i["chip"], i["clock"], i["controls"]
+            if not (chip["x"] + chip["width"] <= clock["x"] + 0.5 and clock["x"] + clock["width"] <= battery["x"] + 0.5):
+                raise RuntimeError(f"At {width} px the chip, clock and battery overlap: {i}")
+            if battery["x"] + battery["width"] > controls["x"] + controls["width"] + 0.5 or controls["width"] > i["island"]["width"] + 0.5 \
+                    or controls["x"] < i["island"]["x"] - 0.5 or controls["x"] + controls["width"] > i["screen_width"] + 0.5:
+                raise RuntimeError(f"At {width} px the controls spill out of the Island or the screen: {i}")
+            steps.append(steps_label(i))
+            return i
+
         shell_process = None
+        original = None
         try:
             shell_log = open(Path(tmp) / "shell.log", "w")
             shell_process = subprocess.Popen(["quickshell", "-p", shell], env=env, stdin=subprocess.DEVNULL,
@@ -157,6 +202,9 @@ def check(shell, shots, steps, children):
             if none["row_visible"] or none["status"] != "":
                 raise RuntimeError(f"No battery, but the Battery row shows: {none}")
             steps.append("With no battery (the mock's display device is not a battery) the panel is open and the Battery row is hidden")
+            if none["island"]["visible"]:
+                raise RuntimeError(f"No battery, but the Island shows one: {none['island']}")
+            steps.append("With no battery the Island shows no battery item")
 
             # 2. A discharging battery at 76%, 7800 s.
             call("/org/freedesktop/UPower", "org.freedesktop.DBus.Mock", "AddDischargingBattery", "ssdx", "BAT0", "Test battery", "76", "7800")
@@ -169,6 +217,13 @@ def check(shell, shots, steps, children):
                 raise RuntimeError(f"Unexpected raw values: {got}")
             steps.append("Discharging at 76% with 7800 s: the row says '76% · 2 h 10 min left' (raw percentage 0.76: Quickshell's scale is 0-1)")
             screenshot("1-battery-discharging.png")
+            island_says("76%", "discharging at 76%")
+            display(Percentage=64)
+            i = island_says("64%", "discharging at 64%")
+            if i["accessible"] != "Battery 64 percent, 2 h 10 min left":
+                raise RuntimeError(f"The Island's accessible name is {i['accessible']!r}: {i}")
+            steps.append("Discharging at 64%: the Island shows '64%' (no charging mark, the normal text colour), accessible name 'Battery 64 percent, 2 h 10 min left'")
+            display(Percentage=76)
 
             # 3. Rounding, and the time's other shapes.
             display(Percentage=75.6)
@@ -192,11 +247,16 @@ def check(shell, shots, steps, children):
             if got["state"] != "Charging":
                 raise RuntimeError(f"Unexpected raw state: {got}")
             steps.append("Charging: the row says '76% · charging'")
+            i = island_says("+76%", "charging at 76%", charging=True)
+            if i["accessible"] != "Battery 76 percent, charging":
+                raise RuntimeError(f"The Island's accessible name while charging is {i['accessible']!r}")
+            steps.append("Charging: the Island shows '+76%' (the mark), accessible name 'Battery 76 percent, charging'")
             screenshot("2-battery-charging.png")
 
             # 5. Full.
             display(State=STATES["full"], Percentage=100, TimeToFull=0)
             says("100% · full", "fully charged")
+            island_says("+100%", "fully charged", charging=True)
             steps.append("Fully charged: the row says '100% · full'")
             screenshot("3-battery-full.png")
 
@@ -209,12 +269,15 @@ def check(shell, shots, steps, children):
             if warnings() or ipc("banner"):
                 raise RuntimeError(f"Discharging at 25% warns: {inbox()} / {ipc('banner')!r}")
             steps.append("Discharging at 25%: no warning (inbox empty, no banner)")
+            island_says("25%", "discharging at 25%")
 
             display(Percentage=20)
             wait_for(lambda: warnings() == ["Battery low"], lambda: f"exactly one 'Battery low' at 20% ({inbox()}, {view()})")
             if ipc("banner") != "Battery low":
                 raise RuntimeError(f"The low warning is in the inbox but the banner says {ipc('banner')!r}")
             steps.append("At 20% (Low): exactly one 'Battery low', as a banner and in the inbox")
+            island_says("20%", "Low", colour="warning")
+            steps.append("At 20% (Low) the Island's '20%' is in the warning colour")
             screenshot("4-battery-low.png")
 
             display(Percentage=19, TimeToEmpty=5100)
@@ -241,6 +304,8 @@ def check(shell, shots, steps, children):
             if ipc("banner") != "Battery critically low":  # 5 s on, and more: a critical banner stays until the panel takes it
                 raise RuntimeError(f"The critical banner went after 5 s: {ipc('banner')!r}")
             steps.append("At 4% (Critical): one 'Battery critically low' (banner and inbox), none again at 3%")
+            island_says("3%", "Critical", colour="danger")
+            steps.append("At 3% (Critical) the Island's '3%' is in the danger colour")
             screenshot("5-battery-critical.png")
 
             display(State=STATES["charging"], TimeToEmpty=0, TimeToFull=1800)
@@ -258,6 +323,55 @@ def check(shell, shots, steps, children):
                 raise RuntimeError(f"After unplugging at 18%: {inbox()}")
             steps.append("Unplugged again at 18%: exactly one 'Battery low' (the charge reset the guard; critical is not repeated)")
 
+            # 6b. The Island's chip on narrow outputs (the Island's room is the screen's width less 40). An activity is
+            # published through the private runtime directory's file, as the platform service does.
+            display(State=STATES["discharging"], Percentage=64, TimeToEmpty=7800)
+            island_says("64%", "discharging at 64% again")
+            (runtime / "flow-activities.json").write_text(json.dumps({"version": 1, "activities": [
+                {"owner": "Files", "title": "Copying a long folder of holiday photos", "progress": -1}]}))
+            wait_for(lambda: ipc("activity_list") not in (None, "[]"), "the activity to reach the shell")
+            outputs = json.loads(subprocess.run(["niri", "msg", "--json", "outputs"], env=env, text=True, stdout=subprocess.PIPE, timeout=10).stdout)
+            name, out = next((n, o) for n, o in outputs.items() if o["current_mode"] is not None)
+            mode = out["modes"][out["current_mode"]]
+            original = (name, f"{mode['width']}x{mode['height']}@{mode['refresh_rate'] / 1000:.3f}")
+            ipc("island")
+            wait_for(lambda: json.loads(ipc("island_state") or "{}").get("open"), "the Island to open")
+            time.sleep(1)  # the panels' fade
+            screenshot("6-island-battery.png")
+            display(Percentage=20)
+            island_says("20%", "Low, Island open", colour="warning")
+            time.sleep(1)
+            screenshot("6b-island-low.png")
+            display(Percentage=3)
+            island_says("3%", "Critical, Island open", colour="danger")
+            time.sleep(1)
+            screenshot("6c-island-critical.png")
+            display(Percentage=64)
+            island_says("64%", "back to 64%")
+            for width, height in ((800, 600), (560, 420), (480, 360)):
+                subprocess.run(["niri", "msg", "output", name, "custom-mode", f"{width}x{height}@60"], env=env, check=True, timeout=10)
+                if width == 800:
+                    i = narrow_check(800, lambda i: f"At 800 px wide: the chip (budget {i['chip']['budget']:.0f}, compact {i['chip']['compact']}), the clock and the "
+                                     f"battery item ({i['battery']['width']:.0f} wide) are in a row with nothing overlapping, inside the Island and the screen")
+                    time.sleep(1)
+                    screenshot("7-island-battery-800.png")
+                elif width == 560:
+                    i = narrow_check(560, lambda i: f"At 560 px wide: the chip's budget is {i['chip']['budget']:.0f} (260 or the room less 300 less the battery item "
+                                     f"{i['battery']['width']:.0f}), compact {i['chip']['compact']}, nothing overlaps")
+                    if i["chip"]["compact"]:
+                        raise RuntimeError(f"At 560 px the chip is already a dot: {i}")
+                else:
+                    i = narrow_check(480, lambda i: f"At 480 px wide: the chip's budget is {i['chip']['budget']:.0f}, so it compacts to a dot (compact {i['chip']['compact']}) and nothing overlaps")
+                    if not i["chip"]["compact"]:
+                        raise RuntimeError(f"At 480 px the chip does not compact: {i}")
+                    time.sleep(1)
+                    screenshot("8-island-battery-480.png")
+            subprocess.run(["niri", "msg", "output", name, "custom-mode", original[1]], env=env, check=True, timeout=10)
+            original = None
+            (runtime / "flow-activities.json").unlink()
+            ipc("island")
+            wait_for(lambda: not json.loads(ipc("island_state") or "{}").get("open"), "the Island to close")
+
             # 7. The battery goes: the display device stops being one, and the row hides again.
             call("/org/freedesktop/UPower", "org.freedesktop.DBus.Mock", "RemoveDevice", "o", BASE + "BAT0")
             display(Type=0, IsPresent=False, PowerSupply=False, State=0, Percentage=0)
@@ -266,7 +380,12 @@ def check(shell, shots, steps, children):
             if gone["row_visible"]:
                 raise RuntimeError(f"The battery is gone but the row shows: {gone}")
             steps.append("With the battery removed the row is hidden again")
+            gone = wait_for(lambda: (v := view()) and v["island"]["visible"] is False and v,
+                            lambda: f"the Island's item to hide with the battery gone ({view()})")
+            steps.append("With the battery removed the Island's item is hidden again")
         finally:
+            if original:  # a failed run leaves the output as it found it
+                subprocess.run(["niri", "msg", "output", original[0], "custom-mode", original[1]], env=env, timeout=10)
             stop(shell_process)
 
 
