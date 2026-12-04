@@ -325,22 +325,23 @@ def check(shell, shots, steps, children):
             # published through the private runtime directory's file, as the platform service does.
             display(State=STATES["discharging"], Percentage=64, TimeToEmpty=7800)
             island_says("64%", "discharging at 64% again")
-            ipc("quick")  # closes the panel
             (runtime / "flow-activities.json").write_text(json.dumps({"version": 1, "activities": [
                 {"owner": "Files", "title": "Copying a long folder of holiday photos", "progress": -1}]}))
             wait_for(lambda: ipc("activity_list") not in (None, "[]"), "the activity to reach the shell")
             outputs = json.loads(subprocess.run(["niri", "msg", "--json", "outputs"], env=env, text=True, stdout=subprocess.PIPE, timeout=10).stdout)
-            name, out = next(iter(outputs.items()))
+            name, out = next((n, o) for n, o in outputs.items() if o["current_mode"] is not None)
             mode = out["modes"][out["current_mode"]]
             original = (name, f"{mode['width']}x{mode['height']}@{mode['refresh_rate'] / 1000:.3f}")
             ipc("island")
             wait_for(lambda: json.loads(ipc("island_state") or "{}").get("open"), "the Island to open")
+            time.sleep(1)  # the panels' fade
             screenshot("6-island-battery.png")
             for width, height in ((800, 600), (560, 420), (480, 360)):
                 subprocess.run(["niri", "msg", "output", name, "custom-mode", f"{width}x{height}@60"], env=env, check=True, timeout=10)
                 if width == 800:
                     i = narrow_check(800, lambda i: f"At 800 px wide: the chip (budget {i['chip']['budget']:.0f}, compact {i['chip']['compact']}), the clock and the "
                                      f"battery item ({i['battery']['width']:.0f} wide) are in a row with nothing overlapping, inside the Island and the screen")
+                    time.sleep(1)
                     screenshot("7-island-battery-800.png")
                 elif width == 560:
                     i = narrow_check(560, lambda i: f"At 560 px wide: the chip's budget is {i['chip']['budget']:.0f} (260 or the room less 300 less the battery item "
@@ -351,6 +352,7 @@ def check(shell, shots, steps, children):
                     i = narrow_check(480, lambda i: f"At 480 px wide: the chip's budget is {i['chip']['budget']:.0f}, so it compacts to a dot (compact {i['chip']['compact']}) and nothing overlaps")
                     if not i["chip"]["compact"]:
                         raise RuntimeError(f"At 480 px the chip does not compact: {i}")
+                    time.sleep(1)
                     screenshot("8-island-battery-480.png")
             subprocess.run(["niri", "msg", "output", name, "custom-mode", original[1]], env=env, check=True, timeout=10)
             original = None

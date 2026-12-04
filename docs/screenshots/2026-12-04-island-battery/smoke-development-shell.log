@@ -1,0 +1,28 @@
+{
+ "result": "pass",
+ "steps": [
+  "With no battery (the mock's display device is not a battery) the panel is open and the Battery row is hidden",
+  "With no battery the Island shows no battery item",
+  "Discharging at 76% with 7800 s: the row says '76% · 2 h 10 min left' (raw percentage 0.76: Quickshell's scale is 0-1)",
+  "Discharging at 64%: the Island shows '64%' (no charging mark, the normal text colour), accessible name 'Battery 64 percent, 2 h 10 min left'",
+  "75.6% reads '76%' and 75.4% reads '75%'",
+  "2700 s reads '45 min left', 7200 s '2 h left', and 20 s or no time leaves the bare '76%' (never '0 min left')",
+  "Charging: the row says '76% · charging'",
+  "Charging: the Island shows '+76%' (the mark), accessible name 'Battery 76 percent, charging'",
+  "Fully charged: the row says '100% · full'",
+  "Discharging at 25%: no warning (inbox empty, no banner)",
+  "At 20% (Low): exactly one 'Battery low', as a banner and in the inbox",
+  "At 20% (Low) the Island's '20%' is in the warning colour",
+  "Still low (19%, then 18%; a moment of Unknown and back to discharging): no second warning",
+  "At 4% (Critical): one 'Battery critically low' (banner and inbox), none again at 3%",
+  "At 3% (Critical) the Island's '3%' is in the danger colour",
+  "Charging: both warnings are taken back (inbox empty, no banner)",
+  "Unplugged again at 18%: exactly one 'Battery low' (the charge reset the guard; critical is not repeated)",
+  "At 800 px wide: the chip (budget 260, compact False), the clock and the battery item (40 wide) are in a row with nothing overlapping, inside the Island and the screen",
+  "At 560 px wide: the chip's budget is 180 (260 or the room less 300 less the battery item 40), compact False, nothing overlaps",
+  "At 480 px wide: the chip's budget is 100, so it compacts to a dot (compact True) and nothing overlaps",
+  "With the battery removed the row is hidden again",
+  "With the battery removed the Island's item is hidden again"
+ ]
+}
+exit 0
