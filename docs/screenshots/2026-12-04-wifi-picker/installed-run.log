@@ -1,19 +1,22 @@
-hold start 2026-12-04T09:15:18Z, system /nix/store/cqjz8vlahzy651jap3jnr76glr8b7zyg-nixos-system-floe-test-26.11.20261107.f4a03c0
-rebuild claude/wifi-picker@5de4aba rc 0
+hold start 2026-12-04T09:55:50Z, system /nix/store/cqjz8vlahzy651jap3jnr76glr8b7zyg-nixos-system-floe-test-26.11.20261107.f4a03c0
+rebuild claude/wifi-picker@958462b rc 0
 nixos-rebuild-switch-to-configuration.service: Deactivated successfully.
-Done. The new configuration is /nix/store/s90dyx7pgy3spfvilzlaxi9j6ffww0mr-nixos-system-floe-test-26.11.20261107.f4a03c0
-2026-12-04T09:15:24Z wifi picker smoke: claude/wifi-picker@5de4aba installed /nix/store/s90dyx7pgy3spfvilzlaxi9j6ffww0mr-nixos-system-floe-test-26.11.20261107.f4a03c0
+Done. The new configuration is /nix/store/zpn1c3l630r69fd6sl00yqj7rq56llzl-nixos-system-floe-test-26.11.20261107.f4a03c0
+2026-12-04T09:55:59Z wifi picker smoke: claude/wifi-picker@958462b installed /nix/store/zpn1c3l630r69fd6sl00yqj7rq56llzl-nixos-system-floe-test-26.11.20261107.f4a03c0
 autostart entry: 0 nm-applet file(s); unit: 0
 wrappers: /run/current-system/sw/bin/flow-connection-editor /run/current-system/sw/bin/flow-wifi-settings
 nm-applet on PATH: none
+Settings service: Exec=/nix/store/99yahraldc630ahrdkxwgjiyclci7j3y-gnome-control-center/bin/gnome-control-center --gapplication-service
+after D-Bus activation: nm-applet []
+Settings window none closed: nm-applet [], Settings []
 smoke on the install rc 0
  "result": "pass",
 installed shell: active; wifi_view: {"page":"","title":"Quick settings","enabled":true,"devices":[],"networks":[],"open":"","ask":"","message":"","pending":
 rebuild main@cabc5f3 rc 0
 nixos-rebuild-switch-to-configuration.service: Deactivated successfully.
 Done. The new configuration is /nix/store/cqjz8vlahzy651jap3jnr76glr8b7zyg-nixos-system-floe-test-26.11.20261107.f4a03c0
-2026-12-04T09:16:58Z wifi picker smoke: main@cabc5f3 installed /nix/store/cqjz8vlahzy651jap3jnr76glr8b7zyg-nixos-system-floe-test-26.11.20261107.f4a03c0
+2026-12-04T09:57:46Z wifi picker smoke: main@cabc5f3 installed /nix/store/cqjz8vlahzy651jap3jnr76glr8b7zyg-nixos-system-floe-test-26.11.20261107.f4a03c0
 restored: shell active, nm-applet active
-hold end 2026-12-04T09:16:58Z
+hold end 2026-12-04T09:57:46Z
 
 [exited with code 0]

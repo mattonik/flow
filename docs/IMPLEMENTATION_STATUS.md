@@ -1506,9 +1506,12 @@ panel. Options for an agent of Flow's own, and for the rest of GNOME's panel, ar
 WPA2 networks on one access point; dnsmasq in the access point's namespace hands out an address, with no
 router. A development shell of the branch (78f3631) passed in the guest, with main's build installed and its
 nm-applet stopped (`smoke-development-shell.log`). The 16 neutralised copies below ran in the same way
-(`neutralised.log`; `neutralise.py` makes them). With the branch installed (@INSTALLED2@) the smoke passed again
+(`neutralised.log`; `neutralise.py` makes them). With the branch installed (958462b) the smoke passed again
 (`smoke-installed.log`, `installed-run.log`): the install had no nm-applet autostart entry and no `nm-applet` on
-PATH, the wrappers were installed, and @DBUS@ The logs and screenshots are in
+PATH, the wrappers were installed, and the system's `org.gnome.Settings` D-Bus service ran Flow's wrapper. The run's
+own check of starting Settings over D-Bus made no call (`gdbus` is not installed). So it ran afterwards on a
+private bus whose only service was the installed build's (`dbus-activation.log`): the start ran the wrapper, nm-applet
+started with Settings' window, and both ended when it closed. The logs and screenshots are in
 `docs/screenshots/2026-12-04-wifi-picker`. The run:
 - the Network row's words followed every connectivity state, as before; a click opened the Wi-Fi page, which
   listed both networks once each, as WPA2, on the simulated radio;
@@ -1532,12 +1535,13 @@ PATH, the wrappers were installed, and @DBUS@ The logs and screenshots are in
   handed over and exited, and ended with the panel;
 - none of the six passwords typed was in the shell's output or files (its log, state and runtime directory).
 
-Each behaviour neutralised in turn, keeping its symbols, fails the smoke at its own step:
+Each behaviour neutralised in turn, keeping its symbols, fails the smoke at its own step (`neutralise.py` makes the
+copies; each log line is cut at 260 characters):
 
 | Neutralised | Fails at |
 |---|---|
 | A wrong password does not ask again | the row to say the password was wrong |
-| A given-up join keeps the profiles it made | the failed join's profile to go (after *Cancel*) |
+| A given-up join keeps the profiles it made | only the failed join's profile to go (after *Cancel*) |
 | *Join* connects without the password | the access point never saw the wrong password |
 | The wrappers start no nm-applet | one nm-applet with the editor |
 | The last wrapper to close leaves nm-applet running | nm-applet to end with GNOME's panel |
@@ -1549,7 +1553,9 @@ Each behaviour neutralised in turn, keeping its symbols, fails the smoke at its 
 | A failure takes over another network's open row | the first join's failure changed the open row |
 | Each wrapper runs and stops its own nm-applet (the wrapper before this change) | closing the editor, then a second panel exiting, left no nm-applet with the panel still open |
 | A retry in the same field gives up the first join's profile | the row to show Connected |
-@NEWROWS@
+| A failure with Quick settings closed is not given up | the unseen failed join's profile to go |
+| A connected agent-owned row offers Wi-Fi settings too | the connected agent-owned row offers Wi-Fi settings beside Disconnect |
+| A given-up join deletes every profile of the network | only the failed join's profile to go (the one nmcli added went too) |
 
 Not covered: real Wi-Fi hardware, touch (and the on-screen keyboard, which Flow does not show by itself in a
 text field), WPA3 and open networks (the access point is WPA2), more networks than fit the panel, a radio

@@ -1,56 +1,56 @@
-dbus-daemon[680137]: [session uid=1000 pid=680137 pidfd=5] Activating service name='org.a11y.Bus' requested by ':1.0' (uid=1000 pid=680138 comm="/nix/store/2ksxm6caayb9mrjc67zdrs1lq1rprz3g-python")
-dbus-daemon[680137]: [session uid=1000 pid=680137 pidfd=5] Successfully activated service 'org.a11y.Bus'
-dbus-daemon[680137]: [session uid=1000 pid=680137 pidfd=5] Activating service name='ca.desrt.dconf' requested by ':1.1' (uid=1000 pid=680262 comm="/nix/store/6zmvmwr08gr5ac4k2k9s885sc9677zc5-at-spi")
-dbus-daemon[680137]: [session uid=1000 pid=680137 pidfd=5] Successfully activated service 'ca.desrt.dconf'
-dbus-daemon[680289]: Activating service name='org.a11y.atspi.Registry' requested by ':1.1' (uid=1000 pid=680280 comm="quickshell -p /home/floe/work-wifi-picker-20261204")
-dbus-daemon[680289]: Successfully activated service 'org.a11y.atspi.Registry'
+dbus-daemon[706648]: [session uid=1000 pid=706648 pidfd=5] Activating service name='org.a11y.Bus' requested by ':1.0' (uid=1000 pid=706649 comm="/nix/store/2ksxm6caayb9mrjc67zdrs1lq1rprz3g-python")
+dbus-daemon[706648]: [session uid=1000 pid=706648 pidfd=5] Successfully activated service 'org.a11y.Bus'
+dbus-daemon[706648]: [session uid=1000 pid=706648 pidfd=5] Activating service name='ca.desrt.dconf' requested by ':1.1' (uid=1000 pid=706771 comm="/nix/store/6zmvmwr08gr5ac4k2k9s885sc9677zc5-at-spi")
+dbus-daemon[706648]: [session uid=1000 pid=706648 pidfd=5] Successfully activated service 'ca.desrt.dconf'
+dbus-daemon[706798]: Activating service name='org.a11y.atspi.Registry' requested by ':1.1' (uid=1000 pid=706789 comm="quickshell -p /home/floe/work-wifi-picker-20261204")
+dbus-daemon[706798]: Successfully activated service 'org.a11y.atspi.Registry'
 SpiRegistry daemon is running with well-known name - org.a11y.atspi.Registry
-dbus-daemon[680137]: [session uid=1000 pid=680137 pidfd=5] Activating service name='org.freedesktop.portal.Desktop' requested by ':1.7' (uid=1000 pid=681020 comm="/nix/store/zh44mx8cw2pxpicv17j865cyw2y7w1h3-networ")
-dbus-daemon[680137]: [session uid=1000 pid=680137 pidfd=5] Activating service name='org.freedesktop.impl.portal.PermissionStore' requested by ':1.11' (uid=1000 pid=681034 comm="/nix/store/r5075mf33g1nv7iq2v7bb1fdk983nynj-xdg-de")
-dbus-daemon[680137]: [session uid=1000 pid=680137 pidfd=5] Successfully activated service 'org.freedesktop.impl.portal.PermissionStore'
-dbus-daemon[680137]: [session uid=1000 pid=680137 pidfd=5] Activating service name='org.freedesktop.portal.Documents' requested by ':1.11' (uid=1000 pid=681034 comm="/nix/store/r5075mf33g1nv7iq2v7bb1fdk983nynj-xdg-de")
-dbus-daemon[680137]: [session uid=1000 pid=680137 pidfd=5] Successfully activated service 'org.freedesktop.portal.Documents'
+dbus-daemon[706648]: [session uid=1000 pid=706648 pidfd=5] Activating service name='org.freedesktop.portal.Desktop' requested by ':1.7' (uid=1000 pid=707630 comm="/nix/store/zh44mx8cw2pxpicv17j865cyw2y7w1h3-networ")
+dbus-daemon[706648]: [session uid=1000 pid=706648 pidfd=5] Activating service name='org.freedesktop.impl.portal.PermissionStore' requested by ':1.11' (uid=1000 pid=707644 comm="/nix/store/r5075mf33g1nv7iq2v7bb1fdk983nynj-xdg-de")
+dbus-daemon[706648]: [session uid=1000 pid=706648 pidfd=5] Successfully activated service 'org.freedesktop.impl.portal.PermissionStore'
+dbus-daemon[706648]: [session uid=1000 pid=706648 pidfd=5] Activating service name='org.freedesktop.portal.Documents' requested by ':1.11' (uid=1000 pid=707644 comm="/nix/store/r5075mf33g1nv7iq2v7bb1fdk983nynj-xdg-de")
+dbus-daemon[706648]: [session uid=1000 pid=706648 pidfd=5] Successfully activated service 'org.freedesktop.portal.Documents'
 
-(/nix/store/r5075mf33g1nv7iq2v7bb1fdk983nynj-xdg-desktop-portal-1.22.1/libexec/xdg-desktop-portal:681034): xdg-desktop-portal-WARNING **: 09:16:42.752: Choosing gtk.portal for org.freedesktop.impl.portal.Lockdown as a last-resort fallback
-dbus-daemon[680137]: [session uid=1000 pid=680137 pidfd=5] Activating service name='org.freedesktop.impl.portal.desktop.gtk' requested by ':1.11' (uid=1000 pid=681034 comm="/nix/store/r5075mf33g1nv7iq2v7bb1fdk983nynj-xdg-de")
-dbus-daemon[680137]: [session uid=1000 pid=680137 pidfd=5] Successfully activated service 'org.freedesktop.impl.portal.desktop.gtk'
+(/nix/store/r5075mf33g1nv7iq2v7bb1fdk983nynj-xdg-desktop-portal-1.22.1/libexec/xdg-desktop-portal:707644): xdg-desktop-portal-WARNING **: 09:57:33.437: Choosing gtk.portal for org.freedesktop.impl.portal.Lockdown as a last-resort fallback
+dbus-daemon[706648]: [session uid=1000 pid=706648 pidfd=5] Activating service name='org.freedesktop.impl.portal.desktop.gtk' requested by ':1.11' (uid=1000 pid=707644 comm="/nix/store/r5075mf33g1nv7iq2v7bb1fdk983nynj-xdg-de")
+dbus-daemon[706648]: [session uid=1000 pid=706648 pidfd=5] Successfully activated service 'org.freedesktop.impl.portal.desktop.gtk'
 
-(/nix/store/r5075mf33g1nv7iq2v7bb1fdk983nynj-xdg-desktop-portal-1.22.1/libexec/xdg-desktop-portal:681034): xdg-desktop-portal-WARNING **: 09:16:42.788: Choosing gtk.portal for org.freedesktop.impl.portal.Access as a last-resort fallback
+(/nix/store/r5075mf33g1nv7iq2v7bb1fdk983nynj-xdg-desktop-portal-1.22.1/libexec/xdg-desktop-portal:707644): xdg-desktop-portal-WARNING **: 09:57:33.475: Choosing gtk.portal for org.freedesktop.impl.portal.Access as a last-resort fallback
 
-(/nix/store/r5075mf33g1nv7iq2v7bb1fdk983nynj-xdg-desktop-portal-1.22.1/libexec/xdg-desktop-portal:681034): xdg-desktop-portal-WARNING **: 09:16:42.796: Choosing gtk.portal for org.freedesktop.impl.portal.Settings as a last-resort fallback
+(/nix/store/r5075mf33g1nv7iq2v7bb1fdk983nynj-xdg-desktop-portal-1.22.1/libexec/xdg-desktop-portal:707644): xdg-desktop-portal-WARNING **: 09:57:33.482: Choosing gtk.portal for org.freedesktop.impl.portal.Settings as a last-resort fallback
 
-(/nix/store/r5075mf33g1nv7iq2v7bb1fdk983nynj-xdg-desktop-portal-1.22.1/libexec/xdg-desktop-portal:681034): xdg-desktop-portal-WARNING **: 09:16:42.796: Choosing gtk.portal for org.freedesktop.impl.portal.FileChooser as a last-resort fallback
+(/nix/store/r5075mf33g1nv7iq2v7bb1fdk983nynj-xdg-desktop-portal-1.22.1/libexec/xdg-desktop-portal:707644): xdg-desktop-portal-WARNING **: 09:57:33.483: Choosing gtk.portal for org.freedesktop.impl.portal.FileChooser as a last-resort fallback
 
-(/nix/store/r5075mf33g1nv7iq2v7bb1fdk983nynj-xdg-desktop-portal-1.22.1/libexec/xdg-desktop-portal:681034): xdg-desktop-portal-WARNING **: 09:16:42.797: Choosing gtk.portal for org.freedesktop.impl.portal.AppChooser as a last-resort fallback
+(/nix/store/r5075mf33g1nv7iq2v7bb1fdk983nynj-xdg-desktop-portal-1.22.1/libexec/xdg-desktop-portal:707644): xdg-desktop-portal-WARNING **: 09:57:33.483: Choosing gtk.portal for org.freedesktop.impl.portal.AppChooser as a last-resort fallback
 
-(/nix/store/r5075mf33g1nv7iq2v7bb1fdk983nynj-xdg-desktop-portal-1.22.1/libexec/xdg-desktop-portal:681034): xdg-desktop-portal-WARNING **: 09:16:42.797: Choosing gtk.portal for org.freedesktop.impl.portal.Print as a last-resort fallback
+(/nix/store/r5075mf33g1nv7iq2v7bb1fdk983nynj-xdg-desktop-portal-1.22.1/libexec/xdg-desktop-portal:707644): xdg-desktop-portal-WARNING **: 09:57:33.484: Choosing gtk.portal for org.freedesktop.impl.portal.Print as a last-resort fallback
 
-(/nix/store/r5075mf33g1nv7iq2v7bb1fdk983nynj-xdg-desktop-portal-1.22.1/libexec/xdg-desktop-portal:681034): xdg-desktop-portal-WARNING **: 09:16:42.798: Choosing gtk.portal for org.freedesktop.impl.portal.Notification as a last-resort fallback
+(/nix/store/r5075mf33g1nv7iq2v7bb1fdk983nynj-xdg-desktop-portal-1.22.1/libexec/xdg-desktop-portal:707644): xdg-desktop-portal-WARNING **: 09:57:33.484: Choosing gtk.portal for org.freedesktop.impl.portal.Notification as a last-resort fallback
 
-(/nix/store/r5075mf33g1nv7iq2v7bb1fdk983nynj-xdg-desktop-portal-1.22.1/libexec/xdg-desktop-portal:681034): xdg-desktop-portal-WARNING **: 09:16:42.798: Choosing gtk.portal for org.freedesktop.impl.portal.Inhibit as a last-resort fallback
+(/nix/store/r5075mf33g1nv7iq2v7bb1fdk983nynj-xdg-desktop-portal-1.22.1/libexec/xdg-desktop-portal:707644): xdg-desktop-portal-WARNING **: 09:57:33.485: Choosing gtk.portal for org.freedesktop.impl.portal.Inhibit as a last-resort fallback
 
-(/nix/store/r5075mf33g1nv7iq2v7bb1fdk983nynj-xdg-desktop-portal-1.22.1/libexec/xdg-desktop-portal:681034): xdg-desktop-portal-WARNING **: 09:16:42.802: Choosing gtk.portal for org.freedesktop.impl.portal.Wallpaper as a last-resort fallback
+(/nix/store/r5075mf33g1nv7iq2v7bb1fdk983nynj-xdg-desktop-portal-1.22.1/libexec/xdg-desktop-portal:707644): xdg-desktop-portal-WARNING **: 09:57:33.487: Choosing gtk.portal for org.freedesktop.impl.portal.Wallpaper as a last-resort fallback
 
-(/nix/store/r5075mf33g1nv7iq2v7bb1fdk983nynj-xdg-desktop-portal-1.22.1/libexec/xdg-desktop-portal:681034): xdg-desktop-portal-WARNING **: 09:16:42.803: Choosing gtk.portal for org.freedesktop.impl.portal.Account as a last-resort fallback
+(/nix/store/r5075mf33g1nv7iq2v7bb1fdk983nynj-xdg-desktop-portal-1.22.1/libexec/xdg-desktop-portal:707644): xdg-desktop-portal-WARNING **: 09:57:33.488: Choosing gtk.portal for org.freedesktop.impl.portal.Account as a last-resort fallback
 
-(/nix/store/r5075mf33g1nv7iq2v7bb1fdk983nynj-xdg-desktop-portal-1.22.1/libexec/xdg-desktop-portal:681034): xdg-desktop-portal-WARNING **: 09:16:42.803: Choosing gtk.portal for org.freedesktop.impl.portal.Email as a last-resort fallback
+(/nix/store/r5075mf33g1nv7iq2v7bb1fdk983nynj-xdg-desktop-portal-1.22.1/libexec/xdg-desktop-portal:707644): xdg-desktop-portal-WARNING **: 09:57:33.488: Choosing gtk.portal for org.freedesktop.impl.portal.Email as a last-resort fallback
 
-(/nix/store/r5075mf33g1nv7iq2v7bb1fdk983nynj-xdg-desktop-portal-1.22.1/libexec/xdg-desktop-portal:681034): xdg-desktop-portal-WARNING **: 09:16:42.803: Choosing gtk.portal for org.freedesktop.impl.portal.DynamicLauncher as a last-resort fallback
-dbus-daemon[680137]: [session uid=1000 pid=680137 pidfd=5] Successfully activated service 'org.freedesktop.portal.Desktop'
+(/nix/store/r5075mf33g1nv7iq2v7bb1fdk983nynj-xdg-desktop-portal-1.22.1/libexec/xdg-desktop-portal:707644): xdg-desktop-portal-WARNING **: 09:57:33.489: Choosing gtk.portal for org.freedesktop.impl.portal.DynamicLauncher as a last-resort fallback
+dbus-daemon[706648]: [session uid=1000 pid=706648 pidfd=5] Successfully activated service 'org.freedesktop.portal.Desktop'
 {
  "result": "pass",
  "steps": [
-  "NetworkManager found flow-test-97a2eb (WPA2, signal 100) on the simulated radio wlan0",
+  "NetworkManager found flow-test-ef26e3 (WPA2, signal 100) on the simulated radio wlan0",
   "Quick settings' Network row shows 'Connected' for NetworkManager's real connectivity 'full'",
   "The row follows nmcli's answer through limited → 'Limited', portal → 'Sign-in required', @fail → 'Network unavailable', none → 'Offline', bogus → 'Network unavailable', unknown → 'Unknown', full → 'Connected'",
-  "A click on the Network row opened the Wi-Fi page, which lists flow-test-97a2eb (WPA2) and flow-test-97a2eb-b, once each, on wlan0",
-  "A wrong password was refused (the access point saw the mismatch); the row said so and asked again, no other window opened, and Cancel removed the profile the join had made (never shown as saved)",
-  "A wrong password, then the right one in the same field, connected wlan0 (02:00:00:00:00:00) on the first join's profile: the access point reported it, a ping reached 10.213.77.1 over the radio, the default route stayed, and the row shows Connected. The profile keeps the password for the system (psk-flags 0) in /etc/NetworkManager/system-connections/flow-test-97a2eb.nmconnection (600 root)",
+  "A click on the Network row opened the Wi-Fi page, which lists flow-test-ef26e3 (WPA2) and flow-test-ef26e3-b, once each, on wlan0",
+  "A wrong password was refused (the access point saw the mismatch); the row said so and asked again, no other window opened, and Cancel removed the profile the join had made (never shown as saved) and not one another program added meanwhile",
+  "A wrong password, then the right one in the same field, connected wlan0 (02:00:00:00:00:00) on the first join's profile: the access point reported it, a ping reached 10.213.77.1 over the radio, the default route stayed, and the row shows Connected. The profile keeps the password for the system (psk-flags 0) in /etc/NetworkManager/system-connections/flow-test-ef26e3.nmconnection (600 root)",
   "Disconnect ended the connection on both sides (the row shows Saved, so the join's profile is the user's now); Forget asked first, then removed the network's profile",
-  "A profile whose password an agent keeps (psk-flags 1) offered Wi-Fi settings and no Join, and Forget removed it",
-  "While a wrong password was tried on flow-test-97a2eb, flow-test-97a2eb-b's row opened but offered no Join; the failure left that row as it was, removed its own profile, and Join came back",
+  "A profile whose password an agent keeps (psk-flags 1): connected, its row offered Disconnect and nothing in its place; disconnected, Wi-Fi settings and no Join; Forget removed it",
+  "While a wrong password was tried on flow-test-ef26e3, flow-test-ef26e3-b's row opened but offered no Join; the failure left that row as it was, removed its own profile, and Join came back",
   "A wrong password with Quick settings closed before the answer: the join was given up and its profile removed",
-  "Other Wi-Fi settings closed Quick settings and opened GNOME's Wi-Fi panel, which lists flow-test-97a2eb under wlan0 as a WPA2 network (). One nm-applet ran from the connection editor's start, stayed when the editor closed and when a second panel exited, and ended with the panel",
+  "Other Wi-Fi settings closed Quick settings and opened GNOME's Wi-Fi panel, which lists flow-test-ef26e3 under wlan0 as a WPA2 network (). One nm-applet ran from the connection editor's start, stayed when the editor closed and when a second panel exited, and ended with the panel",
   "None of the 6 passwords typed is in the shell's output or its files"
  ]
 }
