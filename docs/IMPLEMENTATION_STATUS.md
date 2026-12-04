@@ -1619,7 +1619,7 @@ controller; *Off* after (`bluetoothctl show`: `Powered: no`); a click on On (`Po
 (`Powered: no`); the controller removed, *No Bluetooth* and the button disabled. Run on main's build with this
 branch's shell, branch commit f395335: pass (`docs/screenshots/2026-12-04-bluetooth/smoke-development-shell.log`).
 `neutralised.log` undoes six behaviours (the enabled write, the write only ever turning on, the *Off* word, the *On*
-word, the no-adapter words, the button left enabled with no adapter), each failing at its own step.
+word, the no-adapter words, the button left enabled with no adapter), each failing at a step of its own (the two forms of the no-time guard share the 20 s step).
 
 Findings from the guest:
 - The guest's own `configuration.nix` already sets `hardware.bluetooth.enable = true`, so BlueZ was installed and
@@ -1659,7 +1659,7 @@ the display device through `SetDeviceProperties`. It checks: no battery, panel o
 charging, *76% · charging*; full, *100% · full*; battery removed, hidden again. The bus and the mock are stopped however the
 run ends. Run on main's build with this branch's shell: pass (`docs/screenshots/2026-12-04-battery/`). `neutralised.log`
 undoes eleven behaviours (the laptop-battery hide, the rounding, the 0-1 scale, the *charging*, *full* and *left* words, the
-hours' unit, the bare whole hour, minutes alone under an hour and the no-time guard, itself in two forms), each failing at its own step. The
+hours' unit, the bare whole hour, minutes alone under an hour and the no-time guard, itself in two forms), each failing at a step of its own (the two forms of the no-time guard share the 20 s step). The
 `services.upower.enable` line cannot be neutralised by this smoke (it runs a development shell against a mock); the unit
 test checks it as text.
 

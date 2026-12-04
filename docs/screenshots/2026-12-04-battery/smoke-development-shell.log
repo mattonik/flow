@@ -1,4 +1,4 @@
-# tests/run_battery_smoke.sh in the guest, main@847c5c7's build installed, branch shell (commit 635161a). Guest: nixos-system-floe-test ...lr8kz4q8y60m3hqbwky7g06z5x2ww0wq
+# tests/run_battery_smoke.sh in the guest, main@847c5c7's build installed, branch shell (commit 325b9dd). Guest: nixos-system-floe-test ...lr8kz4q8y60m3hqbwky7g06z5x2ww0wq
 {
  "result": "pass",
  "steps": [

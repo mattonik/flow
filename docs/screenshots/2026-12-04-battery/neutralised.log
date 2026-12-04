@@ -1,11 +1,13 @@
-# Each behaviour of the Battery row neutralised by neutralise.py (symbols kept), run with tests/run_battery_smoke.sh in the test guest (main's build installed, development shell). Each fails at its own step; the baseline passes. The services.upower.enable line cannot be neutralised by this smoke (unit test only).
+# Each behaviour of the Battery row neutralised by neutralise.py (symbols kept), run with tests/run_battery_smoke.sh in the test guest (main's build installed, development shell). Each fails at a step of its own except n10 and n11, the two forms of the no-time guard, which both fail at the 20 s step (n10 would fail the 0 s step too). The baseline passes. The services.upower.enable line cannot be neutralised by this smoke (unit test only).
 system: /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0
-branch commit 635161a
-10 neutralised copies in /home/floe/work-battery-20261204/nz
+branch commit 325b9dd
+11 neutralised copies in /home/floe/work-battery-20261204/nz
 === baseline
  "result": "pass",
 === n10-no-time-guard
-Battery test failed: RuntimeError: Timed out waiting for the row to say '76%' (no time from UPower; view {'status': '76% · 0 min left', 'available': True, 'row_visible': True, 'percentage': 0.76, 'state': 'Discharging', 'error': ''})
+Battery test failed: RuntimeError: Timed out waiting for the row to say '76%' (20 s, under half a minute; view {'status': '76% · 0 min left', 'available': True, 'row_visible': True, 'percentage': 0.76, 'state': 'Discharging', 'error': ''})
+=== n11-guard-on-seconds
+Battery test failed: RuntimeError: Timed out waiting for the row to say '76%' (20 s, under half a minute; view {'status': '76% · 0 min left', 'available': True, 'row_visible': True, 'percentage': 0.76, 'state': 'Discharging', 'error': ''})
 === n1-no-laptop-hide
 Battery test failed: RuntimeError: Timed out waiting for the row to be unavailable with no battery ({'status': '0%', 'available': True, 'row_visible': True, 'percentage': 0, 'state': 'Unknown', 'error': ''})
 === n2-floor-not-round
@@ -25,7 +27,5 @@ Battery test failed: RuntimeError: Timed out waiting for the row to say '76% · 
 === n9-under-an-hour
 Battery test failed: RuntimeError: Timed out waiting for the row to say '76% · 45 min left' (2700 s; view {'status': '76% · 0 h 45 min left', 'available': True, 'row_visible': True, 'percentage': 0.76, 'state': 'Discharging', 'error': ''})
 shell: active
-
-[exited with code 0]
 === upowerd resident memory, idle, no battery (nixpkgs upower 1.91.5, private bus, run as the guest user)
 VmRSS: 18824 kB  Pss: 11530 kB
