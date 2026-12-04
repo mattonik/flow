@@ -1,0 +1,18 @@
+hold start 2026-12-04T08:56:45Z, system /nix/store/cqjz8vlahzy651jap3jnr76glr8b7zyg-nixos-system-floe-test-26.11.20261107.f4a03c0
+m10-two-joins: rc 1; Wi-Fi test failed: RuntimeError: A second join could start while one was pending: {'page': 'wifi', 'title': 'Wi-Fi', 'enabled': True, 'devices': ['wlan0'], 'networks': [{'name': 'flow-test-1c7c94', 'known': True, 'connected': False, 'security': 'WPA2'}, {'name
+m11-steals-row: rc 1; Wi-Fi test failed: RuntimeError: The first join's failure changed the open row: {'page': 'wifi', 'title': 'Wi-Fi', 'enabled': True, 'devices': ['wlan0'], 'networks': [{'name': 'flow-test-2cf46f', 'known': True, 'connected': False, 'security': 'WPA2'}, {'name':
+m12-agent-per-window: rc 1; Wi-Fi test failed: RuntimeError: Closing the editor, then a second panel exiting (0), left [] with the panel still open, not [665077]
+m13-retry-drops-profile: rc 1; Wi-Fi test failed: RuntimeError: Timed out waiting for the row to show Connected ({'surface': 'quick', 'window': [370, 443], 'kind': 'row', 'text': 'flow-test-ca77ed', 'icon': False, 'words': ['flow-test-ca77ed'], 'enabled': True, 'tabbable': True, 'selected':
+m1-no-ask: rc 1; Wi-Fi test failed: RuntimeError: Timed out waiting for the row to say the password was wrong ({'page': 'wifi', 'title': 'Wi-Fi', 'enabled': True, 'devices': ['wlan0'], 'networks': [{'name': 'flow-test-eaf0b7', 'known': True, 'connected': False, 'security': 'WP
+m2-keep-profile: rc 1; Wi-Fi test failed: RuntimeError: Timed out waiting for the failed join's profile to go (['e8d255b0-e63d-4cd2-8ab4-b2cf8296ccbb'])
+m3-no-psk: rc 1; Wi-Fi test failed: RuntimeError: The access point never saw the wrong password: 1796375078.131560: wlan1: interface state UNINITIALIZED->ENABLED
+m4-no-agent: rc 1; Wi-Fi test failed: RuntimeError: Timed out waiting for one nm-applet with the editor ([])
+m5-agent-stays: rc 1; Wi-Fi test failed: RuntimeError: Timed out waiting for nm-applet to end with GNOME's panel ([671884])
+m6-forget-unasked: rc 1; Wi-Fi test failed: RuntimeError: Forget… removed the profile before it was confirmed
+m7-shows-saved: rc 1; Wi-Fi test failed: RuntimeError: The failed join's profile shows as saved: {'surface': 'quick', 'window': [370, 495], 'kind': 'row', 'text': 'flow-test-e2815b', 'icon': False, 'words': ['flow-test-e2815b', 'Saved'], 'enabled': True, 'tabbable': True, 'selected
+m8-unseen-kept: rc 1; Wi-Fi test failed: RuntimeError: Timed out waiting for the quietly failed join's profile to go (['48868982-8b37-485b-8ad9-08c36d8a73da'])
+m9-agent-owned-joinable: rc 1; Wi-Fi test failed: RuntimeError: Timed out waiting for the row to offer Wi-Fi settings
+restored: shell active, nm-applet active
+hold end 2026-12-04T09:13:04Z
+
+[exited with code 0]

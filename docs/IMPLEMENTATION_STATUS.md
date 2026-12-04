@@ -1465,61 +1465,90 @@ see [hardware testing](hardware-testing.md).
 Quick settings' *Network* row now opens a Wi-Fi page of its own, on Quickshell's NetworkManager client
 (`Quickshell.Networking`, 0.3.2):
 - a switch turns Wi-Fi on and off;
-- the list shows each network the radios see, with its signal in four bars, a lock when it asks for a
-  password, and *Connected*, *Connecting…* or *Saved*. The connected network comes first, then saved ones,
-  then the rest by name; the order never follows signal strength, and the list holds still while a row is open;
-- a row opens to the actions that fit it. An open network shows *Join*; one with a password (WPA, WPA2, WPA3
-  Personal) asks for it in the row, with *Show*. A connected one shows *Disconnect* and *Forget…*, which asks
-  first. A network the picker cannot join (802.1X, WEP) points to Wi-Fi settings;
-- a failed join says why (a wrong password, no answer in time, out of range) and, for a wrong password, asks
-  again. A join that fails and is given up removes the profile it made, and that profile never shows as
-  *Saved*;
+- the list shows each network the radios see, once (two radios see one network twice), with its signal in four
+  bars, a lock when it asks for a password, and *Connected*, *Connecting…* or *Saved*. The connected network
+  comes first, then saved ones, then the rest by name; the order never follows signal strength. The list holds
+  still while a row is open or the keyboard is on a row, and focus goes back to the row after an action;
+- a row opens to the actions that fit it, left to right in Tab order with the main one last. An open network
+  shows *Join*; one with a password (WPA, WPA2, WPA3 Personal) asks for it in the row, with *Show*. A
+  connected one shows *Disconnect* and *Forget…*, which asks first. A network the picker cannot join points
+  to Wi-Fi settings: 802.1X, WEP, and a saved profile whose password a secret agent keeps for one user or asks
+  for each time (`psk-flags` 1 or 2), since `connectWithPsk` keeps the profile's flags and no agent would answer;
+- one join at a time: *Join* is off while another is pending;
+- a failed join says why (a wrong password, a saved password that no longer works, no answer in time, out of
+  range) and, for a password, asks again in the same field. A join that fails and is given up deletes the
+  profiles it made (the network's profiles that were not there before the join), and those never show as
+  *Saved*. A failure nobody would see is given up quietly: Quick settings closed, Wi-Fi off, or another
+  network's row open, which the failure leaves alone. A network that connects keeps its profile;
+- a join NetworkManager never starts ends after 15 s, one that stalls after 90 s;
 - the radios scan only while the page shows.
+
+The password goes into the network's profile, which NetworkManager keeps for the whole system (`psk-flags` 0,
+in `/etc/NetworkManager/system-connections`, readable by root only), as GNOME's panel and nm-applet do by
+default. A shell that ends mid-join leaves the profile that join made.
 
 The picker gives NetworkManager the password itself (`connectWithPsk`); Quickshell is no secret agent. So
 nm-applet no longer runs all session: its package is no longer installed, which also drops its autostart entry.
-`flow-wifi-settings` (*Other Wi-Fi settings*: hidden networks, work networks) and `flow-connection-editor`
-(*Edit connections*) start it beside their window and stop it with it. Left running, NetworkManager would
-also ask nm-applet after a wrong password in the picker, and it would answer with a dialog of its own. A
-password NetworkManager needs at another time (a saved network's changed password, at an automatic connection;
-a VPN that asks each time) now goes unasked until the user opens the picker or GNOME's panel. Options for an
-agent of Flow's own, and for the rest of GNOME's panel, are in
+`flow-wifi-settings` (*Other Wi-Fi settings*: hidden networks, work networks), `flow-connection-editor`
+(*Edit connections*) and `gnome-control-center` run by name share one nm-applet: the first window starts it
+and the last one to close stops it, counted under a lock in `$XDG_RUNTIME_DIR/flow-secret-agent`. Left
+running, NetworkManager would also ask nm-applet after a wrong password in the picker, and it would answer with
+a dialog of its own. A password NetworkManager needs at another time (a saved network's changed password, at an
+automatic connection; a VPN that asks each time) now goes unasked until the user opens the picker or GNOME's
+panel. Options for an agent of Flow's own, and for the rest of GNOME's panel, are in
 [NETWORK_SETTINGS_OPTIONS_2026-12.md](engineering/NETWORK_SETTINGS_OPTIONS_2026-12.md).
 
-`niri_wifi_hwsim_smoke.py` now drives the picker, with pointer clicks and typed keys, against the simulated
-WPA2 network; dnsmasq in the access point's namespace hands out an address, with no router. A development
-shell of the branch passed in the guest, with main's build installed and its nm-applet stopped
-(screenshots in `docs/screenshots/2026-12-04-wifi-picker`). It passed again with the branch installed
-(9f0178d): the install had no nm-applet autostart entry and no `nm-applet` on PATH, and both wrappers were
-installed. The run:
+`niri_wifi_hwsim_smoke.py` now drives the picker, with pointer clicks and typed keys, against two simulated
+WPA2 networks on one access point; dnsmasq in the access point's namespace hands out an address, with no
+router. A development shell of the branch (cdba5a2) passed in the guest, with main's build installed and its
+nm-applet stopped (`smoke-development-shell.log`). The 13 neutralised fixes below ran in the same way
+(`neutralised.log`). With the branch installed (5de4aba) the smoke passed again, with the check of where the
+password is kept added (`smoke-installed.log`, `installed-run.log`): the install had no nm-applet autostart
+entry and no `nm-applet` on PATH, the wrappers were installed, and `gnome-control-center` on PATH was Flow's
+wrapper (not run by name). The logs and screenshots are in `docs/screenshots/2026-12-04-wifi-picker`. The run:
 - the Network row's words followed every connectivity state, as before; a click opened the Wi-Fi page, which
-  listed the network as WPA2 on the simulated radio;
+  listed both networks once each, as WPA2, on the simulated radio;
 - a wrong password: the access point saw the mismatch, the row said *Wrong password. Try again.* and asked
-  again, no window opened, and *Cancel* removed the profile the join had made;
-- the right password: the access point reported the station, a ping reached it over the radio, the default
-  route stayed, and the row showed *Connected*. *Disconnect* ended it on both sides (the row: *Saved*);
-  *Forget…* asked first, and *Forget* removed the profile;
-- a wrong password with Quick settings closed (Escape) before the answer: the join was given up and its
-  profile removed;
-- *Other Wi-Fi settings* opened GNOME's Wi-Fi panel, which listed the network as WPA2; nm-applet ran while it
-  was open and ended with it.
+  again, no window opened, the profile the join made did not show as *Saved*, and *Cancel* removed it;
+- a wrong password, then the right one in the same field: the access point reported the station on the first
+  join's profile (no second one), a ping reached it over the radio, the default route stayed, and the row
+  showed *Connected*. The profile kept the password with `psk-flags` 0, in
+  `/etc/NetworkManager/system-connections`, mode 600, owned by root (installed run). *Disconnect* ended it on both sides (the row: *Saved*); *Forget…* asked first, and
+  *Forget* removed the profile;
+- a profile made with `psk-flags 1`: its row offered *Wi-Fi settings* and no *Join*, and *Forget* removed it;
+- a wrong password pending on one network: the other's row opened, with a password typed, but offered no
+  *Join*. The failure left that row open, with no message, removed its own profile, and *Join* came back;
+- a wrong password with Quick settings closed (Escape) before the answer: the row said *Connecting…* until
+  then, and the join was given up and its profile removed;
+- *Other Wi-Fi settings* opened GNOME's Wi-Fi panel, which listed the network as WPA2. One nm-applet ran from
+  the connection editor's start, through the panel; it stayed when the editor closed and when a second panel
+  handed over and exited, and ended with the panel;
+- none of the six passwords typed was in the shell's output or files (its log, state and runtime directory).
 
 Each behaviour neutralised in turn, keeping its symbols, fails the smoke at its own step:
 
 | Neutralised | Fails at |
 |---|---|
 | A wrong password does not ask again | the row to say the password was wrong |
-| Cancel keeps the failed join's profile | the failed join's profile to go |
+| A given-up join keeps the profiles it made | the failed join's profile to go (after *Cancel*) |
 | *Join* connects without the password | the access point never saw the wrong password |
-| The wrapper starts no nm-applet | nm-applet to start with GNOME's panel |
-| The wrapper leaves nm-applet running | nm-applet to end with GNOME's panel |
-| *Forget…* forgets at once | Forget to ask first |
+| The wrappers start no nm-applet | one nm-applet with the editor |
+| The last wrapper to close leaves nm-applet running | nm-applet to end with GNOME's panel |
+| *Forget…* forgets at once | Forget… removed the profile before it was confirmed |
 | A failed join's profile shows as *Saved* | the failed join's profile shows as saved |
-| A failed join nobody sees keeps its profile | the unseen failed join's profile to go |
+| A failure nobody would see keeps its profile | the quietly failed join's profile to go (another row open: the first such failure the smoke reaches) |
+| An agent-owned profile counts as one the picker can join | the row to offer Wi-Fi settings |
+| A second join can start while one is pending | a second join could start while one was pending |
+| A failure takes over another network's open row | the first join's failure changed the open row |
+| Each wrapper runs and stops its own nm-applet (the wrapper before this change) | closing the editor, then a second panel exiting, left no nm-applet with the panel still open |
+| A retry in the same field gives up the first join's profile | the row to show Connected |
 
 Not covered: real Wi-Fi hardware, touch (and the on-screen keyboard, which Flow does not show by itself in a
 text field), WPA3 and open networks (the access point is WPA2), more networks than fit the panel, a radio
-appearing or going while the page shows, and the installed shell (the smoke runs a development shell).
+appearing or going while the page shows, two radios seeing one network (the guest has one client radio, so
+the deduplication is untested), keyboard focus through a list refresh, a join NetworkManager refuses outright
+(the 15 s end), and a shell ending mid-join. The *Connecting…* of a pending join shows before NetworkManager
+reports its own state; that difference is not checked either.
 
 ## What needs bare metal (2026-11-22)
 
