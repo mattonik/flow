@@ -13,6 +13,10 @@ absent otherwise: "76%", then " · charging", " · full", or " · 2 h 10 min lef
 - 75.6% reads "76%" and 75.4% "75%" (rounded; Quickshell gives the percentage as 0-1); 2700 s reads "45 min left", 7200 s
   "2 h left", and no time (0 s) leaves the bare percentage;
 - charging reads "76% · charging", and full "100% · full";
+- low-battery warnings (the panel is closed first, as it hides banners). Quickshell 0.3.2 does not expose UPower's
+  WarningLevel, so the shell uses NixOS's defaults, Low 20% and Critical 5%. Discharging at 25%: none; 20%: exactly one
+  "Battery low", as a banner and in the inbox (``inbox`` IPC); 19% and 18%: none again; 4%: one "Battery critically low",
+  none again at 3%; charging: both are taken back; unplugged at 18%: exactly one "Battery low" (critical is not repeated);
 - the battery goes: the row is hidden again.
 
 Not checked: a real battery, suspend, the lid, per-device batteries, or upowerd itself (this mock is not it).
@@ -113,6 +117,18 @@ def check(shell, shots, steps, children):
             except ValueError:
                 return None
 
+        def inbox():
+            try:
+                return json.loads(ipc("inbox") or "null") or []
+            except ValueError:
+                return []
+
+        def warnings():
+            return [summary for summary in inbox() if summary.startswith("Battery")]
+
+        def settle():
+            time.sleep(2.5)  # a notification takes a moment to cross the bus: absence is only shown after waiting
+
         def screenshot(name):
             if shots:
                 subprocess.run(["grim", str(shots / name)], check=True, timeout=20)
@@ -145,7 +161,9 @@ def check(shell, shots, steps, children):
             # 2. A discharging battery at 76%, 7800 s.
             call("/org/freedesktop/UPower", "org.freedesktop.DBus.Mock", "AddDischargingBattery", "ssdx", "BAT0", "Test battery", "76", "7800")
             call(DISPLAY, "org.freedesktop.DBus.Mock", "AddProperty", "ssv", DEVICE_IFACE, "PowerSupply", "b", "true")
-            display(Type=2, IsPresent=True, PowerSupply=True, State=STATES["discharging"], Percentage=76, TimeToEmpty=7800, TimeToFull=0)
+            # The mock sets properties one at a time, in this order: the percentage before the state, or the shell would see
+            # "discharging at 0%" for a moment and warn.
+            display(Type=2, IsPresent=True, PowerSupply=True, Percentage=76, TimeToEmpty=7800, TimeToFull=0, State=STATES["discharging"])
             got = says("76% · 2 h 10 min left", "discharging 76%, 7800 s")
             if got["state"] != "Discharging" or abs(got["percentage"] - 0.76) > 1e-9:
                 raise RuntimeError(f"Unexpected raw values: {got}")
@@ -182,7 +200,65 @@ def check(shell, shots, steps, children):
             steps.append("Fully charged: the row says '100% · full'")
             screenshot("3-battery-full.png")
 
-            # 6. The battery goes: the display device stops being one, and the row hides again.
+            # 6. Warnings. The panel closes first: it hides banners. UPower's levels are not exposed by Quickshell 0.3.2, so
+            # the shell uses NixOS's defaults, Low 20% and Critical 5%.
+            ipc("quick")
+            display(State=STATES["discharging"], Percentage=25, TimeToEmpty=5400, TimeToFull=0)
+            wait_for(lambda: (v := view()) and v["state"] == "Discharging" and v, "discharging at 25%")
+            settle()
+            if warnings() or ipc("banner"):
+                raise RuntimeError(f"Discharging at 25% warns: {inbox()} / {ipc('banner')!r}")
+            steps.append("Discharging at 25%: no warning (inbox empty, no banner)")
+
+            display(Percentage=20)
+            wait_for(lambda: warnings() == ["Battery low"], lambda: f"exactly one 'Battery low' at 20% ({inbox()}, {view()})")
+            if ipc("banner") != "Battery low":
+                raise RuntimeError(f"The low warning is in the inbox but the banner says {ipc('banner')!r}")
+            steps.append("At 20% (Low): exactly one 'Battery low', as a banner and in the inbox")
+            screenshot("4-battery-low.png")
+
+            display(Percentage=19, TimeToEmpty=5100)
+            settle()
+            display(Percentage=18.4)
+            settle()
+            if warnings() != ["Battery low"]:
+                raise RuntimeError(f"Still low, a small change, and the inbox is {inbox()}")
+            display(State=STATES["unknown"])  # UPower can report Unknown for a moment: it is not a charge, so no reset
+            display(State=STATES["discharging"])
+            settle()
+            if warnings() != ["Battery low"]:
+                raise RuntimeError(f"Low, unknown, low again: a second warning: {inbox()}")
+            steps.append("Still low (19%, then 18%; a moment of Unknown and back to discharging): no second warning")
+
+            display(Percentage=4)
+            wait_for(lambda: warnings() == ["Battery low", "Battery critically low"], lambda: f"one critical warning at 4% ({inbox()})")
+            wait_for(lambda: ipc("banner") == "Battery critically low", lambda: f"the critical banner ({ipc('banner')!r})")
+            settle()
+            display(Percentage=3)
+            settle()
+            if warnings() != ["Battery low", "Battery critically low"]:
+                raise RuntimeError(f"Critical warns again: {inbox()}")
+            if ipc("banner") != "Battery critically low":  # 5 s on, and more: a critical banner stays until the panel takes it
+                raise RuntimeError(f"The critical banner went after 5 s: {ipc('banner')!r}")
+            steps.append("At 4% (Critical): one 'Battery critically low' (banner and inbox), none again at 3%")
+            screenshot("5-battery-critical.png")
+
+            display(State=STATES["charging"], TimeToEmpty=0, TimeToFull=1800)
+            wait_for(lambda: not warnings() and not ipc("banner"), lambda: f"charging to take the warnings back ({inbox()}, {ipc('banner')!r})")
+            steps.append("Charging: both warnings are taken back (inbox empty, no banner)")
+
+            # The mock changes properties one at a time, so unplugging with the percentage in the same call would show the
+            # shell "discharging at 3%" for a moment (a Critical warning that upowerd's single signal would not cause):
+            # the percentage is set while still charging, then the state.
+            display(Percentage=18, TimeToEmpty=3000)
+            display(State=STATES["discharging"], TimeToFull=0)
+            wait_for(lambda: warnings() == ["Battery low"], lambda: f"one 'Battery low' after unplugging at 18% ({inbox()})")
+            settle()
+            if warnings() != ["Battery low"]:
+                raise RuntimeError(f"After unplugging at 18%: {inbox()}")
+            steps.append("Unplugged again at 18%: exactly one 'Battery low' (the charge reset the guard; critical is not repeated)")
+
+            # 7. The battery goes: the display device stops being one, and the row hides again.
             call("/org/freedesktop/UPower", "org.freedesktop.DBus.Mock", "RemoveDevice", "o", BASE + "BAT0")
             display(Type=0, IsPresent=False, PowerSupply=False, State=0, Percentage=0)
             gone = wait_for(lambda: (v := view()) and v["available"] is False and v,

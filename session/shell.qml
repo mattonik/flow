@@ -63,6 +63,53 @@ ShellRoot {
     readonly property string batteryStatus: !batteryAvailable ? "" : Math.round(battery.percentage * 100) + "%" +
         (battery.state === UPowerDeviceState.Charging ? " · charging" : battery.state === UPowerDeviceState.FullyCharged ? " · full" :
         battery.state === UPowerDeviceState.Discharging && Math.round(battery.timeToEmpty / 60) > 0 ? " · " + batteryTime(battery.timeToEmpty) + " left" : "")
+    // Low-battery warnings. Quickshell 0.3.2's UPowerDevice does not expose UPower's WarningLevel, so the level comes from the
+    // percentage against NixOS's own defaults, read from the pinned nixpkgs (services.upower.percentageLow = 20,
+    // percentageCritical = 5; percentageAction = 2 is where NixOS sleeps or powers off). A machine that changes those options
+    // will warn at these numbers all the same. 0 = none, 1 = low, 2 = critical; only while discharging and once UPower has told us.
+    readonly property real batteryLowPercent: 20
+    readonly property real batteryCriticalPercent: 5
+    readonly property bool batteryCharging: batteryAvailable && (battery.state === UPowerDeviceState.Charging || battery.state === UPowerDeviceState.FullyCharged)
+    readonly property int batteryLevel: !batteryAvailable || !battery.ready || battery.state !== UPowerDeviceState.Discharging ? 0 :
+        battery.percentage * 100 <= batteryCriticalPercent ? 2 : battery.percentage * 100 <= batteryLowPercent ? 1 : 0
+    // The highest level warned about in this discharge. Plugging in resets it; a shell restart starts it at 0, so a shell that
+    // starts at a low level warns once more.
+    property int batteryWarned: 0
+    readonly property string batteryWarningApp: "Flow battery"
+    function checkBatteryWarning() {
+        if (batteryCharging) {
+            batteryWarned = 0
+            // Charging takes the warning back: it leaves the banner and the inbox (an old one nobody has seen is noise).
+            for (const n of [...notificationServer.trackedNotifications.values]) if (n.appName === batteryWarningApp) n.dismiss()
+            return
+        }
+        if (batteryLevel <= batteryWarned) return
+        batteryWarned = batteryLevel
+        // The shell's own notification goes through its own server, on the session bus, so it is a banner and an inbox row like any other.
+        // The banner's 5 s (showBanner) applies to Low; Critical's urgency keeps it until the notifications are opened.
+        const critical = batteryLevel === 2
+        const process = critical ? batteryCriticalProcess : batteryLowProcess
+        process.command = ["busctl", "--user", "--", "call", "org.freedesktop.Notifications", "/org/freedesktop/Notifications",
+            "org.freedesktop.Notifications", "Notify", "susssasa{sv}i", batteryWarningApp, "0", "",
+            critical ? "Battery critically low" : "Battery low",
+            Math.round(battery.percentage * 100) + "% left" + (critical ? ". The computer will soon sleep or turn off. Plug it in." : ". Plug in soon."),
+            "0", "1", "urgency", "y", critical ? "2" : "1", "-1"]
+        process.running = true
+    }
+    // A call that fails (another daemon owns the name, or the server is not up yet, as at start-up) does not use up the level:
+    // the next change of level or of charging tries again.
+    Process {
+        id: batteryLowProcess
+        stderr: SplitParser { onRead: line => console.warn("busctl: " + line) }
+        onExited: code => { if (code !== 0) { console.warn("battery warning: busctl exited " + code); if (root.batteryWarned === 1) root.batteryWarned = 0 } }
+    }
+    Process {
+        id: batteryCriticalProcess
+        stderr: SplitParser { onRead: line => console.warn("busctl: " + line) }
+        onExited: code => { if (code !== 0) { console.warn("battery warning: busctl exited " + code); if (root.batteryWarned === 2) root.batteryWarned = 1 } }
+    }
+    onBatteryLevelChanged: checkBatteryWarning()
+    onBatteryChargingChanged: checkBatteryWarning()
     readonly property var controllablePlayers: Mpris.players.values.filter(player => player.canTogglePlaying)
     readonly property var playingPlayers: controllablePlayers.filter(player => player.isPlaying)
     // shortcut: hide media controls when players are ambiguous; add a player picker if this occurs in practice.
@@ -2271,6 +2318,7 @@ ShellRoot {
     // Quickshell cannot reload a configuration that adds an inline component, and its file watching
     // does not reliably notice a switch. A development shell keeps live reload.
     Component.onCompleted: {
+        checkBatteryWarning()   // a shell that starts at a low level warns once (the change signals do not fire for a first value)
         // A new shell starts with no pictures: an earlier session's window ids must never show its screens.
         if (root.snapshotDir) Quickshell.execDetached(["rm", "-rf", "--", root.snapshotDir])
         if (Quickshell.shellDir !== "/etc/flow") return
@@ -2520,6 +2568,7 @@ ShellRoot {
         function battery_view(): string {
             return JSON.stringify({ status: root.batteryStatus, available: root.batteryAvailable, row_visible: batteryRow.visible,
                                     percentage: root.battery ? root.battery.percentage : -1, state: root.battery ? UPowerDeviceState.toString(root.battery.state) : "",
+                                    ready: !!root.battery && root.battery.ready, level: root.batteryLevel, warned: root.batteryWarned,
                                     error: root.quickError })
         }
         // Read-only, for tests/niri_microphone_smoke.py: the microphone row as the shell holds it.
@@ -2556,6 +2605,8 @@ ShellRoot {
         function banner(): string {
             return notificationBanner.visible ? root.bannerNotification.summary || root.bannerNotification.appName : ""
         }
+        // Read-only, for tests/niri_battery_smoke.py: the inbox's summaries, oldest first.
+        function inbox(): string { return JSON.stringify(notificationServer.trackedNotifications.values.map(n => n.summary)) }
         function quick_open(): void { if (!root.quickSettingsOpen) root.toggleQuickSettings() }
         function settings(): void {
             if (!root.deskOpen) root.toggleDesk()

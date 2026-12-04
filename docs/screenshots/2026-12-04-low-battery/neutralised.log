@@ -1,0 +1,38 @@
+Each behaviour neutralised in a copy of the shell (symbols kept), the whole battery smoke run on each, in the guest.
+Source: the mut() lines below; baseline is the unmodified tree.
+mut guard 'if (batteryLevel <= batteryWarned) return' 'if (batteryLevel <= 0) return'
+mut reset 'batteryWarned = 0
+mut critical 'const critical = batteryLevel === 2' 'const critical = batteryLevel === 99'
+mut level 'batteryLowPercent: 20' 'batteryLowPercent: 10'
+mut takeback 'if (n.appName === batteryWarningApp) n.dismiss()' 'if (n.appName === "none") n.dismiss()'
+
+system: /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0
+=== baseline
+ "result": "pass",
+exit 0
+=== guard
+Battery test failed: RuntimeError: Low, unknown, low again: a second warning: ['Battery low', 'Battery low']
+exit 1
+=== reset
+Battery test failed: RuntimeError: Timed out waiting for one 'Battery low' after unplugging at 18% ([])
+exit 1
+=== critical
+Battery test failed: RuntimeError: Timed out waiting for one critical warning at 4% (['Battery low', 'Battery low'])
+exit 1
+=== level
+Battery test failed: RuntimeError: Timed out waiting for exactly one 'Battery low' at 20% ([], {'status': '20% · 1 h 30 min left', 'available': True, 'row_visible': False, 'percentage': 0.2, 'state': 'Discharging', 'ready': True, 'level': 0, 'warned': 0, 'error': ''})
+exit 1
+=== takeback
+Battery test failed: RuntimeError: Timed out waiting for charging to take the warnings back (['Battery low', 'Battery critically low'], 'Battery critically low')
+exit 1
+done
+
+[exited with code 0]
+
+--- after the nemesis review (a failed busctl gives the level back; critical banner checked past 5 s), one more neutralisation:
+system: /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0
+=== urgency
+Battery test failed: RuntimeError: The critical banner went after 5 s: ''
+exit 1
+done
+(the other five above were run before that change, on the same smoke minus the 5 s banner check and the failed-call handling)
