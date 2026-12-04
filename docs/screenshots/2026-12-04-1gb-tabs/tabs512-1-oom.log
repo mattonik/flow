@@ -1,0 +1,12 @@
+Dec 04 18:05:13 floe-test systemd[1]: Listening on Userspace Out-Of-Memory (OOM) Killer Socket.
+Dec 04 18:05:13 floe-test systemd[1]: Starting Userspace Out-Of-Memory (OOM) Killer...
+Dec 04 18:05:13 floe-test systemd[1]: Started Userspace Out-Of-Memory (OOM) Killer.
+Dec 04 18:16:13 floe-test kernel: niri invoked oom-killer: gfp_mask=0x140cca(GFP_HIGHUSER_MOVABLE|__GFP_COMP), order=0, oom_score_adj=200
+Dec 04 18:16:13 floe-test systemd[1]: user@1000.service: The kernel OOM killer killed some processes in this unit.
+Dec 04 18:16:13 floe-test systemd[738]: app-niri-firefox-3308.scope: The kernel OOM killer killed some processes in this unit.
+Dec 04 18:16:13 floe-test kernel:  oom_kill_process+0x2b8/0x348
+Dec 04 18:16:13 floe-test kernel: [  pid  ]   uid  tgid total_vm      rss rss_anon rss_file rss_shmem pgtables_bytes swapents oom_score_adj name
+Dec 04 18:16:13 floe-test kernel: [    440]   995   440     2515      166       96       70         0    61440       64          -900 systemd-oomd
+Dec 04 18:16:13 floe-test kernel: oom-kill:constraint=CONSTRAINT_NONE,nodemask=(null),cpuset=/,mems_allowed=0,global_oom,task_memcg=/user.slice/user-1000.slice/user@1000.service/app.slice/app-niri-firefox-3308.scope,task=.firefox-wrappe,pid=3308,uid=1000
+Dec 04 18:16:13 floe-test kernel: Out of memory: Killed process 3308 (.firefox-wrappe) total-vm:3495324kB, anon-rss:136372kB, file-rss:80kB, shmem-rss:1040kB, UID:1000 pgtables:2808kB oom_score_adj:200
+Dec 04 18:16:14 floe-test systemd[738]: app-niri-firefox-3308.scope: Failed with result 'oom-kill'.
