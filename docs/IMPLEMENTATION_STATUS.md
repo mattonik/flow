@@ -1607,7 +1607,7 @@ Quick settings has a *Bluetooth* row under *Microphone*: `Bluetooth.defaultAdapt
 `Quickshell.Bluetooth`) says *Off*, *On*, *On · NAME* (one connected device), *On · N connected* (more) or *No
 Bluetooth* (no adapter, or BlueZ not answering), and an On/Off button sets the adapter's `enabled`. With no adapter
 the row stays and the button is disabled. `modules/flow.nix` now enables BlueZ (`hardware.bluetooth.enable`,
-`powerOnBoot = false`, so an adapter starts off and the button decides). A read-only `bluetooth_view()` IPC function
+`powerOnBoot = false`, both `lib.mkDefault`; the aim is an adapter that starts off, with the button deciding, which was not shown on a real adapter: the guest's `main.conf` has `AutoEnable=false`, nothing more). A read-only `bluetooth_view()` IPC function
 serves the smoke. Not built, and next: pairing, scanning, a device list, connecting and disconnecting, and a
 settings button (GNOME Settings' Bluetooth panel is the likely target).
 
@@ -1631,6 +1631,8 @@ Findings from the guest:
 - A vhci controller is powered on at registration and BlueZ leaves it so with `AutoEnable=false`, so
   `powerOnBoot = false` cannot be told from `true` here; the smoke powers the controller off with `bluetoothctl`
   first. Whether a real adapter starts off with it was not checked.
+
+Known gap, not fixed: the button's write is asynchronous and nothing reports a failure (an rfkill-blocked adapter leaves the row at *Off*); the microphone row has the same shape. *On* beside a status that reads *On* is the action word, as *Mute* is.
 
 Not covered: a real adapter, any device (so *On · NAME* and *On · N connected* are source-checked only), headsets and
 their audio profiles, the row following a device connecting, rfkill blocking, the keyboard order of the new button,

@@ -167,8 +167,8 @@ class QuickSettingsTest(unittest.TestCase):
 
     def test_the_module_enables_bluez_powered_off(self):
         module = (Path(__file__).parents[1] / "modules/flow.nix").read_text()
-        self.assertIn("hardware.bluetooth.enable = true;", module)
-        self.assertIn("hardware.bluetooth.powerOnBoot = false;", module)
+        self.assertIn("hardware.bluetooth.enable = lib.mkDefault true;", module)
+        self.assertIn("hardware.bluetooth.powerOnBoot = lib.mkDefault false;", module)
 
 
 class WifiPickerTest(unittest.TestCase):

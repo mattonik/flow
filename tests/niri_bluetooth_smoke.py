@@ -15,8 +15,8 @@ disabled too. The test, with a real pointer:
 
 The controller is a child run with sudo (``/dev/vhci`` is root's), that ends when the test's pipe to it closes, however the
 test ends. Nothing here pairs, scans or connects: no device exists, so "On · NAME" and "On · N connected" are source-checked
-only (tests/test_system_panels.py). The guest needs BlueZ enabled (its own configuration.nix does; a Flow build does too, but the test cannot tell which
-is why bluetooth.service runs); the test refuses to run where a controller already exists.
+only (tests/test_system_panels.py). The guest needs BlueZ enabled (its own configuration.nix does; a Flow build does too, and the test cannot tell which of
+the two is running bluetooth.service); the test refuses to run where a controller already exists.
 
 Run it with ``tests/run_bluetooth_smoke.sh`` in a Niri session where the installed shell is stopped
 (``systemctl --user stop flow-shell``), with ``bluetoothctl``, ``flow-pointer`` and ``grim``. ``FLOW_BT_SHOTS`` may name a
@@ -172,7 +172,7 @@ def check(shell, shots, steps, children):
                 raise RuntimeError("The virtual controller did not start (is hci_vhci loaded, and sudo -n allowed?)")
             wait_for(controllers, "the virtual controller in /sys/class/bluetooth")
             wait_for(lambda: powered() is not None, "BlueZ to list the controller", timeout=20)
-            # Measured in the guest: the kernel powers a vhci controller on at registration and bluetoothd leaves it so even with
+            # The kernel powers a vhci controller on at registration and bluetoothd leaves it so even with
             # AutoEnable=false, so powerOnBoot = false cannot be told from true here. The test powers it off, as a real
             # controller would start, and the row must follow that outside change.
             if powered():

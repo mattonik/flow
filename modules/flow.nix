@@ -261,9 +261,9 @@ in {
     };
     security.pam.services.swaylock = {};
     hardware.graphics.enable = true;
-    # Quick settings' Bluetooth row reads and writes BlueZ's default adapter. Powered off at boot: the row's button decides.
-    hardware.bluetooth.enable = true;
-    hardware.bluetooth.powerOnBoot = false;
+    # Quick settings' Bluetooth row reads and writes BlueZ's default adapter. Powered off at boot: the row's button decides (intended: not shown on a real adapter). mkDefault: a machine may say otherwise.
+    hardware.bluetooth.enable = lib.mkDefault true;
+    hardware.bluetooth.powerOnBoot = lib.mkDefault false;
     fonts.packages = with pkgs; [
       noto-fonts
       noto-fonts-cjk-sans
