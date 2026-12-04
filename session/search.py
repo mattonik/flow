@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Search local applications and the current Flow workspace."""
 from collections import deque
-import configparser
 from datetime import datetime, timezone
 import json
 import os
@@ -41,29 +40,40 @@ def kde_entries(config, home, limit=64 * 1024):
     """(time, uri) for the files in a KDE app's own recent list, the [Recent Files] File1, File2... of its config
     file (okularrc, or a Kate session file), newest first. KDE apps record nothing in recently-used.xbel. The
     file has no per-file times: its modification time stands for all, so after the app writes it (Kate does at
-    quit), all its files rank above xbel files opened earlier, and the order within it stays. A key ending in
-    [$e] has a leading $HOME/ expanded (what Kate and Okular write; KDE's own expansion may accept more, such as ${HOME}); other
-    values stay literal and KConfig's escapes (\\s, \\n) are not decoded. Only a regular file is read, at
-    most `limit` bytes; a larger, missing or malformed one gives nothing."""
+    quit), all its files rank above xbel files opened earlier, and the order within it stays. Only that group's
+    File<N> lines are read, one by one, so a malformed line elsewhere in the file costs nothing. A key ending in
+    [$e] has a leading $HOME/ expanded (what Kate and Okular write; KDE's own expansion may accept more, such as
+    ${HOME}); other values stay literal and KConfig's escapes (\\s, \\n) are not decoded. Only a regular file is
+    read, opened without blocking and checked on the open descriptor, at most `limit` bytes; a larger, missing
+    or unreadable one gives nothing."""
     try:
-        info = config.stat()
+        descriptor = os.open(config, os.O_RDONLY | os.O_NONBLOCK)
+    except OSError:
+        return []
+    try:
+        info = os.fstat(descriptor)
         if not stat.S_ISREG(info.st_mode):
             return []
-        with config.open("rb") as handle:
+        with os.fdopen(descriptor, "rb", closefd=False) as handle:
             data = handle.read(limit + 1)
-        if len(data) > limit:
-            return []
-        parser = configparser.RawConfigParser(interpolation=None, strict=False)
-        parser.optionxform = str
-        parser.read_string(data.decode(errors="replace"))
-        section = parser["Recent Files"]
-    except (OSError, configparser.Error, KeyError):
+    except OSError:
         return []
+    finally:
+        os.close(descriptor)
+    if len(data) > limit:
+        return []
+    numbered = []
+    group = None
+    for line in data.decode(errors="replace").lstrip("\ufeff").splitlines():
+        line = line.strip()
+        if line.startswith("["):
+            group = line
+        elif group == "[Recent Files]":
+            found = re.fullmatch(r"File(\d{1,6})(\[\$e\])?=(.*)", line)
+            if found:
+                numbered.append((int(found[1]), bool(found[2]), found[3].strip()))
     entries = []
-    numbered = [(int(found[1]), key, bool(found[2])) for key in section
-                if (found := re.fullmatch(r"File(\d{1,6})(\[\$e\])?", key))]
-    for _, key, expanded in sorted(numbered):
-        value = section[key].strip()
+    for _, expanded, value in sorted(numbered, key=lambda item: item[:2]):
         if expanded and value.startswith("$HOME/"):
             value = f"{home}/{value[6:]}"
         entries.append((info.st_mtime, value if value.startswith("file:") else f"file://{quote(value)}"))

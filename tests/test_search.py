@@ -134,11 +134,10 @@ class SearchTest(unittest.TestCase):
                 self.assertEqual(search.recent_files(home / "none.xbel", home), [other.resolve()])
 
     def test_an_xbel_time_without_a_zone_counts_as_utc(self):
-        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {"TZ": "Asia/Tokyo"}):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {"TZ": "JST-9"}):
             time.tzset()
             try:
-                if time.timezone != -9 * 3600:
-                    self.skipTest("no Asia/Tokyo zone data here")
+                self.assertEqual(time.timezone, -9 * 3600)
                 home = Path(directory)
                 naive, aware = home / "naive", home / "aware"
                 naive.write_text("x")
@@ -250,6 +249,72 @@ class SearchTest(unittest.TestCase):
             self.assertEqual(len(found), 100)
             self.assertEqual(found[0], (home / "f104.txt").resolve())
             self.assertEqual(found[-1], (home / "f005.txt").resolve())
+
+    def test_junk_elsewhere_in_the_file_a_bom_and_a_fifo_do_not_hide_or_hang_the_list(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            (home / "good.txt").write_text("x")
+            (home / "other.txt").write_text("x")
+            config = home / "session"
+            config.write_bytes("\ufeff[Other]\njustaword\n  indented\nFile1[$e]=$HOME/other.txt\n[Recent Files]\nFile1[$e]=$HOME/good.txt\n"
+                               "[Document 1]\nmore junk\n".encode())
+            self.assertEqual(search.recent_files(home / "none.xbel", home, config), [(home / "good.txt").resolve()])
+            fifo = home / "fifo"
+            os.mkfifo(fifo)
+            reader = os.open(fifo, os.O_RDONLY | os.O_NONBLOCK)  # a reader, so a writer can fill the pipe
+            writer = os.open(fifo, os.O_WRONLY | os.O_NONBLOCK)
+            try:
+                os.write(writer, b"[Recent Files]\nFile1[$e]=$HOME/good.txt\n")
+                self.assertEqual(search.recent_files(home / "none.xbel", home, fifo), [])
+            finally:
+                os.close(writer)
+                os.close(reader)
+
+    def test_the_xbels_rules_hold_in_the_merge(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            good, locked, folder = home / "good.txt", home / "locked.txt", home / "folder"
+            for path in (good, locked):
+                path.write_text("x")
+            (home / "remote.txt").write_text("x")
+            folder.mkdir()
+            locked.chmod(0)
+            untimed = home / "untimed.txt"
+            untimed.write_text("x")
+            root = ET.Element("xbel")
+            for href, stamp in [(folder.as_uri(), "2026-01-09T00:00:00Z"), (locked.as_uri(), "2026-01-08T00:00:00Z"),
+                                (f"file://remote.example{(home / 'remote.txt').as_posix()}", "2026-01-07T00:00:00Z"),
+                                (untimed.as_uri(), "not a time"), (good.as_uri(), "2026-01-01T00:00:00Z")]:
+                ET.SubElement(root, "bookmark", href=href, modified=stamp)
+            ET.ElementTree(root).write(home / "x.xbel")
+            config = home / "okularrc"
+            config.write_text("[Recent Files]\nFile1=" + (home / "kde.txt").as_uri() + "\n")
+            (home / "kde.txt").write_text("x")
+            expected = [(home / "kde.txt").resolve(), good.resolve(), untimed.resolve()]
+            if os.access(locked, os.R_OK):  # running as root: the mode proves nothing
+                expected.insert(1, locked.resolve())
+            try:
+                self.assertEqual(search.recent_files(home / "x.xbel", home, config), expected)
+            finally:
+                locked.chmod(0o600)
+
+    def test_recent_kde_lists_can_push_older_xbel_entries_out_of_the_100(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            old = home / "old.txt"
+            old.write_text("x")
+            root = ET.Element("xbel")
+            ET.SubElement(root, "bookmark", href=old.as_uri(), modified="2020-01-01T00:00:00Z")
+            ET.ElementTree(root).write(home / "x.xbel")
+            lines = []
+            for number in range(100):
+                (home / f"k{number}.txt").write_text("x")
+                lines.append(f"File{number + 1}[$e]=$HOME/k{number}.txt")
+            config = home / "okularrc"
+            config.write_text("[Recent Files]\n" + "\n".join(lines) + "\n")
+            found = search.recent_files(home / "x.xbel", home, config)
+            self.assertEqual(len(found), 100)
+            self.assertNotIn(old.resolve(), found)
 
     def test_recent_files_without_okulars_file_its_section_or_the_xbel(self):
         with tempfile.TemporaryDirectory() as directory:
