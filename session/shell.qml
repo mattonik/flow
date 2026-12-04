@@ -53,32 +53,64 @@ ShellRoot {
     // only an agent (nm-applet, run with GNOME's panels: modules/flow.nix) can ask for it.
     readonly property bool wifiShown: quickSettingsOpen && quickPage === "wifi"
     readonly property var wifiDevices: Networking.devices.values.filter(d => d.type === DeviceType.Wifi)
-    // The networks the radios see, by name (a hidden network has none): the connected one first, then the saved ones,
-    // then by name. The order never depends on signal strength, which changes all the time.
+    // The networks the radios see, by name (a hidden network has none), each name once (two radios see the same
+    // network twice): the connected one first, then the saved ones, then by name. The order never depends on signal
+    // strength, which changes all the time.
     readonly property var wifiNetworksLive: [].concat(...wifiDevices.map(d => d.networks.values))
         .filter(n => n.name !== "")
         .sort((a, b) => (b.connected - a.connected) || (b.known - a.known) || a.name.localeCompare(b.name))
-    // What the picker lists: the live list, held while a row is open, so a scan never rebuilds the row being typed in.
+        .filter((n, i, all) => all.findIndex(m => m.name === n.name) === i)
+    // What the picker lists: the live list, held while a row is open or has focus, so a scan never rebuilds the row
+    // being typed in or the one the keyboard is on. A list with the same networks in the same order is not replaced.
     property var wifiNetworks: []
-    onWifiNetworksLiveChanged: if (!wifiTarget) wifiNetworks = wifiNetworksLive
-    onWifiShownChanged: if (wifiShown) wifiNetworks = wifiNetworksLive
+    property bool wifiRowFocused: false
+    function wifiRefresh() {
+        if (wifiTarget || wifiRowFocused) return
+        const live = wifiNetworksLive
+        if (live.length !== wifiNetworks.length || live.some((n, i) => n !== wifiNetworks[i])) wifiNetworks = live
+    }
+    onWifiNetworksLiveChanged: Qt.callLater(wifiRefresh)
+    onWifiShownChanged: if (wifiShown) wifiRefresh()
+    onWifiRowFocusedChanged: Qt.callLater(wifiRefresh)
     // The open row's network, what it asks for ("password", "forget" or ""), and what it says (a failure).
     property var wifiTarget: null
-    onWifiTargetChanged: if (!wifiTarget) wifiNetworks = wifiNetworksLive
+    onWifiTargetChanged: Qt.callLater(wifiRefresh)
     property string wifiAsk: ""
     property string wifiMessage: ""
-    // The network a join was asked for here, until it connects or fails, and the names of networks given a profile by
-    // a join here that has not connected yet: one that fails and is given up is forgotten, so no wrong password is kept.
+    // The join asked for here, one at a time, until it connects or fails; whether a password was typed for it.
     property var wifiPending: null
-    property var wifiMade: []
+    property bool wifiPendingTyped: false
+    // The profiles a join here made, until the network connects: { network, before: the uuids of its profiles before
+    // the join }. A join that fails and is given up deletes those profiles and only those, so no wrong password is
+    // kept and a profile saved before stays. Quickshell keeps no such record: a shell that ends mid-join leaves them.
+    property var wifiFresh: null
+    function wifiFreshFor(network) { return !!wifiFresh && !!network && wifiFresh.network === network }
+    function wifiGiveUp() {
+        const fresh = wifiFresh
+        wifiFresh = null
+        if (!fresh || !fresh.network || fresh.network.connected) return
+        const all = fresh.network.nmSettings
+        for (let i = 0; i < all.length; i++) if (!fresh.before.includes(all[i].uuid)) all[i].forget()
+    }
     function wifiNeedsPassword(network) {
         return [WifiSecurityType.WpaPsk, WifiSecurityType.Wpa2Psk, WifiSecurityType.Sae].includes(network.security)
     }
+    // A saved profile whose password NetworkManager doesn't keep: one kept by a secret agent for one user (psk-flags 1)
+    // or asked for each time (2). The picker can't give it: Quickshell's connectWithPsk keeps the profile's flags, so
+    // NetworkManager would still ask an agent, and there is none.
+    function wifiAgentOwned(network) {
+        const all = network.nmSettings
+        for (let i = 0; i < all.length; i++) {
+            const security = all[i].read()["802-11-wireless-security"]
+            if (security && (security["psk-flags"] & 3)) return true
+        }
+        return false
+    }
     // What the picker can join: a saved network, an open one, or one that asks for a password. The rest (work networks
-    // with a user name, WEP) are for GNOME's panel.
+    // with a user name, WEP, a password kept for one user) are for GNOME's panel.
     function wifiSupported(network) {
-        return network.known || wifiNeedsPassword(network)
-            || network.security === WifiSecurityType.Open || network.security === WifiSecurityType.Owe
+        if (network.known) return !wifiAgentOwned(network)
+        return wifiNeedsPassword(network) || network.security === WifiSecurityType.Open || network.security === WifiSecurityType.Owe
     }
     // WPA: 8 to 63 characters, or 64 hexadecimal digits. WPA3 (SAE) takes any password.
     function wifiPasswordFits(network, password) {
@@ -93,56 +125,73 @@ ShellRoot {
     function wifiClose() {
         const network = wifiTarget
         wifiTarget = null; wifiAsk = ""; wifiMessage = ""
-        // A join that failed, given up: the profile it made goes.
-        if (network && wifiMade.includes(network.name) && network !== wifiPending && !network.connected) {
-            wifiMade = wifiMade.filter(name => name !== network.name)
-            network.forget()
-        }
+        // A join that failed, given up: the profiles it made go.
+        if (wifiFreshFor(network) && network !== wifiPending) wifiGiveUp()
     }
     function wifiJoin(network, password) {
-        if (!network.known && !wifiMade.includes(network.name)) wifiMade = wifiMade.concat([network.name])
+        if (wifiPending) return
+        if (!wifiFreshFor(network)) {
+            wifiGiveUp()
+            if (!network.known) wifiFresh = { network: network, before: Array.from(network.nmSettings, settings => settings.uuid) }
+        }
         if (password === undefined) network.connect()
         else network.connectWithPsk(password)
-        wifiPending = network
+        wifiPending = network; wifiPendingTyped = password !== undefined
         wifiTarget = null; wifiAsk = ""; wifiMessage = ""
-        wifiWatchdog.restart()
+        wifiSettle.stop(); wifiStart.restart(); wifiWatchdog.restart()
     }
     function wifiFailed(network, reason) {
         if (network !== wifiPending) return   // not a join asked for here: NetworkManager's own, or another app's
         wifiPending = null
-        wifiWatchdog.stop()
+        wifiSettle.stop(); wifiStart.stop(); wifiWatchdog.stop()
+        // Nobody would see the question (Quick settings closed, another network's row open, or Wi-Fi turned off, which
+        // ends a join with a stale reason): the join is given up, and the profiles it made go, or NetworkManager would
+        // keep trying a wrong password on its own.
+        if (!wifiShown || !Networking.wifiEnabled || (wifiTarget && wifiTarget !== network)) {
+            if (wifiFreshFor(network)) wifiGiveUp()
+            return
+        }
         const password = wifiNeedsPassword(network)
         wifiMessage = reason === ConnectionFailReason.NoSecrets
-            ? (password ? "Wrong password. Try again." : "This network needs a password Flow can't give it. Use Wi-Fi settings.")
+            ? (!password ? "This network needs a password Flow can't give it. Use Wi-Fi settings."
+               : wifiPendingTyped ? "Wrong password. Try again." : "The saved password didn't work. Type it again.")
             : reason === ConnectionFailReason.WifiAuthTimeout ? "The network didn't answer in time. Try again."
             : reason === ConnectionFailReason.WifiNetworkLost ? "The network is out of range."
             : "Couldn't connect."
         wifiTarget = network
         wifiAsk = reason === ConnectionFailReason.NoSecrets && password ? "password" : ""
-        // Quick settings closed meanwhile: nobody sees the question, so the join is given up (and the profile it made
-        // goes, or NetworkManager would keep trying a wrong password on its own).
-        if (!wifiShown) wifiClose()
     }
     Connections {
         target: root.wifiPending
         function onConnectionFailed(reason) { root.wifiFailed(root.wifiPending, reason) }
         function onConnectedChanged() {
-            const network = root.wifiPending
-            if (!network.connected) return
+            if (!root.wifiPending.connected) return
             root.wifiPending = null
-            root.wifiMade = root.wifiMade.filter(name => name !== network.name)
-            wifiWatchdog.stop()
+            wifiSettle.stop(); wifiStart.stop(); wifiWatchdog.stop()
         }
         // Quickshell reports only some reasons; a join that ends otherwise (no address) has none. Give a reported one
         // time to arrive first.
-        function onStateChanged() { if (root.wifiPending.state === ConnectionState.Disconnected) wifiSettle.restart() }
+        function onStateChanged() {
+            if (root.wifiPending.state !== ConnectionState.Disconnected) wifiStart.stop()
+            else wifiSettle.restart()
+        }
+    }
+    // A network that connects keeps its profile, however the join ended here.
+    Connections {
+        target: root.wifiFresh ? root.wifiFresh.network : null
+        function onConnectedChanged() { if (root.wifiFresh && root.wifiFresh.network.connected) root.wifiFresh = null }
     }
     Timer {
         id: wifiSettle; interval: 1000
         onTriggered: if (root.wifiPending && !root.wifiPending.connected && root.wifiPending.state === ConnectionState.Disconnected)
             root.wifiFailed(root.wifiPending, ConnectionFailReason.Unknown)
     }
-    // A join that never starts (NetworkManager refused the request) changes no state.
+    // A join NetworkManager refused never starts: no state changes. One that starts and stalls ends at the watchdog.
+    Timer {
+        id: wifiStart; interval: 15000
+        onTriggered: if (root.wifiPending && root.wifiPending.state === ConnectionState.Disconnected)
+            root.wifiFailed(root.wifiPending, ConnectionFailReason.Unknown)
+    }
     Timer {
         id: wifiWatchdog; interval: 90000
         onTriggered: if (root.wifiPending && !root.wifiPending.connected) root.wifiFailed(root.wifiPending, ConnectionFailReason.Unknown)
@@ -1814,10 +1863,10 @@ ShellRoot {
         readonly property int bars: signal > 0.75 ? 4 : signal > 0.5 ? 3 : signal > 0.25 ? 2 : 1
         readonly property bool secure: !!network && network.security !== WifiSecurityType.Open && network.security !== WifiSecurityType.Owe
         readonly property string value: !network ? "" : network.connected ? "Connected"
-            : network.state === ConnectionState.Connecting ? "Connecting…"
+            : network.state === ConnectionState.Connecting || network === root.wifiPending ? "Connecting…"
             : network.state === ConnectionState.Disconnecting ? "Disconnecting…"
             // A profile a failed join made here is not one the user saved (it goes when the join is given up).
-            : network.known && !root.wifiMade.includes(network.name) ? "Saved" : ""
+            : network.known && !root.wifiFreshFor(network) ? "Saved" : ""
         readonly property bool chevron: false
         text: network ? network.name : ""
         focusPolicy: Qt.StrongFocus
@@ -1826,7 +1875,10 @@ ShellRoot {
         Keys.onEnterPressed: networkRow.clicked()
         implicitHeight: 48; padding: 0
         Accessible.name: [text, value, secure ? "secure" : "open", "signal " + bars + " of 4"].filter(s => s).join(", ")
-        Accessible.description: open ? "Open" : ""
+        Accessible.expandable: true
+        Accessible.expanded: open
+        // Held for the keyboard only: a row clicked keeps focus, and the list would never change after a click.
+        onActiveFocusChanged: root.wifiRowFocused = activeFocus && focusReason !== Qt.MouseFocusReason
         contentItem: Item {
             Text {
                 id: networkName
@@ -4237,7 +4289,12 @@ ShellRoot {
                     readonly property bool asksPassword: expanded && root.wifiAsk === "password"
                     visible: !!modelData
                     width: parent.width
+                    // After an action from the keyboard, focus goes back to the network's row before the controls it
+                    // was on hide, so the keyboard stays in the list.
+                    // (No item: a key in the password field did it.)
+                    function refocus(from) { if (!from || (from.activeFocus && from.focusReason !== Qt.MouseFocusReason)) wifiRowButton.forceActiveFocus() }
                     NetworkRow {
+                        id: wifiRowButton
                         width: parent.width; network: wifiItem.modelData; open: wifiItem.expanded
                         onClicked: wifiItem.expanded ? root.wifiClose() : root.wifiOpen(wifiItem.modelData)
                     }
@@ -4252,7 +4309,9 @@ ShellRoot {
                         }
                         Text {
                             visible: !!wifiItem.modelData && !root.wifiSupported(wifiItem.modelData); width: parent.width; wrapMode: Text.Wrap
-                            text: "Flow can't join this kind of network yet (" + (wifiItem.modelData ? WifiSecurityType.toString(wifiItem.modelData.security) : "") + "). Wi-Fi settings can."
+                            text: !wifiItem.modelData ? ""
+                                : wifiItem.modelData.known ? "Its saved password is kept for one user, or asked for each time, which Flow can't do yet. Wi-Fi settings can join it."
+                                : "Flow can't join this kind of network yet (" + WifiSecurityType.toString(wifiItem.modelData.security) + "). Wi-Fi settings can."
                             textFormat: Text.PlainText; color: floeTheme.textMuted; font.pixelSize: 13; font.family: floeTheme.interfaceFont
                         }
                         Text {
@@ -4282,8 +4341,8 @@ ShellRoot {
                                 }
                                 // Nothing typed outlives the question: a closed row, or a join, empties the field.
                                 onVisibleChanged: { if (visible) forceActiveFocus(); else { clear(); reveal = false } }
-                                Keys.onReturnPressed: event => { if (!event.isAutoRepeat) wifiJoinButton.clicked() }
-                                Keys.onEnterPressed: event => { if (!event.isAutoRepeat) wifiJoinButton.clicked() }
+                                Keys.onReturnPressed: event => { if (!event.isAutoRepeat) wifiJoinButton.join(null) }
+                                Keys.onEnterPressed: event => { if (!event.isAutoRepeat) wifiJoinButton.join(null) }
                             }
                             FlowButton {
                                 id: wifiReveal
@@ -4294,51 +4353,70 @@ ShellRoot {
                             }
                         }
                         Row {
-                            width: parent.width; spacing: 8; layoutDirection: Qt.RightToLeft
+                            id: wifiActions
+                            width: parent.width; spacing: 8
                             readonly property var network: wifiItem.modelData
                             readonly property bool connected: !!network && network.connected
-                            // The main action, at the right: join, disconnect, forget, or GNOME's panel.
+                            readonly property real buttonWidth: Math.max(44, (width - spacing) / 2)
+                            readonly property int shown: [wifiCancel, wifiForgetAsk, wifiSettingsButton, wifiForget, wifiDisconnect, wifiJoinButton]
+                                .filter(button => button.visible).length
+                            // Left to right, as Tab goes: the main action (join, disconnect, forget, or GNOME's panel)
+                            // last, at the right; alone, it stays there.
+                            Item { visible: wifiActions.shown === 1; width: wifiActions.buttonWidth; height: 1 }
                             FlowButton {
-                                id: wifiJoinButton
-                                visible: !!parent.network && root.wifiAsk !== "forget" && !parent.connected && root.wifiSupported(parent.network)
-                                width: Math.max(44, (parent.width - parent.spacing) / 2); implicitHeight: 44; variant: "primary"; text: "Join"
-                                Accessible.name: "Join " + (parent.network ? parent.network.name : "")
-                                enabled: !!parent.network && !parent.network.stateChanging
-                                    && (!wifiItem.asksPassword || root.wifiPasswordFits(parent.network, wifiPassword.text))
+                                id: wifiCancel
+                                visible: wifiItem.asksPassword || root.wifiAsk === "forget"
+                                width: wifiActions.buttonWidth; implicitHeight: 44; variant: "quiet"; text: "Cancel"
+                                onClicked: { wifiItem.refocus(wifiCancel); root.wifiClose() }
+                            }
+                            FlowButton {
+                                id: wifiForgetAsk
+                                visible: !!parent.network && parent.network.known && root.wifiAsk === ""
+                                width: wifiActions.buttonWidth; implicitHeight: 44; variant: "quiet"; text: "Forget…"
+                                Accessible.name: "Forget " + (parent.network ? parent.network.name : "") + "…"
                                 onClicked: {
-                                    if (!visible || !enabled) return
-                                    const password = wifiItem.asksPassword ? wifiPassword.text : undefined
-                                    wifiPassword.clear()
-                                    root.wifiJoin(parent.network, password)
+                                    const keyboard = wifiForgetAsk.activeFocus && wifiForgetAsk.focusReason !== Qt.MouseFocusReason
+                                    root.wifiAsk = "forget"
+                                    if (keyboard) wifiForget.forceActiveFocus()
                                 }
                             }
                             FlowButton {
-                                visible: parent.connected && root.wifiAsk !== "forget"
-                                width: Math.max(44, (parent.width - parent.spacing) / 2); implicitHeight: 44; text: "Disconnect"
-                                Accessible.name: "Disconnect from " + (parent.network ? parent.network.name : "")
-                                onClicked: { parent.network.disconnect(); root.wifiClose() }
-                            }
-                            FlowButton {
-                                visible: root.wifiAsk === "forget"
-                                width: Math.max(44, (parent.width - parent.spacing) / 2); implicitHeight: 44; variant: "danger"; text: "Forget"
-                                Accessible.name: "Forget " + (parent.network ? parent.network.name : "")
-                                onClicked: { const network = parent.network; root.wifiClose(); network.forget() }
-                            }
-                            FlowButton {
-                                visible: !!parent.network && !root.wifiSupported(parent.network)
-                                width: Math.max(44, (parent.width - parent.spacing) / 2); implicitHeight: 44; variant: "primary"; text: "Wi-Fi settings"
+                                id: wifiSettingsButton
+                                visible: !!parent.network && !root.wifiSupported(parent.network) && root.wifiAsk !== "forget"
+                                width: wifiActions.buttonWidth; implicitHeight: 44; variant: "primary"; text: "Wi-Fi settings"
                                 onClicked: { root.quickSettingsOpen = false; root.launchApp(["flow-wifi-settings"]) }
                             }
                             FlowButton {
-                                visible: !!parent.network && parent.network.known && root.wifiAsk === ""
-                                width: Math.max(44, (parent.width - parent.spacing) / 2); implicitHeight: 44; variant: "quiet"; text: "Forget…"
-                                Accessible.name: "Forget " + (parent.network ? parent.network.name : "") + "…"
-                                onClicked: root.wifiAsk = "forget"
+                                id: wifiForget
+                                visible: root.wifiAsk === "forget"
+                                width: wifiActions.buttonWidth; implicitHeight: 44; variant: "danger"; text: "Forget"
+                                Accessible.name: "Forget " + (parent.network ? parent.network.name : "")
+                                onClicked: { const network = parent.network; wifiItem.refocus(wifiForget); root.wifiClose(); network.forget() }
                             }
                             FlowButton {
-                                visible: wifiItem.asksPassword || root.wifiAsk === "forget"
-                                width: Math.max(44, (parent.width - parent.spacing) / 2); implicitHeight: 44; variant: "quiet"; text: "Cancel"
-                                onClicked: root.wifiClose()
+                                id: wifiDisconnect
+                                visible: parent.connected && root.wifiAsk !== "forget"
+                                width: wifiActions.buttonWidth; implicitHeight: 44; text: "Disconnect"
+                                Accessible.name: "Disconnect from " + (parent.network ? parent.network.name : "")
+                                onClicked: { const network = parent.network; wifiItem.refocus(wifiDisconnect); root.wifiClose(); network.disconnect() }
+                            }
+                            FlowButton {
+                                id: wifiJoinButton
+                                visible: !!parent.network && root.wifiAsk !== "forget" && !parent.connected && root.wifiSupported(parent.network)
+                                width: wifiActions.buttonWidth; implicitHeight: 44; variant: "primary"; text: "Join"
+                                Accessible.name: "Join " + (parent.network ? parent.network.name : "")
+                                // One join at a time: a second would leave the first's profile unwatched.
+                                enabled: !!parent.network && !parent.network.stateChanging && !root.wifiPending
+                                    && (!wifiItem.asksPassword || root.wifiPasswordFits(parent.network, wifiPassword.text))
+                                function join(from) {
+                                    if (!visible || !enabled) return
+                                    const network = wifiActions.network
+                                    const password = wifiItem.asksPassword ? wifiPassword.text : undefined
+                                    wifiPassword.clear()
+                                    wifiItem.refocus(from)
+                                    root.wifiJoin(network, password)
+                                }
+                                onClicked: join(wifiJoinButton)
                             }
                         }
                     }

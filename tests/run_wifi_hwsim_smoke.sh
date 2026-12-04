@@ -4,8 +4,8 @@
 # PyGObject). Needs iw, hostapd, flow-pointer, wtype and passwordless sudo; stop the installed shell first
 # (systemctl --user stop flow-shell). The wrapper comes from the module check CI builds
 # (checks.aarch64-linux.module), built offline: on an installed Flow every input is in the store already, and
-# the test guest reaches the binary cache only with sudo and an ssl-cert-file option. FLOW_WIFI_SETTINGS may
-# name an already built flow-wifi-settings store path instead.
+# the test guest reaches the binary cache only with sudo and an ssl-cert-file option. FLOW_WIFI_SETTINGS and
+# FLOW_CONNECTION_EDITOR may name already built store paths of both wrappers instead.
 set -eu
 checkout=$(cd "$(dirname "$0")/.." && pwd)
 appmenu=$(command -v flow-appmenu) || { echo "flow-appmenu not found: install Flow" >&2; exit 1; }
@@ -21,15 +21,19 @@ if [ -z "${FLOW_WIFI_SETTINGS:-}" ]; then
         || { echo "Could not build this checkout's module check; build it and set FLOW_WIFI_SETTINGS" >&2; exit 1; }
     FLOW_WIFI_SETTINGS=$(grep -e '-flow-wifi-settings$' "$check/wrappers") \
         || { echo "$check/wrappers lists no flow-wifi-settings" >&2; exit 1; }
+    FLOW_CONNECTION_EDITOR=$(grep -e '-flow-connection-editor$' "$check/wrappers") \
+        || { echo "$check/wrappers lists no flow-connection-editor" >&2; exit 1; }
 fi
 [ -x "$FLOW_WIFI_SETTINGS/bin/flow-wifi-settings" ] || { echo "$FLOW_WIFI_SETTINGS has no bin/flow-wifi-settings" >&2; exit 1; }
+[ -x "${FLOW_CONNECTION_EDITOR:?set it with FLOW_WIFI_SETTINGS}/bin/flow-connection-editor" ] \
+    || { echo "$FLOW_CONNECTION_EDITOR has no bin/flow-connection-editor" >&2; exit 1; }
 # The access point's DHCP server, from the checkout's nixpkgs (in the store already: NetworkManager uses it for
 # shared connections). FLOW_DNSMASQ may name a dnsmasq store path instead.
 if [ -z "${FLOW_DNSMASQ:-}" ]; then
     FLOW_DNSMASQ=$(nix build --offline --no-link --print-out-paths --inputs-from "path:$checkout" nixpkgs#dnsmasq) \
         || { echo "Could not build dnsmasq offline; set FLOW_DNSMASQ" >&2; exit 1; }
 fi
-export PATH="$FLOW_WIFI_SETTINGS/bin:$FLOW_DNSMASQ/bin:$PATH" GI_TYPELIB_PATH
+export PATH="$FLOW_WIFI_SETTINGS/bin:$FLOW_CONNECTION_EDITOR/bin:$FLOW_DNSMASQ/bin:$PATH" GI_TYPELIB_PATH
 # The installed shell launches apps in systemd scopes (FLOW_APP_SCOPES); the development shell, on its own runtime
 # directory, cannot reach the user manager that way, so it launches them directly.
 dbus-run-session -- env -u FLOW_APP_SCOPES FLOW_SHELL="${FLOW_SHELL:-$checkout/session/shell.qml}" \

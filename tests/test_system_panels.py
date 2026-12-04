@@ -120,10 +120,11 @@ class QuickSettingsTest(unittest.TestCase):
 
 
 class WifiPickerTest(unittest.TestCase):
-    """The picker's password handling and scanning, which the simulated Wi-Fi smoke cannot see
-    (tests/niri_wifi_hwsim_smoke.py covers joining, failing, disconnecting and forgetting)."""
+    """Source checks of the picker's password field and scanning. They read the shell's text, not what it does: the
+    simulated Wi-Fi smoke (tests/niri_wifi_hwsim_smoke.py) covers joining, failing, disconnecting and forgetting, and
+    looks for the passwords it typed in the shell's logs."""
 
-    def test_the_password_is_hidden_and_does_not_outlive_its_question(self):
+    def test_the_password_field_hides_its_text_and_clears_it(self):
         field = own(block_at(SHELL.rindex("TextField {", 0, SHELL.index("id: wifiPassword"))))
         self.assertIn("echoMode: reveal ? TextInput.Normal : TextInput.Password", field)
         self.assertIn("property bool reveal: false", field)
@@ -132,12 +133,12 @@ class WifiPickerTest(unittest.TestCase):
         join = block_at(SHELL.rindex("FlowButton {", 0, SHELL.index("id: wifiJoinButton")))
         self.assertIn("wifiPassword.clear()", join)
 
-    def test_nothing_logs_a_password(self):
+    def test_no_console_line_names_a_password(self):
         for line in SHELL.splitlines():
             if "console." in line:
                 self.assertNotRegex(line.lower(), r"password|psk", line)
 
-    def test_radios_scan_only_while_the_picker_shows(self):
+    def test_the_scanner_binding_holds_only_while_the_picker_shows(self):
         self.assertIn("readonly property bool wifiShown: quickSettingsOpen && quickPage === \"wifi\"", SHELL)
         binding = block_at(SHELL.index("        Binding {", SHELL.index("model: root.wifiDevices")))
         self.assertIn('property: "scannerEnabled"; value: true', binding)
@@ -155,6 +156,9 @@ class TouchTargetTest(unittest.TestCase):
             self.assertTrue(value.isdigit() and int(value) >= 44, f"{name}: implicitHeight {value}")
         for value in re.findall(r"(?<![\w.])width: ([^;\n]+)", props):
             plain = value.isdigit() and int(value) >= 44
+            if value.endswith(".buttonWidth"):  # a Row's shared button width
+                row = block_at(SHELL.rindex("Row {", 0, SHELL.index(f"id: {value.split('.')[0]}\n")))
+                value = re.search(r"property real buttonWidth: ([^;\n]+)", row)[1]
             self.assertTrue(plain or value.startswith(("Math.max(44,", "parent.width")), f"{name}: width {value}")
 
     def test_every_panel_control_is_a_full_touch_target(self):

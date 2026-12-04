@@ -133,18 +133,38 @@ let
     SystemdService=flow-screenshot-portal.service
     EOF
   '';
-  # NetworkManager asks a secret agent for a password it lacks. Outside GNOME Shell, GNOME's Wi-Fi panel and the
+  # NetworkManager asks a secret agent for a password it lacks. Outside GNOME Shell, GNOME's Settings panels and the
   # connection editor rely on nm-applet for that, so it runs while one of them does, and only then. Quick settings'
   # Wi-Fi picker gives NetworkManager the password itself: an agent running beside it would be asked too, after a
   # wrong one, and answer with a dialog of its own. Its package is not installed, so neither is its login autostart
-  # entry, which ran it all session (21 MiB of memory that stays, in a 1 GiB guest). A second panel opened meanwhile hands
-  # its request to the running one and exits, taking its own nm-applet with it.
+  # entry, which ran it all session (21 MiB of memory that stays, in a 1 GiB guest).
+  # The wrappers share one nm-applet: each one open is a file in users/, the first starts the agent and the last stops
+  # it, under a lock. So a second GNOME panel (which hands its request to the running one and exits) or the editor
+  # closing first leaves the agent to the window still open. A wrapper killed outright leaves its file; the next one
+  # removes it once that process is gone.
   withSecretAgent = name: command: pkgs.writeShellScriptBin name ''
-    ${pkgs.networkmanagerapplet}/bin/nm-applet >/dev/null 2>&1 &
-    agent=$!
-    trap 'kill "$agent" 2>/dev/null' EXIT
+    dir="''${XDG_RUNTIME_DIR:?}/flow-secret-agent"
+    mkdir -p "$dir/users"
+    settle() {
+      for user in "$dir"/users/*; do
+        [ -e "$user" ] && ! kill -0 "''${user##*/}" 2>/dev/null && rm -f "$user"
+      done
+      agent=$(cat "$dir/agent" 2>/dev/null)
+      case $(cat "/proc/$agent/comm" 2>/dev/null) in *nm-applet*) ;; *) agent= ;; esac
+      if [ -n "$(ls -A "$dir/users")" ]; then
+        [ -n "$agent" ] || { ${pkgs.networkmanagerapplet}/bin/nm-applet >/dev/null 2>&1 9>&- & echo $! > "$dir/agent"; }
+      else
+        [ -z "$agent" ] || kill "$agent" 2>/dev/null
+        rm -f "$dir/agent"
+      fi
+    }
+    exec 9>"$dir/lock"
+    ${pkgs.util-linux}/bin/flock 9; : > "$dir/users/$$"; settle; ${pkgs.util-linux}/bin/flock -u 9
+    trap '${pkgs.util-linux}/bin/flock 9; rm -f "$dir/users/$$"; settle' EXIT
     trap 'exit 143' TERM HUP INT
+    {
     ${command}
+    } 9>&-
   '';
   wifiSettings = withSecretAgent "flow-wifi-settings" ''
     export XDG_CURRENT_DESKTOP=GNOME
@@ -154,6 +174,10 @@ let
   '';
   connectionEditor = withSecretAgent "flow-connection-editor" ''
     ${pkgs.networkmanagerapplet}/bin/nm-connection-editor "$@"
+  '';
+  # GNOME Settings run by name (docs/hardware-testing.md opens its Bluetooth panel so) gets the agent too.
+  gnomeSettings = withSecretAgent "gnome-control-center" ''
+    ${lib.getExe pkgs.gnome-control-center} "$@"
   '';
   kdeSettings = pkgs.writeShellScriptBin "systemsettings" ''
     export QML2_IMPORT_PATH="${lib.makeSearchPath "lib/qt-6/qml" [ pkgs.qt6.qtpositioning pkgs.qt6.qtlocation pkgs.kdePackages.kirigami-addons pkgs.kdePackages.kdeclarative ]}''${QML2_IMPORT_PATH:+:$QML2_IMPORT_PATH}"
@@ -239,7 +263,7 @@ in {
     systemd.user.services.at-spi-dbus-bus.serviceConfig.ExecStopPost =
       "-${pkgs.systemd}/bin/systemctl --user stop 'dbus-*-org.a11y.atspi.Registry@*.service'";
     environment.systemPackages = (with pkgs; [
-      foot quickshell swaylock firefox nautilus gnome-control-center connectionEditor spaces appmenu keyboard wvkbd wifiSettings niriAppearanceSync grim
+      foot quickshell swaylock firefox nautilus gnome-control-center (lib.hiPrio gnomeSettings) connectionEditor spaces appmenu keyboard wvkbd wifiSettings niriAppearanceSync grim
       # Search's Lock screen runs it as Super+L does.
       flowLock
       xwayland-satellite mesa-demos wayland-utils recovery search wireplumber networkmanager flowCli controller

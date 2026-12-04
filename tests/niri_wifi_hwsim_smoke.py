@@ -10,14 +10,21 @@ test, with real pointer clicks and typed keys:
 - the Network row of a development shell shows the label for the connectivity NetworkManager reports,
   for every state: the guest's wired connection is always ``full``, so the shell's ``nmcli`` is a stub
   that answers the real NetworkManager first and then each other state, a malformed answer and a failure;
-- a click on it opens the Wi-Fi page, which lists the test network as WPA2 on the simulated radio;
+- a click on it opens the Wi-Fi page, which lists the two test networks once each, as WPA2, on the simulated radio;
 - a wrong password is refused (the access point reports a passphrase mismatch), the row says so and asks
-  again, no window opens, and Cancel removes the profile the failed join made;
-- the right password connects: the access point reports the station, a ping reaches it over the radio, the
-  address comes from the access point's DHCP server (dnsmasq, no router), the default route stays, and the
-  row shows Connected; Disconnect ends it on both sides; Forget asks first, then removes the profile;
+  again, no window opens, the profile the join made is not shown as saved, and Cancel removes it;
+- a wrong password and then the right one in the same field connect on the first join's profile: the access
+  point reports the station, a ping reaches it over the radio, the address comes from the access point's DHCP
+  server (dnsmasq, no router), the default route stays, and the row shows Connected; Disconnect ends it on both
+  sides and the row shows Saved; Forget asks first, then removes the profile;
+- a profile whose password a secret agent keeps (psk-flags 1) offers GNOME's panel, not a join;
+- one join at a time: while one is pending, the other network's row opens but offers no Join, and the first
+  join's failure leaves that row alone and removes the failed join's profile;
+- a wrong password with Quick settings closed before the answer: the join is given up and its profile goes;
 - *Other Wi-Fi settings* opens GNOME's Settings at its Wi-Fi panel, which lists the network as WPA2 (read over
-  AT-SPI); nm-applet runs while the panel is open, and no longer once it is closed.
+  AT-SPI). nm-applet runs while the panel or the connection editor is open, one for both: it stays when the editor
+  closes first and when a second panel exits, and ends with the last;
+- none of the passwords typed is in the shell's output or files.
 
 The guest's real network is left alone. The test loads ``mac80211_hwsim`` with two radios (it refuses
 when the module is already loaded, or when NetworkManager has any other Wi-Fi device, since a new
@@ -177,6 +184,9 @@ class Lab:
         self.namespace = f"{NAMESPACE_PREFIX}{token}"
         self.ssid = f"{SSID_PREFIX}{token}"
         self.passphrase = secrets.token_urlsafe(12)
+        # A second network on the same radio (a second BSS), for what happens with two rows.
+        self.other = f"{SSID_PREFIX}{token}-b"
+        self.other_passphrase = secrets.token_urlsafe(12)
         self.log = tmp / "hostapd.log"
         self.loaded = self.namespaced = False
         self.hostapd = self.dnsmasq = None
@@ -200,7 +210,9 @@ class Lab:
         conf = self.tmp / "hostapd.conf"
         conf.write_text("\n".join([
             f"interface={self.ap}", "driver=nl80211", f"ssid={self.ssid}", "hw_mode=g", "channel=6",
-            "wpa=2", "wpa_key_mgmt=WPA-PSK", "rsn_pairwise=CCMP", f"wpa_passphrase={self.passphrase}", ""]))
+            "wpa=2", "wpa_key_mgmt=WPA-PSK", "rsn_pairwise=CCMP", f"wpa_passphrase={self.passphrase}",
+            f"bss={self.ap}b", f"ssid={self.other}",
+            "wpa=2", "wpa_key_mgmt=WPA-PSK", "rsn_pairwise=CCMP", f"wpa_passphrase={self.other_passphrase}", ""]))
         # nixpkgs' hostapd has no log file option (-f is ignored): its events go to stdout, line by line
         # through stdbuf, as a pipe would otherwise hold them back.
         with open(self.log, "w") as log:
@@ -227,12 +239,13 @@ class Lab:
         except OSError:
             return ""
 
-    def network_profiles(self):
-        """Every profile for the test network (the picker names one after it, the network's own name)."""
+    def network_profiles(self, ssid=None):
+        """Every profile for a test network, the first unless named (the picker names one after it, the network's own
+        name)."""
         out = nmcli("-t", "-f", "UUID,TYPE", "connection", "show", check=False).stdout
         return [nm_fields(line)[0] for line in out.splitlines() if nm_fields(line)[1] == "802-11-wireless"
                 and nmcli("-g", "802-11-wireless.ssid", "connection", "show", "uuid", nm_fields(line)[0],
-                          check=False).stdout.strip() == self.ssid]
+                          check=False).stdout.strip() == (ssid or self.ssid)]
 
     def close(self):
         problems = []
@@ -243,7 +256,7 @@ class Lab:
             except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
                 problems.append(f"{label}: {exc}")
 
-        for ident in self.network_profiles():
+        for ident in self.network_profiles() + self.network_profiles(self.other):
             attempt(f"delete profile {ident}", lambda: nmcli("connection", "delete", "uuid", ident, check=False))
         if self.dnsmasq and self.dnsmasq.poll() is None:
             self.dnsmasq.terminate()
@@ -391,8 +404,14 @@ def check(shell, bus, lab, steps, shots, problems):
         def typing(text):
             key(text)
 
-        def wifi_profiles():
-            return lab.network_profiles()
+        def wifi_profiles(ssid=None):
+            return lab.network_profiles(ssid)
+
+        typed = []  # every password typed into the shell, looked for in its logs at the end
+
+        def password(text):
+            typed.append(text)
+            typing(text)
 
         def target(name):
             try:
@@ -416,8 +435,9 @@ def check(shell, bus, lab, steps, shots, problems):
             # The focused output's empty workspace, so GNOME's window opens where nothing else is.
             niri("action", "focus-workspace", max((w for w in read("workspaces") if w["output"] == original["output"]
                                                    and w["active_window_id"] is None), key=lambda w: w["idx"])["idx"])
+            shell_log = open(Path(tmp) / "shell.log", "w")
             shell_process = subprocess.Popen(["quickshell", "-p", shell], env=env, stdin=subprocess.DEVNULL,
-                                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                                             stdout=shell_log, stderr=subprocess.STDOUT)
             wait_for(lambda: ipc("desk_state") == "closed", "the development shell", timeout=20)
 
             # The shell: the Network row's words follow NetworkManager's connectivity.
@@ -448,6 +468,10 @@ def check(shell, bus, lab, steps, shots, problems):
             shown = wait_for(lambda: quick_row(lab.ssid), f"{lab.ssid}'s row")
             if listed["security"] != "WPA2" or listed["known"] or shown["words"] != [lab.ssid]:
                 raise RuntimeError(f"The picker lists {lab.ssid} as {listed}, its row {shown}")
+            wait_for(lambda: quick_row(lab.other), f"{lab.other}'s row", timeout=45)
+            names = [n["name"] for n in view()["networks"]]
+            if len(names) != len(set(names)):
+                raise RuntimeError(f"The picker lists a network twice: {names}")
             steps.append(f"A click on the Network row opened the Wi-Fi page, which lists {lab.ssid} ({listed['security']}) "
                          f"on {lab.client}")
             screenshot("1-picker.png")
@@ -458,7 +482,7 @@ def check(shell, bus, lab, steps, shots, problems):
             wait_for(lambda: (v := view()) and v["open"] == lab.ssid and v["ask"] == "password", lambda: f"a password field ({view()})")
             others = {w["id"] for w in read("windows")}
             mismatches = lab.events().count("AP-STA-POSSIBLE-PSK-MISMATCH")
-            typing(lab.passphrase[::-1] + "x")
+            password(lab.passphrase[::-1] + "x")
             key("-k", "Return")
             wait_for(lambda: (v := view()) and v["message"] == "Wrong password. Try again." and v["ask"] == "password"
                      and v["open"] == lab.ssid, lambda: f"the row to say the password was wrong ({view()})", timeout=60)
@@ -479,11 +503,19 @@ def check(shell, bus, lab, steps, shots, problems):
             steps.append("A wrong password was refused (the access point saw the mismatch); the row said so and asked "
                          "again, no other window opened, and Cancel removed the profile the join had made (never shown as saved)")
 
-            # The right password connects, over the radio, with an address from the access point's DHCP server and
-            # no default route.
+            # A wrong password, then the right one in the same field (the profile the first join made is updated, not
+            # given up): it connects, over the radio, with an address from the access point's DHCP server and no
+            # default route.
             pointer.click(pointer.hover(lambda: target(f"quick_row:{lab.ssid}"), f"{lab.ssid}'s row"))
             wait_for(lambda: (v := view()) and v["ask"] == "password", lambda: f"a password field ({view()})")
-            typing(lab.passphrase)
+            password(lab.passphrase[::-1] + "z")
+            key("-k", "Return")
+            wait_for(lambda: (v := view()) and v["message"] == "Wrong password. Try again." and v["open"] == lab.ssid,
+                     lambda: f"the row to say the password was wrong ({view()})", timeout=60)
+            made = wifi_profiles()
+            if len(made) != 1:
+                raise RuntimeError(f"The failed join made {len(made)} profiles")
+            password(lab.passphrase)
             key("-k", "Return")
             wait_for(lambda: (r := quick_row(lab.ssid)) and "Connected" in r["words"], lambda: f"the row to show Connected ({quick_row(lab.ssid)})",
                      timeout=60)
@@ -498,12 +530,13 @@ def check(shell, bus, lab, steps, shots, problems):
             if json.loads(run("ip", "-j", "route", "show", "default").stdout or "[]") != default_routes:
                 raise RuntimeError("Connecting the simulated radio changed the default route")
             profiles = wifi_profiles()
-            if len(profiles) != 1:
-                raise RuntimeError(f"Joining made {len(profiles)} profiles for {lab.ssid}")
+            if profiles != made:
+                raise RuntimeError(f"Joining after a wrong password left {profiles}, not the first join's profile {made}")
             if view()["pending"] or view()["message"]:
                 raise RuntimeError(f"The picker still shows the join: {view()}")
-            steps.append(f"The right password connected {lab.client} ({mac}): the access point reported it, a ping reached "
-                         f"{AP_ADDRESS} over the radio, the default route stayed, and the row shows Connected")
+            steps.append(f"A wrong password, then the right one in the same field, connected {lab.client} ({mac}) on the "
+                         f"first join's profile: the access point reported it, a ping reached {AP_ADDRESS} over the radio, "
+                         "the default route stayed, and the row shows Connected")
             screenshot("3-picker-connected.png")
 
             # Disconnect, then Forget, from the row.
@@ -518,17 +551,67 @@ def check(shell, bus, lab, steps, shots, problems):
                 raise RuntimeError("Forget… removed the profile before it was confirmed")
             pointer.click(pointer.hover(lambda: target("quick_button:Forget"), "Forget"))
             wait_for(lambda: not wifi_profiles(), lambda: f"Forget to remove the profile ({wifi_profiles()})")
-            steps.append("Disconnect ended the connection on both sides (the row shows Saved); Forget asked first, then "
-                         "removed the network's profile")
+            steps.append("Disconnect ended the connection on both sides (the row shows Saved, so the join's profile is the "
+                         "user's now); Forget asked first, then removed the network's profile")
+
+            # A profile whose password a secret agent keeps for one user (psk-flags 1, as nm-applet saves one): the
+            # picker can't give NetworkManager that password, so it offers GNOME's panel instead of a join that
+            # would fail.
+            nmcli("connection", "add", "type", "wifi", "con-name", f"{lab.ssid}-agent", "ifname", lab.client, "ssid", lab.ssid,
+                  "wifi-sec.key-mgmt", "wpa-psk", "wifi-sec.psk-flags", "1", "connection.autoconnect", "no")
+            wait_for(lambda: (r := quick_row(lab.ssid)) and "Saved" in r["words"], lambda: f"the agent-owned profile's row ({quick_row(lab.ssid)})")
+            pointer.click(pointer.hover(lambda: target(f"quick_row:{lab.ssid}"), f"{lab.ssid}'s row"))
+            wait_for(lambda: view()["open"] == lab.ssid, lambda: f"the row to open ({view()})")
+            wait_for(lambda: target("quick_button:Wi-Fi settings"), "the row to offer Wi-Fi settings")
+            if target("quick_button:Join") or view()["ask"]:
+                raise RuntimeError(f"The picker offers to join an agent-owned profile: {view()}")
+            pointer.click(pointer.hover(lambda: target("quick_button:Forget…"), "Forget…"))
+            pointer.click(pointer.hover(lambda: target("quick_button:Forget"), "Forget"))
+            wait_for(lambda: not wifi_profiles(), lambda: f"Forget to remove the agent-owned profile ({wifi_profiles()})")
+            steps.append("A profile whose password an agent keeps (psk-flags 1) offered Wi-Fi settings and no Join, and "
+                         "Forget removed it")
+
+            # One join at a time, and a failure does not take another open row: while a wrong password is tried on
+            # one network, the other's row opens but cannot join; the failure, with that row open, is given up quietly
+            # (its profile goes) and the row stays as it was.
+            mismatches = lab.events().count("AP-STA-POSSIBLE-PSK-MISMATCH")
+            pointer.click(pointer.hover(lambda: target(f"quick_row:{lab.ssid}"), f"{lab.ssid}'s row"))
+            wait_for(lambda: (v := view()) and v["ask"] == "password", lambda: f"a password field ({view()})")
+            password(lab.passphrase[::-1] + "w")
+            key("-k", "Return")
+            wait_for(lambda: view()["pending"] == lab.ssid, lambda: f"the join to start ({view()})")
+            pointer.click(pointer.hover(lambda: target(f"quick_row:{lab.other}"), f"{lab.other}'s row"))
+            wait_for(lambda: (v := view()) and v["open"] == lab.other and v["ask"] == "password", lambda: f"{lab.other}'s password field ({view()})")
+            password(lab.other_passphrase)
+            blocked = target("quick_button:Join") is None
+            if view()["pending"] != lab.ssid:
+                raise RuntimeError(f"The first join ended before the second row was checked; nothing was shown: {view()}")
+            if not blocked:
+                raise RuntimeError(f"A second join could start while one was pending: {view()}")
+            wait_for(lambda: not view()["pending"], lambda: f"the first join to fail ({view()})", timeout=60)
+            if lab.events().count("AP-STA-POSSIBLE-PSK-MISMATCH") == mismatches:
+                raise RuntimeError("The access point never saw the first join's wrong password")
+            v = view()
+            if v["open"] != lab.other or v["ask"] != "password" or v["message"]:
+                raise RuntimeError(f"The first join's failure changed the open row: {v}")
+            wait_for(lambda: not wifi_profiles(), lambda: f"the quietly failed join's profile to go ({wifi_profiles()})")
+            wait_for(lambda: target("quick_button:Join"), "Join to be offered once the first join ended")
+            if wifi_profiles(lab.other):
+                raise RuntimeError("The second network has a profile it was never joined with")
+            pointer.click(pointer.hover(lambda: target("quick_button:Cancel"), "Cancel"))
+            wait_for(lambda: not view()["open"], lambda: f"Cancel to close the row ({view()})")
+            steps.append(f"While a wrong password was tried on {lab.ssid}, {lab.other}'s row opened but offered no Join; "
+                         "the failure left that row as it was, removed its own profile, and Join came back")
 
             # A wrong password, and Quick settings closed before the answer: nobody sees the question, so the join is
             # given up and its profile goes (NetworkManager would otherwise keep trying it on its own).
             mismatches = lab.events().count("AP-STA-POSSIBLE-PSK-MISMATCH")
             pointer.click(pointer.hover(lambda: target(f"quick_row:{lab.ssid}"), f"{lab.ssid}'s row"))
             wait_for(lambda: (v := view()) and v["ask"] == "password", lambda: f"a password field ({view()})")
-            typing(lab.passphrase[::-1] + "y")
+            password(lab.passphrase[::-1] + "y")
             key("-k", "Return")
-            wait_for(lambda: view()["pending"] == lab.ssid and wifi_profiles(), lambda: f"the join to start ({view()})")
+            wait_for(lambda: view()["pending"] == lab.ssid and wifi_profiles() and "Connecting…" in quick_row(lab.ssid)["words"],
+                     lambda: f"the join to start and the row to say so ({view()}, {quick_row(lab.ssid)})")
             key("-k", "Escape")
             wait_for(lambda: not surfaces().get("quick"), "Escape to close Quick settings")
             wait_for(lambda: lab.events().count("AP-STA-POSSIBLE-PSK-MISMATCH") > mismatches, "the access point to see the mismatch",
@@ -543,9 +626,17 @@ def check(shell, bus, lab, steps, shots, problems):
             wait_for(lambda: view()["page"] == "wifi", lambda: f"the Wi-Fi page ({view()})")
 
             # GNOME's panel, for what the picker does not do: it lists the network, and nm-applet, its password agent,
-            # runs while it does and only then.
+            # runs while it or the connection editor does and only then, one agent for both: the editor opens first
+            # and closes first, and a second panel hands its request to the first and exits.
             if agents():
                 raise RuntimeError(f"A secret agent runs before GNOME's panel opened: {agents()}")
+            before = {w["id"] for w in read("windows")}
+            editor = subprocess.Popen(["flow-connection-editor"], env=env, stdin=subprocess.DEVNULL,
+                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            editor_window = wait_for(lambda: next((w for w in read("windows") if w["id"] not in before
+                                                   and "connection-editor" in (w.get("app_id") or "").lower()), None),
+                                     "the connection editor's window", timeout=30)
+            agent = wait_for(lambda: len(a := agents()) == 1 and a, lambda: f"one nm-applet with the editor ({agents()})")
             before = {w["id"] for w in read("windows")}
             pointer.click(pointer.hover(lambda: target("quick_row:Other Wi-Fi settings"), "Other Wi-Fi settings"))
             wait_for(lambda: not surfaces().get("quick"), "the click to close Quick settings")
@@ -601,14 +692,39 @@ def check(shell, bus, lab, steps, shots, problems):
             row, secure, connected = wait_for(listed, f"GNOME's Wi-Fi panel to list {lab.ssid} under {lab.client}", timeout=45)
             if not secure or connected:
                 raise RuntimeError(f"GNOME's Wi-Fi panel shows {lab.ssid} as secure={secure}, connected={connected}")
-            wait_for(agents, "nm-applet to start with GNOME's panel")
+            if agents() != agent:
+                raise RuntimeError(f"GNOME's panel did not share the editor's nm-applet: {agent} then {agents()}")
             screenshot("4-gnome-wifi-panel.png")
+            niri("action", "close-window", "--id", editor_window["id"])
+            editor.wait(timeout=20)
+            second = subprocess.run(["flow-wifi-settings"], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                    stderr=subprocess.DEVNULL, timeout=30)
+            time.sleep(1)
+            if agents() != agent:
+                raise RuntimeError(f"Closing the editor, then a second panel exiting ({second.returncode}), left {agents()} "
+                                   f"with the panel still open, not {agent}")
             niri("action", "close-window", "--id", settings_window["id"])
             wait_for(lambda: not agents(), lambda: f"nm-applet to end with GNOME's panel ({agents()})")
             settings_window = None
             steps.append(f"Other Wi-Fi settings closed Quick settings and opened GNOME's Wi-Fi panel, which lists {lab.ssid} "
-                         f"under {lab.client} as a WPA2 network ({row.description}); nm-applet ran while it was open, and "
-                         "ended with it")
+                         f"under {lab.client} as a WPA2 network ({row.description}). One nm-applet ran from the connection "
+                         "editor's start, stayed when the editor closed and when a second panel exited, and ended with the "
+                         "panel")
+
+            # No password typed here reached the shell's output or files (its logs, state and runtime directory).
+            shell_process.terminate()
+            shell_process.wait(timeout=10)
+            shell_log.close()
+            leaks = []
+            for path in Path(tmp).rglob("*"):
+                if path.is_file() and not path.is_symlink():
+                    data = path.read_bytes()
+                    leaks += [path.name for text in typed if text.encode() in data]
+            if not (Path(tmp) / "shell.log").stat().st_size or not typed:
+                raise RuntimeError("The shell logged nothing, or nothing was typed: the search below would prove nothing")
+            if leaks:
+                raise RuntimeError(f"A typed password is in the shell's files: {sorted(set(leaks))}")
+            steps.append(f"None of the {len(typed)} passwords typed is in the shell's output or its files")
 
         finally:
             if settings_window:
@@ -643,8 +759,8 @@ def main():
         raise RuntimeError("Run as the session's user; the test uses sudo -n where it needs root")
     if run("sudo", "-n", "true", check=False).returncode != 0:
         raise RuntimeError("The test needs passwordless sudo (modprobe, ip netns, hostapd)")
-    tools = {name: shutil.which(name) for name in ("iw", "hostapd", "stdbuf", "nmcli", "flow-wifi-settings", "flow-pointer", "grim",
-                                                   "wtype", "dnsmasq")}
+    tools = {name: shutil.which(name) for name in ("iw", "hostapd", "stdbuf", "nmcli", "flow-wifi-settings", "flow-connection-editor",
+                                                   "flow-pointer", "grim", "wtype", "dnsmasq")}
     missing = [name for name, path in tools.items() if not path]
     if missing:
         raise RuntimeError(f"Not on PATH: {', '.join(missing)}")
