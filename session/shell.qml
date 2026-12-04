@@ -86,16 +86,29 @@ ShellRoot {
         if (batteryLevel <= batteryWarned) return
         batteryWarned = batteryLevel
         // The shell's own notification goes through its own server, on the session bus, so it is a banner and an inbox row like any other.
+        // The banner's 5 s (showBanner) applies to Low; Critical's urgency keeps it until the notifications are opened.
         const critical = batteryLevel === 2
-        Quickshell.execDetached(["busctl", "--user", "--", "call", "org.freedesktop.Notifications", "/org/freedesktop/Notifications",
+        const process = critical ? batteryCriticalProcess : batteryLowProcess
+        process.command = ["busctl", "--user", "--", "call", "org.freedesktop.Notifications", "/org/freedesktop/Notifications",
             "org.freedesktop.Notifications", "Notify", "susssasa{sv}i", batteryWarningApp, "0", "",
             critical ? "Battery critically low" : "Battery low",
             Math.round(battery.percentage * 100) + "% left" + (critical ? ". The computer will soon sleep or turn off. Plug it in." : ". Plug in soon."),
-            "0", "1", "urgency", "y", critical ? "2" : "1", "-1"])
+            "0", "1", "urgency", "y", critical ? "2" : "1", "-1"]
+        process.running = true
+    }
+    // A call that fails (another daemon owns the name, or the server is not up yet, as at start-up) does not use up the level:
+    // the next change of level or of charging tries again.
+    Process {
+        id: batteryLowProcess
+        onExited: code => { if (code !== 0) { console.warn("battery warning: busctl exited " + code); if (root.batteryWarned === 1) root.batteryWarned = 0 } }
+    }
+    Process {
+        id: batteryCriticalProcess
+        onExited: code => { if (code !== 0) { console.warn("battery warning: busctl exited " + code); if (root.batteryWarned === 2) root.batteryWarned = 1 } }
     }
     onBatteryLevelChanged: checkBatteryWarning()
     onBatteryChargingChanged: checkBatteryWarning()
-    readonly property var controllablePlayers:Mpris.players.values.filter(player => player.canTogglePlaying)
+    readonly property var controllablePlayers: Mpris.players.values.filter(player => player.canTogglePlaying)
     readonly property var playingPlayers: controllablePlayers.filter(player => player.isPlaying)
     // shortcut: hide media controls when players are ambiguous; add a player picker if this occurs in practice.
     readonly property var mediaPlayer: playingPlayers.length === 1 ? playingPlayers[0] :

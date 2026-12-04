@@ -28,3 +28,11 @@ exit 1
 done
 
 [exited with code 0]
+
+--- after the nemesis review (a failed busctl gives the level back; critical banner checked past 5 s), one more neutralisation:
+system: /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0
+=== urgency
+Battery test failed: RuntimeError: The critical banner went after 5 s: ''
+exit 1
+done
+(the other five above were run before that change, on the same smoke minus the 5 s banner check and the failed-call handling)

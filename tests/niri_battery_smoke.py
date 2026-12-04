@@ -238,6 +238,8 @@ def check(shell, shots, steps, children):
             settle()
             if warnings() != ["Battery low", "Battery critically low"]:
                 raise RuntimeError(f"Critical warns again: {inbox()}")
+            if ipc("banner") != "Battery critically low":  # 5 s on, and more: a critical banner stays until the panel takes it
+                raise RuntimeError(f"The critical banner went after 5 s: {ipc('banner')!r}")
             steps.append("At 4% (Critical): one 'Battery critically low' (banner and inbox), none again at 3%")
             screenshot("5-battery-critical.png")
 

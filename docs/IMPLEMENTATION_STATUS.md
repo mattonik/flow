@@ -1650,7 +1650,7 @@ is noise. Quickshell gives `percentage` as 0 to 1 (0.76 for 76%, checked on the 
 "20% left. Plug in soon.") and once at *Critical* ("Battery critically low", "…The computer will soon sleep or turn off. Plug it
 in."). Quickshell 0.3.2's `UPowerDevice` does **not** expose UPower's `WarningLevel` (its properties were listed from the
 guest's `quickshell-service-upower.qmltypes`: no warning level), so the level is the display device's percentage against
-NixOS's own defaults, read from the pinned nixpkgs' `services/hardware/upower.nix`: `percentageLow = 20`,
+NixOS's own defaults, read on the guest from the pinned nixpkgs' `nixos/modules/services/hardware/upower.nix` (both store copies it holds say `default = 20` and `default = 5`): `percentageLow = 20`,
 `percentageCritical = 5` (`percentageAction = 2` is where NixOS sleeps or powers off). They are two constants in
 `shell.qml` (`batteryLowPercent`, `batteryCriticalPercent`): a machine that sets other `services.upower.percentage*` values
 still warns at 20% and 5%, and keeping them in step is by hand. A level needs `battery.ready` and the *Discharging* state.
@@ -1664,6 +1664,10 @@ urgency, so its banner stays until the notifications are opened). The app name i
   leave the banner and the inbox. An unplug warns again at the level it is then at.
 - A shell restart at a low level warns once more (the guard lives in the shell); a banner is not kept across it.
 - If charging starts before the `busctl` call's notification has reached the server (milliseconds), that one is not taken back.
+- A failed `busctl` call (no server yet at start-up, or another daemon owns the name) gives the level back, so the next
+  change tries again; the smoke does not exercise that (it starts with no battery). A moment of *Discharging at 0%* from
+  firmware would warn Critical (the mock showed it when it set the state before the percentage); it is accepted, not debounced.
+  Take-back matches the app name *Flow battery*, which any app could also use. The level uses the raw percentage, the text the rounded one.
 - The warning does not change with `percentageAction`, and nothing here changes NixOS's policy at 2%, which is still the owner's decision (below).
 `battery_view()` also reports `ready`, `level` and `warned`, and an `inbox()` IPC function lists the inbox's summaries, for the smoke.
 
@@ -1673,7 +1677,7 @@ critically low*, none again at 3%; charging, both taken back; unplugged at 18%, 
 for 15% as the quiet level; with the pinned Low of 20%, 15% would warn, so the quiet level is 25%.) The mock changes
 properties one at a time: unplugging with a new percentage in the same call showed the shell "discharging at 3%" for a moment
 and warned Critical, which `upowerd`'s single `PropertiesChanged` would not do, so the smoke sets the percentage while still
-charging and then the state. `neutralised.log` undoes five behaviours, each failing at its own step (see the README row).
+charging and then the state. `neutralised.log` undoes six behaviours, each failing at its own step (see the README row).
 Not covered: a real battery, `upowerd`'s own `WarningLevel` and time-based policy (UPower can warn on time left, not only percentage),
 the installed shell, and what the user sees when the machine then sleeps.
 
