@@ -1,0 +1,21 @@
+# Each behaviour of the microphone row neutralised by neutralise.py (symbols kept), run with tests/run_microphone_smoke.sh in the test guest (main's build installed, 2026-12-04). The baseline is the branch itself.
+system: /nix/store/zpn1c3l630r69fd6sl00yqj7rq56llzl-nixos-system-floe-test-26.11.20261107.f4a03c0
+5 neutralised copies in /home/floe/work-microphone-20261204/nz/out
+=== baseline
+ "result": "pass",
+Removed: nothing
+=== m1-no-mute
+Microphone test failed: RuntimeError: Timed out waiting for flow-test-mic to be muted ('Mute: no', {'status': '80%', 'available': True, 'source': 'flow-test-mic', 'mute_enabled': True, 'mute_text': 'Mute', 'slider_enabled': True, 'slider_value': 0.79998779296875, 'error': ''})
+Removed: nothing
+=== m2-mutes-the-sink
+Microphone test failed: RuntimeError: Timed out waiting for flow-test-mic to be muted ('Mute: no', {'status': '80%', 'available': True, 'source': 'flow-test-mic', 'mute_enabled': True, 'mute_text': 'Mute', 'slider_enabled': True, 'slider_value': 0.79998779296875, 'error': ''})
+Removed: nothing
+=== m3-no-level
+Microphone test failed: RuntimeError: Timed out waiting for the source's level to change after a click at 35% (80%, {'status': '80%', 'available': True, 'source': 'flow-test-mic', 'mute_enabled': True, 'mute_text': 'Mute', 'slider_enabled': True, 'slider_value': 0.79998779296875, 'error': ''})
+Removed: nothing
+=== m4-sets-the-sink
+Microphone test failed: RuntimeError: Timed out waiting for the source's level to change after a click at 35% (80%, {'status': '80%', 'available': True, 'source': 'flow-test-mic', 'mute_enabled': True, 'mute_text': 'Mute', 'slider_enabled': True, 'slider_value': 0.79998779296875, 'error': ''})
+Removed: nothing
+=== m5-always-a-microphone
+Microphone test failed: RuntimeError: Timed out waiting for the row to say No microphone ({'status': '0%', 'available': True, 'source': '', 'mute_enabled': True, 'mute_text': 'Mute', 'slider_enabled': True, 'slider_value': 0, 'error': ''}; sources [])
+Removed: nothing

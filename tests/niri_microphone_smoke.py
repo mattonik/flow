@@ -91,13 +91,23 @@ def sink_state():
     return pactl("get-sink-volume", "@DEFAULT_SINK@"), pactl("get-sink-mute", "@DEFAULT_SINK@")
 
 
+def restore_sink(before):
+    """Puts the default sink's volume and mute back as they were, whatever a failed run did to them."""
+    volume, mute = before
+    found = PERCENT.search(volume)
+    if sink_state() != before:
+        if found:
+            pactl("set-sink-volume", "@DEFAULT_SINK@", f"{found[1]}%", check=False)
+        pactl("set-sink-mute", "@DEFAULT_SINK@", "1" if mute == "Mute: yes" else "0", check=False)
+
+
 def unload():
     for ident in test_modules():
         pactl("unload-module", ident, check=False)
     return test_modules()
 
 
-def check(shell, shots, steps):
+def check(shell, shots, steps, sink_restore):
     real_runtime = Path(os.environ["XDG_RUNTIME_DIR"])
     wayland = os.environ.get("WAYLAND_DISPLAY", "wayland-1")
     with tempfile.TemporaryDirectory(prefix="flow-mic-shell-") as tmp:
@@ -151,6 +161,7 @@ def check(shell, shots, steps):
                                              stdout=shell_log, stderr=subprocess.STDOUT)
             wait_for(lambda: ipc("desk_state") == "closed", "the development shell", timeout=20)
             sink_before = sink_state()
+            sink_restore.append(sink_before)
 
             # The row on a virtual source: enabled, at the source's own level.
             pactl("load-module", *MODULE_ARGS)
@@ -239,13 +250,15 @@ def main():
         shots.mkdir(parents=True, exist_ok=True)
     for sig in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
         signal.signal(sig, lambda number, frame: sys.exit(f"Stopped by signal {number}"))
-    steps, error = [], None
+    steps, error, sink_restore = [], None, []
     try:
-        check(shell, shots, steps)
+        check(shell, shots, steps, sink_restore)
     except Exception as exc:  # anything, so the clean-up below still runs
         error = exc
     finally:
         left = unload()
+        for before in sink_restore:
+            restore_sink(before)
     problems = [f"Clean-up: the virtual source's module stays loaded: {left}"] if left else []
     if error or problems:
         raise RuntimeError("\n".join(([f"{type(error).__name__}: {error}"] if error else []) + problems))

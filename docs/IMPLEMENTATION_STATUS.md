@@ -18,7 +18,7 @@ The recorded test environment is an Apple Silicon Mac running UTM 5.0.8, QEMU AR
 | F-010 Real accounts | Open | Two-user and guest isolation and switching have not been verified. |
 | F-011 Display hotplug | Partial | In the guest, a second virtual output was disconnected and reconnected through its DRM connector (2026-11-20). Its pins stayed with it and nothing on the other display was reordered, then the pins came back in order. A pinned three-app Group and a single app were moved between the two outputs as one destination each. Physical monitors, docks, connector changes and serial-number identity are unit-tested only. A display that comes back without its EDID keeps its record (2026-11-28; see *A display back without its EDID*). |
 | F-012 Portal correctness | Pass | Every portal in the spec's line works in real apps in the guest, by keyboard and by pointer, on the installed code of this change (see *F-012 acceptance*). The shell's own overlap over apps' edges, found here, is fixed by resting chrome by device (ADR-0014): on a plain screen nothing of the shell rests over an app, so Nautilus's Open and Save and every edge button of a full-window page take their clicks with no rest, at 1280×800, 1920×1080 and 800 px wide (`chooser-pointer`, `edges`, and `tests/niri_device_island_smoke.py`). Passed: a sandboxed Flatpak's file chooser (open and save, access to the chosen file only) and Firefox's upload dialog; screenshots with consent, denial remembered, interactive requests (GIMP 3's included, through Flow's own Screenshot backend, as Niri lacks GNOME's `InteractiveScreenshot`) and PickColor; Firefox's screen sharing through PipeWire, refused on cancel and ended by the page or by Niri's `stop-cast`; files and text dragged from Files and Kate into Firefox; text and images copied between Firefox (GTK), Kate and KolourPaint (Qt) and xterm and Firefox on X11; each interface answered by the backend Flow intends. The search smoke (not part of F-012) lost typed keys in about half its runs on this change and 1 in 7 on main until the guest's UTM window was resized. Since then it has passed 28 times out of 28 on this change and 16 out of 16 on main, also with three of the guest's four cores kept busy. The failures stopped after that resize; their cause was not traced (see *The focus walk and the search smoke, run again*). Not covered: GTK's own text widgets (they drop the test's wtype chords), area or window screenshots, window-only sharing, a sandboxed drop target, touch, multiple displays for capture, real hardware, and the notched-MacBook band on a MacBook (simulated only). |
-| F-013 Audio/peripherals | Open | Volume control was exercised; a Bluetooth headset and microphone were not tested on physical hardware. |
+| F-013 Audio/peripherals | Open | Volume control was exercised, and Quick settings' Microphone row (mute and level) against a virtual PipeWire source in the guest (see *Microphone row*); a Bluetooth headset and a real microphone were not tested on physical hardware. |
 | F-014 Figma day | Open | No recorded Figma workload, screenshare or browser-load test. |
 | F-015 Development day | Open | Terminal and editors run, but the native-host development, container and VM workflow is not verified. |
 | F-016 Touch day | Open | A manually invoked on-screen keyboard entered a letter, Shift and Enter into a guest terminal with a simulated pointer. Real touch, automatic text-field activation, rotation and tablet Group testing remain open. |
@@ -1564,6 +1564,40 @@ the deduplication is untested), a join NetworkManager refuses outright (the 15 s
 Wi-Fi was turned off, and a shell ending mid-join. Keyboard behaviour is not driven: the list held while the
 keyboard is on a row, focus going back to the row after an action, and the buttons' Tab order. Nor are the settle
 timer stopping on a new join, and the *Connecting…* of a pending join before NetworkManager reports its own state.
+
+### Microphone row (2026-12-04)
+
+Quick settings has a *Microphone* row under *Sound*, built the way the volume row is: `audioSource` is
+`Pipewire.defaultAudioSource` (read once PipeWire is ready), bound by the same `PwObjectTracker` as the sink. It shows
+the level as a percentage and `· muted`, a level slider (the volume row's `VolumeSlider`, now taking the node it
+drives) and a Mute/Unmute button. With no source it says *No microphone*, before PipeWire is ready *Checking
+audio…*, and both controls are disabled; the row stays. Mute/Unmute buttons are 96 px wide now: at 84 px the
+volume row's *Unmute* was cut to *Unm…* (seen in the first screenshot of the muted row). Not in scope, so not done:
+per-app input, a device picker, a level meter.
+
+`tests/niri_microphone_smoke.py` (run with `tests/run_microphone_smoke.sh`, in the guest, installed shell stopped)
+loads a virtual source, makes it the default and drives the development shell with the pointer: Mute and Unmute
+(checked with `pactl get-source-mute`), a click at 35% and at 65% of the slider (`pactl get-source-volume`, and the
+row's own percentage), the output's volume and mute unchanged, and, with the module unloaded, *No microphone* with
+both controls disabled. The module is unloaded in clean-up, passed or failed. Run 2026-12-04 on main's build
+(c8942e8) with this branch's shell: pass (`docs/screenshots/2026-12-04-microphone/smoke-development-shell.log`).
+`neutralise.py` and `neutralised.log` there undo five behaviours, each with its symbols kept, and each fails at its
+own step: the mute call (muted never reaches pactl), the mute call on the sink, the volume write, the volume write
+on the sink, and the no-source state (the row keeps `0%` and live controls, as the output is available).
+
+Two findings from the guest:
+- The guest has no `pactl`; the runner builds `pulseaudio` from the guest flake's nixpkgs (needs `sudo nix` and the
+  host's certificate option) unless `FLOW_PACTL` names one.
+- The virtual source the task named, `media.class=Audio/Source/Virtual`, is not shown by Quickshell 0.3.2 as an audio
+  node: it is the default source, but its `audio` is null (node type 0), so the row says *No microphone* for it. A null
+  sink of class `Audio/Source` is bound (type 9), and is what the smoke uses. A real USB or Bluetooth microphone is
+  `Audio/Source`; one that PipeWire reports as `Audio/Source/Virtual` (some virtual devices and loopbacks) would show
+  *No microphone* the same way.
+
+Not covered: a real microphone, Bluetooth headsets and their profile switching (a headset's microphone appears only
+in the headset profile), *Checking audio…* before PipeWire is ready (it is ready within a moment in the guest), a
+second source arriving or the default changing while the panel shows, keyboard steps on the slider and the Tab order
+of the new controls, the narrow-screen layout, and the installed (not development) shell.
 
 ## What needs bare metal (2026-11-22)
 
