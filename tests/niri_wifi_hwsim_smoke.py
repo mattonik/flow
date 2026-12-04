@@ -455,7 +455,6 @@ def check(shell, bus, lab, steps, shots, problems):
             # profile the join made goes when the join is given up.
             pointer.click(pointer.hover(lambda: target(f"quick_row:{lab.ssid}"), f"{lab.ssid}'s row"))
             wait_for(lambda: (v := view()) and v["open"] == lab.ssid and v["ask"] == "password", lambda: f"a password field ({view()})")
-            mac = Path(f"/sys/class/net/{lab.client}/address").read_text().strip()
             others = {w["id"] for w in read("windows")}
             mismatches = lab.events().count("AP-STA-POSSIBLE-PSK-MISMATCH")
             typing(lab.passphrase[::-1] + "x")
@@ -464,18 +463,20 @@ def check(shell, bus, lab, steps, shots, problems):
                      and v["open"] == lab.ssid, lambda: f"the row to say the password was wrong ({view()})", timeout=60)
             if lab.events().count("AP-STA-POSSIBLE-PSK-MISMATCH") == mismatches:
                 raise RuntimeError(f"The access point never saw the wrong password: {lab.events()[-800:]}")
-            if f"AP-STA-CONNECTED {mac}" in lab.events():
+            if "AP-STA-CONNECTED" in lab.events():
                 raise RuntimeError("The access point accepted the station with a wrong password")
             prompts = [w for w in read("windows") if w["id"] not in others]
             if prompts:
                 raise RuntimeError(f"A wrong password opened windows: {[(w['app_id'], w['title']) for w in prompts]}")
             if not wifi_profiles():
                 raise RuntimeError("The failed join left no profile to forget: the check below would prove nothing")
+            if "Saved" in quick_row(lab.ssid)["words"]:
+                raise RuntimeError(f"The failed join's profile shows as saved: {quick_row(lab.ssid)}")
             screenshot("2-picker-wrong-password.png")
             pointer.click(pointer.hover(lambda: target("quick_button:Cancel"), "Cancel"))
             wait_for(lambda: not wifi_profiles(), lambda: f"the failed join's profile to go ({wifi_profiles()})")
             steps.append("A wrong password was refused (the access point saw the mismatch); the row said so and asked "
-                         "again, no other window opened, and Cancel removed the profile the join had made")
+                         "again, no other window opened, and Cancel removed the profile the join had made (never shown as saved)")
 
             # The right password connects, over the radio, with an address from the access point's DHCP server and
             # no default route.
@@ -483,11 +484,13 @@ def check(shell, bus, lab, steps, shots, problems):
             wait_for(lambda: (v := view()) and v["ask"] == "password", lambda: f"a password field ({view()})")
             typing(lab.passphrase)
             key("-k", "Return")
-            wait_for(lambda: f"AP-STA-CONNECTED {mac}" in lab.events(), f"the access point to report {mac}", timeout=60)
             wait_for(lambda: (r := quick_row(lab.ssid)) and "Connected" in r["words"], lambda: f"the row to show Connected ({quick_row(lab.ssid)})",
                      timeout=60)
             if not device_state().startswith("100"):
                 raise RuntimeError(f"{lab.client} is {device_state()!r} after connecting")
+            # Read once connected: NetworkManager gives the radio a random address while it scans.
+            mac = Path(f"/sys/class/net/{lab.client}/address").read_text().strip()
+            wait_for(lambda: f"AP-STA-CONNECTED {mac}" in lab.events(), f"the access point to report {mac}")
             ping = run("ping", "-c", "3", "-W", "2", "-I", lab.client, AP_ADDRESS, check=False)
             if ping.returncode != 0:
                 raise RuntimeError(f"No ping reached the access point over {lab.client}: {ping.stdout[-300:]}")

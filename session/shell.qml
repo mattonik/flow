@@ -1812,7 +1812,9 @@ ShellRoot {
         readonly property bool secure: !!network && network.security !== WifiSecurityType.Open && network.security !== WifiSecurityType.Owe
         readonly property string value: !network ? "" : network.connected ? "Connected"
             : network.state === ConnectionState.Connecting ? "Connecting…"
-            : network.state === ConnectionState.Disconnecting ? "Disconnecting…" : network.known ? "Saved" : ""
+            : network.state === ConnectionState.Disconnecting ? "Disconnecting…"
+            // A profile a failed join made here is not one the user saved (it goes when the join is given up).
+            : network.known && !root.wifiMade.includes(network.name) ? "Saved" : ""
         readonly property bool chevron: false
         text: network ? network.name : ""
         focusPolicy: Qt.StrongFocus
@@ -4282,7 +4284,8 @@ ShellRoot {
                             }
                             FlowButton {
                                 id: wifiReveal
-                                width: 64; implicitHeight: 44; variant: "quiet"; text: wifiPassword.reveal ? "Hide" : "Show"
+                                width: 72; implicitHeight: 44; leftPadding: 10; rightPadding: 10; variant: "quiet"
+                                text: wifiPassword.reveal ? "Hide" : "Show"
                                 Accessible.name: wifiPassword.reveal ? "Hide password" : "Show password"
                                 onClicked: wifiPassword.reveal = !wifiPassword.reveal
                             }
@@ -4339,7 +4342,8 @@ ShellRoot {
                 }
             }
             PanelRow {
-                width: parent.width; text: "Other Wi-Fi settings"; value: "Hidden and work networks"; last: true
+                // Hidden networks, and work networks that ask for a user name.
+                width: parent.width; text: "Other Wi-Fi settings"; last: true
                 onClicked: { root.quickSettingsOpen = false; root.launchApp(["flow-wifi-settings"]) }
             }
         }
