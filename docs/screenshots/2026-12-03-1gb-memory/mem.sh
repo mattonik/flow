@@ -1,5 +1,5 @@
 # usage: bash mem.sh label  — prints totals and top PSS processes
-echo "== $1 at $(date -u +%FT%TZ)"
+echo "== $1 at $(date -u +%FT%TZ), uptime: $(uptime -p)"
 free -m | sed -n 1,3p
 grep -E '^(MemTotal|MemAvailable|AnonPages|Slab|SReclaimable|Shmem|PageTables):' /proc/meminfo
 tot=0; out=""

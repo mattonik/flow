@@ -2,7 +2,7 @@ W=~/work-1gb-measure-20261203; cd $W; tag=$1
 export NIRI_SOCKET=$(ls /run/user/1000/niri.wayland-1.*.sock) WAYLAND_DISPLAY=wayland-1 XDG_RUNTIME_DIR=/run/user/1000
 pause() { perl -e "select(undef,undef,undef,$1)"; }
 sp() { niri msg action spawn -- "$@"; }
-FF="firefox --profile $W/ff-$tag"; rm -rf $W/ff-$tag; mkdir -p $W/ff-$tag; cp $W/nssdb/* $W/ff-$tag/
+FF="firefox --profile $W/ff-$tag"; rm -rf $W/ff-$tag; mkdir -p $W/ff-$tag; cp $W/nssdb/* $W/ff-$tag/; case $tag in ffprefs*) cp $W/prefs-for-ff.js $W/ff-$tag/user.js;; esac
 bash mem.sh "$tag idle" 12 > $tag-0.txt
 sp foot; sp nautilus; pause 30
 bash mem.sh "$tag foot+files" 12 > $tag-1.txt
