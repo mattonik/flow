@@ -39,7 +39,8 @@ def xbel_entries(history):
 def okular_entries(config, home):
     """(time, uri) for the files in Okular's own recent list, [Recent Files] File1, File2... of okularrc, newest
     first (Okular records nothing in recently-used.xbel). The file has no times: its modification time stands
-    for all, and the order within it stays. Up to 64 KiB is read; a missing or malformed file gives nothing."""
+    for all, so the order against the xbel is approximate (any write to okularrc moves all of them) and the
+    order within it stays. Up to 64 KiB is read; a missing or malformed file gives nothing."""
     try:
         if config.stat().st_size > 64 * 1024:
             return []
@@ -51,9 +52,8 @@ def okular_entries(config, home):
     except (OSError, configparser.Error, KeyError):
         return []
     entries = []
-    for key in sorted(section, key=lambda key: int(re.sub(r"\D", "", key) or 0)):
-        if not re.fullmatch(r"File\d+(\[\$e\])?", key):
-            continue
+    numbered = [(int(found[1]), key) for key in section if (found := re.fullmatch(r"File(\d{1,6})(\[\$e\])?", key))]
+    for _, key in sorted(numbered):
         value = section[key].strip()
         if value.startswith("$HOME/"):  # the [$e] marker: KDE expands the variable on reading
             value = f"{home}/{value[6:]}"

@@ -8,6 +8,7 @@ from pathlib import Path
 import unittest
 import sys
 import tempfile
+import time
 import xml.etree.ElementTree as ET
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -102,6 +103,54 @@ class SearchTest(unittest.TestCase):
             # newest first across both sources; Okular's own order holds within its list
             expected = [names["gtk-mid"], names["okular-new"], names["both"], names["gtk-old"]]
             self.assertEqual(found, [path.resolve() for path in expected])
+
+    def test_okulars_list_is_ordered_numerically_escaped_and_survives_huge_keys(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            two, ten, odd = home / "two.pdf", home / "ten.pdf", home / "100% #1.pdf"
+            for path in (two, ten, odd):
+                path.write_text("x")
+            config = home / "okularrc"
+            config.write_text(
+                "[Recent Files]\nFile10[$e]=$HOME/ten.pdf\nName1[$e]=$HOME/two.pdf\n"
+                f"File2[$e]=$HOME/two.pdf\nFile3[$e]=$HOME/100% #1.pdf\nFile{'9' * 5000}=$HOME/two.pdf\n")
+            self.assertEqual(search.recent_files(home / "none.xbel", home, config),
+                             [two.resolve(), odd.resolve(), ten.resolve()])
+
+    def test_okulars_list_is_found_through_the_xdg_config_folder_by_default(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory) / "home"
+            (home / ".config").mkdir(parents=True)
+            (home / "xdg").mkdir()
+            kept, other = home / "kept.pdf", home / "other.pdf"
+            kept.write_text("x")
+            other.write_text("x")
+            (home / ".config/okularrc").write_text("[Recent Files]\nFile1[$e]=$HOME/other.pdf\n")
+            (home / "xdg/okularrc").write_text("[Recent Files]\nFile1[$e]=$HOME/kept.pdf\n")
+            with patch.dict(os.environ, {"XDG_CONFIG_HOME": str(home / "xdg")}):
+                self.assertEqual(search.recent_files(home / "none.xbel", home), [kept.resolve()])
+            with patch.dict(os.environ):
+                os.environ.pop("XDG_CONFIG_HOME", None)
+                self.assertEqual(search.recent_files(home / "none.xbel", home), [other.resolve()])
+
+    def test_an_xbel_time_without_a_zone_counts_as_utc(self):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {"TZ": "Asia/Tokyo"}):
+            time.tzset()
+            try:
+                home = Path(directory)
+                naive, aware = home / "naive", home / "aware"
+                naive.write_text("x")
+                aware.write_text("x")
+                root = ET.Element("xbel")
+                ET.SubElement(root, "bookmark", href=aware.as_uri(), modified="2026-01-02T00:30:00+01:00")
+                ET.SubElement(root, "bookmark", href=naive.as_uri(), modified="2026-01-02T00:00:00")
+                ET.ElementTree(root).write(home / "x.xbel")
+                # UTC: the naive time is 00:00, the aware one 23:30 the evening before; read as Tokyo time it would be older
+                self.assertEqual(search.recent_files(home / "x.xbel", home, home / "none"),
+                                 [naive.resolve(), aware.resolve()])
+            finally:
+                os.environ.pop("TZ", None)
+        time.tzset()
 
     def test_recent_files_without_okulars_file_its_section_or_the_xbel(self):
         with tempfile.TemporaryDirectory() as directory:
