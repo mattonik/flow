@@ -75,6 +75,16 @@ ShellRoot {
     // The highest level warned about in this discharge. Plugging in resets it; a shell restart starts it at 0, so a shell that
     // starts at a low level warns once more.
     property int batteryWarned: 0
+    // The Island's battery item and its neighbours, read from the items (scene x and width), for battery_view.
+    function islandBatteryView(island) {
+        const at = item => ({ x: item.mapToItem(null, 0, 0).x, width: item.width, visible: item.visible })
+        const item = island.batteryItem
+        return { visible: item.visible, text: item.text, color: String(item.color), accessible: item.accessibleName,
+                 warning: String(floeTheme.warning), danger: String(floeTheme.danger), text_primary: String(floeTheme.textPrimary),
+                 battery: at(item), chip: Object.assign(at(island.chipItem), { compact: island.chipItem.compact, budget: island.chipItem.budget }),
+                 clock: at(island.clockItem), controls: at(island.controlsItem), island: at(island),
+                 screen_width: workIsland.screen ? workIsland.screen.width : -1 }
+    }
     readonly property string batteryWarningApp: "Flow battery"
     function checkBatteryWarning() {
         if (batteryCharging) {
@@ -2157,6 +2167,11 @@ ShellRoot {
         property real room: 1280
         // Only its controls, drawn on a card of the surface's own (the opened Island on a plain screen).
         property bool flat: false
+        // For tests/niri_battery_smoke.py (battery_view): the battery item and the neighbours it must not overlap.
+        property alias batteryItem: islandBattery
+        property alias chipItem: activityChip
+        property alias clockItem: islandClock
+        property alias controlsItem: islandControls
         // Its chip shows a breathing dot (the shared busy clock moves it), with motion on.
         readonly property bool breathing: activityChip.visible && !activityChip.determinate && !activityChip.compact
             && root.motionQuick > 0
@@ -2199,8 +2214,8 @@ ShellRoot {
                 // The newest activity: who it is from, its title and its progress; "+N" when there are more.
                 id: activityChip
                 property var current: root.activities.length ? root.activities[0] : null
-                // The other controls take about 300 px; on a narrower screen the chip becomes a dot.
-                property real budget: Math.min(260, room - 300)
+                // The other controls take about 300 px, and the battery item its own width while it shows; on a narrower screen the chip becomes a dot.
+                property real budget: Math.min(260, room - 300 - (islandBattery.visible ? islandBattery.width : 0))
                 property bool compact: budget < 120
                 property bool determinate: !!current && current.progress >= 0
                 visible: !!current
@@ -2248,9 +2263,24 @@ ShellRoot {
                     + (root.activities.length > 1 ? ", and " + (root.activities.length - 1) + " more in Desk" : "") : ""
             }
             Text {
+                id: islandClock
                 width: 56; height: 44; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
                 text: Qt.formatTime(clock.date, "hh:mm"); color: floeTheme.textPrimary
                 font.pixelSize: 14; font.weight: Font.Medium; font.family: floeTheme.interfaceFont; font.features: { "tnum": 1 }
+            }
+            Text {
+                // The battery, only on a laptop: the percentage, "+" before it while charging; warning and danger colours at the
+                // Low and Critical levels of the warnings (batteryLevel).
+                id: islandBattery
+                visible: root.batteryAvailable
+                width: implicitWidth + 12; height: 44; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+                textFormat: Text.PlainText
+                text: (root.batteryCharging ? "+" : "") + (root.batteryAvailable ? Math.round(root.battery.percentage * 100) : 0) + "%"
+                color: root.batteryLevel === 2 ? floeTheme.danger : root.batteryLevel === 1 ? floeTheme.warning : floeTheme.textPrimary
+                font.pixelSize: 14; font.weight: Font.Medium; font.family: floeTheme.interfaceFont; font.features: { "tnum": 1 }
+                property string accessibleName: "Battery " + root.batteryStatus.replace("%", " percent").replace(" · ", ", ")
+                Accessible.role: Accessible.StaticText
+                Accessible.name: accessibleName
             }
             IslandButton {
                 width: 44; implicitHeight: 44; glyph: "bell"; open: root.notificationsOpen
@@ -2569,7 +2599,7 @@ ShellRoot {
             return JSON.stringify({ status: root.batteryStatus, available: root.batteryAvailable, row_visible: batteryRow.visible,
                                     percentage: root.battery ? root.battery.percentage : -1, state: root.battery ? UPowerDeviceState.toString(root.battery.state) : "",
                                     ready: !!root.battery && root.battery.ready, level: root.batteryLevel, warned: root.batteryWarned,
-                                    error: root.quickError })
+                                    island: islandBatteryView(workIslandContent), error: root.quickError })
         }
         // Read-only, for tests/niri_microphone_smoke.py: the microphone row as the shell holds it.
         function microphone_view(): string {
