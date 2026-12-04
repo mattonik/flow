@@ -534,7 +534,8 @@ def check(shell, bus, lab, steps, shots, problems):
                 raise RuntimeError(f"Joining after a wrong password left {profiles}, not the first join's profile {made}")
             # The password is kept for the whole system, in a file only root reads.
             flags = nmcli("-g", "802-11-wireless-security.psk-flags", "connection", "show", "uuid", made[0]).stdout.strip()
-            stored = nmcli("-g", "GENERAL.FILENAME", "connection", "show", "uuid", made[0]).stdout.strip()
+            stored = next((nm_fields(line)[1] for line in nmcli("-t", "-f", "UUID,FILENAME", "connection", "show").stdout.splitlines()
+                           if nm_fields(line)[0] == made[0]), "")
             mode = sudo("stat", "-c", "%a %U", stored).stdout.strip()
             if not flags.startswith("0") or not stored.startswith("/etc/NetworkManager/system-connections/") or mode != "600 root":
                 raise RuntimeError(f"The joined profile keeps its password as psk-flags {flags!r} in {stored} ({mode})")
