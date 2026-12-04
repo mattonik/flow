@@ -1,20 +1,24 @@
 #!/usr/bin/env python3
 """Search local applications and the current Flow workspace."""
 from collections import deque
+import configparser
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
 import re
+import stat
 import subprocess
 import sys
 import time
-from urllib.parse import unquote, urlsplit
+from urllib.parse import quote, unquote, urlsplit
 import xml.etree.ElementTree as ET
 
 from launching import app_command
 
 
-def recent_files(history, home):
+def xbel_entries(history):
+    """(time, uri) for each bookmark of recently-used.xbel; nothing if it is missing, too big or broken."""
     try:
         # shortcut: limit the recent-file list to 4 MiB and 100 entries; use an index for broader search.
         if history.stat().st_size > 4 * 1024 * 1024:
@@ -22,11 +26,87 @@ def recent_files(history, home):
         bookmarks = ET.parse(history).getroot().findall("bookmark")
     except (OSError, ET.ParseError):
         return []
+    entries = []
+    for bookmark in bookmarks:
+        try:
+            when = datetime.fromisoformat(bookmark.get("modified", ""))
+            stamp = (when if when.tzinfo else when.replace(tzinfo=timezone.utc)).timestamp()
+        except ValueError:
+            stamp = 0.0
+        entries.append((stamp, bookmark.get("href", "")))
+    return entries
+
+
+def kde_entries(config, home, limit=64 * 1024):
+    """(time, uri) for the files in a KDE app's own recent list, the [Recent Files] File1, File2... of its config
+    file (okularrc, or a Kate session file), newest first. KDE apps record nothing in recently-used.xbel. The
+    file has no per-file times: its modification time stands for all, so after the app writes it (Kate does at
+    quit), all its files rank above xbel files opened earlier, and the order within it stays. A key ending in
+    [$e] has a leading $HOME/ expanded (what Kate and Okular write; KDE's own expansion may accept more, such as ${HOME}); other
+    values stay literal and KConfig's escapes (\\s, \\n) are not decoded. Only a regular file is read, at
+    most `limit` bytes; a larger, missing or malformed one gives nothing."""
+    try:
+        info = config.stat()
+        if not stat.S_ISREG(info.st_mode):
+            return []
+        with config.open("rb") as handle:
+            data = handle.read(limit + 1)
+        if len(data) > limit:
+            return []
+        parser = configparser.RawConfigParser(interpolation=None, strict=False)
+        parser.optionxform = str
+        parser.read_string(data.decode(errors="replace"))
+        section = parser["Recent Files"]
+    except (OSError, configparser.Error, KeyError):
+        return []
+    entries = []
+    numbered = [(int(found[1]), key, bool(found[2])) for key in section
+                if (found := re.fullmatch(r"File(\d{1,6})(\[\$e\])?", key))]
+    for _, key, expanded in sorted(numbered):
+        value = section[key].strip()
+        if expanded and value.startswith("$HOME/"):
+            value = f"{home}/{value[6:]}"
+        entries.append((info.st_mtime, value if value.startswith("file:") else f"file://{quote(value)}"))
+    return entries
+
+
+KATE_SESSIONS = 20
+KATE_SESSION_LIMIT = 1024 * 1024
+
+
+def kate_sessions(folder):
+    """Kate's session files, which hold its recent list (written when Kate quits): the anonymous session and the
+    KATE_SESSIONS most recently written named ones. At most 21 files of KATE_SESSION_LIMIT bytes are read per
+    run (all named ones are stat'ed) (real ones are a few KiB); one whose stat fails is skipped."""
+    named = []
+    try:
+        for session in folder.glob("sessions/*.katesession"):
+            try:
+                named.append((session.stat().st_mtime, session))
+            except OSError:
+                continue
+    except OSError:
+        pass
+    named.sort(key=lambda item: item[0], reverse=True)
+    return [folder / "anonymous.katesession"] + [session for _, session in named[:KATE_SESSIONS]]
+
+
+def recent_files(history, home, config=None, kate=None):
+    """The recent local files in the user's home, newest first: recently-used.xbel (GTK and most apps), Okular's
+    list (okularrc in `config`, by default the XDG config folder) and Kate's (its session files in the folder
+    `kate`, by default kate/ next to the xbel), merged by time."""
+    if config is None:
+        config = Path(os.environ.get("XDG_CONFIG_HOME") or home / ".config") / "okularrc"
+    if kate is None:
+        kate = history.parent / "kate"
+    candidates = xbel_entries(history) + kde_entries(config, home)
+    for session in kate_sessions(kate):
+        candidates += kde_entries(session, home, KATE_SESSION_LIMIT)
     found = []
     seen = set()
-    for bookmark in sorted(bookmarks, key=lambda item: item.get("modified", ""), reverse=True):
+    for _, href in sorted(candidates, key=lambda item: item[0], reverse=True):
         try:
-            uri = urlsplit(bookmark.get("href", ""))
+            uri = urlsplit(href)
             if uri.scheme != "file" or uri.netloc not in ("", "localhost") or uri.query or uri.fragment:
                 continue
             path = Path(unquote(uri.path)).resolve(strict=True)

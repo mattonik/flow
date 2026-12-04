@@ -1,4 +1,5 @@
 import contextlib
+from datetime import datetime, timezone
 import importlib.util
 import io
 import json
@@ -7,6 +8,7 @@ from pathlib import Path
 import unittest
 import sys
 import tempfile
+import time
 import xml.etree.ElementTree as ET
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -73,6 +75,195 @@ class SearchTest(unittest.TestCase):
             self.assertEqual(search.results({}, [], [good])[2][2:4], ("file", good.as_uri()))
             history.write_text("broken")
             self.assertEqual(search.recent_files(history, home), [])
+
+    def test_recent_files_merge_the_xbel_with_okulars_own_list(self):
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            home = base / "home"
+            home.mkdir()
+            names = {name: home / f"{name} one.pdf" for name in ("gtk-old", "okular-new", "both", "gtk-mid")}
+            for path in names.values():
+                path.write_text("x")
+            outside = base / "private.pdf"
+            outside.write_text("private")
+            root = ET.Element("xbel")
+            for name, stamp in [("gtk-old", "2026-01-01T00:00:00Z"), ("both", "2026-01-02T00:00:00Z"),
+                                ("gtk-mid", "2026-01-04T00:00:00Z")]:
+                ET.SubElement(root, "bookmark", href=names[name].as_uri(), modified=stamp)
+            ET.ElementTree(root).write(base / "recently-used.xbel")
+            config = base / "okularrc"
+            config.write_text(
+                "[General]\nShowSidebar=true\n\n[Recent Files]\n"
+                f"File1[$e]=$HOME/{names['okular-new'].name}\nName1[$e]=a\n"
+                f"File2={names['both'].as_uri()}\n"  # a duplicate of an older xbel entry
+                f"File3={outside}\nFile4=[Desktop Entry\nFile5=%(oops)s\nFile6[$e]=$HOME/missing.pdf\n")
+            stamp = datetime(2026, 1, 3, tzinfo=timezone.utc).timestamp()
+            os.utime(config, (stamp, stamp))
+            found = search.recent_files(base / "recently-used.xbel", home, config)
+            # newest first across both sources; Okular's own order holds within its list
+            expected = [names["gtk-mid"], names["okular-new"], names["both"], names["gtk-old"]]
+            self.assertEqual(found, [path.resolve() for path in expected])
+
+    def test_okulars_list_is_ordered_numerically_escaped_and_survives_huge_keys(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            two, ten, odd = home / "two.pdf", home / "ten.pdf", home / "100% #1.pdf"
+            for path in (two, ten, odd):
+                path.write_text("x")
+            config = home / "okularrc"
+            config.write_text(
+                "[Recent Files]\nFile10[$e]=$HOME/ten.pdf\nName1[$e]=$HOME/two.pdf\n"
+                f"File2[$e]=$HOME/two.pdf\nFile3[$e]=$HOME/100% #1.pdf\nFile{'9' * 5000}=$HOME/two.pdf\n")
+            self.assertEqual(search.recent_files(home / "none.xbel", home, config),
+                             [two.resolve(), odd.resolve(), ten.resolve()])
+
+    def test_okulars_list_is_found_through_the_xdg_config_folder_by_default(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory) / "home"
+            (home / ".config").mkdir(parents=True)
+            (home / "xdg").mkdir()
+            kept, other = home / "kept.pdf", home / "other.pdf"
+            kept.write_text("x")
+            other.write_text("x")
+            (home / ".config/okularrc").write_text("[Recent Files]\nFile1[$e]=$HOME/other.pdf\n")
+            (home / "xdg/okularrc").write_text("[Recent Files]\nFile1[$e]=$HOME/kept.pdf\n")
+            with patch.dict(os.environ, {"XDG_CONFIG_HOME": str(home / "xdg")}):
+                self.assertEqual(search.recent_files(home / "none.xbel", home), [kept.resolve()])
+            with patch.dict(os.environ):
+                os.environ.pop("XDG_CONFIG_HOME", None)
+                self.assertEqual(search.recent_files(home / "none.xbel", home), [other.resolve()])
+
+    def test_an_xbel_time_without_a_zone_counts_as_utc(self):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {"TZ": "Asia/Tokyo"}):
+            time.tzset()
+            try:
+                if time.timezone != -9 * 3600:
+                    self.skipTest("no Asia/Tokyo zone data here")
+                home = Path(directory)
+                naive, aware = home / "naive", home / "aware"
+                naive.write_text("x")
+                aware.write_text("x")
+                root = ET.Element("xbel")
+                ET.SubElement(root, "bookmark", href=aware.as_uri(), modified="2026-01-02T00:30:00+01:00")
+                ET.SubElement(root, "bookmark", href=naive.as_uri(), modified="2026-01-02T00:00:00")
+                ET.ElementTree(root).write(home / "x.xbel")
+                # UTC: the naive time is 00:00, the aware one 23:30 the evening before; read as Tokyo time it would be older
+                self.assertEqual(search.recent_files(home / "x.xbel", home, home / "none"),
+                                 [naive.resolve(), aware.resolve()])
+            finally:
+                os.environ.pop("TZ", None)
+                time.tzset()
+
+    def test_kates_recent_list_comes_from_its_session_files(self):
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            home = base / "home"
+            kate = home / ".local/share/kate"
+            (kate / "sessions").mkdir(parents=True)
+            names = {name: home / f"{name}.txt" for name in ("anon", "work", "old", "huge", "xbel")}
+            for path in names.values():
+                path.write_text("x")
+            january = datetime(2026, 1, 1, tzinfo=timezone.utc).timestamp()
+
+            def session(path, text, day):
+                path.write_text(text)
+                os.utime(path, (january + day * 86400, january + day * 86400))
+
+            plugins = "[Kate Plugins]\nkatesearchplugin=true\n\n"
+            session(kate / "anonymous.katesession", "[Document 0]\nURL=x\n\n" + plugins +
+                    "[Recent Files]\nFile1[$e]=$HOME/anon.txt\nName1[$e]=anon.txt\n", 1)
+            session(kate / "sessions/work.katesession", plugins + "[Recent Files]\nFile1[$e]=$HOME/work.txt\n", 3)
+            session(kate / "sessions/old.katesession", "[Recent Files]\nFile1[$e]=$HOME/old.txt\n", 0)
+            session(kate / "sessions/bad.katesession", "[Recent Files\nFile1=%(oops)s\n", 5)
+            session(kate / "sessions/huge.katesession",
+                    "[Recent Files]\nFile1[$e]=$HOME/huge.txt\n" + "#" * (1024 * 1024 + 1), 6)
+            root = ET.Element("xbel")
+            ET.SubElement(root, "bookmark", href=names["xbel"].as_uri(), modified="2026-01-04T12:00:00Z")
+            ET.ElementTree(root).write(base / "recently-used.xbel")
+            found = search.recent_files(base / "recently-used.xbel", home, base / "none", kate)
+            self.assertEqual(found, [names[name].resolve() for name in ("xbel", "work", "anon", "old")])
+            # by default the folder is kate/ next to the xbel
+            default = search.recent_files(kate.parent / "recently-used.xbel", home, base / "none")
+            self.assertEqual(default, [names[name].resolve() for name in ("work", "anon", "old")])
+            self.assertEqual(search.recent_files(base / "x.xbel", home, base / "none", base / "missing"), [])
+
+    def test_kates_named_sessions_are_capped_at_the_newest_20_and_a_broken_one_is_skipped(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            kate = home / "kate"
+            (kate / "sessions").mkdir(parents=True)
+            january = datetime(2026, 1, 1, tzinfo=timezone.utc).timestamp()
+            files = []
+            for number in range(22):  # file00 is the newest session and its name sorts last; file20 and file21 are the oldest
+                path = home / f"file{number:02d}.txt"
+                path.write_text("x")
+                files.append(path)
+                session = kate / f"sessions/s{21 - number:02d}.katesession"
+                session.write_text(f"[Recent Files]\nFile1[$e]=$HOME/{path.name}\n")
+                os.utime(session, (january + (100 - number) * 86400,) * 2)
+            (kate / "sessions/dangling.katesession").symlink_to(home / "nowhere")
+            found = search.recent_files(home / "none.xbel", home, home / "none", kate)
+            self.assertEqual(found, [path.resolve() for path in files[:20]])
+            self.assertNotIn(files[20].resolve(), found)  # the 21st named session is not read
+            self.assertNotIn(files[21].resolve(), found)
+
+    def test_a_kate_session_of_100_kib_is_read_but_okulars_file_is_limited_to_64_kib(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            kept = home / "kept.txt"
+            kept.write_text("x")
+            text = "[Document 0]\nURL=x\n" + "#" * 100_000 + "\n[Recent Files]\nFile1[$e]=$HOME/kept.txt\n"
+            (home / "kate").mkdir()
+            (home / "kate/anonymous.katesession").write_text(text)
+            (home / "okularrc").write_text(text)
+            self.assertEqual(search.recent_files(home / "none.xbel", home, home / "none", home / "kate"), [kept.resolve()])
+            self.assertEqual(search.recent_files(home / "none.xbel", home, home / "okularrc", home / "none"), [])
+
+    def test_home_is_expanded_only_for_keys_marked_for_expansion(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            (home / "marked.txt").write_text("x")
+            (home / "plain.txt").write_text("x")
+            config = home / "okularrc"
+            config.write_text("[Recent Files]\nFile1=$HOME/plain.txt\nFile2[$e]=$HOME/marked.txt\n")
+            self.assertEqual(search.recent_files(home / "none.xbel", home, config), [(home / "marked.txt").resolve()])
+
+    def test_a_non_utf8_name_or_a_repeated_group_or_key_does_not_hide_the_good_entries(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            (home / "good.txt").write_text("x")
+            config = home / "okularrc"
+            config.write_bytes(b"[General]\na=1\n[General]\na=2\n[Recent Files]\nFile1=\xff\xfe\n"
+                               b"File2[$e]=$HOME/good.txt\nFile2[$e]=$HOME/good.txt\n")
+            self.assertEqual(search.recent_files(home / "none.xbel", home, config), [(home / "good.txt").resolve()])
+
+    def test_recent_files_stop_at_100_newest_first(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            root = ET.Element("xbel")
+            for number in range(105):
+                path = home / f"f{number:03d}.txt"
+                path.write_text("x")
+                ET.SubElement(root, "bookmark", href=path.as_uri(), modified=f"2026-01-01T00:{number // 60:02d}:{number % 60:02d}Z")
+            ET.ElementTree(root).write(home / "x.xbel")
+            found = search.recent_files(home / "x.xbel", home, home / "none")
+            self.assertEqual(len(found), 100)
+            self.assertEqual(found[0], (home / "f104.txt").resolve())
+            self.assertEqual(found[-1], (home / "f005.txt").resolve())
+
+    def test_recent_files_without_okulars_file_its_section_or_the_xbel(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            kept = home / "kept"
+            kept.write_text("x")
+            self.assertEqual(search.recent_files(home / "none.xbel", home, home / "none"), [])
+            config = home / "okularrc"
+            config.write_text("[General]\nA=1\n")
+            self.assertEqual(search.recent_files(home / "none.xbel", home, config), [])
+            config.write_text("[Recent Files]\nFile1[$e]=$HOME/kept\n")
+            self.assertEqual(search.recent_files(home / "none.xbel", home, config), [kept.resolve()])
+            config.write_text("[Recent Files]\nFile1[$e]=$HOME/kept\n" + "#" * 70000)
+            self.assertEqual(search.recent_files(home / "none.xbel", home, config), [])
 
     def test_user_folders_are_the_xdg_ones_wherever_they_are(self):
         with tempfile.TemporaryDirectory() as directory:
