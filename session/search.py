@@ -42,7 +42,8 @@ def kde_entries(config, home, limit=64 * 1024):
     file (okularrc, or a Kate session file), newest first. KDE apps record nothing in recently-used.xbel. The
     file has no per-file times: its modification time stands for all, so after the app writes it (Kate does at
     quit), all its files rank above xbel files opened earlier, and the order within it stays. A key ending in
-    [$e] has a leading $HOME/ expanded, as KDE does; other values stay literal. Only a regular file is read, at
+    [$e] has a leading $HOME/ expanded (what Kate and Okular write; KDE's own expansion may accept more, such as ${HOME}); other
+    values stay literal and KConfig's escapes (\\s, \\n) are not decoded. Only a regular file is read, at
     most `limit` bytes; a larger, missing or malformed one gives nothing."""
     try:
         info = config.stat()
@@ -76,7 +77,7 @@ KATE_SESSION_LIMIT = 1024 * 1024
 def kate_sessions(folder):
     """Kate's session files, which hold its recent list (written when Kate quits): the anonymous session and the
     KATE_SESSIONS most recently written named ones. At most 21 files of KATE_SESSION_LIMIT bytes are read per
-    run (real ones are a few KiB); one whose stat fails is skipped."""
+    run (all named ones are stat'ed) (real ones are a few KiB); one whose stat fails is skipped."""
     named = []
     try:
         for session in folder.glob("sessions/*.katesession"):

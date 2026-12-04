@@ -136,10 +136,9 @@ class SearchTest(unittest.TestCase):
     def test_an_xbel_time_without_a_zone_counts_as_utc(self):
         with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {"TZ": "Asia/Tokyo"}):
             time.tzset()
-            if time.timezone != -9 * 3600:
-                time.tzset()
-                self.skipTest("no Asia/Tokyo zone data here")
             try:
+                if time.timezone != -9 * 3600:
+                    self.skipTest("no Asia/Tokyo zone data here")
                 home = Path(directory)
                 naive, aware = home / "naive", home / "aware"
                 naive.write_text("x")
@@ -153,7 +152,7 @@ class SearchTest(unittest.TestCase):
                                  [naive.resolve(), aware.resolve()])
             finally:
                 os.environ.pop("TZ", None)
-        time.tzset()
+                time.tzset()
 
     def test_kates_recent_list_comes_from_its_session_files(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -228,6 +227,29 @@ class SearchTest(unittest.TestCase):
             config = home / "okularrc"
             config.write_text("[Recent Files]\nFile1=$HOME/plain.txt\nFile2[$e]=$HOME/marked.txt\n")
             self.assertEqual(search.recent_files(home / "none.xbel", home, config), [(home / "marked.txt").resolve()])
+
+    def test_a_non_utf8_name_or_a_repeated_group_or_key_does_not_hide_the_good_entries(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            (home / "good.txt").write_text("x")
+            config = home / "okularrc"
+            config.write_bytes(b"[General]\na=1\n[General]\na=2\n[Recent Files]\nFile1=\xff\xfe\n"
+                               b"File2[$e]=$HOME/good.txt\nFile2[$e]=$HOME/good.txt\n")
+            self.assertEqual(search.recent_files(home / "none.xbel", home, config), [(home / "good.txt").resolve()])
+
+    def test_recent_files_stop_at_100_newest_first(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            root = ET.Element("xbel")
+            for number in range(105):
+                path = home / f"f{number:03d}.txt"
+                path.write_text("x")
+                ET.SubElement(root, "bookmark", href=path.as_uri(), modified=f"2026-01-01T00:{number // 60:02d}:{number % 60:02d}Z")
+            ET.ElementTree(root).write(home / "x.xbel")
+            found = search.recent_files(home / "x.xbel", home, home / "none")
+            self.assertEqual(len(found), 100)
+            self.assertEqual(found[0], (home / "f104.txt").resolve())
+            self.assertEqual(found[-1], (home / "f005.txt").resolve())
 
     def test_recent_files_without_okulars_file_its_section_or_the_xbel(self):
         with tempfile.TemporaryDirectory() as directory:
