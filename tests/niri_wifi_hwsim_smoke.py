@@ -473,7 +473,7 @@ def check(shell, bus, lab, steps, shots, problems):
             if len(names) != len(set(names)):
                 raise RuntimeError(f"The picker lists a network twice: {names}")
             steps.append(f"A click on the Network row opened the Wi-Fi page, which lists {lab.ssid} ({listed['security']}) "
-                         f"on {lab.client}")
+                         f"and {lab.other}, once each, on {lab.client}")
             screenshot("1-picker.png")
 
             # A wrong password: the row asks again and says so; nothing else asks (no secret agent runs), and the
@@ -532,11 +532,18 @@ def check(shell, bus, lab, steps, shots, problems):
             profiles = wifi_profiles()
             if profiles != made:
                 raise RuntimeError(f"Joining after a wrong password left {profiles}, not the first join's profile {made}")
+            # The password is kept for the whole system, in a file only root reads.
+            flags = nmcli("-g", "802-11-wireless-security.psk-flags", "connection", "show", "uuid", made[0]).stdout.strip()
+            stored = nmcli("-g", "GENERAL.FILENAME", "connection", "show", "uuid", made[0]).stdout.strip()
+            mode = sudo("stat", "-c", "%a %U", stored).stdout.strip()
+            if not flags.startswith("0") or not stored.startswith("/etc/NetworkManager/system-connections/") or mode != "600 root":
+                raise RuntimeError(f"The joined profile keeps its password as psk-flags {flags!r} in {stored} ({mode})")
             if view()["pending"] or view()["message"]:
                 raise RuntimeError(f"The picker still shows the join: {view()}")
             steps.append(f"A wrong password, then the right one in the same field, connected {lab.client} ({mac}) on the "
                          f"first join's profile: the access point reported it, a ping reached {AP_ADDRESS} over the radio, "
-                         "the default route stayed, and the row shows Connected")
+                         f"the default route stayed, and the row shows Connected. The profile keeps the password for the "
+                         f"system (psk-flags {flags}) in {stored} ({mode})")
             screenshot("3-picker-connected.png")
 
             # Disconnect, then Forget, from the row.

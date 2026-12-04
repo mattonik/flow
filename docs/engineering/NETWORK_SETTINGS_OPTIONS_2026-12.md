@@ -13,15 +13,20 @@ Quick settings has a **Wi-Fi picker** in QML, on Quickshell 0.3.2's NetworkManag
 It costs no process and no new toolkit. The picker:
 - lists the networks the radios see;
 - joins open networks, and networks with a password (WPA, WPA2, WPA3 Personal), asking for the password in the row:
-  `WifiNetwork.connectWithPsk` hands NetworkManager the password, so no agent is needed;
+  `WifiNetwork.connectWithPsk` hands NetworkManager the password, so no agent is needed. The password goes into
+  the network's profile, kept for the whole system (`psk-flags` 0, readable by root only), as GNOME's panel and
+  nm-applet do by default;
 - disconnects from and forgets networks;
 - turns Wi-Fi on and off.
 
-nm-applet is no longer installed, so its login autostart entry is gone too. It runs only while GNOME's Wi-Fi panel or
-the connection editor is open (`withSecretAgent` in `modules/flow.nix`). Those two stay, for what the picker doesn't do:
+nm-applet is no longer installed, so its login autostart entry is gone too. It runs only while GNOME's Settings or the
+connection editor is open, one nm-applet for all their windows (`withSecretAgent` in `modules/flow.nix`). Those two
+stay, for what the picker doesn't do:
 - hidden networks;
 - work networks that ask for a user name (802.1X);
 - WEP;
+- a saved profile whose password an agent keeps for one user, or asks for each time (`psk-flags` 1 or 2):
+  `connectWithPsk` keeps the profile's flags, so NetworkManager would still ask an agent, and none runs;
 - a hotspot;
 - editing a profile.
 
@@ -34,7 +39,8 @@ Read from Quickshell 0.3.2's source ([`src/network/nm/network.cpp`](https://gith
 **What is lost without an agent at login.** NetworkManager can't ask anyone for a password when nothing can answer:
 - a saved network whose password changed, when it connects on its own;
 - a VPN that asks each time;
-- a password kept "for this user only", which nm-applet stores in the keyring.
+- a password kept "for this user only", which nm-applet stores in the keyring (the picker sends these to GNOME's
+  panel).
 
 Each of these fails quietly until the user opens the picker (which asks again for a Wi-Fi password) or GNOME's panel.
 A secret agent of Flow's own would fix this (below).
