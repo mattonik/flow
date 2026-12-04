@@ -1572,7 +1572,7 @@ Quick settings has a *Microphone* row under *Sound*, built the way the volume ro
 the level as a percentage and `· muted`, a level slider (the volume row's `VolumeSlider`, now taking the node it
 drives) and a Mute/Unmute button. With no source it says *No microphone*, before PipeWire is ready *Checking
 audio…*, and both controls are disabled; the row stays. Mute/Unmute buttons are 96 px wide now: at 84 px the
-volume row's *Unmute* was cut to *Unm…* (seen in the first screenshot of the muted row). Not in scope, so not done:
+volume row's *Unmute* was cut to *Unm…*. Not in scope, so not done:
 per-app input, a device picker, a level meter.
 
 `tests/niri_microphone_smoke.py` (run with `tests/run_microphone_smoke.sh`, in the guest, installed shell stopped)
@@ -1581,9 +1581,12 @@ loads a virtual source, makes it the default and drives the development shell wi
 row's own percentage), the output's volume and mute unchanged, and, with the module unloaded, *No microphone* with
 both controls disabled. The module is unloaded in clean-up, passed or failed. Run 2026-12-04 on main's build
 (c8942e8) with this branch's shell: pass (`docs/screenshots/2026-12-04-microphone/smoke-development-shell.log`).
-`neutralise.py` and `neutralised.log` there undo five behaviours, each with its symbols kept, and each fails at its
-own step: the mute call (muted never reaches pactl), the mute call on the sink, the volume write, the volume write
-on the sink, and the no-source state (the row keeps `0%` and live controls, as the output is available).
+`neutralise.py` and `neutralised.log` there undo nine behaviours, each with its symbols kept; none passes. Four stop at the source's own mute or
+level step (the mute call, the level write, and each of them aimed at the output instead, so the output's own check is
+not what catches those two), the rest at their own: the slider showing the output's level (the smoke sets the output
+to 50% and the source to 80%), the source left out of the tracker, the mute button or the slider left enabled, and the
+no-source state. The smoke is run by hand in the guest: no CI step runs it (the unit tests are what CI runs), and the
+logs name the branch commit they ran (9bb8aca).
 
 Two findings from the guest:
 - The guest has no `pactl`; the runner builds `pulseaudio` from the guest flake's nixpkgs (needs `sudo nix` and the
@@ -1591,8 +1594,7 @@ Two findings from the guest:
 - The virtual source the task named, `media.class=Audio/Source/Virtual`, is not shown by Quickshell 0.3.2 as an audio
   node: it is the default source, but its `audio` is null (node type 0), so the row says *No microphone* for it. A null
   sink of class `Audio/Source` is bound (type 9), and is what the smoke uses. A real USB or Bluetooth microphone is
-  `Audio/Source`; one that PipeWire reports as `Audio/Source/Virtual` (some virtual devices and loopbacks) would show
-  *No microphone* the same way.
+  `Audio/Source`; a virtual device of that class is likely to show *No microphone* the same way, but only the null sink was measured.
 
 Not covered: a real microphone, Bluetooth headsets and their profile switching (a headset's microphone appears only
 in the headset profile), *Checking audio…* before PipeWire is ready (it is ready within a moment in the guest), a

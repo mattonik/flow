@@ -1,3 +1,4 @@
+# Branch commit 9bb8aca (shell.qml and tests as committed), main's build c8942e8 installed in the guest, 2026-12-04.
 system: /nix/store/zpn1c3l630r69fd6sl00yqj7rq56llzl-nixos-system-floe-test-26.11.20261107.f4a03c0
 {
  "result": "pass",
