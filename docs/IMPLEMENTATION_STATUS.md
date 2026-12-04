@@ -1655,11 +1655,11 @@ development shell with `DBUS_SYSTEM_BUS_ADDRESS` on that bus; Quickshell's UPowe
 variable (checked: the mock's battery reached the shell), so the real system bus is untouched. The mock does not sum
 batteries into its display device as `upowerd` does, so the test makes the battery with `AddDischargingBattery` and sets
 the display device through `SetDeviceProperties`. It checks: no battery, panel open, row hidden; 76% and 7800 s, *76% · 2 h
-10 min left*; 75.6% reads 76% and 75.4% reads 75%; 2700 s, *45 min left*; 7200 s, *2 h left*; no time, bare *76%*;
+10 min left*; 75.6% reads 76% and 75.4% reads 75%; 2700 s, *45 min left*; 7200 s, *2 h left*; 20 s or no time, bare *76%* (never *0 min left*);
 charging, *76% · charging*; full, *100% · full*; battery removed, hidden again. The bus and the mock are stopped however the
 run ends. Run on main's build with this branch's shell: pass (`docs/screenshots/2026-12-04-battery/`). `neutralised.log`
-undoes ten behaviours (the laptop-battery hide, the rounding, the 0-1 scale, the *charging*, *full* and *left* words, the
-hours' unit, the bare whole hour, minutes alone under an hour and the no-time guard), each failing at its own step. The
+undoes eleven behaviours (the laptop-battery hide, the rounding, the 0-1 scale, the *charging*, *full* and *left* words, the
+hours' unit, the bare whole hour, minutes alone under an hour and the no-time guard, itself in two forms), each failing at its own step. The
 `services.upower.enable` line cannot be neutralised by this smoke (it runs a development shell against a mock); the unit
 test checks it as text.
 
@@ -1670,6 +1670,16 @@ Findings from the guest:
   everywhere; the row hides itself on a desktop, but the daemon runs).
 - The mock's display device has no `PowerSupply` property, which Quickshell's `isLaptopBattery` needs, so the test adds it
   with `AddProperty`.
+
+- **Policy, not yet visible:** enabling `services.upower` also enables NixOS's critical-battery policy, defaults checked in
+  the pinned nixpkgs: `criticalPowerAction = HybridSleep` at `percentageAction` 2% (`percentageCritical` 5%). A Flow laptop
+  would hybrid-sleep near 2% with no warning, since warnings are not built, and hybrid sleep needs swap and a resume device
+  that Flow does not configure. Flow sets none of these options: that is a power-policy decision for the owner, to be made
+  before this reaches a laptop.
+- The hide rule is checked against hand-set properties on the mock (no `PowerSupply` or `Type` 0), not against what a real
+  `upowerd` reports on a desktop or a UPS-only machine, and the 0-1 scale was measured on the mock only. The *Empty*,
+  *Unknown* and *Pending* states fall to the bare percentage and are not in the smoke. The unit test checks the wiring as
+  source text; behaviour is covered only by the hand-run smoke.
 
 Not covered: a real battery, suspend and resume, the lid, a battery that reports time only some of the time, UPower's own
 display-device summing of several batteries, the keyboard order (the row is not focusable), the narrow-screen layout and

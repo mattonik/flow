@@ -173,7 +173,7 @@ class QuickSettingsTest(unittest.TestCase):
         self.assertIn('!batteryAvailable ? "" : Math.round(battery.percentage * 100) + "%"', status)  # 0-1 in Quickshell 0.3.2
         self.assertIn('battery.state === UPowerDeviceState.Charging ? " · charging"', status)
         self.assertIn('battery.state === UPowerDeviceState.FullyCharged ? " · full"', status)
-        self.assertIn('battery.state === UPowerDeviceState.Discharging && battery.timeToEmpty > 0 ? " · " + batteryTime(battery.timeToEmpty) + " left"', status)
+        self.assertIn('battery.state === UPowerDeviceState.Discharging && Math.round(battery.timeToEmpty / 60) > 0 ? " · " + batteryTime(battery.timeToEmpty) + " left"', status)
         time = function_body("batteryTime")
         self.assertIn("Math.round(seconds / 60)", time)
         self.assertIn('Math.floor(minutes / 60) + " h" + (minutes % 60 ? " " + minutes % 60 + " min" : "")', time)

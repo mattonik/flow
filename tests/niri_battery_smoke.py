@@ -162,9 +162,11 @@ def check(shell, shots, steps, children):
             says("76% · 45 min left", "2700 s")
             display(TimeToEmpty=7200)
             says("76% · 2 h left", "7200 s")
+            display(TimeToEmpty=20)
+            says("76%", "20 s, under half a minute")
             display(TimeToEmpty=0)
             says("76%", "no time from UPower")
-            steps.append("2700 s reads '45 min left', 7200 s '2 h left', and no time leaves the bare '76%'")
+            steps.append("2700 s reads '45 min left', 7200 s '2 h left', and 20 s or no time leaves the bare '76%' (never '0 min left')")
 
             # 4. Charging.
             display(State=STATES["charging"], TimeToEmpty=0, TimeToFull=1800)

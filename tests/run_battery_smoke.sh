@@ -14,6 +14,8 @@ mock=${FLOW_DBUSMOCK:-$(cd /tmp && ${FLOW_NIX:-sudo -n nix} build --no-link --pr
 closure=$(nix-store -qR "$mock")
 FLOW_DBUSMOCK_PYTHON=$(echo "$closure" | grep -- '-python3-3' | head -1)/bin/python3
 FLOW_DBUSMOCK_PYTHONPATH=$(for p in $closure; do for d in "$p"/lib/python3*/site-packages; do [ -d "$d" ] && printf '%s:' "$d"; done; done)
+[ -x "$FLOW_DBUSMOCK_PYTHON" ] || { echo "no python at $FLOW_DBUSMOCK_PYTHON" >&2; exit 1; }
+PYTHONPATH=$FLOW_DBUSMOCK_PYTHONPATH "$FLOW_DBUSMOCK_PYTHON" -c 'import dbusmock' || { echo "$FLOW_DBUSMOCK_PYTHON cannot import dbusmock" >&2; exit 1; }
 export FLOW_DBUSMOCK_PYTHON FLOW_DBUSMOCK_PYTHONPATH
 if [ -z "${FLOW_SCREEN_LOCK_HELD:-}" ]; then
     exec 9>/tmp/floe-screen.lock

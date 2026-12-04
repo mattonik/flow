@@ -5,7 +5,7 @@ that behaviour undone and its symbols kept. Each edit must match exactly once, o
     python3 neutralise.py CHECKOUT OUT_DIR
 
 CHECKOUT is a tree of this branch (session/ and tests/ are enough); OUT_DIR gets one folder per neutralisation (n1 to
-n10), each run as tests/run_battery_smoke.sh is, with FLOW_SHELL=OUT_DIR/NAME/session/shell.qml and the smoke from
+n11), each run as tests/run_battery_smoke.sh is, with FLOW_SHELL=OUT_DIR/NAME/session/shell.qml and the smoke from
 CHECKOUT. Each should fail at the step neutralised.log names."""
 
 import os
@@ -29,7 +29,9 @@ NEUTRALISED = {
     "n7-hours-unit": [(Q, 'Math.floor(minutes / 60) + " h" +', 'Math.floor(minutes / 60) + " hr" +')],
     "n8-whole-hour": [(Q, '(minutes % 60 ? " " + minutes % 60 + " min" : "")', '(" " + minutes % 60 + " min")')],
     "n9-under-an-hour": [(Q, "minutes >= 60 ?", "minutes >= 0 ?")],
-    "n10-no-time-guard": [(Q, "battery.timeToEmpty > 0 ?", "battery.timeToEmpty >= 0 ?")],
+    "n10-no-time-guard": [(Q, "Math.round(battery.timeToEmpty / 60) > 0 ?", "Math.round(battery.timeToEmpty / 60) >= 0 ?")],
+    # The same guard on seconds, not rounded minutes: 20 s reads "0 min left".
+    "n11-guard-on-seconds": [(Q, "Math.round(battery.timeToEmpty / 60) > 0 ?", "battery.timeToEmpty > 0 ?")],
     # Not here: services.upower.enable in modules/flow.nix. The smoke runs a development shell against a mock on a private
     # bus, so it cannot see the module; the unit test covers that line.
 }

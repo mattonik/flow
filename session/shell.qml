@@ -62,7 +62,7 @@ ShellRoot {
     }
     readonly property string batteryStatus: !batteryAvailable ? "" : Math.round(battery.percentage * 100) + "%" +
         (battery.state === UPowerDeviceState.Charging ? " · charging" : battery.state === UPowerDeviceState.FullyCharged ? " · full" :
-        battery.state === UPowerDeviceState.Discharging && battery.timeToEmpty > 0 ? " · " + batteryTime(battery.timeToEmpty) + " left" : "")
+        battery.state === UPowerDeviceState.Discharging && Math.round(battery.timeToEmpty / 60) > 0 ? " · " + batteryTime(battery.timeToEmpty) + " left" : "")
     readonly property var controllablePlayers: Mpris.players.values.filter(player => player.canTogglePlaying)
     readonly property var playingPlayers: controllablePlayers.filter(player => player.isPlaying)
     // shortcut: hide media controls when players are ambiguous; add a player picker if this occurs in practice.
