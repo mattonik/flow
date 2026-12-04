@@ -201,7 +201,7 @@ def check(shell, shots, steps, children):
             if none["row_visible"] or none["status"] != "":
                 raise RuntimeError(f"No battery, but the Battery row shows: {none}")
             steps.append("With no battery (the mock's display device is not a battery) the panel is open and the Battery row is hidden")
-            if none["island"]["visible"] or none["island"]["battery"]["width"] != 0 and none["island"]["visible"]:
+            if none["island"]["visible"]:
                 raise RuntimeError(f"No battery, but the Island shows one: {none['island']}")
             steps.append("With no battery the Island shows no battery item")
 
