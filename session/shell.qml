@@ -100,10 +100,12 @@ ShellRoot {
     // the next change of level or of charging tries again.
     Process {
         id: batteryLowProcess
+        stderr: SplitParser { onRead: line => console.warn("busctl: " + line) }
         onExited: code => { if (code !== 0) { console.warn("battery warning: busctl exited " + code); if (root.batteryWarned === 1) root.batteryWarned = 0 } }
     }
     Process {
         id: batteryCriticalProcess
+        stderr: SplitParser { onRead: line => console.warn("busctl: " + line) }
         onExited: code => { if (code !== 0) { console.warn("battery warning: busctl exited " + code); if (root.batteryWarned === 2) root.batteryWarned = 1 } }
     }
     onBatteryLevelChanged: checkBatteryWarning()
