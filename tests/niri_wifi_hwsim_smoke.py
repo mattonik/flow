@@ -521,6 +521,27 @@ def check(shell, bus, lab, steps, shots, problems):
             steps.append("Disconnect ended the connection on both sides (the row shows Saved); Forget asked first, then "
                          "removed the network's profile")
 
+            # A wrong password, and Quick settings closed before the answer: nobody sees the question, so the join is
+            # given up and its profile goes (NetworkManager would otherwise keep trying it on its own).
+            mismatches = lab.events().count("AP-STA-POSSIBLE-PSK-MISMATCH")
+            pointer.click(pointer.hover(lambda: target(f"quick_row:{lab.ssid}"), f"{lab.ssid}'s row"))
+            wait_for(lambda: (v := view()) and v["ask"] == "password", lambda: f"a password field ({view()})")
+            typing(lab.passphrase[::-1] + "y")
+            key("-k", "Return")
+            wait_for(lambda: view()["pending"] == lab.ssid and wifi_profiles(), lambda: f"the join to start ({view()})")
+            key("-k", "Escape")
+            wait_for(lambda: not surfaces().get("quick"), "Escape to close Quick settings")
+            wait_for(lambda: lab.events().count("AP-STA-POSSIBLE-PSK-MISMATCH") > mismatches, "the access point to see the mismatch",
+                     timeout=60)
+            wait_for(lambda: not wifi_profiles() and not view()["pending"], lambda: f"the unseen failed join's profile to go "
+                     f"({wifi_profiles()}, {view()})", timeout=30)
+            steps.append("A wrong password with Quick settings closed before the answer: the join was given up and its "
+                         "profile removed")
+            ipc("quick_open")
+            wait_for(lambda: surfaces().get("quick"), "Quick settings to open again")
+            pointer.click(pointer.hover(lambda: target("quick_network"), "Quick settings' Network row"))
+            wait_for(lambda: view()["page"] == "wifi", lambda: f"the Wi-Fi page ({view()})")
+
             # GNOME's panel, for what the picker does not do: it lists the network, and nm-applet, its password agent,
             # runs while it does and only then.
             if agents():

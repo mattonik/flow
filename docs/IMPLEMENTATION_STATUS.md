@@ -1460,6 +1460,52 @@ development shell launches GNOME's panel directly, while the installed shell lau
 (`FLOW_APP_SCOPES`); the scoped launch is not covered here. A USB dongle passed through from the Mac covers the first;
 see [hardware testing](hardware-testing.md).
 
+### Wi-Fi picker (2026-12-04)
+
+Quick settings' *Network* row now opens a Wi-Fi page of its own, on Quickshell's NetworkManager client
+(`Quickshell.Networking`, 0.3.2):
+- a switch turns Wi-Fi on and off;
+- the list shows each network the radios see, with its signal in four bars, a lock when it asks for a
+  password, and *Connected*, *Connecting…* or *Saved*. The connected network comes first, then saved ones,
+  then the rest by name; the order never follows signal strength, and the list holds still while a row is open;
+- a row opens to the actions that fit it. An open network shows *Join*; one with a password (WPA, WPA2, WPA3
+  Personal) asks for it in the row, with *Show*. A connected one shows *Disconnect* and *Forget…*, which asks
+  first. A network the picker cannot join (802.1X, WEP) points to Wi-Fi settings;
+- a failed join says why (a wrong password, no answer in time, out of range) and, for a wrong password, asks
+  again. A join that fails and is given up removes the profile it made, and that profile never shows as
+  *Saved*;
+- the radios scan only while the page shows.
+
+The picker gives NetworkManager the password itself (`connectWithPsk`); Quickshell is no secret agent. So
+nm-applet no longer runs all session: its package is no longer installed, which also drops its autostart entry.
+`flow-wifi-settings` (*Other Wi-Fi settings*: hidden networks, work networks) and `flow-connection-editor`
+(*Edit connections*) start it beside their window and stop it with it. Left running, NetworkManager would
+also ask nm-applet after a wrong password in the picker, and it would answer with a dialog of its own. A
+password NetworkManager needs at another time (a saved network's changed password, at an automatic connection;
+a VPN that asks each time) now goes unasked until the user opens the picker or GNOME's panel. Options for an
+agent of Flow's own, and for the rest of GNOME's panel, are in
+[NETWORK_SETTINGS_OPTIONS_2026-12.md](engineering/NETWORK_SETTINGS_OPTIONS_2026-12.md).
+
+`niri_wifi_hwsim_smoke.py` now drives the picker, with pointer clicks and typed keys, against the simulated
+WPA2 network; dnsmasq in the access point's namespace hands out an address, with no router. A development
+shell of the branch passed in the guest, with main's build installed and its nm-applet stopped
+(screenshots in `docs/screenshots/2026-12-04-wifi-picker`):
+- the Network row's words followed every connectivity state, as before; a click opened the Wi-Fi page, which
+  listed the network as WPA2 on the simulated radio;
+- a wrong password: the access point saw the mismatch, the row said *Wrong password. Try again.* and asked
+  again, no window opened, and *Cancel* removed the profile the join had made;
+- the right password: the access point reported the station, a ping reached it over the radio, the default
+  route stayed, and the row showed *Connected*. *Disconnect* ended it on both sides (the row: *Saved*);
+  *Forget…* asked first, and *Forget* removed the profile;
+- *Other Wi-Fi settings* opened GNOME's Wi-Fi panel, which listed the network as WPA2; nm-applet ran while it
+  was open and ended with it.
+
+MUTANTS_PLACEHOLDER
+
+Not covered: real Wi-Fi hardware, touch (and the on-screen keyboard, which Flow does not show by itself in a
+text field), WPA3 and open networks (the access point is WPA2), more networks than fit the panel, a radio
+appearing or going while the page shows, and the installed shell (the smoke runs a development shell).
+
 ## What needs bare metal (2026-11-22)
 
 The UTM guest can test what reaches it as software or as a USB device: a simulated Wi-Fi network, and USB

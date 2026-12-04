@@ -119,6 +119,9 @@ ShellRoot {
             : "Couldn't connect."
         wifiTarget = network
         wifiAsk = reason === ConnectionFailReason.NoSecrets && password ? "password" : ""
+        // Quick settings closed meanwhile: nobody sees the question, so the join is given up (and the profile it made
+        // goes, or NetworkManager would keep trying a wrong password on its own).
+        if (!wifiShown) wifiClose()
     }
     Connections {
         target: root.wifiPending
