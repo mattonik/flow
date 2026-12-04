@@ -1,87 +1,89 @@
-these 15 derivations will be built:
-  /nix/store/2g5xx0k4ib4fx8g48np2bx4mq9yq8yvk-flow-connection-editor.drv
-  /nix/store/wray92yn3wmfrmxzrnga61g3sbdblzz7-flow-session-python.drv
-  /nix/store/2x5zvqf85v3gs4p058rsqhicsxm6kks6-flow-spaces.drv
-  /nix/store/5094q00rpc4c1nx6il6dzkzp5nfkxavq-flow-appmenu.drv
-  /nix/store/a8jsxgjqcd6bhwxq15aaa497a3c9h2j6-flow-controller.drv
-  /nix/store/ai01dhk2i8l0myg334q30ivx6s5y1c98-flow.drv
-  /nix/store/bqwq893ik9wlgnv4l8qc7ss47x9yal4w-niri.kdl.drv
-  /nix/store/idxdl151q5r6fvalsja4sp3r67zx1b3n-flow-screenshot-portal.drv
-  /nix/store/ljp38rda1jb4l0sdhc9s2gwzh6srq70z-flow-screenshot-portal-files.drv
-  /nix/store/lzn8p5xkqx9igm8swsdlnpbxa9qbqfdy-flow-recovery.drv
-  /nix/store/qby2yblqangzid01wlil3f24prqrnmx2-flow-wifi-settings.drv
-  /nix/store/vp42p25j44k5swgg59l4dwndcw6mm1c1-flow-shell.drv
-  /nix/store/wnqs8ndd3qynjrw9kbllsxd5s09ifa6w-flow-search.drv
-  /nix/store/yffq0nvj6d8947y3q4641j61w6z2wbwi-flow-api.drv
-  /nix/store/qdlvxg1rvsy1k677v5y0bxjfmz9jwxj3-flow-module-check.drv
-building '/nix/store/2g5xx0k4ib4fx8g48np2bx4mq9yq8yvk-flow-connection-editor.drv'...
-building '/nix/store/vp42p25j44k5swgg59l4dwndcw6mm1c1-flow-shell.drv'...
-building '/nix/store/qby2yblqangzid01wlil3f24prqrnmx2-flow-wifi-settings.drv'...
-building '/nix/store/wray92yn3wmfrmxzrnga61g3sbdblzz7-flow-session-python.drv'...
-building '/nix/store/5094q00rpc4c1nx6il6dzkzp5nfkxavq-flow-appmenu.drv'...
-building '/nix/store/a8jsxgjqcd6bhwxq15aaa497a3c9h2j6-flow-controller.drv'...
-building '/nix/store/lzn8p5xkqx9igm8swsdlnpbxa9qbqfdy-flow-recovery.drv'...
-building '/nix/store/idxdl151q5r6fvalsja4sp3r67zx1b3n-flow-screenshot-portal.drv'...
-building '/nix/store/wnqs8ndd3qynjrw9kbllsxd5s09ifa6w-flow-search.drv'...
-building '/nix/store/2x5zvqf85v3gs4p058rsqhicsxm6kks6-flow-spaces.drv'...
-building '/nix/store/ai01dhk2i8l0myg334q30ivx6s5y1c98-flow.drv'...
-building '/nix/store/ljp38rda1jb4l0sdhc9s2gwzh6srq70z-flow-screenshot-portal-files.drv'...
-building '/nix/store/yffq0nvj6d8947y3q4641j61w6z2wbwi-flow-api.drv'...
-building '/nix/store/bqwq893ik9wlgnv4l8qc7ss47x9yal4w-niri.kdl.drv'...
-building '/nix/store/qdlvxg1rvsy1k677v5y0bxjfmz9jwxj3-flow-module-check.drv'...
-dbus-daemon[660879]: [session uid=1000 pid=660879 pidfd=5] Activating service name='org.a11y.Bus' requested by ':1.0' (uid=1000 pid=660880 comm="/nix/store/2ksxm6caayb9mrjc67zdrs1lq1rprz3g-python")
-dbus-daemon[660879]: [session uid=1000 pid=660879 pidfd=5] Successfully activated service 'org.a11y.Bus'
-dbus-daemon[660879]: [session uid=1000 pid=660879 pidfd=5] Activating service name='ca.desrt.dconf' requested by ':1.1' (uid=1000 pid=661002 comm="/nix/store/6zmvmwr08gr5ac4k2k9s885sc9677zc5-at-spi")
-dbus-daemon[660879]: [session uid=1000 pid=660879 pidfd=5] Successfully activated service 'ca.desrt.dconf'
-dbus-daemon[661029]: Activating service name='org.a11y.atspi.Registry' requested by ':1.1' (uid=1000 pid=661020 comm="quickshell -p /home/floe/work-wifi-picker-20261204")
-dbus-daemon[661029]: Successfully activated service 'org.a11y.atspi.Registry'
+these 16 derivations will be built:
+  /nix/store/016rfkb8mpnkwkfmgdk1lzmzkgi0cqbs-flow-shell.drv
+  /nix/store/v1zczj1pmdwpcc969md9inajsvy782h2-flow-session-python.drv
+  /nix/store/9hwgh2hpnv99n2m5x5rcjrplj7di3bf0-flow-screenshot-portal.drv
+  /nix/store/1yicp1k7vkq23x811fdrmf11vgbi2k2q-flow-screenshot-portal-files.drv
+  /nix/store/278a85kfqi712bh7c0vz1fwxaskxzf5l-flow.drv
+  /nix/store/2nzni2hb0ay7ch886jzbq11ibn30na3w-flow-connection-editor.drv
+  /nix/store/3shw7api54py1m4nqxfyk0slc508klgw-flow-search.drv
+  /nix/store/f0i0nw58wpx4pclkxzdich6a7k0x4351-flow-spaces.drv
+  /nix/store/5wrf7chczz281jpi57d4f2lknx14bnf1-niri.kdl.drv
+  /nix/store/5zl9y4yvjs4fxjbafcwxn85pg7mambah-flow-recovery.drv
+  /nix/store/9yyl54r8qvfxv60ph3fqy37blkylna79-flow-api.drv
+  /nix/store/ky1vfmmm16ispwqld07l9iz2f2kpsf8h-flow-appmenu.drv
+  /nix/store/q2dg2c0s3g5v17sgi2aixbh9hzyzbxws-flow-controller.drv
+  /nix/store/ag8wa7b5askwz874099y0l6lmagxf5hp-gnome-control-center.drv
+  /nix/store/v5d0pj6dsxsckcfb1s4zgzvr14pwk3sh-flow-wifi-settings.drv
+  /nix/store/31wg6i77m2acawkaq1ydfq2ckds37781-flow-module-check.drv
+building '/nix/store/2nzni2hb0ay7ch886jzbq11ibn30na3w-flow-connection-editor.drv'...
+building '/nix/store/016rfkb8mpnkwkfmgdk1lzmzkgi0cqbs-flow-shell.drv'...
+building '/nix/store/v1zczj1pmdwpcc969md9inajsvy782h2-flow-session-python.drv'...
+building '/nix/store/ag8wa7b5askwz874099y0l6lmagxf5hp-gnome-control-center.drv'...
+building '/nix/store/v5d0pj6dsxsckcfb1s4zgzvr14pwk3sh-flow-wifi-settings.drv'...
+building '/nix/store/ky1vfmmm16ispwqld07l9iz2f2kpsf8h-flow-appmenu.drv'...
+building '/nix/store/q2dg2c0s3g5v17sgi2aixbh9hzyzbxws-flow-controller.drv'...
+building '/nix/store/5zl9y4yvjs4fxjbafcwxn85pg7mambah-flow-recovery.drv'...
+building '/nix/store/9hwgh2hpnv99n2m5x5rcjrplj7di3bf0-flow-screenshot-portal.drv'...
+building '/nix/store/3shw7api54py1m4nqxfyk0slc508klgw-flow-search.drv'...
+building '/nix/store/f0i0nw58wpx4pclkxzdich6a7k0x4351-flow-spaces.drv'...
+building '/nix/store/278a85kfqi712bh7c0vz1fwxaskxzf5l-flow.drv'...
+building '/nix/store/1yicp1k7vkq23x811fdrmf11vgbi2k2q-flow-screenshot-portal-files.drv'...
+building '/nix/store/9yyl54r8qvfxv60ph3fqy37blkylna79-flow-api.drv'...
+building '/nix/store/5wrf7chczz281jpi57d4f2lknx14bnf1-niri.kdl.drv'...
+building '/nix/store/31wg6i77m2acawkaq1ydfq2ckds37781-flow-module-check.drv'...
+dbus-daemon[682746]: [session uid=1000 pid=682746 pidfd=5] Activating service name='org.a11y.Bus' requested by ':1.0' (uid=1000 pid=682747 comm="/nix/store/2ksxm6caayb9mrjc67zdrs1lq1rprz3g-python")
+dbus-daemon[682746]: [session uid=1000 pid=682746 pidfd=5] Successfully activated service 'org.a11y.Bus'
+dbus-daemon[682746]: [session uid=1000 pid=682746 pidfd=5] Activating service name='ca.desrt.dconf' requested by ':1.1' (uid=1000 pid=682922 comm="/nix/store/6zmvmwr08gr5ac4k2k9s885sc9677zc5-at-spi")
+dbus-daemon[682746]: [session uid=1000 pid=682746 pidfd=5] Successfully activated service 'ca.desrt.dconf'
+dbus-daemon[682949]: Activating service name='org.a11y.atspi.Registry' requested by ':1.1' (uid=1000 pid=682940 comm="quickshell -p /home/floe/work-wifi-picker-20261204")
+dbus-daemon[682949]: Successfully activated service 'org.a11y.atspi.Registry'
 SpiRegistry daemon is running with well-known name - org.a11y.atspi.Registry
-dbus-daemon[660879]: [session uid=1000 pid=660879 pidfd=5] Activating service name='org.freedesktop.portal.Desktop' requested by ':1.7' (uid=1000 pid=661729 comm="/nix/store/zh44mx8cw2pxpicv17j865cyw2y7w1h3-networ")
-dbus-daemon[660879]: [session uid=1000 pid=660879 pidfd=5] Activating service name='org.freedesktop.impl.portal.PermissionStore' requested by ':1.11' (uid=1000 pid=661743 comm="/nix/store/r5075mf33g1nv7iq2v7bb1fdk983nynj-xdg-de")
-dbus-daemon[660879]: [session uid=1000 pid=660879 pidfd=5] Successfully activated service 'org.freedesktop.impl.portal.PermissionStore'
-dbus-daemon[660879]: [session uid=1000 pid=660879 pidfd=5] Activating service name='org.freedesktop.portal.Documents' requested by ':1.11' (uid=1000 pid=661743 comm="/nix/store/r5075mf33g1nv7iq2v7bb1fdk983nynj-xdg-de")
-dbus-daemon[660879]: [session uid=1000 pid=660879 pidfd=5] Successfully activated service 'org.freedesktop.portal.Documents'
+dbus-daemon[682746]: [session uid=1000 pid=682746 pidfd=5] Activating service name='org.freedesktop.portal.Desktop' requested by ':1.7' (uid=1000 pid=683784 comm="/nix/store/zh44mx8cw2pxpicv17j865cyw2y7w1h3-networ")
+dbus-daemon[682746]: [session uid=1000 pid=682746 pidfd=5] Activating service name='org.freedesktop.impl.portal.PermissionStore' requested by ':1.11' (uid=1000 pid=683798 comm="/nix/store/r5075mf33g1nv7iq2v7bb1fdk983nynj-xdg-de")
+dbus-daemon[682746]: [session uid=1000 pid=682746 pidfd=5] Successfully activated service 'org.freedesktop.impl.portal.PermissionStore'
+dbus-daemon[682746]: [session uid=1000 pid=682746 pidfd=5] Activating service name='org.freedesktop.portal.Documents' requested by ':1.11' (uid=1000 pid=683798 comm="/nix/store/r5075mf33g1nv7iq2v7bb1fdk983nynj-xdg-de")
+dbus-daemon[682746]: [session uid=1000 pid=682746 pidfd=5] Successfully activated service 'org.freedesktop.portal.Documents'
 
-(/nix/store/r5075mf33g1nv7iq2v7bb1fdk983nynj-xdg-desktop-portal-1.22.1/libexec/xdg-desktop-portal:661743): xdg-desktop-portal-WARNING **: 08:56:35.500: Choosing gtk.portal for org.freedesktop.impl.portal.Lockdown as a last-resort fallback
-dbus-daemon[660879]: [session uid=1000 pid=660879 pidfd=5] Activating service name='org.freedesktop.impl.portal.desktop.gtk' requested by ':1.11' (uid=1000 pid=661743 comm="/nix/store/r5075mf33g1nv7iq2v7bb1fdk983nynj-xdg-de")
-dbus-daemon[660879]: [session uid=1000 pid=660879 pidfd=5] Successfully activated service 'org.freedesktop.impl.portal.desktop.gtk'
+(/nix/store/r5075mf33g1nv7iq2v7bb1fdk983nynj-xdg-desktop-portal-1.22.1/libexec/xdg-desktop-portal:683798): xdg-desktop-portal-WARNING **: 09:34:27.316: Choosing gtk.portal for org.freedesktop.impl.portal.Lockdown as a last-resort fallback
+dbus-daemon[682746]: [session uid=1000 pid=682746 pidfd=5] Activating service name='org.freedesktop.impl.portal.desktop.gtk' requested by ':1.11' (uid=1000 pid=683798 comm="/nix/store/r5075mf33g1nv7iq2v7bb1fdk983nynj-xdg-de")
+dbus-daemon[682746]: [session uid=1000 pid=682746 pidfd=5] Successfully activated service 'org.freedesktop.impl.portal.desktop.gtk'
 
-(/nix/store/r5075mf33g1nv7iq2v7bb1fdk983nynj-xdg-desktop-portal-1.22.1/libexec/xdg-desktop-portal:661743): xdg-desktop-portal-WARNING **: 08:56:35.537: Choosing gtk.portal for org.freedesktop.impl.portal.Access as a last-resort fallback
+(/nix/store/r5075mf33g1nv7iq2v7bb1fdk983nynj-xdg-desktop-portal-1.22.1/libexec/xdg-desktop-portal:683798): xdg-desktop-portal-WARNING **: 09:34:27.348: Choosing gtk.portal for org.freedesktop.impl.portal.Access as a last-resort fallback
 
-(/nix/store/r5075mf33g1nv7iq2v7bb1fdk983nynj-xdg-desktop-portal-1.22.1/libexec/xdg-desktop-portal:661743): xdg-desktop-portal-WARNING **: 08:56:35.549: Choosing gtk.portal for org.freedesktop.impl.portal.Settings as a last-resort fallback
+(/nix/store/r5075mf33g1nv7iq2v7bb1fdk983nynj-xdg-desktop-portal-1.22.1/libexec/xdg-desktop-portal:683798): xdg-desktop-portal-WARNING **: 09:34:27.358: Choosing gtk.portal for org.freedesktop.impl.portal.Settings as a last-resort fallback
 
-(/nix/store/r5075mf33g1nv7iq2v7bb1fdk983nynj-xdg-desktop-portal-1.22.1/libexec/xdg-desktop-portal:661743): xdg-desktop-portal-WARNING **: 08:56:35.550: Choosing gtk.portal for org.freedesktop.impl.portal.FileChooser as a last-resort fallback
+(/nix/store/r5075mf33g1nv7iq2v7bb1fdk983nynj-xdg-desktop-portal-1.22.1/libexec/xdg-desktop-portal:683798): xdg-desktop-portal-WARNING **: 09:34:27.358: Choosing gtk.portal for org.freedesktop.impl.portal.FileChooser as a last-resort fallback
 
-(/nix/store/r5075mf33g1nv7iq2v7bb1fdk983nynj-xdg-desktop-portal-1.22.1/libexec/xdg-desktop-portal:661743): xdg-desktop-portal-WARNING **: 08:56:35.550: Choosing gtk.portal for org.freedesktop.impl.portal.AppChooser as a last-resort fallback
+(/nix/store/r5075mf33g1nv7iq2v7bb1fdk983nynj-xdg-desktop-portal-1.22.1/libexec/xdg-desktop-portal:683798): xdg-desktop-portal-WARNING **: 09:34:27.359: Choosing gtk.portal for org.freedesktop.impl.portal.AppChooser as a last-resort fallback
 
-(/nix/store/r5075mf33g1nv7iq2v7bb1fdk983nynj-xdg-desktop-portal-1.22.1/libexec/xdg-desktop-portal:661743): xdg-desktop-portal-WARNING **: 08:56:35.551: Choosing gtk.portal for org.freedesktop.impl.portal.Print as a last-resort fallback
+(/nix/store/r5075mf33g1nv7iq2v7bb1fdk983nynj-xdg-desktop-portal-1.22.1/libexec/xdg-desktop-portal:683798): xdg-desktop-portal-WARNING **: 09:34:27.359: Choosing gtk.portal for org.freedesktop.impl.portal.Print as a last-resort fallback
 
-(/nix/store/r5075mf33g1nv7iq2v7bb1fdk983nynj-xdg-desktop-portal-1.22.1/libexec/xdg-desktop-portal:661743): xdg-desktop-portal-WARNING **: 08:56:35.551: Choosing gtk.portal for org.freedesktop.impl.portal.Notification as a last-resort fallback
+(/nix/store/r5075mf33g1nv7iq2v7bb1fdk983nynj-xdg-desktop-portal-1.22.1/libexec/xdg-desktop-portal:683798): xdg-desktop-portal-WARNING **: 09:34:27.360: Choosing gtk.portal for org.freedesktop.impl.portal.Notification as a last-resort fallback
 
-(/nix/store/r5075mf33g1nv7iq2v7bb1fdk983nynj-xdg-desktop-portal-1.22.1/libexec/xdg-desktop-portal:661743): xdg-desktop-portal-WARNING **: 08:56:35.552: Choosing gtk.portal for org.freedesktop.impl.portal.Inhibit as a last-resort fallback
+(/nix/store/r5075mf33g1nv7iq2v7bb1fdk983nynj-xdg-desktop-portal-1.22.1/libexec/xdg-desktop-portal:683798): xdg-desktop-portal-WARNING **: 09:34:27.360: Choosing gtk.portal for org.freedesktop.impl.portal.Inhibit as a last-resort fallback
 
-(/nix/store/r5075mf33g1nv7iq2v7bb1fdk983nynj-xdg-desktop-portal-1.22.1/libexec/xdg-desktop-portal:661743): xdg-desktop-portal-WARNING **: 08:56:35.556: Choosing gtk.portal for org.freedesktop.impl.portal.Wallpaper as a last-resort fallback
+(/nix/store/r5075mf33g1nv7iq2v7bb1fdk983nynj-xdg-desktop-portal-1.22.1/libexec/xdg-desktop-portal:683798): xdg-desktop-portal-WARNING **: 09:34:27.364: Choosing gtk.portal for org.freedesktop.impl.portal.Wallpaper as a last-resort fallback
 
-(/nix/store/r5075mf33g1nv7iq2v7bb1fdk983nynj-xdg-desktop-portal-1.22.1/libexec/xdg-desktop-portal:661743): xdg-desktop-portal-WARNING **: 08:56:35.559: Choosing gtk.portal for org.freedesktop.impl.portal.Account as a last-resort fallback
+(/nix/store/r5075mf33g1nv7iq2v7bb1fdk983nynj-xdg-desktop-portal-1.22.1/libexec/xdg-desktop-portal:683798): xdg-desktop-portal-WARNING **: 09:34:27.364: Choosing gtk.portal for org.freedesktop.impl.portal.Account as a last-resort fallback
 
-(/nix/store/r5075mf33g1nv7iq2v7bb1fdk983nynj-xdg-desktop-portal-1.22.1/libexec/xdg-desktop-portal:661743): xdg-desktop-portal-WARNING **: 08:56:35.559: Choosing gtk.portal for org.freedesktop.impl.portal.Email as a last-resort fallback
+(/nix/store/r5075mf33g1nv7iq2v7bb1fdk983nynj-xdg-desktop-portal-1.22.1/libexec/xdg-desktop-portal:683798): xdg-desktop-portal-WARNING **: 09:34:27.365: Choosing gtk.portal for org.freedesktop.impl.portal.Email as a last-resort fallback
 
-(/nix/store/r5075mf33g1nv7iq2v7bb1fdk983nynj-xdg-desktop-portal-1.22.1/libexec/xdg-desktop-portal:661743): xdg-desktop-portal-WARNING **: 08:56:35.559: Choosing gtk.portal for org.freedesktop.impl.portal.DynamicLauncher as a last-resort fallback
-dbus-daemon[660879]: [session uid=1000 pid=660879 pidfd=5] Successfully activated service 'org.freedesktop.portal.Desktop'
+(/nix/store/r5075mf33g1nv7iq2v7bb1fdk983nynj-xdg-desktop-portal-1.22.1/libexec/xdg-desktop-portal:683798): xdg-desktop-portal-WARNING **: 09:34:27.366: Choosing gtk.portal for org.freedesktop.impl.portal.DynamicLauncher as a last-resort fallback
+dbus-daemon[682746]: [session uid=1000 pid=682746 pidfd=5] Successfully activated service 'org.freedesktop.portal.Desktop'
 {
  "result": "pass",
  "steps": [
-  "NetworkManager found flow-test-62ea4e (WPA2, signal 100) on the simulated radio wlan0",
+  "NetworkManager found flow-test-34637b (WPA2, signal 100) on the simulated radio wlan0",
   "Quick settings' Network row shows 'Connected' for NetworkManager's real connectivity 'full'",
   "The row follows nmcli's answer through limited → 'Limited', portal → 'Sign-in required', @fail → 'Network unavailable', none → 'Offline', bogus → 'Network unavailable', unknown → 'Unknown', full → 'Connected'",
-  "A click on the Network row opened the Wi-Fi page, which lists flow-test-62ea4e (WPA2) on wlan0",
-  "A wrong password was refused (the access point saw the mismatch); the row said so and asked again, no other window opened, and Cancel removed the profile the join had made (never shown as saved)",
-  "A wrong password, then the right one in the same field, connected wlan0 (02:00:00:00:00:00) on the first join's profile: the access point reported it, a ping reached 10.213.77.1 over the radio, the default route stayed, and the row shows Connected",
+  "A click on the Network row opened the Wi-Fi page, which lists flow-test-34637b (WPA2) and flow-test-34637b-b, once each, on wlan0",
+  "A wrong password was refused (the access point saw the mismatch); the row said so and asked again, no other window opened, and Cancel removed the profile the join had made (never shown as saved) and not one another program added meanwhile",
+  "A wrong password, then the right one in the same field, connected wlan0 (02:00:00:00:00:00) on the first join's profile: the access point reported it, a ping reached 10.213.77.1 over the radio, the default route stayed, and the row shows Connected. The profile keeps the password for the system (psk-flags 0) in /etc/NetworkManager/system-connections/flow-test-34637b.nmconnection (600 root)",
   "Disconnect ended the connection on both sides (the row shows Saved, so the join's profile is the user's now); Forget asked first, then removed the network's profile",
-  "A profile whose password an agent keeps (psk-flags 1) offered Wi-Fi settings and no Join, and Forget removed it",
-  "While a wrong password was tried on flow-test-62ea4e, flow-test-62ea4e-b's row opened but offered no Join; the failure left that row as it was, removed its own profile, and Join came back",
+  "A profile whose password an agent keeps (psk-flags 1): connected, its row offered Disconnect and nothing in its place; disconnected, Wi-Fi settings and no Join; Forget removed it",
+  "While a wrong password was tried on flow-test-34637b, flow-test-34637b-b's row opened but offered no Join; the failure left that row as it was, removed its own profile, and Join came back",
   "A wrong password with Quick settings closed before the answer: the join was given up and its profile removed",
-  "Other Wi-Fi settings closed Quick settings and opened GNOME's Wi-Fi panel, which lists flow-test-62ea4e under wlan0 as a WPA2 network (). One nm-applet ran from the connection editor's start, stayed when the editor closed and when a second panel exited, and ended with the panel",
+  "Other Wi-Fi settings closed Quick settings and opened GNOME's Wi-Fi panel, which lists flow-test-34637b under wlan0 as a WPA2 network (). One nm-applet ran from the connection editor's start, stayed when the editor closed and when a second panel exited, and ended with the panel",
   "None of the 6 passwords typed is in the shell's output or its files"
  ]
 }

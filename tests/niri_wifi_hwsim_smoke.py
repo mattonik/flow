@@ -12,12 +12,14 @@ test, with real pointer clicks and typed keys:
   that answers the real NetworkManager first and then each other state, a malformed answer and a failure;
 - a click on it opens the Wi-Fi page, which lists the two test networks once each, as WPA2, on the simulated radio;
 - a wrong password is refused (the access point reports a passphrase mismatch), the row says so and asks
-  again, no window opens, the profile the join made is not shown as saved, and Cancel removes it;
+  again, no window opens, the profile the join made is not shown as saved, and Cancel removes it, but not a
+  profile nmcli adds for the network meanwhile;
 - a wrong password and then the right one in the same field connect on the first join's profile: the access
   point reports the station, a ping reaches it over the radio, the address comes from the access point's DHCP
   server (dnsmasq, no router), the default route stays, and the row shows Connected; Disconnect ends it on both
   sides and the row shows Saved; Forget asks first, then removes the profile;
-- a profile whose password a secret agent keeps (psk-flags 1) offers GNOME's panel, not a join;
+- a profile whose password a secret agent keeps (psk-flags 1) offers Disconnect while connected, and GNOME's
+  panel, not a join, once disconnected;
 - one join at a time: while one is pending, the other network's row opens but offers no Join, and the first
   join's failure leaves that row alone and removes the failed join's profile;
 - a wrong password with Quick settings closed before the answer: the join is given up and its profile goes;
