@@ -429,6 +429,27 @@ class SearchTest(unittest.TestCase):
                 self.assertEqual(search.main(["--files"]), 0)
             self.assertEqual([r["title"] for r in json.loads(out.getvalue())], ["Quarterly report.txt"])
 
+    def test_json_lists_the_kde_apps_recent_files_found_through_the_xdg_folders(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory) / "home"
+            (home / "data/kate").mkdir(parents=True)
+            (home / "config").mkdir()
+            (home / "okular.pdf").write_text("x")
+            (home / "kate.txt").write_text("x")
+            (home / "config/okularrc").write_text("[Recent Files]\nFile1[$e]=$HOME/okular.pdf\n")
+            (home / "data/kate/anonymous.katesession").write_text("[Recent Files]\nFile1[$e]=$HOME/kate.txt\n")
+            gio = SimpleNamespace(AppInfo=SimpleNamespace(get_all=lambda: []))
+            repository = SimpleNamespace(Gio=gio)
+            out = io.StringIO()
+            with patch.dict(sys.modules, {"gi": SimpleNamespace(repository=repository), "gi.repository": repository}), \
+                 patch.dict(os.environ, {"XDG_DATA_HOME": str(home / "data"), "XDG_CONFIG_HOME": str(home / "config")}), \
+                 patch.object(search.Path, "home", return_value=home), \
+                 patch.object(search.subprocess, "check_output", side_effect=OSError), \
+                 contextlib.redirect_stdout(out):
+                self.assertEqual(search.main(["--json"]), 0)
+            files = {row["value"] for row in json.loads(out.getvalue()) if row["kind"] == "file"}
+            self.assertEqual(files, {(home / "okular.pdf").resolve().as_uri(), (home / "kate.txt").resolve().as_uri()})
+
     def test_json_lists_the_results_and_names_apps_by_their_desktop_file(self):
         app = Mock()
         app.get_display_name.return_value = "Browser"
