@@ -140,44 +140,63 @@ let
   # entry, which ran it all session (21 MiB of memory that stays, in a 1 GiB guest).
   # The wrappers share one nm-applet: each one open is a file in users/, the first starts the agent and the last stops
   # it, under a lock. So a second GNOME panel (which hands its request to the running one and exits) or the editor
-  # closing first leaves the agent to the window still open. A wrapper killed outright leaves its file; the next one
-  # removes it once that process is gone.
+  # closing first leaves the agent to the window still open. A file holds its wrapper's start time, so a wrapper
+  # killed outright leaves a file the next one removes, even once its pid is used again.
   withSecretAgent = name: command: pkgs.writeShellScriptBin name ''
     dir="''${XDG_RUNTIME_DIR:?}/flow-secret-agent"
     mkdir -p "$dir/users"
+    started() { sed 's/.*) //' "/proc/$1/stat" 2>/dev/null | cut -d' ' -f20; }
+    applet() { case $(cat "/proc/$1/comm" 2>/dev/null) in *nm-applet*) return 0 ;; esac; return 1; }
     settle() {
       for user in "$dir"/users/*; do
-        [ -e "$user" ] && ! kill -0 "''${user##*/}" 2>/dev/null && rm -f "$user"
+        [ -e "$user" ] && [ "$(cat "$user")" != "$(started "''${user##*/}")" ] && rm -f "$user"
       done
       agent=$(cat "$dir/agent" 2>/dev/null)
-      case $(cat "/proc/$agent/comm" 2>/dev/null) in *nm-applet*) ;; *) agent= ;; esac
+      applet "$agent" || agent=
       if [ -n "$(ls -A "$dir/users")" ]; then
-        [ -n "$agent" ] || { ${pkgs.networkmanagerapplet}/bin/nm-applet >/dev/null 2>&1 9>&- & echo $! > "$dir/agent"; }
+        if [ -z "$agent" ]; then
+          ${pkgs.networkmanagerapplet}/bin/nm-applet >/dev/null 2>&1 9>&- &
+          echo $! > "$dir/agent"
+          # Until the forked shell has become nm-applet, the next wrapper would not know it for the agent.
+          for _ in {1..20}; do applet $! && break; sleep 0.1; done
+        fi
       else
         [ -z "$agent" ] || kill "$agent" 2>/dev/null
         rm -f "$dir/agent"
       fi
     }
     exec 9>"$dir/lock"
-    ${pkgs.util-linux}/bin/flock 9; : > "$dir/users/$$"; settle; ${pkgs.util-linux}/bin/flock -u 9
+    ${pkgs.util-linux}/bin/flock 9; started $$ > "$dir/users/$$"; settle; ${pkgs.util-linux}/bin/flock -u 9
     trap '${pkgs.util-linux}/bin/flock 9; rm -f "$dir/users/$$"; settle' EXIT
     trap 'exit 143' TERM HUP INT
     {
     ${command}
     } 9>&-
   '';
-  wifiSettings = withSecretAgent "flow-wifi-settings" ''
+  # GNOME Settings with the agent and what it needs outside GNOME, however it starts: by name (docs/hardware-testing.md
+  # opens its Bluetooth panel so), from Quick settings, or over D-Bus. Its desktop entry is D-Bus-activatable, so Flow's
+  # `gio launch` (a pin, session recovery) starts it through its D-Bus service; this one, of higher priority than the
+  # package's, runs the wrapper.
+  gnomeSettingsBin = withSecretAgent "gnome-control-center" ''
     export XDG_CURRENT_DESKTOP=GNOME
     export XDG_DATA_DIRS="${pkgs.gnome-control-center}/share:''${XDG_DATA_DIRS:-/run/current-system/sw/share:/usr/share}"
     export PATH="${lib.makeBinPath [ pkgs.gnome-control-center ]}:$PATH"
-    ${lib.getExe pkgs.gnome-control-center} wifi
+    ${lib.getExe pkgs.gnome-control-center} "$@"
+  '';
+  gnomeSettings = pkgs.runCommand "gnome-control-center-flow" { } ''
+    mkdir -p $out/bin $out/share/dbus-1/services
+    ln -s ${gnomeSettingsBin}/bin/gnome-control-center $out/bin/gnome-control-center
+    cat > $out/share/dbus-1/services/org.gnome.Settings.service <<EOF
+    [D-BUS Service]
+    Name=org.gnome.Settings
+    Exec=${gnomeSettingsBin}/bin/gnome-control-center --gapplication-service
+    EOF
+  '';
+  wifiSettings = pkgs.writeShellScriptBin "flow-wifi-settings" ''
+    exec ${gnomeSettingsBin}/bin/gnome-control-center wifi
   '';
   connectionEditor = withSecretAgent "flow-connection-editor" ''
     ${pkgs.networkmanagerapplet}/bin/nm-connection-editor "$@"
-  '';
-  # GNOME Settings run by name (docs/hardware-testing.md opens its Bluetooth panel so) gets the agent too.
-  gnomeSettings = withSecretAgent "gnome-control-center" ''
-    ${lib.getExe pkgs.gnome-control-center} "$@"
   '';
   kdeSettings = pkgs.writeShellScriptBin "systemsettings" ''
     export QML2_IMPORT_PATH="${lib.makeSearchPath "lib/qt-6/qml" [ pkgs.qt6.qtpositioning pkgs.qt6.qtlocation pkgs.kdePackages.kirigami-addons pkgs.kdePackages.kdeclarative ]}''${QML2_IMPORT_PATH:+:$QML2_IMPORT_PATH}"

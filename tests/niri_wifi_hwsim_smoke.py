@@ -498,10 +498,19 @@ def check(shell, bus, lab, steps, shots, problems):
             if "Saved" in quick_row(lab.ssid)["words"]:
                 raise RuntimeError(f"The failed join's profile shows as saved: {quick_row(lab.ssid)}")
             screenshot("2-picker-wrong-password.png")
+            # A profile another program adds while the row asks again is not the join's, and stays.
+            joined = wifi_profiles()
+            nmcli("connection", "add", "type", "wifi", "con-name", f"{lab.ssid}-other", "ifname", lab.client, "ssid", lab.ssid,
+                  "wifi-sec.key-mgmt", "wpa-psk", "wifi-sec.psk", lab.other_passphrase, "connection.autoconnect", "no")
+            other = wait_for(lambda: [u for u in wifi_profiles() if u not in joined], "the other program's profile")
             pointer.click(pointer.hover(lambda: target("quick_button:Cancel"), "Cancel"))
-            wait_for(lambda: not wifi_profiles(), lambda: f"the failed join's profile to go ({wifi_profiles()})")
+            wait_for(lambda: wifi_profiles() == other, lambda: f"only the failed join's profile to go ({wifi_profiles()}, "
+                     f"the join's {joined}, the other {other})")
+            nmcli("connection", "delete", "uuid", other[0])
+            wait_for(lambda: not wifi_profiles(), lambda: f"the other program's profile to go ({wifi_profiles()})")
             steps.append("A wrong password was refused (the access point saw the mismatch); the row said so and asked "
-                         "again, no other window opened, and Cancel removed the profile the join had made (never shown as saved)")
+                         "again, no other window opened, and Cancel removed the profile the join had made (never shown as saved) and not "
+                         "one another program added meanwhile")
 
             # A wrong password, then the right one in the same field (the profile the first join made is updated, not
             # given up): it connects, over the radio, with an address from the access point's DHCP server and no
@@ -562,11 +571,26 @@ def check(shell, bus, lab, steps, shots, problems):
             steps.append("Disconnect ended the connection on both sides (the row shows Saved, so the join's profile is the "
                          "user's now); Forget asked first, then removed the network's profile")
 
-            # A profile whose password a secret agent keeps for one user (psk-flags 1, as nm-applet saves one): the
-            # picker can't give NetworkManager that password, so it offers GNOME's panel instead of a join that
-            # would fail.
+            # A profile whose password a secret agent keeps for one user (psk-flags 1, as nm-applet saves one when
+            # "only for this user" is chosen): the picker can't give NetworkManager that password, so it offers
+            # GNOME's panel instead of a join that would fail. Connected (nmcli answering as the agent, from a file
+            # outside the shell's), its row offers Disconnect instead.
             nmcli("connection", "add", "type", "wifi", "con-name", f"{lab.ssid}-agent", "ifname", lab.client, "ssid", lab.ssid,
                   "wifi-sec.key-mgmt", "wpa-psk", "wifi-sec.psk-flags", "1", "connection.autoconnect", "no")
+            agent_owned = wait_for(wifi_profiles, "the agent-owned profile")
+            secret = lab.tmp / "agent-psk"
+            secret.write_text(f"802-11-wireless-security.psk:{lab.passphrase}\n")
+            nmcli("connection", "up", "uuid", agent_owned[0], "passwd-file", str(secret), timeout=60)
+            wait_for(lambda: (r := quick_row(lab.ssid)) and "Connected" in r["words"], lambda: f"the agent-owned profile connected ({quick_row(lab.ssid)})")
+            pointer.click(pointer.hover(lambda: target(f"quick_row:{lab.ssid}"), f"{lab.ssid}'s row"))
+            wait_for(lambda: view()["open"] == lab.ssid, lambda: f"the row to open ({view()})")
+            disconnect = wait_for(lambda: target("quick_button:Disconnect"), "the connected row to offer Disconnect")
+            if target("quick_button:Wi-Fi settings") or target("quick_button:Join"):
+                raise RuntimeError(f"The connected agent-owned row offers Wi-Fi settings or Join beside Disconnect: {view()}")
+            x, _, width, _ = disconnect["rect"]
+            if x < 0 or x + width > disconnect["window"][0]:
+                raise RuntimeError(f"Disconnect sits outside Quick settings: {disconnect}")
+            pointer.click(pointer.hover(lambda: target("quick_button:Disconnect"), "Disconnect"))
             wait_for(lambda: (r := quick_row(lab.ssid)) and "Saved" in r["words"], lambda: f"the agent-owned profile's row ({quick_row(lab.ssid)})")
             pointer.click(pointer.hover(lambda: target(f"quick_row:{lab.ssid}"), f"{lab.ssid}'s row"))
             wait_for(lambda: view()["open"] == lab.ssid, lambda: f"the row to open ({view()})")
@@ -576,8 +600,8 @@ def check(shell, bus, lab, steps, shots, problems):
             pointer.click(pointer.hover(lambda: target("quick_button:Forget…"), "Forget…"))
             pointer.click(pointer.hover(lambda: target("quick_button:Forget"), "Forget"))
             wait_for(lambda: not wifi_profiles(), lambda: f"Forget to remove the agent-owned profile ({wifi_profiles()})")
-            steps.append("A profile whose password an agent keeps (psk-flags 1) offered Wi-Fi settings and no Join, and "
-                         "Forget removed it")
+            steps.append("A profile whose password an agent keeps (psk-flags 1): connected, its row offered Disconnect and "
+                         "nothing in its place; disconnected, Wi-Fi settings and no Join; Forget removed it")
 
             # One join at a time, and a failure does not take another open row: while a wrong password is tried on
             # one network, the other's row opens but cannot join; the failure, with that row open, is given up quietly

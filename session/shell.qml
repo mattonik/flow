@@ -80,9 +80,10 @@ ShellRoot {
     // The join asked for here, one at a time, until it connects or fails; whether a password was typed for it.
     property var wifiPending: null
     property bool wifiPendingTyped: false
-    // The profiles a join here made, until the network connects: { network, before: the uuids of its profiles before
-    // the join }. A join that fails and is given up deletes those profiles and only those, so no wrong password is
-    // kept and a profile saved before stays. Quickshell keeps no such record: a shell that ends mid-join leaves them.
+    // The profiles a join here made, until the network connects: { network, made: their uuids }. Only a network with
+    // no profile gets one (a saved network's join makes none), and only profiles that appear while its join is pending
+    // count. A join that fails and is given up deletes those and no others, so no wrong password is kept and a profile
+    // another program adds meanwhile stays. Quickshell keeps no such record: a shell that ends mid-join leaves them.
     property var wifiFresh: null
     function wifiFreshFor(network) { return !!wifiFresh && !!network && wifiFresh.network === network }
     function wifiGiveUp() {
@@ -90,7 +91,7 @@ ShellRoot {
         wifiFresh = null
         if (!fresh || !fresh.network || fresh.network.connected) return
         const all = fresh.network.nmSettings
-        for (let i = 0; i < all.length; i++) if (!fresh.before.includes(all[i].uuid)) all[i].forget()
+        for (let i = 0; i < all.length; i++) if (fresh.made.includes(all[i].uuid)) all[i].forget()
     }
     function wifiNeedsPassword(network) {
         return [WifiSecurityType.WpaPsk, WifiSecurityType.Wpa2Psk, WifiSecurityType.Sae].includes(network.security)
@@ -132,7 +133,7 @@ ShellRoot {
         if (wifiPending) return
         if (!wifiFreshFor(network)) {
             wifiGiveUp()
-            if (!network.known) wifiFresh = { network: network, before: Array.from(network.nmSettings, settings => settings.uuid) }
+            if (!network.known) wifiFresh = { network: network, made: [] }
         }
         if (password === undefined) network.connect()
         else network.connectWithPsk(password)
@@ -180,6 +181,12 @@ ShellRoot {
     Connections {
         target: root.wifiFresh ? root.wifiFresh.network : null
         function onConnectedChanged() { if (root.wifiFresh && root.wifiFresh.network.connected) root.wifiFresh = null }
+        function onNmSettingsChanged() {
+            const fresh = root.wifiFresh
+            if (!fresh || fresh.network !== root.wifiPending) return
+            const all = fresh.network.nmSettings
+            for (let i = 0; i < all.length; i++) if (!fresh.made.includes(all[i].uuid)) fresh.made.push(all[i].uuid)
+        }
     }
     Timer {
         id: wifiSettle; interval: 1000
@@ -4308,7 +4315,8 @@ ShellRoot {
                             Accessible.role: Accessible.AlertMessage; Accessible.name: text
                         }
                         Text {
-                            visible: !!wifiItem.modelData && !root.wifiSupported(wifiItem.modelData); width: parent.width; wrapMode: Text.Wrap
+                            visible: !!wifiItem.modelData && !wifiItem.modelData.connected && !root.wifiSupported(wifiItem.modelData)
+                            width: parent.width; wrapMode: Text.Wrap
                             text: !wifiItem.modelData ? ""
                                 : wifiItem.modelData.known ? "Its saved password is kept for one user, or asked for each time, which Flow can't do yet. Wi-Fi settings can join it."
                                 : "Flow can't join this kind of network yet (" + WifiSecurityType.toString(wifiItem.modelData.security) + "). Wi-Fi settings can."
@@ -4382,7 +4390,8 @@ ShellRoot {
                             }
                             FlowButton {
                                 id: wifiSettingsButton
-                                visible: !!parent.network && !root.wifiSupported(parent.network) && root.wifiAsk !== "forget"
+                                // Not for a connected network: Disconnect takes its place.
+                                visible: !!parent.network && !parent.connected && !root.wifiSupported(parent.network) && root.wifiAsk !== "forget"
                                 width: wifiActions.buttonWidth; implicitHeight: 44; variant: "primary"; text: "Wi-Fi settings"
                                 onClicked: { root.quickSettingsOpen = false; root.launchApp(["flow-wifi-settings"]) }
                             }
