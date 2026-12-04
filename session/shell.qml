@@ -2041,8 +2041,8 @@ ShellRoot {
     // is the same slider on the default source: it names its own node and its setter.
     component VolumeSlider: Slider {
         id: volumeSlider
-        property var node: root.audioSink
         property bool microphone: false
+        readonly property var node: microphone ? root.audioSource : root.audioSink
         readonly property bool ready: microphone ? root.micAvailable : root.audioAvailable
         from: 0; to: 1; stepSize: 0.05
         enabled: ready
@@ -4244,7 +4244,7 @@ ShellRoot {
             PanelValue { width: parent.width; text: "Microphone"; value: root.micStatus }
             Row {
                 width: parent.width; spacing: 12
-                VolumeSlider { id: micSlider; width: parent.width - micMuteButton.width - parent.spacing; node: root.audioSource; microphone: true }
+                VolumeSlider { id: micSlider; width: parent.width - micMuteButton.width - parent.spacing; microphone: true }
                 FlowButton {
                     id: micMuteButton
                     width: 96; implicitHeight: 44; variant: "quiet"; enabled: root.micAvailable

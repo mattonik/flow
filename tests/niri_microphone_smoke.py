@@ -160,8 +160,7 @@ def check(shell, shots, steps, sink_restore):
             shell_process = subprocess.Popen(["quickshell", "-p", shell], env=env, stdin=subprocess.DEVNULL,
                                              stdout=shell_log, stderr=subprocess.STDOUT)
             wait_for(lambda: ipc("desk_state") == "closed", "the development shell", timeout=20)
-            sink_before = sink_state()
-            sink_restore.append(sink_before)
+            sink_restore.append(sink_state())
 
             # The row on a virtual source: enabled, at the source's own level.
             pactl("load-module", *MODULE_ARGS)
@@ -170,6 +169,8 @@ def check(shell, shots, steps, sink_restore):
             pactl("set-default-source", SOURCE)
             pactl("set-source-mute", SOURCE, "0")
             pactl("set-source-volume", SOURCE, "80%")
+            pactl("set-sink-volume", "@DEFAULT_SINK@", "50%")  # unlike the source's, so a slider reading the wrong node shows
+            sink_before = sink_state()
             ipc("quick_open")
             wait_for(lambda: target("quick_mic_mute"), "the microphone row")
             ready = wait_for(lambda: (v := view()) and v["available"] and v["source"] == SOURCE and v["status"] == "80%" and v,
@@ -177,6 +178,8 @@ def check(shell, shots, steps, sink_restore):
             if not (ready["mute_enabled"] and ready["slider_enabled"] and ready["mute_text"] == "Mute"):
                 raise RuntimeError(f"The row's controls are not ready for a microphone: {ready}")
             steps.append(f"The Microphone row follows the default source {SOURCE}: {ready['status']}, Mute and the slider enabled")
+            if abs(ready["slider_value"] - 0.8) > 0.03:
+                raise RuntimeError(f"The slider shows {ready['slider_value']} for a source at 80%: {ready}")
             screenshot("1-microphone-on.png")
 
             # Mute, by a click on the button: the source mutes, the row says so; a second click unmutes.
@@ -184,6 +187,8 @@ def check(shell, shots, steps, sink_restore):
             wait_for(source_muted, lambda: f"{SOURCE} to be muted ({pactl('get-source-mute', SOURCE)!r}, {view()})", timeout=10)
             muted = wait_for(lambda: (v := view()) and v["status"] == "80% · muted" and v["mute_text"] == "Unmute" and v,
                              lambda: f"the row to say muted ({view()})")
+            if sink_state() != sink_before:
+                raise RuntimeError(f"Mute changed the output: before {sink_before}, after {sink_state()}")
             steps.append(f"A click on Mute muted the source (pactl: {pactl('get-source-mute', SOURCE)}); the row says {muted['status']!r} "
                          "and offers Unmute")
             screenshot("2-microphone-muted.png")
@@ -199,10 +204,12 @@ def check(shell, shots, steps, sink_restore):
                                  lambda: f"the source's level to change after a click at {fraction:.0%} ({source_percent()}%, {view()})", timeout=10)
                 if abs(level - fraction * 100) > 10:
                     raise RuntimeError(f"A click at {fraction:.0%} of the slider set {level}%")
-                wait_for(lambda: (v := view()) and v["status"] == f"{level}%", lambda: f"the row to say {level}% ({view()})")
+                wait_for(lambda: (v := view()) and v["status"] == f"{level}%" and abs(v["slider_value"] - level / 100) < 0.03,
+                         lambda: f"the row and its slider to say {level}% ({view()})")
                 steps.append(f"A click at {fraction:.0%} of the slider set the source to {level}% (pactl get-source-volume); the row says the same")
                 pactl("set-source-volume", SOURCE, "80%")
-                wait_for(lambda: (v := view()) and v["status"] == "80%", lambda: f"the row to follow pactl back to 80% ({view()})")
+                wait_for(lambda: (v := view()) and v["status"] == "80%" and abs(v["slider_value"] - 0.8) < 0.03,
+                         lambda: f"the row and its slider to follow pactl back to 80% ({view()})")
 
             # The output is not the input.
             if sink_state() != sink_before:
@@ -214,7 +221,7 @@ def check(shell, shots, steps, sink_restore):
                 raise RuntimeError("The virtual source's module did not unload")
             gone = wait_for(lambda: (v := view()) and v["status"] == "No microphone" and v,
                             lambda: f"the row to say No microphone ({view()}; sources {sources()})")
-            if gone["available"] or gone["mute_enabled"] or gone["slider_enabled"]:
+            if gone["available"] or gone["mute_enabled"] or gone["slider_enabled"] or gone["slider_value"] != 0:
                 raise RuntimeError(f"The row says No microphone but is not disabled: {gone}")
             steps.append("With the module unloaded the row says 'No microphone', and Mute and the slider are disabled")
             screenshot("3-microphone-none.png")

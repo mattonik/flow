@@ -23,6 +23,13 @@ NEUTRALISED = {
     "m3-no-level": [(Q, "audioSource.audio.volume = Math.max(0, Math.min(1, level))", "audioSource.audio.volume = audioSource.audio.volume")],
     # The volume write, on the wrong node: the output's level is set instead.
     "m4-sets-the-sink": [(Q, "audioSource.audio.volume = Math.max(0, Math.min(1, level))", "audioSink.audio.volume = Math.max(0, Math.min(1, level))")],
+    # The slider's value read from the output instead of the source (the smoke sets the sink to 50%).
+    "m6-slider-reads-sink": [(Q, "value: volumeSlider.ready ? volumeSlider.node.audio.volume : 0", "value: volumeSlider.ready ? root.audioSink.audio.volume : 0")],
+    # The tracker without the source: its audio is never bound.
+    "m7-source-untracked": [(Q, "[root.audioSink, root.audioSource].filter(node => !!node)", "[root.audioSink].filter(node => !!node)")],
+    # Each control's own disabled state, the other kept right.
+    "m8-mute-always-enabled": [(Q, "width: 96; implicitHeight: 44; variant: \"quiet\"; enabled: root.micAvailable", "width: 96; implicitHeight: 44; variant: \"quiet\"; enabled: true")],
+    "m9-slider-always-enabled": [(Q, "        enabled: ready\n", "        enabled: true\n")],
     # The no-source state: a microphone is "available" whenever the output is, so the row keeps its last words and controls.
     "m5-always-a-microphone": [(Q, "readonly property bool micAvailable: !!(audioSource && audioSource.audio)",
                                 "readonly property bool micAvailable: !!(audioSource && audioSource.audio) || audioAvailable")],
