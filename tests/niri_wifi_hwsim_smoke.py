@@ -30,8 +30,9 @@ one killed with SIGKILL leaves its radios, profiles and development shell, which
 ``niri_wifi_hwsim_smoke.py --cleanup`` removes (it needs no session). cfg80211, which hwsim pulls in, stays
 loaded, and each run restarts wpa_supplicant twice.
 
-Run it with ``tests/run_wifi_hwsim_smoke.sh`` inside a Niri session where this checkout's Flow is installed
-(installed from main, nm-applet would run all session and answer the wrong password with a dialog), with
+Run it with ``tests/run_wifi_hwsim_smoke.sh`` inside a Niri session where Flow is installed and no nm-applet runs:
+this checkout's Flow starts none at login; an earlier one did, from its autostart entry (``systemctl --user stop
+'app-nm\x2dapplet@autostart.service'``), and it would answer the wrong password with a dialog. It needs
 ``iw``, ``hostapd``, ``flow-pointer``, ``wtype`` and passwordless ``sudo``, and the installed shell stopped
 (``systemctl --user stop flow-shell``: its panels sit where the development shell's do). The shell, GNOME's
 panel and the AT-SPI bus run on a private session bus; the shell has its own runtime, state and configuration.
@@ -637,8 +638,9 @@ def main():
     if f"{SUBNET}." in run("ip", "-4", "addr").stdout + run("ip", "-4", "route").stdout:
         raise RuntimeError(f"The guest already uses {SUBNET}.0/24, the test's simulated network")
     if agents():
-        raise RuntimeError("nm-applet is running: it would answer the picker's wrong password with a dialog. Install this "
-                           "checkout's Flow, which runs it only beside GNOME's panels, and log in again")
+        raise RuntimeError("nm-applet is running: it would answer the picker's wrong password with a dialog. Stop it "
+                           "(systemctl --user stop 'app-nm\\x2dapplet@autostart.service'), or install this checkout's Flow, "
+                           "which runs it only beside GNOME's panels, and log in again")
     others = subprocess.run(["pgrep", "-a", "quickshell"], text=True, stdout=subprocess.PIPE).stdout.strip()
     if others:
         raise RuntimeError(f"Another shell is running; stop it (systemctl --user stop flow-shell) first: {others}")

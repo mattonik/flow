@@ -119,6 +119,33 @@ class QuickSettingsTest(unittest.TestCase):
         self.assertIn("onClicked: root.toggleMute()", quick)
 
 
+class WifiPickerTest(unittest.TestCase):
+    """The picker's password handling and scanning, which the simulated Wi-Fi smoke cannot see
+    (tests/niri_wifi_hwsim_smoke.py covers joining, failing, disconnecting and forgetting)."""
+
+    def test_the_password_is_hidden_and_does_not_outlive_its_question(self):
+        field = own(block_at(SHELL.rindex("TextField {", 0, SHELL.index("id: wifiPassword"))))
+        self.assertIn("echoMode: reveal ? TextInput.Normal : TextInput.Password", field)
+        self.assertIn("property bool reveal: false", field)
+        self.assertIn("Qt.ImhSensitiveData", field)
+        self.assertIn("onVisibleChanged: { if (visible) forceActiveFocus(); else { clear(); reveal = false } }", SHELL)
+        join = block_at(SHELL.rindex("FlowButton {", 0, SHELL.index("id: wifiJoinButton")))
+        self.assertIn("wifiPassword.clear()", join)
+
+    def test_nothing_logs_a_password(self):
+        for line in SHELL.splitlines():
+            if "console." in line:
+                self.assertNotRegex(line.lower(), r"password|psk", line)
+
+    def test_radios_scan_only_while_the_picker_shows(self):
+        self.assertIn("readonly property bool wifiShown: quickSettingsOpen && quickPage === \"wifi\"", SHELL)
+        binding = block_at(SHELL.index("        Binding {", SHELL.index("model: root.wifiDevices")))
+        self.assertIn('property: "scannerEnabled"; value: true', binding)
+        self.assertIn("when: root.wifiShown", binding)
+        # Leaving the page resets it.
+        self.assertIn('onQuickSettingsOpenChanged: if (!quickSettingsOpen) { quickPage = ""; wifiClose() }', SHELL)
+
+
 class TouchTargetTest(unittest.TestCase):
     def assert_size(self, block, name):
         props = own(block)

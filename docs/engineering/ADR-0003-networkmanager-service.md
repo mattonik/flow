@@ -1,6 +1,10 @@
 # ADR 0003: Reuse Quickshell's NetworkManager service
 
-Status: proposed; read-only startup probe passed in the ARM64 Flow guest, but no network controls or recovery behavior are accepted yet.
+Status: accepted for Wi-Fi (2026-12-04). Quick settings' Wi-Fi picker uses `Quickshell.Networking` to list, join (with a password), disconnect from and forget networks, and to turn Wi-Fi on and off; the simulated Wi-Fi smoke covers it (docs/IMPLEMENTATION_STATUS.md, "Wi-Fi picker"). Connectivity in the Network row still comes from the `nmcli` poll. What replaces GNOME's panel and nm-applet next: [NETWORK_SETTINGS_OPTIONS_2026-12.md](NETWORK_SETTINGS_OPTIONS_2026-12.md).
+
+**Correction (2026-12-04):** the paragraph below said installing the applet package does not start `nm-applet`. It did: the package's XDG autostart entry ran it all session. The package is no longer installed; `flow-wifi-settings` and `flow-connection-editor` run nm-applet only while their window is open, as the password agent GNOME's panel and the editor need.
+
+Earlier status: proposed; read-only startup probe passed in the ARM64 Flow guest, but no network controls or recovery behavior are accepted yet.
 
 Interim UI: `networkmanagerapplet` from the pinned nixpkgs is installed as an on-demand connection-profile editor; it supplies `nm-connection-editor` (1.36.0, GPL-2.0-or-later). Quick Settings offers “Edit connections”; this is not the Flow Wi-Fi scan/activate picker. The already-installed NetworkManager package supplies `nmtui` as a keyboard-only fallback for connection activation; it is not touch-first. Installing the applet package does not start `nm-applet` or enable NetworkManager. Keep the existing `nmcli` status poll until reactive state has passed transition and restart checks. On the ARM64 NixOS/Niri guest, keyboard activation opened the editor and displayed existing wired profiles; no settings were changed. Actual network actions and touch remain untested.
 
