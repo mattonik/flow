@@ -1,0 +1,13 @@
+# tests/run_battery_smoke.sh in the guest, main@847c5c7's build installed, branch shell (commit 635161a). Guest: nixos-system-floe-test ...lr8kz4q8y60m3hqbwky7g06z5x2ww0wq
+{
+ "result": "pass",
+ "steps": [
+  "With no battery (the mock's display device is not a battery) the panel is open and the Battery row is hidden",
+  "Discharging at 76% with 7800 s: the row says '76% · 2 h 10 min left' (raw percentage 0.76: Quickshell's scale is 0-1)",
+  "75.6% reads '76%' and 75.4% reads '75%'",
+  "2700 s reads '45 min left', 7200 s '2 h left', and no time leaves the bare '76%'",
+  "Charging: the row says '76% · charging'",
+  "Fully charged: the row says '100% · full'",
+  "With the battery removed the row is hidden again"
+ ]
+}
