@@ -1,0 +1,61 @@
+# Standard output of tabs-run.sh for each run in this folder, as the Mac received it over ssh
+
+## tabs2x-1
+system /nix/store/68w51285q9dcwqhybk61336ccllj2nih-nixos-system-floe-test-26.11.20261107.f4a03c0
+NAME       TYPE      SIZE  USED PRIO
+/dev/zram0 partition 1.8G 15.4M    5
+zram ready at uptime 86.35 s, session started at 6 s
+done: new foot window after 84 ms; firefox windows 1
+windows left: 0
+
+## tabs2x-2
+system /nix/store/68w51285q9dcwqhybk61336ccllj2nih-nixos-system-floe-test-26.11.20261107.f4a03c0
+NAME       TYPE      SIZE  USED PRIO
+/dev/zram0 partition 1.8G 15.6M    5
+zram ready at uptime 86.78 s, session started at 6 s
+done: new foot window after 213 ms; firefox windows 1
+windows left: 0
+
+## tabs512-1
+system /nix/store/68w51285q9dcwqhybk61336ccllj2nih-nixos-system-floe-test-26.11.20261107.f4a03c0
+Created symlink '/run/systemd/system/dev-zram0.swap' → '/dev/null'.
+Created symlink '/run/systemd/system/systemd-zram-setup@zram0.service' → '/dev/null'.
+NAME       TYPE      SIZE USED PRIO
+/dev/zram0 partition 512M   0B    5
+zram ready at uptime 86.58 s, session started at 6 s
+done: new foot window after 920 ms; firefox windows 1
+windows left: 0
+
+## tabs512-2
+system /nix/store/68w51285q9dcwqhybk61336ccllj2nih-nixos-system-floe-test-26.11.20261107.f4a03c0
+Created symlink '/run/systemd/system/dev-zram0.swap' → '/dev/null'.
+Created symlink '/run/systemd/system/systemd-zram-setup@zram0.service' → '/dev/null'.
+NAME       TYPE      SIZE USED PRIO
+/dev/zram0 partition 512M   0B    5
+zram ready at uptime 86.81 s, session started at 6 s
+done: new foot window after 126 ms; firefox windows 1
+windows left: 0
+
+## gen198-1
+system /nix/store/jizn0x5f69xxasg9475spws2ykp5b0sf-nixos-system-floe-test-26.11.20261107.f4a03c0
+NAME       TYPE      SIZE  USED PRIO
+/dev/zram0 partition 1.8G 23.4M    5
+zram ready at uptime 98.87 s, session started at 18 s
+done: new foot window after 851 ms; firefox windows 1
+windows left: 0
+
+## gen198-2
+system /nix/store/jizn0x5f69xxasg9475spws2ykp5b0sf-nixos-system-floe-test-26.11.20261107.f4a03c0
+NAME       TYPE      SIZE  USED PRIO
+/dev/zram0 partition 1.8G 20.6M    5
+zram ready at uptime 96.22 s, session started at 16 s
+done: new foot window after 942 ms; firefox windows 1
+windows left: 0
+
+## gen199-3
+system /nix/store/68w51285q9dcwqhybk61336ccllj2nih-nixos-system-floe-test-26.11.20261107.f4a03c0
+NAME       TYPE      SIZE  USED PRIO
+/dev/zram0 partition 1.8G 22.1M    5
+zram ready at uptime 109.22 s, session started at 29 s
+done: new foot window after 1204 ms; firefox windows 1
+windows left: 0
