@@ -8,6 +8,7 @@ from pathlib import Path
 import unittest
 import sys
 import tempfile
+import threading
 import time
 import xml.etree.ElementTree as ET
 from types import SimpleNamespace
@@ -269,6 +270,47 @@ class SearchTest(unittest.TestCase):
             finally:
                 os.close(writer)
                 os.close(reader)
+
+    def test_the_line_scanner_reads_what_kconfig_writes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            names = ["a.txt", "b.txt", "odd\x85name\x0c.txt", "last.txt", "plain.txt", "marked.txt", "ghost.txt"]
+            for name in names:
+                (home / name).write_text("x")
+            config = home / "rc"
+
+            def listed(text):
+                config.write_bytes(text.encode())
+                return [path.name for path in search.recent_files(home / "none.xbel", home, config)]
+
+            # a BOM before the group header, spaces and tabs around "=", CRLF, a header's [$i] marker
+            self.assertEqual(listed("\ufeff[Recent Files][$i]\r\nFile1 = $HOME/a.txt\r\n"), [])  # no [$e]: literal
+            self.assertEqual(listed("\ufeff[Recent Files]\r\nFile1[$e]\t=\t$HOME/a.txt\r\n"), ["a.txt"])
+            self.assertEqual(listed("[Recent Files][$i]\nFile1[$e] =$HOME/b.txt\n"), ["b.txt"])
+            self.assertEqual(listed("[Recent Files] x\nFile1[$e]=$HOME/a.txt\n"), [])  # another group
+            # a path with characters str.splitlines() would split on
+            self.assertEqual(listed("[Recent Files]\nFile1[$e]=$HOME/odd\x85name\x0c.txt\n"), ["odd\x85name\x0c.txt"])
+            # a repeated key keeps the last value; numbers sort numerically, and File1 before File1[$e]
+            self.assertEqual(listed("[Recent Files]\nFile1[$e]=$HOME/a.txt\nFile1[$e]=$HOME/last.txt\n"), ["last.txt"])
+            self.assertEqual(listed("[Recent Files]\nFile1[$e]=$HOME/marked.txt\nFile1=" + (home / "plain.txt").as_uri() + "\n"),
+                             ["plain.txt", "marked.txt"])
+            # only the first MAX_KDE_ENTRIES keys are read
+            lines = [f"File{number}=file:///outside{number}" for number in range(1, search.MAX_KDE_ENTRIES + 1)]
+            lines.append("File1001[$e]=$HOME/ghost.txt")
+            self.assertEqual(listed("[Recent Files]\n" + "\n".join(lines) + "\n"), [])
+
+    def test_a_fifo_nobody_writes_to_does_not_block_the_listing(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            fifo = home / "fifo"
+            os.mkfifo(fifo)
+            result = []
+            worker = threading.Thread(target=lambda: result.append(search.recent_files(home / "none.xbel", home, fifo)),
+                                      daemon=True)
+            worker.start()
+            worker.join(5)
+            self.assertFalse(worker.is_alive(), "reading the FIFO blocked")
+            self.assertEqual(result, [[]])
 
     def test_the_xbels_rules_hold_in_the_merge(self):
         with tempfile.TemporaryDirectory() as directory:

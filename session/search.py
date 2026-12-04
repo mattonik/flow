@@ -36,18 +36,22 @@ def xbel_entries(history):
     return entries
 
 
+MAX_KDE_ENTRIES = 1000  # an app's own recent list is a few dozen at most
+
+
 def kde_entries(config, home, limit=64 * 1024):
     """(time, uri) for the files in a KDE app's own recent list, the [Recent Files] File1, File2... of its config
     file (okularrc, or a Kate session file), newest first. KDE apps record nothing in recently-used.xbel. The
     file has no per-file times: its modification time stands for all, so after the app writes it (Kate does at
     quit), all its files rank above xbel files opened earlier, and the order within it stays. Only that group's
-    File<N> lines are read, one by one, so a malformed line elsewhere in the file costs nothing. A key ending in
+    File<N> lines are read, the first MAX_KDE_ENTRIES of them, one by one, so a malformed line elsewhere in the
+    file costs nothing. A key ending in
     [$e] has a leading $HOME/ expanded (what Kate and Okular write; KDE's own expansion may accept more, such as
     ${HOME}); other values stay literal and KConfig's escapes (\\s, \\n) are not decoded. Only a regular file is
     read, opened without blocking and checked on the open descriptor, at most `limit` bytes; a larger, missing
     or unreadable one gives nothing."""
     try:
-        descriptor = os.open(config, os.O_RDONLY | os.O_NONBLOCK)
+        descriptor = os.open(config, os.O_RDONLY | os.O_NONBLOCK | os.O_NOCTTY)
     except OSError:
         return []
     try:
@@ -62,16 +66,19 @@ def kde_entries(config, home, limit=64 * 1024):
         os.close(descriptor)
     if len(data) > limit:
         return []
-    numbered = []
+    listed = {}
     group = None
-    for line in data.decode(errors="replace").lstrip("\ufeff").splitlines():
+    for line in data.decode(errors="replace").lstrip("\ufeff").split("\n"):  # not splitlines(): it splits paths on \x85, \x0c
         line = line.strip()
         if line.startswith("["):
-            group = line
-        elif group == "[Recent Files]":
-            found = re.fullmatch(r"File(\d{1,6})(\[\$e\])?=(.*)", line)
+            group = re.fullmatch(r"\[Recent Files\](\[\$\w+\])?", line) is not None
+        elif group:
+            found = re.fullmatch(r"File(\d{1,6})(\[\$e\])?\s*=(.*)", line)
             if found:
-                numbered.append((int(found[1]), bool(found[2]), found[3].strip()))
+                listed[int(found[1]), bool(found[2])] = found[3].strip()  # a repeated key keeps the last, as KDE does
+                if len(listed) == MAX_KDE_ENTRIES:
+                    break
+    numbered = [(number, expanded, value) for (number, expanded), value in listed.items()]
     entries = []
     for _, expanded, value in sorted(numbered, key=lambda item: item[:2]):
         if expanded and value.startswith("$HOME/"):
