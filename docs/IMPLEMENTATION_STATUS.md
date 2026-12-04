@@ -1489,7 +1489,9 @@ agent of Flow's own, and for the rest of GNOME's panel, are in
 `niri_wifi_hwsim_smoke.py` now drives the picker, with pointer clicks and typed keys, against the simulated
 WPA2 network; dnsmasq in the access point's namespace hands out an address, with no router. A development
 shell of the branch passed in the guest, with main's build installed and its nm-applet stopped
-(screenshots in `docs/screenshots/2026-12-04-wifi-picker`):
+(screenshots in `docs/screenshots/2026-12-04-wifi-picker`). It passed again with the branch installed
+(9f0178d): the install had no nm-applet autostart entry and no `nm-applet` on PATH, and both wrappers were
+installed. The run:
 - the Network row's words followed every connectivity state, as before; a click opened the Wi-Fi page, which
   listed the network as WPA2 on the simulated radio;
 - a wrong password: the access point saw the mismatch, the row said *Wrong password. Try again.* and asked
@@ -1497,10 +1499,23 @@ shell of the branch passed in the guest, with main's build installed and its nm-
 - the right password: the access point reported the station, a ping reached it over the radio, the default
   route stayed, and the row showed *Connected*. *Disconnect* ended it on both sides (the row: *Saved*);
   *Forget…* asked first, and *Forget* removed the profile;
+- a wrong password with Quick settings closed (Escape) before the answer: the join was given up and its
+  profile removed;
 - *Other Wi-Fi settings* opened GNOME's Wi-Fi panel, which listed the network as WPA2; nm-applet ran while it
   was open and ended with it.
 
-MUTANTS_PLACEHOLDER
+Each behaviour neutralised in turn, keeping its symbols, fails the smoke at its own step:
+
+| Neutralised | Fails at |
+|---|---|
+| A wrong password does not ask again | the row to say the password was wrong |
+| Cancel keeps the failed join's profile | the failed join's profile to go |
+| *Join* connects without the password | the access point never saw the wrong password |
+| The wrapper starts no nm-applet | nm-applet to start with GNOME's panel |
+| The wrapper leaves nm-applet running | nm-applet to end with GNOME's panel |
+| *Forget…* forgets at once | Forget to ask first |
+| A failed join's profile shows as *Saved* | the failed join's profile shows as saved |
+| A failed join nobody sees keeps its profile | the unseen failed join's profile to go |
 
 Not covered: real Wi-Fi hardware, touch (and the on-screen keyboard, which Flow does not show by itself in a
 text field), WPA3 and open networks (the access point is WPA2), more networks than fit the panel, a radio
