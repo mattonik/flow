@@ -1,0 +1,14 @@
+# GNOME Settings started over D-Bus from the installed branch's service file (958462b, system zpn1c3l6...), on a
+# private session bus whose only service directory is that file's, after main was put back. busctl calls
+# org.freedesktop.Application.Activate, as gio launch does for a D-Bus-activatable desktop entry. Mesa's and GTK's
+# warnings from the private bus (no accessibility bus, no dconf) are left out.
+hold start 2026-12-04T09:59:56Z, system /nix/store/cqjz8vlahzy651jap3jnr76glr8b7zyg-nixos-system-floe-test-26.11.20261107.f4a03c0
+service file: /nix/store/7ff33175sg1a2x7b828d7lxrz6q9szcw-gnome-control-center-flow/share/dbus-1/services/org.gnome.Settings.service
+  Exec=/nix/store/99yahraldc630ahrdkxwgjiyclci7j3y-gnome-control-center/bin/gnome-control-center --gapplication-service
+nm-applet before []
+dbus-daemon[708649]: [session uid=1000 pid=708649 pidfd=5] Activating service name='org.gnome.Settings' requested by ':1.0' (uid=1000 pid=708651 comm="busctl --user call org.gnome.Settings /org/gnome/S")
+dbus-daemon[708649]: [session uid=1000 pid=708649 pidfd=5] Successfully activated service 'org.gnome.Settings'
+after activation: nm-applet [708668 ] settings [708654 ]
+window: 43
+after closing: nm-applet [] settings []
+hold end 2026-12-04T10:00:07Z

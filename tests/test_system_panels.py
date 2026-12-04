@@ -92,9 +92,10 @@ class QuickSettingsTest(unittest.TestCase):
     def test_rows_open_what_they_name_and_take_focus(self):
         quick = panel("quickSettingsOpen")
         rows = {re.search(r'text: "([^"]+)"', row).group(1): row for row in objects(quick, "PanelRow")}
-        self.assertEqual(list(rows), ["Network", "Edit connections", "On-screen keyboard"])
-        self.assertIn('root.quickSettingsOpen = false; root.launchApp(["flow-wifi-settings"])', rows["Network"])
-        self.assertIn('root.quickSettingsOpen = false; root.launchApp(["nm-connection-editor"])', rows["Edit connections"])
+        self.assertEqual(list(rows), ["Network", "Edit connections", "On-screen keyboard", "Other Wi-Fi settings"])
+        self.assertIn('root.quickPage = "wifi"', rows["Network"])
+        self.assertIn('root.quickSettingsOpen = false; root.launchApp(["flow-connection-editor"])', rows["Edit connections"])
+        self.assertIn('root.quickSettingsOpen = false; root.launchApp(["flow-wifi-settings"])', rows["Other Wi-Fi settings"])
         self.assertIn('root.launchApp(["flow-keyboard"]); root.quickSettingsOpen = false', rows["On-screen keyboard"])
         row = own(component("PanelRow"))
         self.assertIn("focusPolicy: Qt.StrongFocus", row)
@@ -118,6 +119,34 @@ class QuickSettingsTest(unittest.TestCase):
         self.assertIn("onClicked: root.toggleMute()", quick)
 
 
+class WifiPickerTest(unittest.TestCase):
+    """Source checks of the picker's password field and scanning. They read the shell's text, not what it does: the
+    simulated Wi-Fi smoke (tests/niri_wifi_hwsim_smoke.py) covers joining, failing, disconnecting and forgetting, and
+    looks for the passwords it typed in the shell's logs."""
+
+    def test_the_password_field_hides_its_text_and_clears_it(self):
+        field = own(block_at(SHELL.rindex("TextField {", 0, SHELL.index("id: wifiPassword"))))
+        self.assertIn("echoMode: reveal ? TextInput.Normal : TextInput.Password", field)
+        self.assertIn("property bool reveal: false", field)
+        self.assertIn("Qt.ImhSensitiveData", field)
+        self.assertIn("onVisibleChanged: { if (visible) forceActiveFocus(); else { clear(); reveal = false } }", SHELL)
+        join = block_at(SHELL.rindex("FlowButton {", 0, SHELL.index("id: wifiJoinButton")))
+        self.assertIn("wifiPassword.clear()", join)
+
+    def test_no_console_line_names_a_password(self):
+        for line in SHELL.splitlines():
+            if "console." in line:
+                self.assertNotRegex(line.lower(), r"password|psk", line)
+
+    def test_the_scanner_binding_holds_only_while_the_picker_shows(self):
+        self.assertIn("readonly property bool wifiShown: quickSettingsOpen && quickPage === \"wifi\"", SHELL)
+        binding = block_at(SHELL.index("        Binding {", SHELL.index("model: root.wifiDevices")))
+        self.assertIn('property: "scannerEnabled"; value: true', binding)
+        self.assertIn("when: root.wifiShown", binding)
+        # Leaving the page resets it.
+        self.assertIn('onQuickSettingsOpenChanged: if (!quickSettingsOpen) { quickPage = ""; wifiClose() }', SHELL)
+
+
 class TouchTargetTest(unittest.TestCase):
     def assert_size(self, block, name):
         props = own(block)
@@ -127,10 +156,13 @@ class TouchTargetTest(unittest.TestCase):
             self.assertTrue(value.isdigit() and int(value) >= 44, f"{name}: implicitHeight {value}")
         for value in re.findall(r"(?<![\w.])width: ([^;\n]+)", props):
             plain = value.isdigit() and int(value) >= 44
+            if value.endswith(".buttonWidth"):  # a Row's shared button width
+                row = block_at(SHELL.rindex("Row {", 0, SHELL.index(f"id: {value.split('.')[0]}\n")))
+                value = re.search(r"property real buttonWidth: ([^;\n]+)", row)[1]
             self.assertTrue(plain or value.startswith(("Math.max(44,", "parent.width")), f"{name}: width {value}")
 
     def test_every_panel_control_is_a_full_touch_target(self):
-        for name in ("PanelRow", "PanelValue", "VolumeSlider"):
+        for name in ("PanelRow", "PanelValue", "VolumeSlider", "NetworkRow"):
             self.assert_size(component(name), name)
         blocks = [component("SystemPanel"), panel("quickSettingsOpen"), panel("notificationsOpen")]
         buttons = [b for block in blocks for b in objects(block, "FlowButton")]

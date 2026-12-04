@@ -41,6 +41,10 @@
       # Small devices (docs/performance.md, "One gigabyte of memory"): zram twice the memory, and no X11 bell in
       # PipeWire, whose X connection made Niri start Xwayland at every login (checked below in the files PipeWire reads).
       assert config.zramSwap.enable && config.zramSwap.memoryPercent == 200;
+      # nm-applet runs only beside GNOME's panels (modules/flow.nix, withSecretAgent): installed, its autostart entry would
+      # run it all session, and it would answer the Wi-Fi picker's wrong passwords with a dialog of its own.
+      assert !config.programs.nm-applet.enable
+        && !(builtins.any (p: lib.getName p == "network-manager-applet") config.environment.systemPackages);
       pkgs.runCommand "flow-module-check" { } ''
       ${lib.getExe pkgs.jq} -e '."context.properties"."module.x11.bell" == false' \
         ${config.environment.etc.pipewire.source}/pipewire.conf.d/90-flow-no-x11-bell.conf

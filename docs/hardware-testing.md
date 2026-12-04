@@ -65,7 +65,7 @@ controllers; `lsusb -t` shows two root hubs at 480M and two at 5000M.
 3. In the guest, check that it arrived, then run the Flow checks below. To give the device back, untick it
    in the same menu.
 
-GNOME's Wi-Fi panel, Flow's Network row and Flow's volume slider act on whatever NetworkManager and PipeWire offer, so
+Flow's Wi-Fi picker, GNOME's Wi-Fi panel and Flow's volume slider act on whatever NetworkManager and PipeWire offer, so
 each device below is a test of the hand-off to those, not of a Flow driver.
 
 ### USB Wi-Fi dongle
@@ -91,10 +91,13 @@ iw dev && nmcli device
 A `wifi` device that NetworkManager lists as *disconnected* (not *unavailable*) is ready.
 
 Flow checks:
-- Quick settings → *Network* opens GNOME's Wi-Fi panel, which lists the networks around the Mac.
-- Connecting to a protected network from that panel asks for its password; with a wrong one, nm-applet
-  (the session's secret agent) asks again; with the right one, the panel shows it as connected.
-- Disconnecting from the panel, and turning Wi-Fi off and on, update the panel.
+- Quick settings → *Network* opens the Wi-Fi picker, which lists the networks around the Mac with their
+  signal and lock.
+- Joining a protected network asks for its password in the row; a wrong one says so and asks again; with
+  the right one, the row shows *Connected*. Disconnect and Forget… act on it; turning Wi-Fi off and on
+  empties and refills the list.
+- *Other Wi-Fi settings* opens GNOME's Wi-Fi panel. Connecting to a protected network from there asks for
+  its password through nm-applet, which runs only while the panel is open; with a wrong one it asks again.
 - The *Network* row shows overall connectivity, which the guest's wired connection decides while it is
   up. To see the row follow Wi-Fi, disconnect *Wired connection 1* from the UTM window, not over SSH: the
   SSH port forward runs over that connection.
