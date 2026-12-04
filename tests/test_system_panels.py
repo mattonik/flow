@@ -165,6 +165,30 @@ class QuickSettingsTest(unittest.TestCase):
         self.assertIn('Accessible.name: "Turn Bluetooth " + text.toLowerCase()', button)
         self.assertIn("function bluetooth_view(): string", SHELL)
 
+    def test_the_battery_row_reads_upowers_display_device_and_hides_without_a_laptop_battery(self):
+        self.assertIn("import Quickshell.Services.UPower\n", SHELL)
+        self.assertIn("readonly property var battery: UPower.displayDevice", SHELL)
+        self.assertIn("readonly property bool batteryAvailable: !!battery && battery.isLaptopBattery", SHELL)
+        status = re.search(r"readonly property string batteryStatus: ([^\n]+\n[^\n]+\n[^\n]+)", SHELL).group(1)
+        self.assertIn('!batteryAvailable ? "" : Math.round(battery.percentage * 100) + "%"', status)  # 0-1 in Quickshell 0.3.2
+        self.assertIn('battery.state === UPowerDeviceState.Charging ? " · charging"', status)
+        self.assertIn('battery.state === UPowerDeviceState.FullyCharged ? " · full"', status)
+        self.assertIn('battery.state === UPowerDeviceState.Discharging && battery.timeToEmpty > 0 ? " · " + batteryTime(battery.timeToEmpty) + " left"', status)
+        time = function_body("batteryTime")
+        self.assertIn("Math.round(seconds / 60)", time)
+        self.assertIn('Math.floor(minutes / 60) + " h" + (minutes % 60 ? " " + minutes % 60 + " min" : "")', time)
+        quick = panel("quickSettingsOpen")
+        row = next(line for line in quick.splitlines() if "id: batteryRow" in line)
+        self.assertIn('visible: root.batteryAvailable', row)
+        self.assertIn('text: "Battery"; value: root.batteryStatus', row)
+        self.assertNotIn("FlowButton", row)  # a value, not a button
+        self.assertLess(quick.index("id: bluetoothButton"), quick.index("id: batteryRow"))
+        self.assertIn("function battery_view(): string", SHELL)
+
+    def test_the_module_enables_upower(self):
+        module = (Path(__file__).parents[1] / "modules/flow.nix").read_text()
+        self.assertIn("services.upower.enable = lib.mkDefault true;", module)
+
     def test_the_module_enables_bluez(self):
         module = (Path(__file__).parents[1] / "modules/flow.nix").read_text()
         self.assertIn("hardware.bluetooth.enable = lib.mkDefault true;", module)

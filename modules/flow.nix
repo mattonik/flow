@@ -263,6 +263,8 @@ in {
     hardware.graphics.enable = true;
     # BlueZ, for Quick settings' Bluetooth row, which reads and writes its default adapter. mkDefault: a machine may say otherwise.
     hardware.bluetooth.enable = lib.mkDefault true;
+    # UPower, for Quick settings' Battery row (shown only on a laptop battery). mkDefault: a machine may say otherwise.
+    services.upower.enable = lib.mkDefault true;
     fonts.packages = with pkgs; [
       noto-fonts
       noto-fonts-cjk-sans
