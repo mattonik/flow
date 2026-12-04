@@ -374,3 +374,165 @@ The smoke has 34 checks. In one hold (2026-11-29, from 18:27Z), in the guest wit
 | Desk's refresh answered by the controller | < 50 ms | 5.0, 4.0 ms | 199.4 ms ✗ | 4.6 ms | 3.7 ms | null ✗ |
 
 The first mutant's controller treats a client's ask as one more event (`Coalescer.now()` records an event instead of asking for a refresh at once). The second shell runs a 250 ms loop through `Qt.callLater` when Desk's window shows; the third runs it at once, in `onVisibleChanged`, which comes before `toggleDesk` sends the ask, so it shows the answer's check timing the controller alone. Each run failed only the checks marked; the other 32 passed. Across six rounds of this change's runs the first mutant's frame check read 202, 227, 201, 202, 194 and 201 ms: it passed once, which is why the controller's answer has a check of its own; its answer's median read 192–227 ms. This change's runs passed all 34 checks in every round that ran (the round on 7541685 stopped five checks in, on a name in the smoke that shadowed one of its functions, fixed in 9c23add); Desk's frame median ran from 44 to 140 ms between runs and the answer's from 2.7 to 10 ms.
+
+## One gigabyte of memory (2026-12-03)
+
+Flow is meant to run on devices with as little as 1 GB of memory. To see how far it is from that, the UTM test guest was cloned into a second VM with 1024 MiB (Linux sees 929 MiB), the same system (main 51b3c16, `xx4dz8sr…`), four cores, UTM QEMU with HVF and virgl, and no swap, as main 51b3c16's module set up none. The clone is an APFS copy-on-write copy of the guest's disk, taken after a `sync` in the guest; the shared guest was not touched. Each run below started from a fresh boot with an empty saved session, and the stages were:
+
+1. idle, about 80 s after automatic login;
+2. a terminal (foot) and Files (Nautilus), then 30 s;
+3. Firefox 159 with a new profile and one page, the Wikipedia article on Linux, then 60 s;
+4. two more tabs, GitHub's `torvalds/linux` and BBC News (a new profile also opens Firefox's privacy notice), then 30 s and 60 s;
+5. a new terminal, timed from the spawn until Niri lists its window.
+
+The second run had 512 MiB of zram (zstd) turned on by hand after boot; that module set up no swap. On this Mac, Firefox's profile was given the network's TLS-inspection certificates, without which no HTTPS page loads in the guest; that has nothing to do with Flow. *Available* is `MemAvailable`, and *stall* is the share of the last 10 s in which every task was waiting for memory (`full avg10` in `/proc/pressure/memory`).
+
+| Stage | No swap: available | No swap: stall | zram: available | zram: stall | zram: swap used |
+|---|---|---|---|---|---|
+| Idle | 391 MiB | 0% | 384 MiB | 0% | 1 MiB |
+| Terminal and Files | 331 MiB | 0% | 414 MiB | 0.3% | 118 MiB |
+| Firefox, one tab | 48 MiB | 37% | 346 MiB | 0.7% | 509 MiB |
+| Firefox, four tabs | 35 MiB | 40% | 226 MiB | 0% (0.6% over 60 s) | 511 MiB, full |
+| A new terminal appears | 4,987 ms | 46% after | 178 ms | 1.1% after | |
+| Firefox killed for lack of memory | once, 30 s after the last sample | | never | | |
+
+Without swap, the Wikipedia page was still blank after 60 s ([`noswap-firefox-1-tab.png`](screenshots/2026-12-03-1gb-memory/noswap-firefox-1-tab.png)), and BBC News was still loading when its 60 s were up. With zram it had rendered ([`zram-firefox-1-tab.png`](screenshots/2026-12-03-1gb-memory/zram-firefox-1-tab.png)), and all four tabs had loaded. At the end zram held 522 MB of pages in 106 MB compressed (4.9 to 1) and used 111 MB of memory in all. Its 512 MiB were full, so one more heavy tab would probably have brought the kernel's out-of-memory killer back. Tried later on the branch's build, it did, at six to eight tabs ([below](#six-and-eight-tabs-at-both-zram-sizes-2026-12-04)). The no-swap run's stages also took longer than their waits: the measuring script itself took about 50 s to run under that stall.
+
+At idle, both runs used about 540 MB. Quickshell held 81–86 MiB (proportional set size) and Niri 63–64 MiB. Next came Xwayland (36–39 MiB), WirePlumber (30–31), the GNOME desktop portal (28–35), nm-applet (28–29), Flow's screenshot portal (Python, 21–23), the GTK desktop portal (17–21) and Flow's controller (15). With zram and Firefox open, Quickshell and Niri fell to about 10 MiB each, because their pages had moved into zram. A new terminal still appeared in 178 ms, but how long Overview or Desk take to open under that load was not measured. The 8 GiB guest, after 10 hours that day, used about 860 MB; 82 MiB of that was 15 copies of `at-spi2-registryd`, where one is expected. That is being fixed separately.
+
+**Recovery at login.** In an earlier run, the clone still held the previous run's saved session, and automatic recovery reopened Firefox and five terminals at login. Before anything was started, Firefox already held 249 MiB, 25 MiB was available, and the stall was at 34% ([`recovery-reopen-idle.log`](screenshots/2026-12-03-1gb-memory/recovery-reopen-idle.log); Firefox loaded no pages in that run, because its certificates were not set up yet). On a small device, reopening every saved window at once can by itself push the system into the out-of-memory killer.
+
+**What this does not show.**
+- Graphics memory: virgl keeps the GPU's memory on the Mac, but an integrated GPU takes it from the same RAM.
+- A slow CPU: HVF gives the VM Apple's cores, and compressing pages into zram costs more on a small ARM core.
+- `nixos-rebuild` on a 1 GB device (measured since: below).
+- A larger zram (measured since: below), and Electron apps.
+- Whether Flow's own surfaces still open within their limits once their pages have moved into zram.
+
+**What it means.** Without swap, 1 GB holds the shell, a terminal and Files, with about 330 MiB to spare. A single Firefox tab of an ordinary page is too much: the system spends over a third of its time waiting for memory, and the kernel kills Firefox. With zram this run stayed responsive with four tabs, but its low stall did not repeat in the next nine runs, three of them on the same build ([below](#mains-build-again-with-512-mib-of-zram-2026-12-04)). It came back in four runs the next afternoon and went again within half an hour, with the build unchanged ([below](#build-or-time-of-day-2026-12-04)), so stall figures compare only between runs made close together. What zram reliably gives at 1 GiB is that Firefox is not killed and every page loads, up to four tabs; at six to eight, only twice the memory kept Firefox running ([below](#six-and-eight-tabs-at-both-zram-sizes-2026-12-04)). The first step for small devices is zram in the module (NixOS's `zramSwap`). After that come what the session runs at idle (the shell, the compositor, Xwayland, two desktop portals, nm-applet and Flow's Python helpers, about 300 MiB together) and recovery reopening every saved window at once.
+
+The logs and scripts are in [`screenshots/2026-12-03-1gb-memory`](screenshots/2026-12-03-1gb-memory): `mem.sh` takes each sample, and `stages.sh` runs the stages in the clone (both as they are in the clone). `mem.sh`'s header also asks for the uptime with `uptime -p`, which the guest's `uptime` does not support, so the field is empty in every log; in `noswap-stages.log` and `zram-stages.log` the empty field was cut. Setting the four kernel settings back and resizing zram to 512 MiB, in the runs below, were done by hand after boot.
+
+### After the first fixes (2026-12-03)
+
+Three changes on `claude/1gb-memory` came out of the run above:
+
+- **zram in the module.** zstd, twice the memory's size and at most 4 GiB (1.8 GiB in the clone), through NixOS's `zramSwap`.
+- **No X11 bell.** PipeWire's X11 bell module connected to the X display when PipeWire started. Niri's xwayland-satellite starts Xwayland on the first X connection, so Xwayland ran at every login for no X app. The module now turns the bell off (`module.x11.bell = false`), and Xwayland starts with the first X app.
+- **The screenshot portal exited when idle.** Flow's screenshot portal stays running from its first use, which the portal broker makes at login. This version released its D-Bus name after 60 s with no request open, answered anything already sent to it, and exited; D-Bus started it again for the next request. It was dropped afterwards, for what it cost (below): the portal runs at idle again.
+
+The branch was installed in the clone. `nixos-rebuild switch` took 77 s at 1 GiB, with 1 GiB of zram turned on by hand. At its lowest it left 57 MiB available, and it used up to 840 MiB of zram; without swap it would probably not have finished. Each run below started from a fresh boot, with the same stages as above.
+
+The first version also changed four kernel settings, after omarchy-a: `vm.swappiness` 180, `vm.page-cluster` 0, `vm.watermark_scale_factor` 125 and `vm.watermark_boost_factor` 0. Runs 1 to 3 set them back to the kernel's defaults after boot. The last run is the earlier run's 512 MiB of zram on this build. *Stall in all* is how long, over the whole run, every task was waiting for memory (`full total` in `/proc/pressure/memory`).
+
+| Run | Idle: available | Four tabs: available | Four tabs: swap used | New terminal | Stall in all | Firefox killed |
+|---|---|---|---|---|---|---|
+| zram 2×, the four kernel settings | 423 MiB | 277 MiB | 810 MiB | 562 ms | 19.4 s | no |
+| zram 2×, kernel defaults, run 1 | 430 MiB | 317 MiB | 768 MiB | 637 ms | 19.9 s | no |
+| zram 2×, kernel defaults, run 2 | 443 MiB | 324 MiB | 861 MiB | 329 ms | 20.1 s | no |
+| zram 2×, kernel defaults, run 3 | 462 MiB | 245 MiB | 744 MiB | 1,170 ms | 20.3 s | no |
+| zram 512 MiB, kernel defaults | 453 MiB | 245 MiB | 511 MiB, full | 527 ms | 21.7 s | no |
+
+- **Idle.** No Xwayland and no screenshot portal ran at idle in any of these runs. The session's proportional set size at idle fell from 541 to 486 MiB, and 423–462 MiB was available, against 384–391 MiB before. With the portal running again, as it now does, expect about 22 MiB (its proportional set size) of that back.
+- **The kernel settings.** They made no difference that this test can see: the stall in all was 19.4 s with them and 19.9–20.3 s without. They are left out. omarchy-a measured them on an iPad 5, whose slow cores compress pages far more slowly than the Mac's; a slow ARM device may still show a difference.
+- **The zram size.** It didn't change the stall either: 21.7 s with 512 MiB. The earlier run's 3.3 s was not the build: main's build, run three more times with 512 MiB of zram, stalled 19.0–24.5 s ([below](#mains-build-again-with-512-mib-of-zram-2026-12-04)). What the size changes is headroom. 512 MiB was full at one tab, and the kernel then had to drop file cache. Twice the memory still had about 1 GB free at four tabs. Past four tabs that headroom decides whether Firefox survives: with 512 MiB the kernel killed it in both runs at six to eight tabs, with twice the memory it ran eight ([below](#six-and-eight-tabs-at-both-zram-sizes-2026-12-04)). omarchy-a found the same on a 1 GB iPad Air: Firefox filled zram the size of the memory, and systemd-oomd killed it; with twice the memory, it ran.
+- **Response.** With a 1.8 GiB zram, a new terminal appeared in 329–1,170 ms under four tabs ([`zram2x-firefox-1-tab.png`](screenshots/2026-12-03-1gb-memory/zram2x-firefox-1-tab.png) is the one-tab page, rendered).
+
+**What the portal change cost, and why it was dropped.** The broker reads the portal's version once its name appears. A request that starts the portal arrives before that, so the broker skips its own permission check, and Flow's portal asks itself (see `session/screenshot_portal.py`, Consent). An app whose answer is stored, allow or deny, is asked again by a dialog for the first screenshot after each idle minute. Nothing is ever captured without a consent dialog or a stored allow. In the clone, the portals smoke's `screenshot` check passed with that version, which made the smoke wake the portal first (that step went with the idle exit). Without that step, run after the portal had exited, it failed at its first request: the app's Deny answered 1 (the portal's own Cancel) and stored nothing, where the broker's check answers 2 and stores "no". Before the idle exit it happened only after the portal had left the bus, for example after a crash: the broker starts the portal at login and reads its version then. About 22 MiB was not worth a dialog in place of every stored answer once a minute, so the change was taken out again. Keeping it would need the portal to check stored answers itself, in the code that decides consent.
+
+### Main's build again, with 512 MiB of zram (2026-12-04)
+
+The first zram run stalled 3.3 s in all, every run on the branch about 20 s. To tell the build from chance, the clone booted main 51b3c16's build again (`xx4dz8sr…`, the first runs' system) three times, with 512 MiB of zstd zram turned on by hand about 80 s after login, just before the idle sample, and the same `stages.sh`. Each boot started with an empty saved session ([`control-run.sh`](screenshots/2026-12-04-1gb-control/control-run.sh)).
+
+| Run | Idle: available | Four tabs: available | Firefox processes, one tab / four | New terminal | Stall in all | Firefox killed |
+|---|---|---|---|---|---|---|
+| First zram run (2026-12-03) | 384 MiB | 226 MiB | 9 / 12 | 178 ms | 3.3 s | no |
+| Control 1 | 379 MiB | 131 MiB | 12 / 15 | 2,025 ms | 22.3 s | no |
+| Control 2 | 400 MiB | 124 MiB | 12 / 15 | 2,698 ms | 24.5 s | no |
+| Control 3 | 381 MiB | 186 MiB | 9 / 12 | 1,971 ms | 19.0 s | no |
+| The branch, 512 MiB (above) | 453 MiB | 245 MiB | 12 / 12 | 527 ms | 21.7 s | no |
+
+- **The first run was the odd one.** Main's build stalled as long as the branch's, so the branch did not make it worse. Nor was it Firefox's process count: control 3 ran the first run's 9 and 12 processes and still stalled 19.0 s. It did not repeat in three runs on its own build. Low stalls like it came back that afternoon on the branch's build, and went again within half an hour with the build unchanged ([below](#build-or-time-of-day-2026-12-04)).
+- **The branch's build left more room.** At four tabs main's build had 124–186 MiB available, against 245 MiB for the branch's with the same zram, and a new terminal took 2.0–2.7 s, against 0.5 s. That build had neither Xwayland nor the screenshot portal at idle, about 60 MiB together; the portal is back at idle now. One branch run at 512 MiB is too few to say how much of the terminal's time that explains.
+- **Nothing was killed.** zram was full (511 MiB) at one tab in all three runs, and the kernel killed nothing. Wikipedia had rendered at one tab and BBC News at four, behind its cookie dialog ([`control-firefox-4-tabs.png`](screenshots/2026-12-04-1gb-control/control-firefox-4-tabs.png), the same in all three runs).
+
+The logs are in [`screenshots/2026-12-04-1gb-control`](screenshots/2026-12-04-1gb-control). The one-tab screenshots show the same rendered page as [`zram2x-firefox-1-tab.png`](screenshots/2026-12-03-1gb-memory/zram2x-firefox-1-tab.png) (controls 1 and 3 byte for byte), so they are not kept. The first zram run's four-tab screenshot differs from every later run's only in BBC News's headline; its one-tab page, where its stall was already lower, was the same. Afterwards the clone was set back to boot the branch's build, with its saved session put back.
+
+### Six and eight tabs, at both zram sizes (2026-12-04)
+
+The earlier runs stopped at four tabs. These four ran the branch's build at `041dc9b` (`68w51285…`) in the same clone, each from a fresh boot with an empty saved session. The first two kept the module's zram (twice the memory, 1.8 GiB). The other two replaced it with 512 MiB of zstd zram by hand about 80 s after login, just before the idle sample. After the earlier stages, two more tabs were opened (The Guardian and MDN's JavaScript page, 30 s and 60 s), then two more (YouTube and the Wikipedia article on Firefox, the same waits), each pair followed by a sample. Then a new terminal was timed ([`tabs-run.sh`](screenshots/2026-12-04-1gb-tabs/tabs-run.sh)).
+
+| Run | Four tabs: stall so far | Six tabs: available, swap used | Eight tabs: available, swap used | New terminal | Stall in all | Firefox killed |
+|---|---|---|---|---|---|---|
+| zram 2×, run 1 | 3.2 s | 291 MiB, 947 MiB | 186 MiB, 1,016 MiB | 84 ms | 7.0 s | no |
+| zram 2×, run 2 | 4.1 s | 246 MiB, 940 MiB | 211 MiB, 1,233 MiB | 213 ms | 7.9 s | no |
+| zram 512 MiB, run 1 | 3.0 s | 76 MiB, 511 MiB (full) | 27 MiB, 511 MiB (full) | 920 ms | 164.2 s | yes, as the new terminal started |
+| zram 512 MiB, run 2 | 2.6 s | killed before the sample | (a new Firefox, below) | 126 ms | 5.7 s | yes, while The Guardian loaded |
+
+- **Twice the memory held eight tabs.** All eight had opened with their titles and the last page had rendered ([`tabs2x-8-tabs.png`](screenshots/2026-12-04-1gb-tabs/tabs2x-8-tabs.png); both runs show the same), at least 186 MiB stayed available, and Firefox ran 20 processes. zram held up to 1.3 GB of pages in 278 MB compressed.
+- **512 MiB did not.** zram was full at one tab in both runs.
+  - In run 1 the stall rose from 3.0 s at four tabs to 34.3 s at six and 154.7 s at eight. At eight, YouTube was still blank ([`tabs512-1-8-tabs.png`](screenshots/2026-12-04-1gb-tabs/tabs512-1-8-tabs.png)), and the last tab never opened: Firefox no longer answered, and the launch showed Firefox's "Close Firefox" dialog instead. The eight-tab sample itself took about three minutes. The kernel killed Firefox's main process as the new terminal started.
+  - In run 2 the kernel killed Firefox while The Guardian loaded, before it could thrash, so the stall stayed low. The MDN launch opened no window. The YouTube launch started Firefox again, which restored the killed session without MDN ([`tabs512-2-after-kill.png`](screenshots/2026-12-04-1gb-tabs/tabs512-2-after-kill.png)), so its eight-tab sample is of a new Firefox.
+- **Up to four tabs, the size made no difference**, as before: 2.6–3.0 s at 512 MiB, 3.2–4.1 s at twice the memory. Past four, it decides whether Firefox keeps running. This is what the module's twice-the-memory zram is for.
+- **These runs stalled far less than the earlier ones.** Through four tabs all four stalled 2.6–4.1 s. Every earlier zram run but the first stalled 19.0–24.5 s in all (17.2 s with the Firefox settings), over the same stages plus the new terminal, on the branch's earlier build yesterday and on main's this morning. Most of the difference is in the minute after Firefox first starts: 1.6–2.8 s of stall here, 9.6–11.4 s in yesterday's three runs with twice the memory. It was not the build: run again that evening, this build stalled as long as the earlier ones ([below](#build-or-time-of-day-2026-12-04)). Nor the kernel settings: every run since the first fixes used the kernel's defaults (`vm.swappiness` 60, `vm.page-cluster` 3, `vm.watermark_scale_factor` 10, `vm.watermark_boost_factor` 15000), with the same kernel and arguments. Nor how Firefox started: the same command, with a new profile each run. The comparison between the two sizes rests on the logs: all four stalled 2.6–4.1 s through four tabs, so their conditions matched at least that far.
+
+The scripts, logs, zram's `mm_stat` and the kernel log's out-of-memory lines are in [`screenshots/2026-12-04-1gb-tabs`](screenshots/2026-12-04-1gb-tabs). With the module's zram on, turning swap off made systemd stop its own zram units, which removed the device while `zramctl` was resizing it. The 512 MiB runs therefore stop those units and mask them until the next reboot first. Afterwards the clone was left booting this build, with its saved session put back.
+
+### Build or time of day (2026-12-04)
+
+To tell the build from the time of day, the clone booted 3189ab1's build (`jizn0x5f…`, generation 198) twice, then 041dc9b's (`68w51285…`) once more, all within half an hour. 3189ab1's build had not been run before. Yesterday's runs with twice the memory booted the build before it (`yz5qqrx3…`), which differs only in setting the four kernel settings at boot, and those runs set them back by hand. Each run was [`tabs-run.sh`](screenshots/2026-12-04-1gb-tabs/tabs-run.sh) with twice the memory, from a fresh boot with an empty saved session.
+
+| Run (start, UTC) | Build | Four tabs: stall so far | First minute of Firefox: stall | Eight tabs: available | New terminal | Stall in all | Firefox killed |
+|---|---|---|---|---|---|---|---|
+| 13:38, 13:46 (above) | 041dc9b's | 3.2 s, 4.1 s | 1.9 s, 2.8 s | 186 MiB, 211 MiB | 84 ms, 213 ms | 7.0 s, 7.9 s | no |
+| 18:42 | 3189ab1's | 18.2 s | 11.1 s | 230 MiB | 851 ms | 35.3 s | no |
+| 18:52 | 3189ab1's | 15.2 s | 9.4 s | 189 MiB | 942 ms | 36.3 s | no |
+| 19:03 | 041dc9b's | 17.7 s | 9.6 s | 252 MiB | 1,204 ms | 39.4 s | no |
+
+- **The build made no difference.** Within half an hour of each other, both builds stalled 15–18 s through four tabs. Yesterday's three runs with twice the memory stalled 19.2–19.6 s there, and every other earlier zram run but the first 15.9–21.0 s. 041dc9b's build stalled 3–4 s at 13:38 and 13:46, and 18 s at 19:03.
+- **Something outside the build changed between 18:18 and 18:42.** What is not known.
+  - The host is a candidate, not shown. The Mac's load average was 2.6–3.1 at about 17:40, with no run going. At about 19:10, during the last run's final samples, it was 6.3–9.9. That figure includes the clone's own load, and another VM (on Apple's Virtualization framework) was using about half a core.
+  - The clone also took longer to reach its session: 16–29 s after boot in these three runs, against 6 s in the four low ones ([`runs-output.txt`](screenshots/2026-12-04-1gb-tabs/runs-output.txt)).
+  - A busy host would slow the guest's page faults and its compression of pages into zram, which the guest counts as stall. The Mac's own memory pressure was not recorded, and could explain the same pattern.
+  - Future runs should record the Mac's load and memory pressure with every sample. Until then, stall figures compare only between runs made close together.
+- **Twice the memory held eight tabs in these runs too.** In all three, the eight tabs had opened and the last page had rendered: two eight-tab screenshots are byte for byte [`tabs2x-8-tabs.png`](screenshots/2026-12-04-1gb-tabs/tabs2x-8-tabs.png), and the third shows the same tabs and page. Nothing was killed, at least 189 MiB stayed available, and zram held about 1.1 GB of pages in 230 MB. Firefox ran 17 or 20 processes. A new terminal took 0.85–1.2 s, against 0.08–0.2 s at 13:38 and 13:46.
+
+The logs are in [`screenshots/2026-12-04-1gb-tabs`](screenshots/2026-12-04-1gb-tabs), as `gen198-*` and `gen199-3`. Afterwards the clone was set back to boot 041dc9b's build, with its saved session put back.
+
+### Other memory options, measured (2026-12-03)
+
+These ran in the same clone, on the branch, with zram twice the memory and the kernel's default settings.
+
+**Which memory counts.** Proportional set size overstates what a process costs a small device: its shared libraries are pages the kernel can drop and read back from disk. That is why the shell and Niri fell to about 10 MiB each once Firefox needed the room. The memory that stays is anonymous memory (the heap, JavaScript, Qt's objects). At idle it came to 281 MiB in all ([`idle-anonymous.txt`](screenshots/2026-12-03-1gb-memory/idle-anonymous.txt)):
+
+| Process | Anonymous memory |
+|---|---|
+| Quickshell (Flow's shell) | 47 MiB |
+| Niri | 35 MiB |
+| nm-applet | 21 MiB |
+| the portal broker | 17 MiB |
+| nsncd | 15 MiB |
+| polkitd | 12.5 MiB |
+| WirePlumber | 12 MiB |
+| NetworkManager | 12 MiB |
+| the GNOME portal | 11.5 MiB |
+| Flow's controller | 11 MiB |
+| at-spi | 11 MiB |
+| SDDM, after the automatic login | 9 MiB |
+
+**The shell's own QML is small.** Flow's shell used 108.6 MiB. A bare Quickshell, with one bar and run alone, used 86.7 MiB ([`shell-breakdown.txt`](screenshots/2026-12-03-1gb-memory/shell-breakdown.txt), from `breakdown.py`). So Flow's 51 windows and 4,500 lines of QML cost about 22 MiB, 14 MiB of it anonymous. Building the panels only when they first open would save at most that much. Most of the rest is Qt's and the graphics stack's libraries, which the kernel can drop.
+
+**`MALLOC_ARENA_MAX=2` does nothing for the shell.** Restarted with it, the shell used 108 MiB; restarted without it, 108 MiB.
+
+**Firefox's settings help a little.** omarchy-a's settings went into the profile's `user.js` ([`firefox-settings-user.js`](screenshots/2026-12-03-1gb-memory/firefox-settings-user.js)), with no pre-launched content process added:
+- two content processes;
+- unload tabs when memory is low;
+- no link prefetching.
+
+At four tabs Firefox ran 12 processes, against 15 in the four runs with twice the memory and stock settings; but the 512 MiB rerun, the first zram run and one of the three control runs also ran 12 with stock settings, so the settings may not be what cut them. zram held 682 MiB, against 744–861 MiB. The stall in all was 17.2 s, against 19.4–21.7 s in the other runs on this build (and 3.3 s in the first zram run, on main's build) ([`firefox-settings-stages.log`](screenshots/2026-12-03-1gb-memory/firefox-settings-stages.log)). That is one run, and the change is small. Firefox's site isolation gives each site a process of its own whatever `dom.ipc.processCount` says, and turning that isolation off would weaken its security. The module could set these settings through NixOS's `programs.firefox.preferences`.
+
+**Not measured.**
+- Qt's depth and stencil buffers (`QSG_NO_DEPTH_BUFFER`, `QSG_NO_STENCIL_BUFFER`): under virgl, the GPU's memory is the Mac's.
+- The kernel's multi-generational LRU: only its base is on (`/sys/kernel/mm/lru_gen/enabled` is `0x0001`, and `min_ttl_ms` is 0).
+- systemd-oomd watching the user's slice.
+
