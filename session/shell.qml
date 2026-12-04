@@ -87,7 +87,7 @@ ShellRoot {
         batteryWarned = batteryLevel
         // The shell's own notification goes through its own server, on the session bus, so it is a banner and an inbox row like any other.
         const critical = batteryLevel === 2
-        Quickshell.execDetached(["busctl", "--user", "call", "org.freedesktop.Notifications", "/org/freedesktop/Notifications",
+        Quickshell.execDetached(["busctl", "--user", "--", "call", "org.freedesktop.Notifications", "/org/freedesktop/Notifications",
             "org.freedesktop.Notifications", "Notify", "susssasa{sv}i", batteryWarningApp, "0", "",
             critical ? "Battery critically low" : "Battery low",
             Math.round(battery.percentage * 100) + "% left" + (critical ? ". The computer will soon sleep or turn off. Plug it in." : ". Plug in soon."),
@@ -2553,6 +2553,7 @@ ShellRoot {
         function battery_view(): string {
             return JSON.stringify({ status: root.batteryStatus, available: root.batteryAvailable, row_visible: batteryRow.visible,
                                     percentage: root.battery ? root.battery.percentage : -1, state: root.battery ? UPowerDeviceState.toString(root.battery.state) : "",
+                                    ready: !!root.battery && root.battery.ready, level: root.batteryLevel, warned: root.batteryWarned,
                                     error: root.quickError })
         }
         // Read-only, for tests/niri_microphone_smoke.py: the microphone row as the shell holds it.

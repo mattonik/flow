@@ -200,7 +200,7 @@ class QuickSettingsTest(unittest.TestCase):
         self.assertIn("const critical = batteryLevel === 2", check)
         self.assertIn('"urgency", "y", critical ? "2" : "1"', check)  # critical stays until seen
         self.assertIn("The computer will soon sleep or turn off", check)
-        self.assertIn('"org.freedesktop.Notifications", "Notify"', check)  # the shell's own server: banner and inbox
+        self.assertIn('["busctl", "--user", "--", "call", "org.freedesktop.Notifications"', check)  # the shell's own server; "--" so the -1 timeout is not an option
         self.assertIn("onBatteryLevelChanged: checkBatteryWarning()", SHELL)
         self.assertIn("onBatteryChargingChanged: checkBatteryWarning()", SHELL)
         completed = re.search(r"    Component.onCompleted: \{\n([^\n]+)", SHELL).group(1)
