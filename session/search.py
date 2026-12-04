@@ -10,7 +10,7 @@ import re
 import subprocess
 import sys
 import time
-from urllib.parse import unquote, urlsplit
+from urllib.parse import quote, unquote, urlsplit
 import xml.etree.ElementTree as ET
 
 from launching import app_command
@@ -36,38 +36,37 @@ def xbel_entries(history):
     return entries
 
 
-def recent_document_entries(folder):
-    """(time, uri) for the URL of each KDE RecentDocuments/*.desktop file (Kate, KWrite, Okular), by file time.
-    The 200 newest files are read, each up to 64 KiB, and an unreadable or malformed one is skipped."""
-    found = []
+def okular_entries(config, home):
+    """(time, uri) for the files in Okular's own recent list, [Recent Files] File1, File2... of okularrc, newest
+    first (Okular records nothing in recently-used.xbel). The file has no times: its modification time stands
+    for all, and the order within it stays. Up to 64 KiB is read; a missing or malformed file gives nothing."""
     try:
-        for entry in folder.glob("*.desktop"):
-            try:
-                found.append((entry.stat().st_mtime, entry))
-            except OSError:
-                continue
-    except OSError:
+        if config.stat().st_size > 64 * 1024:
+            return []
+        parser = configparser.RawConfigParser(interpolation=None, strict=False)
+        parser.optionxform = str
+        parser.read_string(config.read_text(errors="replace"))
+        stamp = config.stat().st_mtime
+        section = parser["Recent Files"]
+    except (OSError, configparser.Error, KeyError):
         return []
     entries = []
-    for when, entry in sorted(found, key=lambda item: item[0], reverse=True)[:200]:
-        try:
-            if entry.stat().st_size > 64 * 1024:
-                continue
-            parser = configparser.RawConfigParser(interpolation=None, strict=False)
-            parser.optionxform = str
-            parser.read_string(entry.read_text(errors="replace"))
-            entries.append((when, parser.get("Desktop Entry", "URL")))
-        except (OSError, configparser.Error):
+    for key in sorted(section, key=lambda key: int(re.sub(r"\D", "", key) or 0)):
+        if not re.fullmatch(r"File\d+(\[\$e\])?", key):
             continue
+        value = section[key].strip()
+        if value.startswith("$HOME/"):  # the [$e] marker: KDE expands the variable on reading
+            value = f"{home}/{value[6:]}"
+        entries.append((stamp, value if value.startswith("file:") else f"file://{quote(value)}"))
     return entries
 
 
-def recent_files(history, home, documents=None):
-    """The recent local files in the user's home, newest first: recently-used.xbel (GTK and most apps) and KDE's
-    RecentDocuments folder (next to the xbel unless `documents` names it), merged by time."""
-    if documents is None:
-        documents = history.parent / "RecentDocuments"
-    candidates = xbel_entries(history) + recent_document_entries(documents)
+def recent_files(history, home, config=None):
+    """The recent local files in the user's home, newest first: recently-used.xbel (GTK and most apps) and Okular's
+    own list (okularrc in `config`, by default the XDG config folder), merged by time."""
+    if config is None:
+        config = Path(os.environ.get("XDG_CONFIG_HOME") or home / ".config") / "okularrc"
+    candidates = xbel_entries(history) + okular_entries(config, home)
     found = []
     seen = set()
     for _, href in sorted(candidates, key=lambda item: item[0], reverse=True):

@@ -75,64 +75,47 @@ class SearchTest(unittest.TestCase):
             history.write_text("broken")
             self.assertEqual(search.recent_files(history, home), [])
 
-    def test_recent_files_merge_the_xbel_with_kdes_recent_documents(self):
+    def test_recent_files_merge_the_xbel_with_okulars_own_list(self):
         with tempfile.TemporaryDirectory() as directory:
             base = Path(directory)
             home = base / "home"
-            data = home / ".local/share"
-            documents = data / "RecentDocuments"
-            documents.mkdir(parents=True)
-            names = {name: home / name for name in ("gtk-old", "kde-mid", "gtk-new", "both", "outside-kde")}
+            home.mkdir()
+            names = {name: home / f"{name} one.pdf" for name in ("gtk-old", "okular-new", "both", "gtk-mid")}
             for path in names.values():
                 path.write_text("x")
-            outside = base / "private.txt"
+            outside = base / "private.pdf"
             outside.write_text("private")
-
-            def kde(name, target, mtime, text=None):
-                entry = documents / f"{name}.desktop"
-                entry.write_text(text if text is not None else
-                                 f"[Desktop Entry]\nName={name}\nURL={target.as_uri()}\nIcon=text-plain\n")
-                os.utime(entry, (mtime, mtime))
-
             root = ET.Element("xbel")
-            for name, stamp in [("gtk-old", "2026-01-01T00:00:00Z"), ("gtk-new", "2026-01-07T00:00:00Z"),
-                                ("both", "2026-01-02T00:00:00Z")]:
+            for name, stamp in [("gtk-old", "2026-01-01T00:00:00Z"), ("both", "2026-01-02T00:00:00Z"),
+                                ("gtk-mid", "2026-01-04T00:00:00Z")]:
                 ET.SubElement(root, "bookmark", href=names[name].as_uri(), modified=stamp)
-            ET.ElementTree(root).write(data / "recently-used.xbel")
-            day = 86400
-            january = datetime(2026, 1, 1, tzinfo=timezone.utc).timestamp()
-            kde("mid", names["kde-mid"], january + 3 * day)
-            kde("both", names["both"], january + 4 * day)  # a duplicate of an older xbel entry
-            kde("outside", outside, january + 6 * day)  # outside home
-            kde("broken", names["gtk-old"], january + 7 * day, "[Desktop Entry\nURL=%(oops)s\n")  # malformed
-            kde("nourl", names["gtk-old"], january + 8 * day, "[Desktop Entry]\nName=x\n")
-            (documents / "notes.txt").write_text("not a desktop file")
-            # newest first across both sources: "both" ranks by its newer KDE time, above the KDE-only entry
-            expected = [names["gtk-new"], names["both"], names["kde-mid"], names["gtk-old"]]
-            found = search.recent_files(data / "recently-used.xbel", home)
+            ET.ElementTree(root).write(base / "recently-used.xbel")
+            config = base / "okularrc"
+            config.write_text(
+                "[General]\nShowSidebar=true\n\n[Recent Files]\n"
+                f"File1[$e]=$HOME/{names['okular-new'].name}\nName1[$e]=a\n"
+                f"File2={names['both'].as_uri()}\n"  # a duplicate of an older xbel entry
+                f"File3={outside}\nFile4=[Desktop Entry\nFile5=%(oops)s\nFile6[$e]=$HOME/missing.pdf\n")
+            stamp = datetime(2026, 1, 3, tzinfo=timezone.utc).timestamp()
+            os.utime(config, (stamp, stamp))
+            found = search.recent_files(base / "recently-used.xbel", home, config)
+            # newest first across both sources; Okular's own order holds within its list
+            expected = [names["gtk-mid"], names["okular-new"], names["both"], names["gtk-old"]]
             self.assertEqual(found, [path.resolve() for path in expected])
 
-    def test_recent_files_without_the_documents_folder_or_the_xbel(self):
+    def test_recent_files_without_okulars_file_its_section_or_the_xbel(self):
         with tempfile.TemporaryDirectory() as directory:
             home = Path(directory)
             kept = home / "kept"
             kept.write_text("x")
-            self.assertEqual(search.recent_files(home / "none.xbel", home), [])
-            documents = home / "RecentDocuments"
-            documents.mkdir()
-            (documents / "a.desktop").write_text(f"[Desktop Entry]\nURL={kept.as_uri()}\n")
-            self.assertEqual(search.recent_files(home / "none.xbel", home), [kept.resolve()])
-            self.assertEqual(search.recent_files(home / "none.xbel", home, home / "nope"), [])
-
-    def test_recent_documents_over_64_kib_are_skipped(self):
-        with tempfile.TemporaryDirectory() as directory:
-            home = Path(directory)
-            kept = home / "kept"
-            kept.write_text("x")
-            documents = home / "RecentDocuments"
-            documents.mkdir()
-            (documents / "big.desktop").write_text(f"[Desktop Entry]\nURL={kept.as_uri()}\n" + "#" * 70000)
-            self.assertEqual(search.recent_files(home / "none.xbel", home), [])
+            self.assertEqual(search.recent_files(home / "none.xbel", home, home / "none"), [])
+            config = home / "okularrc"
+            config.write_text("[General]\nA=1\n")
+            self.assertEqual(search.recent_files(home / "none.xbel", home, config), [])
+            config.write_text("[Recent Files]\nFile1[$e]=$HOME/kept\n")
+            self.assertEqual(search.recent_files(home / "none.xbel", home, config), [kept.resolve()])
+            config.write_text("[Recent Files]\nFile1[$e]=$HOME/kept\n" + "#" * 70000)
+            self.assertEqual(search.recent_files(home / "none.xbel", home, config), [])
 
     def test_user_folders_are_the_xdg_ones_wherever_they_are(self):
         with tempfile.TemporaryDirectory() as directory:
