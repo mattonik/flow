@@ -259,10 +259,9 @@ in {
         Restart = "on-failure";
       };
     };
-    # Compressed swap in memory, twice its size up to 4 GiB; nothing is written to storage. On 1 GiB without swap a
-    # single Firefox tab stalled the session (37% of the time waiting for memory) and the kernel killed Firefox. zram
-    # half the memory's size was full with one tab; twice its size still had about 1 GB free with four (stall the
-    # same: docs/performance.md, "One gigabyte of memory"). omarchy-a found the same on a 1 GB iPad.
+    # Compressed swap in memory, twice its size up to 4 GiB; nothing is written to storage. Without swap, 1 GiB does
+    # not hold one Firefox tab; zram half the memory's size was full at one tab, twice it had room left at four
+    # (docs/performance.md, "One gigabyte of memory"). zstd is nixpkgs' default; it is named because it was measured.
     zramSwap = {
       enable = lib.mkDefault true;
       algorithm = lib.mkDefault "zstd";
@@ -270,7 +269,7 @@ in {
       memoryMax = lib.mkDefault (4 * 1024 * 1024 * 1024);
     };
     # PipeWire's X11 bell module connects to the X display when PipeWire starts, so Niri started Xwayland at every
-    # login, for no X app (36 MiB on 1 GiB). Without it Xwayland starts when the first X app connects.
+    # login, for no X app. Without it Xwayland starts when the first X app connects.
     services.pipewire.extraConfig.pipewire."90-flow-no-x11-bell"."context.properties"."module.x11.bell" = false;
     security.pam.services.swaylock = {};
     hardware.graphics.enable = true;

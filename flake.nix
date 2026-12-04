@@ -40,7 +40,7 @@
       assert config.services.pipewire.enable && config.services.pipewire.wireplumber.enable;
       # Small devices (docs/performance.md, "One gigabyte of memory"): zram twice the memory, and no X11 bell in
       # PipeWire, whose X connection made Niri start Xwayland at every login (checked below in the files PipeWire reads).
-      assert config.zramSwap.enable && config.zramSwap.memoryPercent == 200;
+      assert config.zramSwap.enable && config.zramSwap.memoryPercent == 200 && config.zramSwap.memoryMax == 4 * 1024 * 1024 * 1024;
       # nm-applet runs only beside GNOME's panels (modules/flow.nix, withSecretAgent): installed, its autostart entry would
       # run it all session, and it would answer the Wi-Fi picker's wrong passwords with a dialog of its own.
       assert !config.programs.nm-applet.enable
@@ -48,6 +48,8 @@
       pkgs.runCommand "flow-module-check" { } ''
       ${lib.getExe pkgs.jq} -e '."context.properties"."module.x11.bell" == false' \
         ${config.environment.etc.pipewire.source}/pipewire.conf.d/90-flow-no-x11-bell.conf
+      # PipeWire must still load the bell module only on that setting, or the drop-in above turns nothing off.
+      grep -qF 'module.x11.bell = !false' ${config.services.pipewire.package}/share/pipewire/pipewire.conf
       ${lib.getExe config.programs.niri.package} validate -c ${niriConfig}
       # With Reduce motion the user's include points at niri-still.kdl: Niri must accept it there too, or it would refuse
       # every reload, appearance changes included, while the setting is on.
