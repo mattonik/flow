@@ -38,6 +38,10 @@
       assert builtins.elem "flow-screenshot-portal-files" portalNames;
       assert builtins.elem "xdg-desktop-portal-gnome" portalNames && builtins.elem "xdg-desktop-portal-gtk" portalNames;
       assert config.services.pipewire.enable && config.services.pipewire.wireplumber.enable;
+      # nm-applet runs only beside GNOME's panels (modules/flow.nix, withSecretAgent): installed, its autostart entry would
+      # run it all session, and it would answer the Wi-Fi picker's wrong passwords with a dialog of its own.
+      assert !config.programs.nm-applet.enable
+        && !(builtins.any (p: lib.getName p == "network-manager-applet") config.environment.systemPackages);
       pkgs.runCommand "flow-module-check" { } ''
       ${lib.getExe config.programs.niri.package} validate -c ${niriConfig}
       # With Reduce motion the user's include points at niri-still.kdl: Niri must accept it there too, or it would refuse

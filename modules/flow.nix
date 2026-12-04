@@ -133,11 +133,70 @@ let
     SystemdService=flow-screenshot-portal.service
     EOF
   '';
-  wifiSettings = pkgs.writeShellScriptBin "flow-wifi-settings" ''
+  # NetworkManager asks a secret agent for a password it lacks. Outside GNOME Shell, GNOME's Settings panels and the
+  # connection editor rely on nm-applet for that, so it runs while one of them does, and only then. Quick settings'
+  # Wi-Fi picker gives NetworkManager the password itself: an agent running beside it would be asked too, after a
+  # wrong one, and answer with a dialog of its own. Its package is not installed, so neither is its login autostart
+  # entry, which ran it all session (21 MiB of memory that stays, in a 1 GiB guest).
+  # The wrappers share one nm-applet: each one open is a file in users/, the first starts the agent and the last stops
+  # it, under a lock. So a second GNOME panel (which hands its request to the running one and exits) or the editor
+  # closing first leaves the agent to the window still open. A file holds its wrapper's start time, so a wrapper
+  # killed outright leaves a file the next one removes, even once its pid is used again.
+  withSecretAgent = name: command: pkgs.writeShellScriptBin name ''
+    dir="''${XDG_RUNTIME_DIR:?}/flow-secret-agent"
+    mkdir -p "$dir/users"
+    started() { sed 's/.*) //' "/proc/$1/stat" 2>/dev/null | cut -d' ' -f20; }
+    applet() { case $(cat "/proc/$1/comm" 2>/dev/null) in *nm-applet*) return 0 ;; esac; return 1; }
+    settle() {
+      for user in "$dir"/users/*; do
+        [ -e "$user" ] && [ "$(cat "$user")" != "$(started "''${user##*/}")" ] && rm -f "$user"
+      done
+      agent=$(cat "$dir/agent" 2>/dev/null)
+      applet "$agent" || agent=
+      if [ -n "$(ls -A "$dir/users")" ]; then
+        if [ -z "$agent" ]; then
+          ${pkgs.networkmanagerapplet}/bin/nm-applet >/dev/null 2>&1 9>&- &
+          echo $! > "$dir/agent"
+          # Until the forked shell has become nm-applet, the next wrapper would not know it for the agent.
+          for _ in {1..20}; do applet $! && break; sleep 0.1; done
+        fi
+      else
+        [ -z "$agent" ] || kill "$agent" 2>/dev/null
+        rm -f "$dir/agent"
+      fi
+    }
+    exec 9>"$dir/lock"
+    ${pkgs.util-linux}/bin/flock 9; started $$ > "$dir/users/$$"; settle; ${pkgs.util-linux}/bin/flock -u 9
+    trap '${pkgs.util-linux}/bin/flock 9; rm -f "$dir/users/$$"; settle' EXIT
+    trap 'exit 143' TERM HUP INT
+    {
+    ${command}
+    } 9>&-
+  '';
+  # GNOME Settings with the agent and what it needs outside GNOME, however it starts: by name (docs/hardware-testing.md
+  # opens its Bluetooth panel so), from Quick settings, or over D-Bus. Its desktop entry is D-Bus-activatable, so Flow's
+  # `gio launch` (a pin, session recovery) starts it through its D-Bus service; this one, of higher priority than the
+  # package's, runs the wrapper.
+  gnomeSettingsBin = withSecretAgent "gnome-control-center" ''
     export XDG_CURRENT_DESKTOP=GNOME
     export XDG_DATA_DIRS="${pkgs.gnome-control-center}/share:''${XDG_DATA_DIRS:-/run/current-system/sw/share:/usr/share}"
     export PATH="${lib.makeBinPath [ pkgs.gnome-control-center ]}:$PATH"
-    exec ${lib.getExe pkgs.gnome-control-center} wifi
+    ${lib.getExe pkgs.gnome-control-center} "$@"
+  '';
+  gnomeSettings = pkgs.runCommand "gnome-control-center-flow" { } ''
+    mkdir -p $out/bin $out/share/dbus-1/services
+    ln -s ${gnomeSettingsBin}/bin/gnome-control-center $out/bin/gnome-control-center
+    cat > $out/share/dbus-1/services/org.gnome.Settings.service <<EOF
+    [D-BUS Service]
+    Name=org.gnome.Settings
+    Exec=${gnomeSettingsBin}/bin/gnome-control-center --gapplication-service
+    EOF
+  '';
+  wifiSettings = pkgs.writeShellScriptBin "flow-wifi-settings" ''
+    exec ${gnomeSettingsBin}/bin/gnome-control-center wifi
+  '';
+  connectionEditor = withSecretAgent "flow-connection-editor" ''
+    ${pkgs.networkmanagerapplet}/bin/nm-connection-editor "$@"
   '';
   kdeSettings = pkgs.writeShellScriptBin "systemsettings" ''
     export QML2_IMPORT_PATH="${lib.makeSearchPath "lib/qt-6/qml" [ pkgs.qt6.qtpositioning pkgs.qt6.qtlocation pkgs.kdePackages.kirigami-addons pkgs.kdePackages.kdeclarative ]}''${QML2_IMPORT_PATH:+:$QML2_IMPORT_PATH}"
@@ -223,7 +282,7 @@ in {
     systemd.user.services.at-spi-dbus-bus.serviceConfig.ExecStopPost =
       "-${pkgs.systemd}/bin/systemctl --user stop 'dbus-*-org.a11y.atspi.Registry@*.service'";
     environment.systemPackages = (with pkgs; [
-      foot quickshell swaylock firefox nautilus gnome-control-center networkmanagerapplet spaces appmenu keyboard wvkbd wifiSettings niriAppearanceSync grim
+      foot quickshell swaylock firefox nautilus gnome-control-center (lib.hiPrio gnomeSettings) connectionEditor spaces appmenu keyboard wvkbd wifiSettings niriAppearanceSync grim
       # Search's Lock screen runs it as Super+L does.
       flowLock
       xwayland-satellite mesa-demos wayland-utils recovery search wireplumber networkmanager flowCli controller
