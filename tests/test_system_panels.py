@@ -165,10 +165,10 @@ class QuickSettingsTest(unittest.TestCase):
         self.assertIn('Accessible.name: "Turn Bluetooth " + text.toLowerCase()', button)
         self.assertIn("function bluetooth_view(): string", SHELL)
 
-    def test_the_module_enables_bluez_powered_off(self):
+    def test_the_module_enables_bluez(self):
         module = (Path(__file__).parents[1] / "modules/flow.nix").read_text()
         self.assertIn("hardware.bluetooth.enable = lib.mkDefault true;", module)
-        self.assertIn("hardware.bluetooth.powerOnBoot = lib.mkDefault false;", module)
+        self.assertNotIn("powerOnBoot", module)  # NixOS default (on): headphones reconnect after boot
 
 
 class WifiPickerTest(unittest.TestCase):

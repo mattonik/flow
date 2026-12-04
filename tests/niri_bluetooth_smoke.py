@@ -9,7 +9,7 @@ disabled too. The test, with a real pointer:
 - makes a virtual controller (``hci_vhci``: ``/dev/vhci`` is opened and ``0xff 0x00`` written, which creates one; closing
   the file removes it) and answers its HCI commands, enough for BlueZ to list it. The row says "Off" and
   ``bluetoothctl show`` says ``Powered: no``;
-- (BlueZ lists a vhci controller powered on, whatever AutoEnable says, so the test powers it off with bluetoothctl first);
+- (BlueZ lists a vhci controller powered on, so the test powers it off with bluetoothctl first);
 - a click on "On" powers it (``bluetoothctl show``: ``Powered: yes``) and the row says "On"; a click on "Off" powers it off;
 - the controller is removed: the row says "No Bluetooth", and the button is disabled.
 
@@ -172,13 +172,12 @@ def check(shell, shots, steps, children):
                 raise RuntimeError("The virtual controller did not start (is hci_vhci loaded, and sudo -n allowed?)")
             wait_for(controllers, "the virtual controller in /sys/class/bluetooth")
             wait_for(lambda: powered() is not None, "BlueZ to list the controller", timeout=20)
-            # The kernel powers a vhci controller on at registration and bluetoothd leaves it so even with
-            # AutoEnable=false, so powerOnBoot = false cannot be told from true here. The test powers it off, as a real
-            # controller would start, and the row must follow that outside change.
+            # The kernel powers a vhci controller on at registration and bluetoothd leaves it so. The test powers it off
+            # first, and the row must follow that outside change.
             if powered():
                 subprocess.run(["bluetoothctl", "power", "off"], stdout=subprocess.DEVNULL, check=True, timeout=20)
                 steps.append("BlueZ listed the controller powered on (the kernel does that to a vhci one, whatever AutoEnable says); "
-                             "bluetoothctl powered it off, as a real controller would start")
+                             "bluetoothctl powered it off, so the row's Off follows an outside change")
             off = wait_for(lambda: (v := view()) and v["status"] == "Off" and v,
                            lambda: f"the row to say Off (view {view()}; bluetoothctl powered: {powered()})", timeout=20)
             if powered() is not False:

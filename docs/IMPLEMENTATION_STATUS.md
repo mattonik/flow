@@ -1606,8 +1606,8 @@ of the new controls, the narrow-screen layout, and the installed (not developmen
 Quick settings has a *Bluetooth* row under *Microphone*: `Bluetooth.defaultAdapter` (Quickshell 0.3.2's
 `Quickshell.Bluetooth`) says *Off*, *On*, *On · NAME* (one connected device), *On · N connected* (more) or *No
 Bluetooth* (no adapter, or BlueZ not answering), and an On/Off button sets the adapter's `enabled`. With no adapter
-the row stays and the button is disabled. `modules/flow.nix` now enables BlueZ (`hardware.bluetooth.enable`,
-`powerOnBoot = false`, both `lib.mkDefault`; the aim is an adapter that starts off, with the button deciding, which was not shown on a real adapter: the guest's `main.conf` has `AutoEnable=false`, nothing more). A read-only `bluetooth_view()` IPC function
+the row stays and the button is disabled. `modules/flow.nix` now enables BlueZ (`hardware.bluetooth.enable`, as `lib.mkDefault`). `powerOnBoot` is left at NixOS's default (on), so paired headphones can
+reconnect after boot; the row's button still decides afterwards. A read-only `bluetooth_view()` IPC function
 serves the smoke. Not built, and next: pairing, scanning, a device list, connecting and disconnecting, and a
 settings button (GNOME Settings' Bluetooth panel is the likely target).
 
@@ -1628,11 +1628,8 @@ Findings from the guest:
   saying false conflicts with the guest's definition and the build fails; see `neutralised.log`). It is checked by
   `tests/test_system_panels.py` as text only. A machine without that line is where it matters.
 - `bluetoothd` resident memory, idle: 8268 kB (RSS), the same with a virtual controller present and powered on.
-- A vhci controller is powered on at registration and BlueZ leaves it so with `AutoEnable=false`, so
-  `powerOnBoot = false` cannot be told from `true` here; the smoke powers the controller off with `bluetoothctl`
-  first. Whether a real adapter starts off with it was not checked.
-
-Known gap, not fixed: the button's write is asynchronous and nothing reports a failure (an rfkill-blocked adapter leaves the row at *Off*); the microphone row has the same shape. *On* beside a status that reads *On* is the action word, as *Mute* is.
+- A vhci controller is powered on at registration, whatever `AutoEnable` says, so the smoke powers it off with
+  `bluetoothctl` first, and the row must follow that outside change. How a real adapter starts was not checked.
 
 Not covered: a real adapter, any device (so *On · NAME* and *On · N connected* are source-checked only), headsets and
 their audio profiles, the row following a device connecting, rfkill blocking, the keyboard order of the new button,
