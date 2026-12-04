@@ -107,9 +107,11 @@ class QuickSettingsTest(unittest.TestCase):
         slider = own(component("VolumeSlider"))
         self.assertIn("from: 0; to: 1; stepSize: 0.05", slider)
         self.assertIn("focusPolicy: Qt.StrongFocus", slider)
-        self.assertIn("onMoved: root.setVolume(value)", slider)
+        self.assertIn("onMoved: microphone ? root.setMicVolume(value) : root.setVolume(value)", slider)
         binding = re.search(r"Binding on value \{([^}]*)\}", component("VolumeSlider")).group(1)
-        self.assertIn("value: root.audioAvailable ? root.audioSink.audio.volume : 0", binding)
+        self.assertIn("value: volumeSlider.ready ? volumeSlider.node.audio.volume : 0", binding)
+        self.assertIn("readonly property var node: microphone ? root.audioSource : root.audioSink", slider)
+        self.assertIn("readonly property bool ready: microphone ? root.micAvailable : root.audioAvailable", slider)
         self.assertIn("when: !volumeSlider.pressed", binding)
         self.assertIn("restoreMode: Binding.RestoreNone", binding)
         self.assertIn("audioSink.audio.volume = Math.max(0, Math.min(1, level))", function_body("setVolume"))
@@ -117,6 +119,80 @@ class QuickSettingsTest(unittest.TestCase):
         quick = panel("quickSettingsOpen")
         self.assertIn("VolumeSlider {", quick)
         self.assertIn("onClicked: root.toggleMute()", quick)
+
+    def test_the_microphone_row_is_the_volume_row_on_the_default_source(self):
+        self.assertIn("readonly property var audioSource: Pipewire.ready ? Pipewire.defaultAudioSource : null", SHELL)
+        self.assertIn("readonly property bool micAvailable: !!(audioSource && audioSource.audio)", SHELL)
+        status = re.search(r"readonly property string micStatus: ([^\n]+\n[^\n]+)", SHELL).group(1)
+        self.assertIn('!Pipewire.ready ? "Checking audio…" : !micAvailable ? "No microphone"', status)
+        self.assertIn('Math.round(audioSource.audio.volume * 100) + "%" + (audioSource.audio.muted ? " · muted" : "")', status)
+        # One tracker keeps both nodes bound, or their volume and mute are never read.
+        self.assertIn("PwObjectTracker { objects: [root.audioSink, root.audioSource].filter(node => !!node) }", SHELL)
+        self.assertEqual(SHELL.count("PwObjectTracker {"), 1)
+        self.assertIn("audioSource.audio.volume = Math.max(0, Math.min(1, level))", function_body("setMicVolume"))
+        self.assertIn("audioSource.audio.muted = !audioSource.audio.muted", function_body("toggleMicMute"))
+        for name in ("setMicVolume", "toggleMicMute"):  # no source: say so, write nothing
+            self.assertLess(function_body(name).index("!micAvailable"), function_body(name).index("audioSource.audio"))
+        quick = panel("quickSettingsOpen")
+        self.assertIn('PanelValue { width: parent.width; text: "Microphone"; value: root.micStatus }', quick)
+        slider = next(b for b in objects(quick, "VolumeSlider") if "id: micSlider" in b)
+        self.assertIn("microphone: true", own(slider))
+        button = next(b for b in objects(quick, "FlowButton") if "id: micMuteButton" in b)
+        self.assertIn("enabled: root.micAvailable", button)
+        self.assertIn('text: root.micAvailable && root.audioSource.audio.muted ? "Unmute" : "Mute"', button)
+        self.assertIn("onClicked: root.toggleMicMute()", button)
+        self.assertIn('Accessible.name: microphone ? "Microphone level" : "Volume"', own(component("VolumeSlider")))
+        self.assertIn('Accessible.name: text + " microphone"', button)
+
+    def test_the_bluetooth_row_reads_and_writes_the_default_adapter(self):
+        self.assertIn("import Quickshell.Bluetooth\n", SHELL)
+        self.assertIn("readonly property var btAdapter: Bluetooth.defaultAdapter", SHELL)
+        self.assertIn("readonly property bool btAvailable: !!btAdapter", SHELL)
+        self.assertIn("btAdapter.devices.values.filter(device => device.connected)", SHELL)
+        status = re.search(r"readonly property string btStatus: ([^\n]+\n[^\n]+)", SHELL).group(1)
+        self.assertIn('!btAvailable ? "No Bluetooth" : !btAdapter.enabled ? "Off" : btConnected.length === 0 ? "On" :', status)
+        self.assertIn('btConnected.length === 1 ? "On · " + (btConnected[0].name', status)
+        self.assertIn('"On · " + btConnected.length + " connected"', status)
+        self.assertIn("btAdapter.enabled = !btAdapter.enabled", function_body("toggleBluetooth"))
+        body = function_body("toggleBluetooth")  # no adapter: say so, write nothing
+        self.assertLess(body.index("!btAvailable"), body.index("btAdapter.enabled ="))
+        quick = panel("quickSettingsOpen")
+        self.assertIn('PanelValue { width: parent.width - bluetoothButton.width - parent.spacing; text: "Bluetooth"; value: root.btStatus }', quick)
+        button = next(b for b in objects(quick, "FlowButton") if "id: bluetoothButton" in b)
+        self.assertIn("enabled: root.btAvailable", button)
+        self.assertIn('text: root.btAvailable && root.btAdapter.enabled ? "Off" : "On"', button)
+        self.assertIn("onClicked: root.toggleBluetooth()", button)
+        self.assertIn('Accessible.name: "Turn Bluetooth " + text.toLowerCase()', button)
+        self.assertIn("function bluetooth_view(): string", SHELL)
+
+    def test_the_battery_row_reads_upowers_display_device_and_hides_without_a_laptop_battery(self):
+        self.assertIn("import Quickshell.Services.UPower\n", SHELL)
+        self.assertIn("readonly property var battery: UPower.displayDevice", SHELL)
+        self.assertIn("readonly property bool batteryAvailable: !!battery && battery.isLaptopBattery", SHELL)
+        status = re.search(r"readonly property string batteryStatus: ([^\n]+\n[^\n]+\n[^\n]+)", SHELL).group(1)
+        self.assertIn('!batteryAvailable ? "" : Math.round(battery.percentage * 100) + "%"', status)  # 0-1 in Quickshell 0.3.2
+        self.assertIn('battery.state === UPowerDeviceState.Charging ? " · charging"', status)
+        self.assertIn('battery.state === UPowerDeviceState.FullyCharged ? " · full"', status)
+        self.assertIn('battery.state === UPowerDeviceState.Discharging && Math.round(battery.timeToEmpty / 60) > 0 ? " · " + batteryTime(battery.timeToEmpty) + " left"', status)
+        time = function_body("batteryTime")
+        self.assertIn("Math.round(seconds / 60)", time)
+        self.assertIn('Math.floor(minutes / 60) + " h" + (minutes % 60 ? " " + minutes % 60 + " min" : "")', time)
+        quick = panel("quickSettingsOpen")
+        row = next(line for line in quick.splitlines() if "id: batteryRow" in line)
+        self.assertIn('visible: root.batteryAvailable', row)
+        self.assertIn('text: "Battery"; value: root.batteryStatus', row)
+        self.assertNotIn("FlowButton", row)  # a value, not a button
+        self.assertLess(quick.index("id: bluetoothButton"), quick.index("id: batteryRow"))
+        self.assertIn("function battery_view(): string", SHELL)
+
+    def test_the_module_enables_upower(self):
+        module = (Path(__file__).parents[1] / "modules/flow.nix").read_text()
+        self.assertIn("services.upower.enable = lib.mkDefault true;", module)
+
+    def test_the_module_enables_bluez(self):
+        module = (Path(__file__).parents[1] / "modules/flow.nix").read_text()
+        self.assertIn("hardware.bluetooth.enable = lib.mkDefault true;", module)
+        self.assertNotIn("powerOnBoot", module)  # NixOS default (on): headphones reconnect after boot
 
 
 class WifiPickerTest(unittest.TestCase):
@@ -162,11 +238,13 @@ class TouchTargetTest(unittest.TestCase):
             self.assertTrue(plain or value.startswith(("Math.max(44,", "parent.width")), f"{name}: width {value}")
 
     def test_every_panel_control_is_a_full_touch_target(self):
-        for name in ("PanelRow", "PanelValue", "VolumeSlider", "NetworkRow"):
+        for name in ("PanelRow", "PanelValue", "VolumeSlider", "NetworkRow"):  # the microphone row is a PanelValue, a VolumeSlider and a FlowButton
             self.assert_size(component(name), name)
         blocks = [component("SystemPanel"), panel("quickSettingsOpen"), panel("notificationsOpen")]
         buttons = [b for block in blocks for b in objects(block, "FlowButton")]
-        self.assertGreaterEqual(len(buttons), 6)  # close, mute, play, clear all, dismiss, actions
+        self.assertGreaterEqual(len(buttons), 8)  # close, mute, mic mute, Bluetooth, play, clear all, dismiss, actions
+        self.assertEqual(sum("id: micMuteButton" in b for b in buttons), 1)
+        self.assertEqual(sum("id: bluetoothButton" in b for b in buttons), 1)
         for button in buttons:
             self.assert_size(button, button.split("\n", 2)[1].strip())
 

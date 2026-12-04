@@ -1,0 +1,129 @@
+== noswap idle at 2026-12-03T19:44:08Z
+               total        used        free      shared  buff/cache   available
+Mem:             929         538          34          27         455         390
+Swap:              0           0           0
+MemTotal:         951988 kB
+MemAvailable:     400212 kB
+AnonPages:        354620 kB
+Shmem:             28272 kB
+Slab:              68776 kB
+SReclaimable:      22860 kB
+PageTables:         8672 kB
+PSS total: 532 MiB
+   85.6 MiB  x1  quickshell  
+   63.7 MiB  x1  niri  
+   38.5 MiB  x1  Xwayland  
+   34.5 MiB  x1  xdg-desktop-portal-gnome  
+   29.9 MiB  x1  wireplumber  
+   29.0 MiB  x1  nm-applet  
+   20.7 MiB  x1  python3 -m screenshot_portal
+   17.7 MiB  x1  NetworkManager  
+   16.9 MiB  x1  xdg-desktop-portal-gtk  
+   15.7 MiB  x1  nsncd  
+   15.1 MiB  x1  python3 -m flow_controller
+   14.2 MiB  x2  systemd  
+some avg10=0.00 avg60=0.00 avg300=0.00 total=26045
+full avg10=0.00 avg60=0.00 avg300=0.00 total=26043
+== noswap foot+files at 2026-12-03T19:44:40Z
+               total        used        free      shared  buff/cache   available
+Mem:             929         598          91          50         361         330
+Swap:              0           0           0
+MemTotal:         951988 kB
+MemAvailable:     339456 kB
+AnonPages:        402180 kB
+Shmem:             51984 kB
+Slab:              67604 kB
+SReclaimable:      20732 kB
+PageTables:         9160 kB
+PSS total: 530 MiB
+   74.0 MiB  x1  quickshell  
+   70.3 MiB  x1  nautilus  
+   53.6 MiB  x1  niri  
+   25.5 MiB  x1  xdg-desktop-portal-gnome  
+   24.0 MiB  x1  Xwayland  
+   23.0 MiB  x1  nm-applet  
+   22.0 MiB  x1  wireplumber  
+   17.0 MiB  x1  python3 -m screenshot_portal
+   16.9 MiB  x1  foot  
+   16.7 MiB  x1  python3 -m flow_controller
+   15.6 MiB  x1  nsncd  
+   15.0 MiB  x1  NetworkManager  
+some avg10=0.00 avg60=0.01 avg300=0.00 total=59844
+full avg10=0.00 avg60=0.01 avg300=0.00 total=59776
+== noswap +firefox 1 tab at 2026-12-03T19:45:41Z
+               total        used        free      shared  buff/cache   available
+Mem:             929         873          32          77         170          55
+Swap:              0           0           0
+MemTotal:         951988 kB
+MemAvailable:      49200 kB
+AnonPages:        652568 kB
+Shmem:             79036 kB
+Slab:              69908 kB
+SReclaimable:      18240 kB
+PageTables:        15496 kB
+PSS total: 669 MiB
+  302.5 MiB  x8  firefox  
+   48.1 MiB  x1  quickshell  
+   35.0 MiB  x1  nautilus  
+   29.5 MiB  x1  niri  
+   21.8 MiB  x1  xdg-desktop-portal-gnome  
+   20.9 MiB  x1  nm-applet  
+   17.8 MiB  x1  Xwayland  
+   15.5 MiB  x1  nsncd  
+   15.4 MiB  x1  foot  
+   15.2 MiB  x1  python3 -m screenshot_portal
+   12.9 MiB  x1  polkitd  
+   12.1 MiB  x1  python3 -m flow_controller
+   11.3 MiB  x1  NetworkManager  
+   11.0 MiB  x2  systemd  
+some avg10=39.39 avg60=30.93 avg300=11.11 total=39548320
+full avg10=37.24 avg60=29.31 avg300=10.52 total=37356639
+== noswap +firefox 3 tabs at 2026-12-03T19:48:00Z
+               total        used        free      shared  buff/cache   available
+Mem:             929         888          45          78         136          41
+Swap:              0           0           0
+MemTotal:         951988 kB
+MemAvailable:      35692 kB
+AnonPages:        670984 kB
+Shmem:             80060 kB
+Slab:              71332 kB
+SReclaimable:      18272 kB
+PageTables:        16576 kB
+PSS total: 680 MiB
+  316.0 MiB  x10  firefox  
+   48.0 MiB  x1  quickshell  
+   35.0 MiB  x1  nautilus  
+   26.8 MiB  x1  niri  
+   21.8 MiB  x1  xdg-desktop-portal-gnome  
+   20.9 MiB  x1  nm-applet  
+   17.8 MiB  x1  Xwayland  
+   15.8 MiB  x1  nsncd  
+   15.4 MiB  x1  foot  
+   15.2 MiB  x1  python3 -m screenshot_portal
+   12.9 MiB  x1  polkitd  
+   12.1 MiB  x1  python3 -m flow_controller
+   11.3 MiB  x1  NetworkManager  
+   10.9 MiB  x1  xdg-desktop-portal-gtk  
+some avg10=41.59 avg60=40.52 avg300=23.30 total=103452061
+full avg10=39.65 avg60=38.72 avg300=22.26 total=98770449
+new foot window after 4987 ms
+== noswap after foot at 2026-12-03T19:49:13Z
+               total        used        free      shared  buff/cache   available
+Mem:             929         908          24          86         145          20
+Swap:              0           0           0
+MemTotal:         951988 kB
+MemAvailable:      22032 kB
+AnonPages:        683228 kB
+Shmem:             88968 kB
+Slab:              71360 kB
+SReclaimable:      18348 kB
+PageTables:        16948 kB
+PSS total: 436 MiB
+   76.8 MiB  x1  quickshell  
+   40.4 MiB  x1  niri  
+   36.0 MiB  x1  nautilus  
+   27.7 MiB  x2  foot  
+   21.8 MiB  x1  xdg-desktop-portal-gnome  
+   20.9 MiB  x1  nm-applet  
+some avg10=50.47 avg60=46.34 avg300=27.03 total=123968628
+full avg10=45.82 avg60=43.33 avg300=25.59 total=117642151

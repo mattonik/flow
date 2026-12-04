@@ -1,0 +1,34 @@
+# Each behaviour of the Bluetooth row neutralised by neutralise.py (symbols kept), run with tests/run_bluetooth_smoke.sh in the test guest. Branch commit f395335 (neutralise.py and the smoke as committed then); baseline is the branch itself. The BlueZ enable in modules/flow.nix could NOT be neutralised: the guest's own configuration.nix sets hardware.bluetooth.enable = true, so a Flow module saying false is a conflicting definition and the build fails (the z1 attempt below), and one saying true changes nothing there. That line is covered by the unit test only.
+system: /nix/store/a0ysij0mm18rljljg8nj91qm2blj395c-nixos-system-floe-test-26.11.20261107.f4a03c0
+branch commit f395335; neutralised copies built by neutralise.py
+7 neutralised copies in /home/floe/work-bluetooth-20261204/nz
+=== baseline
+ "result": "pass",
+=== b1-no-enabled-write
+Bluetooth test failed: RuntimeError: Timed out waiting for the controller to power on (False, {'status': 'Off', 'available': True, 'enabled': False, 'connected': 0, 'button_enabled': True, 'button_text': 'On', 'error': ''})
+=== b2-never-off
+Bluetooth test failed: RuntimeError: Timed out waiting for the controller to power off (True, {'status': 'On', 'available': True, 'enabled': True, 'connected': 0, 'button_enabled': True, 'button_text': 'Off', 'error': ''})
+=== b3-off-word
+Bluetooth test failed: RuntimeError: Timed out waiting for the row to say Off (view {'status': 'Disabled', 'available': True, 'enabled': False, 'connected': 0, 'button_enabled': True, 'button_text': 'On', 'error': ''}; bluetoothctl powered: False)
+=== b4-on-word
+Bluetooth test failed: RuntimeError: Timed out waiting for the row to say On with an Off button ({'status': 'Enabled', 'available': True, 'enabled': True, 'connected': 0, 'button_enabled': True, 'button_text': 'Off', 'error': ''})
+=== b5-no-adapter-words
+Bluetooth test failed: RuntimeError: Timed out waiting for the row to say No Bluetooth before any controller ({'status': 'Off', 'available': False, 'enabled': False, 'connected': 0, 'button_enabled': False, 'button_text': 'On', 'error': ''})
+=== b6-button-always-enabled
+Bluetooth test failed: RuntimeError: The row says No Bluetooth but is not disabled: {'status': 'No Bluetooth', 'available': False, 'enabled': False, 'connected': 0, 'button_enabled': True, 'button_text': 'On', 'error': ''}
+=== bluetoothd resident memory, powered on with a controller
+	Powered: yes
+    PID   RSS CMD
+ 733014  8268 /nix/store/qlz7z4q0hap04fci9gw28lv13v625qvv-bluez-5.87/libexec/bluetooth/bluetoothd -f /etc/bluetooth/main.conf
+=== z1-bluez-disabled (installed from the neutralised module)
+       error: The option `hardware.bluetooth.enable' has conflicting definition values:
+       - In `/nix/store/02h6ym8j8qvxpjps56n9gx4gxqpg26a0-source/flake.nix': false
+       - In `/nix/store/nvh6bhy0jpk69xrc6ssfmp0i6j267425-source/configuration.nix': true
+       Use `lib.mkForce value` or `lib.mkDefault value` to change the priority on any of these definitions.
+Command 'nix --extra-experimental-features 'nix-command flakes' build --print-out-paths '/etc/floe-test#nixosConfigurations."floe-test".config.system.build.toplevel' --no-link --option ssl-cert-file /etc/floe-test/host-trust.pem' returned non-zero exit status 1.
+2026-12-04T18:58:26Z bluetooth row: z1 neutralised installed /nix/store/a0ysij0mm18rljljg8nj91qm2blj395c-nixos-system-floe-test-26.11.20261107.f4a03c0
+active
+ "result": "pass",
+=== restoring main
+2026-12-04T18:58:39Z bluetooth row: main@61ea992 installed /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0
+active

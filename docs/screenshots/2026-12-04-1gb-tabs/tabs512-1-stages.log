@@ -1,0 +1,187 @@
+== tabs512-1 idle at 2026-12-04T18:06:35Z, uptime: 
+               total        used        free      shared  buff/cache   available
+Mem:             929         516          32          27         480         412
+Swap:            511           0         511
+MemTotal:         951988 kB
+MemAvailable:     422456 kB
+AnonPages:        328208 kB
+Shmem:             28284 kB
+Slab:              70824 kB
+SReclaimable:      24004 kB
+PageTables:         7604 kB
+PSS total: 520 MiB
+  104.9 MiB  x1  quickshell  
+   76.7 MiB  x1  niri  
+   30.3 MiB  x1  python3 -m screenshot_portal
+   27.7 MiB  x1  wireplumber  
+   25.3 MiB  x1  xdg-desktop-portal-gnome  
+   19.5 MiB  x1  xdg-desktop-portal  
+   18.3 MiB  x1  xdg-desktop-portal-gtk  
+   17.0 MiB  x1  NetworkManager  
+   15.7 MiB  x1  nsncd  
+   15.5 MiB  x1  xdg-document-portal  
+   14.7 MiB  x1  python3 -m flow_controller
+   14.6 MiB  x1  polkitd  
+some avg10=0.00 avg60=0.00 avg300=0.00 total=33045
+full avg10=0.00 avg60=0.00 avg300=0.00 total=33031
+== tabs512-1 foot+files at 2026-12-04T18:07:07Z, uptime: 
+               total        used        free      shared  buff/cache   available
+Mem:             929         477          53          42         514         452
+Swap:            511         106         405
+MemTotal:         951988 kB
+MemAvailable:     463624 kB
+AnonPages:        259716 kB
+Shmem:             43540 kB
+Slab:              72088 kB
+SReclaimable:      23656 kB
+PageTables:         8216 kB
+PSS total: 414 MiB
+   84.0 MiB  x1  nautilus  
+   32.8 MiB  x1  quickshell  
+   26.1 MiB  x1  niri  
+   16.6 MiB  x1  xdg-desktop-portal  
+   15.7 MiB  x1  nsncd  
+   15.2 MiB  x1  python3 -m screenshot_portal
+   14.6 MiB  x1  xdg-document-portal  
+   13.8 MiB  x1  polkitd  
+   13.3 MiB  x1  xdg-desktop-portal-gtk  
+   12.7 MiB  x1  xdg-desktop-portal-gnome  
+   12.7 MiB  x1  python3 -m flow_controller
+   12.7 MiB  x1  NetworkManager  
+some avg10=0.10 avg60=0.18 avg300=0.05 total=253055
+full avg10=0.10 avg60=0.18 avg300=0.05 total=252680
+== tabs512-1 +firefox 1 tab at 2026-12-04T18:08:09Z, uptime: 
+               total        used        free      shared  buff/cache   available
+Mem:             929         637          56          67         375         292
+Swap:            511         511           0
+MemTotal:         951988 kB
+MemAvailable:     300180 kB
+AnonPages:        288628 kB
+Shmem:             69176 kB
+Slab:              81324 kB
+SReclaimable:      22840 kB
+PageTables:        16220 kB
+PSS total: 354 MiB
+  231.5 MiB  x9  firefox  
+   14.2 MiB  x1  nsncd  
+   12.3 MiB  x1  nautilus  
+   11.0 MiB  x1  xdg-desktop-portal-gtk  
+    8.7 MiB  x1  niri  
+    7.3 MiB  x1  systemd-journald  
+    7.2 MiB  x2  systemd  
+    6.7 MiB  x1  polkitd  
+    4.9 MiB  x3  dbus-broker  
+    4.8 MiB  x1  xdg-desktop-portal  
+    4.8 MiB  x1  NetworkManager  
+    4.8 MiB  x1  gnome-keyring-daemon  
+    4.6 MiB  x1  gcr-ssh-agent  
+    4.2 MiB  x1  quickshell  
+some avg10=0.48 avg60=1.12 avg300=0.46 total=1934468
+full avg10=0.47 avg60=1.09 avg300=0.45 total=1881222
+== tabs512-1 +firefox 3 tabs at 2026-12-04T18:09:41Z, uptime: 
+               total        used        free      shared  buff/cache   available
+Mem:             929         699          31          51         320         230
+Swap:            511         511           0
+MemTotal:         951988 kB
+MemAvailable:     235932 kB
+AnonPages:        368572 kB
+Shmem:             52376 kB
+Slab:              82588 kB
+SReclaimable:      21920 kB
+PageTables:        19160 kB
+PSS total: 447 MiB
+  326.3 MiB  x12  firefox  
+   14.0 MiB  x1  quickshell  
+   13.7 MiB  x1  nsncd  
+   12.6 MiB  x1  nautilus  
+    9.2 MiB  x1  niri  
+    8.9 MiB  x1  systemd-journald  
+    7.3 MiB  x2  systemd  
+    6.0 MiB  x1  python3 -m flow_controller
+    4.9 MiB  x1  NetworkManager  
+    4.8 MiB  x3  dbus-broker  
+    4.4 MiB  x1  polkitd  
+    4.3 MiB  x1  gnome-keyring-daemon  
+    4.3 MiB  x1  gcr-ssh-agent  
+    3.6 MiB  x1  xdg-desktop-portal-gtk  
+some avg10=0.05 avg60=0.84 avg300=0.61 total=3066572
+full avg10=0.05 avg60=0.83 avg300=0.60 total=2992289
+== tabs512-1 +firefox 6 tabs at 2026-12-04T18:11:13Z, uptime: 
+               total        used        free      shared  buff/cache   available
+Mem:             929         852          29          77         196          77
+Swap:            511         511           0
+MemTotal:         951988 kB
+MemAvailable:      78232 kB
+AnonPages:        492808 kB
+Shmem:             78868 kB
+Slab:              85572 kB
+SReclaimable:      21856 kB
+PageTables:        22660 kB
+PSS total: 486 MiB
+  396.5 MiB  x14  firefox  
+   13.6 MiB  x1  nsncd  
+   11.2 MiB  x1  nautilus  
+    9.1 MiB  x1  quickshell  
+    6.8 MiB  x2  systemd  
+    4.8 MiB  x1  NetworkManager  
+    4.6 MiB  x3  dbus-broker  
+    4.3 MiB  x1  polkitd  
+    4.3 MiB  x1  gcr-ssh-agent  
+    3.8 MiB  x1  python3 -m flow_controller
+    2.9 MiB  x1  xdg-desktop-portal  
+    2.8 MiB  x1  systemd-udevd  
+    2.7 MiB  x1  xdg-desktop-portal-gtk  
+    2.7 MiB  x1  systemd-journald  
+some avg10=37.48 avg60=29.80 avg300=10.34 total=37285381
+full avg10=34.69 avg60=27.35 avg300=9.48 total=34252417
+== tabs512-1 +firefox 8 tabs at 2026-12-04T18:13:06Z, uptime: 
+               total        used        free      shared  buff/cache   available
+Mem:             929         900          27          59         130          29
+Swap:            511         511           0
+MemTotal:         951988 kB
+MemAvailable:      28636 kB
+AnonPages:        563324 kB
+Shmem:             60848 kB
+Slab:              85032 kB
+SReclaimable:      21856 kB
+PageTables:        22928 kB
+PSS total: 567 MiB
+  483.0 MiB  x18  firefox  
+   12.5 MiB  x1  nsncd  
+   11.1 MiB  x1  nautilus  
+    9.1 MiB  x1  quickshell  
+    4.8 MiB  x1  NetworkManager  
+    4.6 MiB  x3  dbus-broker  
+    4.3 MiB  x1  polkitd  
+    4.3 MiB  x1  gcr-ssh-agent  
+    4.1 MiB  x2  systemd  
+    3.9 MiB  x1  python3 -m flow_controller
+    3.0 MiB  x1  niri  
+    2.9 MiB  x1  xdg-desktop-portal  
+    2.7 MiB  x1  xdg-desktop-portal-gtk  
+    2.7 MiB  x1  systemd-udevd  
+some avg10=60.35 avg60=56.08 avg300=35.34 total=172771455
+full avg10=51.57 avg60=48.66 avg300=31.34 total=154717250
+new foot window after 920 ms
+== tabs512-1 after foot at 2026-12-04T18:16:15Z, uptime: 
+               total        used        free      shared  buff/cache   available
+Mem:             929         450          47          56         559         479
+Swap:            511         256         255
+MemTotal:         951988 kB
+MemAvailable:     490744 kB
+AnonPages:        186404 kB
+Shmem:             57584 kB
+Slab:              79860 kB
+SReclaimable:      20548 kB
+PageTables:        10940 kB
+PSS total: 369 MiB
+  151.7 MiB  x2  firefox  
+   40.0 MiB  x1  quickshell  
+   22.0 MiB  x1  niri  
+   20.1 MiB  x1  nautilus  
+   18.1 MiB  x2  foot  
+   14.4 MiB  x1  nsncd  
+some avg10=60.33 avg60=57.45 avg300=36.91 total=183530481
+full avg10=52.58 avg60=49.98 avg300=32.69 total=164169560
+NAME       TYPE      SIZE   USED PRIO
+/dev/zram0 partition 512M 254.6M    5

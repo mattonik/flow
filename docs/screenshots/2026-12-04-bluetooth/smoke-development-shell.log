@@ -1,0 +1,18 @@
+hold start: /nix/store/a0ysij0mm18rljljg8nj91qm2blj395c-nixos-system-floe-test-26.11.20261107.f4a03c0
+active
+    PID   RSS CMD
+ 733014  8268 /nix/store/qlz7z4q0hap04fci9gw28lv13v625qvv-bluez-5.87/libexec/bluetooth/bluetoothd -f /etc/bluetooth/main.conf
+{
+ "result": "pass",
+ "steps": [
+  "With no controller the row says 'No Bluetooth' and the button is disabled",
+  "BlueZ listed the controller powered on (the kernel does that to a vhci one, whatever AutoEnable says); bluetoothctl powered it off, as a real controller would start",
+  "With a controller the row says 'Off', bluetoothctl says Powered: no, and the button reads 'On' and is enabled",
+  "A click on On powered the controller (bluetoothctl: Powered: yes); the row says 'On' and offers Off",
+  "A click on Off powered it off (Powered: no); the row says 'Off' and offers On",
+  "With the controller removed the row says 'No Bluetooth' and the button is disabled"
+ ]
+}
+smoke exit 0
+    PID   RSS CMD
+ 733014  8268 /nix/store/qlz7z4q0hap04fci9gw28lv13v625qvv-bluez-5.87/libexec/bluetooth/bluetoothd -f /etc/bluetooth/main.conf

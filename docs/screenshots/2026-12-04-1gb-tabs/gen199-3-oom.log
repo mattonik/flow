@@ -1,0 +1,3 @@
+Dec 04 19:01:57 floe-test systemd[1]: Listening on Userspace Out-Of-Memory (OOM) Killer Socket.
+Dec 04 19:01:58 floe-test systemd[1]: Starting Userspace Out-Of-Memory (OOM) Killer...
+Dec 04 19:01:58 floe-test systemd[1]: Started Userspace Out-Of-Memory (OOM) Killer.

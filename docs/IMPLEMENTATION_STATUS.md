@@ -13,12 +13,12 @@ The recorded test environment is an Apple Silicon Mac running UTM 5.0.8, QEMU AR
 | F-005 Group identity | Partial | Groups of two to four apps can be explicitly created; since 2026-11-20 they are bound to their windows within a Niri session (see *Groups beside other windows of their apps*), and automatic layout reflows them by orientation. Originally, two unambiguous apps could be explicitly grouped, named, pinned and dissolved using a registry independent of session snapshots. An isolated ARM64 guest test exercised migration and the Group lifecycle without changing the real snapshot; the existing guest Group also migrated. Manual stack/tabs remains available. The switcher can open an absent app and explicitly rejoin two adjacent, unambiguous single-window columns, including a pinned Group at the end of the strip. A manual side-by-side layout now appears as one switcher and keyboard-navigation destination; an ARM64 guest test preserved its pin, focus and neighboring pin across a stack → side-by-side → stack journey. If another app separates the two columns, the switcher can explicitly repair the Group when intervening columns are safe. Since 2026-11-22 a pinned stacked Group and a side-by-side Group were recovered by automatic recovery in a simulated restart (every app closed, state from an earlier Niri session), then changed and dissolved (see *A Group recovered after its apps closed*). Since then *Rejoin Group* also stacks a pinned Group's apps with other columns after them (see *Rejoin Group for a pinned Group*). That includes a pinned app after them, another display's or this display's. Since 2026-11-25 a pinned stacked Group came back after a real reboot and a new login (F-003). Side-by-side Groups after a real reboot, touch navigation and Groups on other workspaces or displays remain open. |
 | F-006 Layer dismissal | Partial | A Layer is a compact floating window over the current space; floating windows are no longer counted as spaces (2026-11-20). Search can open any app as a Layer, and the switcher can make the focused standalone app one. In the guest, a Layer was opened over a pinned, resized side-by-side Group and closed again. The Group, its pin, every column and width, and the Flow state were unchanged, and focus returned to the same Group app. Portrait outputs get a bottom sheet, open Layers reshape when the output rotates, and a Layer can join the Group beneath it. Touch is not implemented. |
 | F-007 Desk/Overview | Pass | Every check in *F-007 acceptance* passed in the guest on 2026-11-26, on the installed code of this change, `main` merged in (`z3rgf5cz…`, built from 5c5f754, the last to change code): 54 checks in one run. Desk, Flow's Overview and Niri's overview were each revealed and returned from by every route Flow offers. The routes covered real keys (a uinput keyboard Niri reads through libinput, so its bindings ran), the pointer, a uinput touchpad's four-finger swipe and the Platform API. The states covered a pinned app and a pinned stacked Group, a side-by-side Group, a Layer, the workspace below, two displays, a window opening and closing under Desk, toggles mid-transition and Reduce motion. After each return: the same window IDs, workspaces, columns, widths and focus (or focus on the space chosen), a pixel-identical screen between the shell's bands (so the same scroll position), unchanged state files, layer surfaces and `spaces_view`, no error, and pins still reached by Super+1, Super+2 and Super+Alt. The new checks and two NEMESIS reviews found five bugs, now fixed: Overview's Home, End and card click did nothing; a quick second Super+O was lost; Reduce motion did not reach Niri's animations; the work showed without its bands before Desk was drawn, and between Overview and Desk; and Desk on the second display moved the Island there. Each check fails with its fix switched off, but for one: a race across displays could not be reached through keys. A Desk toggle mid-rise was never ignored. Out of scope: physical touch (F-016), a real touchpad, spatial transitions of app textures, real hardware, and Super+1 from another workspace of the same display (F-004). |
-| F-008 Search | Partial | Search covers recent local files within the user’s home folder, files and folders found by name in the XDG user folders while typing (since 2026-11-22, no index; see *Files found by name*), Flow settings, quick settings, installed applications, open windows and saved pins, including closed apps. Since 2026-11-22 it also lists Flow's actions and the system's (lock, suspend, log out, restart, power off; the last three ask first; see *Commands in search*). File contents and the focused app's menu commands are missing (those commands would come from the opt-in app menu, F-020; not built). The settings shell actions were checked through IPC. Until 2026-11-21 the installed search listed nothing and opened nothing (see *Search on the installed system*); since then an app was found and opened from it on the installed configuration. On 2026-11-25 `tests/niri_search_installed_smoke.py` ran every part of the spec's sentence (“Finds installed Linux apps, spaces and settings; can launch/focus correctly”) through the *installed* shell and the *installed* `flow-search`, with no stand-ins, in the guest (see *Search end to end on the installed system*): Foot typed and opened with Return, and Foot clicked with the pointer (the same app both times), each in an app scope of its own; a pinned and an unpinned app focused by name, with focus and layout otherwise unchanged; a closed pinned app launched; Flow Settings and Quick Settings each opening what they name; and a recent file that Mousepad itself recorded, found by name and opened with Return. All passed. Since 2026-12-04 `recent_files()` also lists files Okular and Kate opened (checked in the guest, not through the installed Search; see *Recent files of KDE apps*). Touch, apps whose desktop entry lacks a matching window class, and other keyboard layouts are not covered, and file contents and the focused app's menu commands are missing, so the row stays Partial. |
-| F-009 Island/system | Partial | Island, quick settings, lock, a temporary notification inbox and notification banners exist. Apps can show Activities with progress in the island through the Platform API (ADR-0010, 2026-11-21); they are labelled with their owner and end with the app's connection. Quick Settings opens GNOME's Wi-Fi panel and the connection-profile editor, and controls one unambiguous MPRIS player. The guest showed the no-adapter Wi-Fi state; since 2026-11-22 a simulated WPA2 network (`niri_wifi_hwsim_smoke.py`, see *Simulated Wi-Fi*) was found, joined with the right passphrase and refused with a wrong one, and the Network row opened GNOME's panel listing it. Real Wi-Fi hardware, Bluetooth (Flow has no control for it), durable notification history and independent availability across all contexts remain unverified. |
+| F-008 Search | Partial | Search covers recent local files within the user’s home folder, files and folders found by name in the XDG user folders while typing (since 2026-11-22, no index; see *Files found by name*), Flow settings, quick settings, installed applications, open windows and saved pins, including closed apps. Since 2026-11-22 it also lists Flow's actions and the system's (lock, suspend, log out, restart, power off; the last three ask first; see *Commands in search*). File contents and the focused app's menu commands are missing (those commands would come from the opt-in app menu, F-020; not built). The settings shell actions were checked through IPC. Until 2026-11-21 the installed search listed nothing and opened nothing (see *Search on the installed system*); since then an app was found and opened from it on the installed configuration. On 2026-11-25 `tests/niri_search_installed_smoke.py` ran every part of the spec's sentence (“Finds installed Linux apps, spaces and settings; can launch/focus correctly”) through the *installed* shell and the *installed* `flow-search`, with no stand-ins, in the guest (see *Search end to end on the installed system*): Foot typed and opened with Return, and Foot clicked with the pointer (the same app both times), each in an app scope of its own; a pinned and an unpinned app focused by name, with focus and layout otherwise unchanged; a closed pinned app launched; Flow Settings and Quick Settings each opening what they name; and a recent file that Mousepad itself recorded, found by name and opened with Return. All passed. Touch, apps whose desktop entry lacks a matching window class, and other keyboard layouts are not covered, and file contents and the focused app's menu commands are missing, so the row stays Partial. KDE apps were checked in the guest on 2026-12-04: Kate and Okular write neither `recently-used.xbel` nor `RecentDocuments`, but each keeps a `[Recent Files]` list, Okular in `okularrc` and Kate in its session files (written only when Kate quits). `recent_files()` reads both (see *Recent files of KDE apps*), and a file's place among the xbel's is approximate. Neither app is installed on Flow's system, so Search was not run with them; KDE's activity manager, which Flow doesn't run, is not used. |
+| F-009 Island/system | Partial | Island, quick settings, lock, a temporary notification inbox and notification banners exist. Apps can show Activities with progress in the island through the Platform API (ADR-0010, 2026-11-21); they are labelled with their owner and end with the app's connection. Quick Settings opens GNOME's Wi-Fi panel and the connection-profile editor, and controls one unambiguous MPRIS player. The guest showed the no-adapter Wi-Fi state; since 2026-11-22 a simulated WPA2 network (`niri_wifi_hwsim_smoke.py`, see *Simulated Wi-Fi*) was found, joined with the right passphrase and refused with a wrong one, and the Network row opened GNOME's panel listing it. Quick settings has a Bluetooth row (on or off, and what is connected, 2026-12-04, see *Bluetooth row*); pairing, scanning, a device list and connecting are not built. It has a Battery row (UPower's display device, hidden without a laptop battery, 2026-12-04, see *Battery row*), checked on a mock only; the battery in the Island and on the lock screen, power profiles and low-battery warnings are next. Real Wi-Fi hardware, a real battery, a real Bluetooth adapter and devices, durable notification history and independent availability across all contexts remain unverified. |
 | F-010 Real accounts | Open | Two-user and guest isolation and switching have not been verified. |
 | F-011 Display hotplug | Partial | In the guest, a second virtual output was disconnected and reconnected through its DRM connector (2026-11-20). Its pins stayed with it and nothing on the other display was reordered, then the pins came back in order. A pinned three-app Group and a single app were moved between the two outputs as one destination each. Physical monitors, docks, connector changes and serial-number identity are unit-tested only. A display that comes back without its EDID keeps its record (2026-11-28; see *A display back without its EDID*). |
 | F-012 Portal correctness | Pass | Every portal in the spec's line works in real apps in the guest, by keyboard and by pointer, on the installed code of this change (see *F-012 acceptance*). The shell's own overlap over apps' edges, found here, is fixed by resting chrome by device (ADR-0014): on a plain screen nothing of the shell rests over an app, so Nautilus's Open and Save and every edge button of a full-window page take their clicks with no rest, at 1280×800, 1920×1080 and 800 px wide (`chooser-pointer`, `edges`, and `tests/niri_device_island_smoke.py`). Passed: a sandboxed Flatpak's file chooser (open and save, access to the chosen file only) and Firefox's upload dialog; screenshots with consent, denial remembered, interactive requests (GIMP 3's included, through Flow's own Screenshot backend, as Niri lacks GNOME's `InteractiveScreenshot`) and PickColor; Firefox's screen sharing through PipeWire, refused on cancel and ended by the page or by Niri's `stop-cast`; files and text dragged from Files and Kate into Firefox; text and images copied between Firefox (GTK), Kate and KolourPaint (Qt) and xterm and Firefox on X11; each interface answered by the backend Flow intends. The search smoke (not part of F-012) lost typed keys in about half its runs on this change and 1 in 7 on main until the guest's UTM window was resized. Since then it has passed 28 times out of 28 on this change and 16 out of 16 on main, also with three of the guest's four cores kept busy. The failures stopped after that resize; their cause was not traced (see *The focus walk and the search smoke, run again*). Not covered: GTK's own text widgets (they drop the test's wtype chords), area or window screenshots, window-only sharing, a sandboxed drop target, touch, multiple displays for capture, real hardware, and the notched-MacBook band on a MacBook (simulated only). |
-| F-013 Audio/peripherals | Open | Volume control was exercised; a Bluetooth headset and microphone were not tested on physical hardware. |
+| F-013 Audio/peripherals | Open | Volume control was exercised, and Quick settings' Microphone row (mute and level) against a virtual PipeWire source in the guest (see *Microphone row*); Quick settings' Bluetooth row (on/off) against a virtual controller (see *Bluetooth row*); a Bluetooth headset, a real adapter and a real microphone were not tested on physical hardware. |
 | F-014 Figma day | Open | No recorded Figma workload, screenshare or browser-load test. |
 | F-015 Development day | Open | Terminal and editors run, but the native-host development, container and VM workflow is not verified. |
 | F-016 Touch day | Open | A manually invoked on-screen keyboard entered a letter, Shift and Enter into a guest terminal with a simulated pointer. Real touch, automatic text-field activation, rotation and tablet Group testing remain open. |
@@ -519,10 +519,10 @@ Not covered: the system commands themselves in the guest (they would lock, suspe
 
 Search lists the recent files of the GTK apps from `recently-used.xbel`. KDE apps do not write it. On the guest (KDE 26.08.3 run from the store, XDG folders sandboxed) neither Kate (opened from the command line, over D-Bus and through its File > Open dialog) nor Okular wrote the xbel or `RecentDocuments/*.desktop`:
 - **Okular** keeps its own list in `okularrc`, `[Recent Files]` `File1[$e]=$HOME/...` (newest first; `[$e]` makes KDE expand `$HOME`). `recent_files()` now merges it with the xbel.
-- **Kate** keeps the same `[Recent Files]` list in its session file, `~/.local/share/kate/anonymous.katesession` (named sessions: `kate/sessions/*.katesession`), but writes it only when Kate quits (Ctrl+Q); it was absent after the process was killed or after a window close with the earlier run. `recent_files()` reads the anonymous session and the 20 most recently written named ones (1 MiB each). Files only open in a running Kate are not listed. KWrite shares Kate's code and was not tried separately.
-- The merge keeps every rule of the xbel's: files under home only, readable regular files, one entry per resolved path, 100 entries, a 64 KiB limit on `okularrc` (the xbel's is 4 MiB), and malformed or missing input is skipped. `okularrc` has no per-file time, so its modification time stands for all its entries and their order is kept; the order against the xbel is therefore approximate, as any write to `okularrc` moves all of them.
+- **Kate** keeps the same `[Recent Files]` list in its session file, `~/.local/share/kate/anonymous.katesession` (named sessions: `kate/sessions/*.katesession`), but writes it only when Kate quits (Ctrl+Q). In the first guest runs the file held no recent list after Kate was killed (SIGTERM) and after its window was closed with Niri's close-window. `recent_files()` reads the anonymous session and the 20 most recently written named ones (1 MiB each), so at most 21 files of 1 MiB (about 1 s on the Mac; real sessions are a few KiB) each time Search opens, and it runs once per open, not per key. Files only open in a running Kate are not listed. KWrite shares Kate's code and was not tried separately.
+- The merge keeps every rule of the xbel's: files under home only, readable regular files, one entry per resolved path, 100 entries, a 64 KiB limit on `okularrc` (the xbel's is 4 MiB), and malformed or missing input is skipped. `okularrc` has no per-file time, so its modification time stands for all its entries and their order is kept; **the order against the xbel is therefore approximate: after Kate quits, all of its recent files rank above xbel files opened earlier, even ones opened in Kate days ago (any write to `okularrc` does the same for Okular's).** Only a key ending in `[$e]` has a leading `$HOME/` expanded, as KDE does; the braced `${HOME}` is not, and a value without the marker stays literal.
 
-Tests: `test_search.py` (a mix of both sources with a duplicate across them, a file outside home, malformed lines, a missing `okularrc`, section and file, `$HOME` expansion, ordering across both, the size limit). Neutralised one by one, each fails: the second source, the de-duplication, the home check, the size limit, the sort and the `$HOME` expansion; with the second round: numeric `File<N>` order, escaping of `#` and `%`, a key with thousands of digits, the XDG config lookup and zone-less xbel times. Kate's: session files read, the 1 MiB limit, the cap of 20 named sessions and the default folder next to the xbel. The `okularrc` and session formats are hand-written fixtures of what the guest's Okular and Kate wrote.
+Tests: `test_search.py` (a mix of the sources with a duplicate across them, a file outside home, malformed lines, a missing file, section and folder, `$HOME` expansion, ordering across them, the size limits, a `File<N>` key with thousands of digits, escaping of `#` and `%`, numeric `File<N>` order, zone-less xbel times, the XDG config and Kate default folders, a dangling named-session link). Neutralised one by one, each fails: the second source, the de-duplication, the home check, the 64 KiB limit, the sort, the `$HOME` expansion (and its restriction to `[$e]` keys), the escaping, numeric order, the digit limit, the zone-less times, the XDG config lookup; for Kate, the session files, the 1 MiB limit (a 100 KiB session must be read, one of 1 MiB + 1 byte must not), the cap of 20 named sessions (the 21st and 22nd are not read; the names sort opposite to the times), the order of named sessions by time, the skip of an unstattable one and the default folder next to the xbel. Not tested: a session file that is a FIFO (the reader checks for a regular file; a test would hang, not fail, without it). The `okularrc` and session formats are hand-written fixtures of what the guest's Okular and Kate wrote.
 
 Guest: Okular opened a PDF in `~/Downloads`, and Kate opened a file through File > Open and quit with Ctrl+Q; the new `recent_files()` (run from a copy of the branch's `session/` on the guest) listed each. Not checked: the installed Search listing or opening them (the installed system has neither app nor this change), and versions other than 26.08.3.
 
@@ -1575,6 +1575,126 @@ the deduplication is untested), a join NetworkManager refuses outright (the 15 s
 Wi-Fi was turned off, and a shell ending mid-join. Keyboard behaviour is not driven: the list held while the
 keyboard is on a row, focus going back to the row after an action, and the buttons' Tab order. Nor are the settle
 timer stopping on a new join, and the *Connecting…* of a pending join before NetworkManager reports its own state.
+
+### Microphone row (2026-12-04)
+
+Quick settings has a *Microphone* row under *Sound*, built the way the volume row is: `audioSource` is
+`Pipewire.defaultAudioSource` (read once PipeWire is ready), bound by the same `PwObjectTracker` as the sink. It shows
+the level as a percentage and `· muted`, a level slider (the volume row's `VolumeSlider`, now taking the node it
+drives) and a Mute/Unmute button. With no source it says *No microphone*, before PipeWire is ready *Checking
+audio…*, and both controls are disabled; the row stays. Mute/Unmute buttons are 96 px wide now: at 84 px the
+volume row's *Unmute* was cut to *Unm…*. Not in scope, so not done:
+per-app input, a device picker, a level meter.
+
+`tests/niri_microphone_smoke.py` (run with `tests/run_microphone_smoke.sh`, in the guest, installed shell stopped)
+loads a virtual source, makes it the default and drives the development shell with the pointer: Mute and Unmute
+(checked with `pactl get-source-mute`), a click at 35% and at 65% of the slider (`pactl get-source-volume`, and the
+row's own percentage), the output's volume and mute unchanged, and, with the module unloaded, *No microphone* with
+both controls disabled. The module is unloaded in clean-up, passed or failed. Run 2026-12-04 on main's build
+(c8942e8) with this branch's shell: pass (`docs/screenshots/2026-12-04-microphone/smoke-development-shell.log`).
+`neutralise.py` and `neutralised.log` there undo nine behaviours, each with its symbols kept; none passes. Four stop at the source's own mute or
+level step (the mute call, the level write, and each of them aimed at the output instead, so the output's own check is
+not what catches those two), the rest at their own: the slider showing the output's level (the smoke sets the output
+to 50% and the source to 80%), the source left out of the tracker, the mute button or the slider left enabled, and the
+no-source state. The smoke is run by hand in the guest: no CI step runs it (the unit tests are what CI runs), and the
+logs name the branch commit they ran (9bb8aca).
+
+Two findings from the guest:
+- The guest has no `pactl`; the runner builds `pulseaudio` from the guest flake's nixpkgs (needs `sudo nix` and the
+  host's certificate option) unless `FLOW_PACTL` names one.
+- The virtual source the task named, `media.class=Audio/Source/Virtual`, is not shown by Quickshell 0.3.2 as an audio
+  node: it is the default source, but its `audio` is null (node type 0), so the row says *No microphone* for it. A null
+  sink of class `Audio/Source` is bound (type 9), and is what the smoke uses. A real USB or Bluetooth microphone is
+  `Audio/Source`; a virtual device of that class is likely to show *No microphone* the same way, but only the null sink was measured.
+
+Not covered: a real microphone, Bluetooth headsets and their profile switching (a headset's microphone appears only
+in the headset profile), *Checking audio…* before PipeWire is ready (it is ready within a moment in the guest), a
+second source arriving or the default changing while the panel shows, keyboard steps on the slider and the Tab order
+of the new controls, the narrow-screen layout, and the installed (not development) shell.
+
+### Bluetooth row (2026-12-04)
+
+Quick settings has a *Bluetooth* row under *Microphone*: `Bluetooth.defaultAdapter` (Quickshell 0.3.2's
+`Quickshell.Bluetooth`) says *Off*, *On*, *On · NAME* (one connected device), *On · N connected* (more) or *No
+Bluetooth* (no adapter, or BlueZ not answering), and an On/Off button sets the adapter's `enabled`. With no adapter
+the row stays and the button is disabled. `modules/flow.nix` now enables BlueZ (`hardware.bluetooth.enable`, as `lib.mkDefault`). `powerOnBoot` is left at NixOS's default (on), so paired headphones can
+reconnect after boot; the row's button still decides afterwards. A read-only `bluetooth_view()` IPC function
+serves the smoke. Not built, and next: pairing, scanning, a device list, connecting and disconnecting, and a
+settings button (GNOME Settings' Bluetooth panel is the likely target).
+
+`tests/niri_bluetooth_smoke.py` (`tests/run_bluetooth_smoke.sh`, in the guest, installed shell stopped) creates a
+virtual controller through `/dev/vhci` (module `hci_vhci`; opening it and writing `0xff 0x00` creates one, closing it
+removes it). A controller needs its HCI commands answered, or BlueZ never lists it, so the test answers them (a
+dozen return values, anything else a bare success). With the pointer: *No Bluetooth* and a disabled button before the
+controller; *Off* after (`bluetoothctl show`: `Powered: no`); a click on On (`Powered: yes`, row *On*); a click on Off
+(`Powered: no`); the controller removed, *No Bluetooth* and the button disabled. Run on main's build with this
+branch's shell, branch commit f395335: pass (`docs/screenshots/2026-12-04-bluetooth/smoke-development-shell.log`).
+`neutralised.log` undoes six behaviours (the enabled write, the write only ever turning on, the *Off* word, the *On*
+word, the no-adapter words, the button left enabled with no adapter), each failing at a step of its own (the two forms of the no-time guard share the 20 s step).
+
+Findings from the guest:
+- The guest's own `configuration.nix` already sets `hardware.bluetooth.enable = true`, so BlueZ was installed and
+  `bluetooth.service` is merely skipped without an adapter (its unit has a condition on `/sys/class/bluetooth`).
+  So the smoke does not prove that Flow's module enables BlueZ, and that line could not be neutralised (a module
+  saying false conflicts with the guest's definition and the build fails; see `neutralised.log`). It is checked by
+  `tests/test_system_panels.py` as text only. A machine without that line is where it matters.
+- `bluetoothd` resident memory, idle: 8268 kB (RSS), the same with a virtual controller present and powered on.
+- A vhci controller is powered on at registration, whatever `AutoEnable` says, so the smoke powers it off with
+  `bluetoothctl` first, and the row must follow that outside change. How a real adapter starts was not checked.
+
+Not covered: a real adapter, any device (so *On · NAME* and *On · N connected* are source-checked only), headsets and
+their audio profiles, the row following a device connecting, rfkill blocking, the keyboard order of the new button,
+the narrow-screen layout and the installed (not development) shell. The smoke is run by hand; CI runs only the unit
+tests.
+
+### Battery row (2026-12-04)
+
+Quick settings has a *Battery* row under *Bluetooth*, a plain value with no button: UPower's display device
+(`UPower.displayDevice`, Quickshell 0.3.2's `Quickshell.Services.UPower`) as *76%*, then ` · charging`, ` · full`, or
+` · 2 h 10 min left` while discharging when UPower gives a time (`45 min left` under an hour, `2 h left` on the hour). The
+row is hidden unless the display device `isLaptopBattery`: it is the one row that hides, because "No battery" on a desktop
+is noise. Quickshell gives `percentage` as 0 to 1 (0.76 for 76%, checked on the mock) and times in seconds; the row rounds
+`percentage * 100`. `modules/flow.nix` enables UPower (`services.upower.enable`, as `lib.mkDefault`). A read-only
+`battery_view()` IPC function serves the smoke.
+
+Not built, and next: the battery in the Island and on the lock screen, power profiles, low-battery warnings, and
+per-device batteries (mice, headsets).
+
+`tests/niri_battery_smoke.py` (`tests/run_battery_smoke.sh`, in the guest, installed shell stopped; no system switch) starts
+a private `dbus-daemon`, `python3 -m dbusmock -t upower` on it (python-dbusmock from the guest's nixpkgs) and the
+development shell with `DBUS_SYSTEM_BUS_ADDRESS` on that bus; Quickshell's UPower reads the system bus and honours the
+variable (checked: the mock's battery reached the shell), so the real system bus is untouched. The mock does not sum
+batteries into its display device as `upowerd` does, so the test makes the battery with `AddDischargingBattery` and sets
+the display device through `SetDeviceProperties`. It checks: no battery, panel open, row hidden; 76% and 7800 s, *76% · 2 h
+10 min left*; 75.6% reads 76% and 75.4% reads 75%; 2700 s, *45 min left*; 7200 s, *2 h left*; 20 s or no time, bare *76%* (never *0 min left*);
+charging, *76% · charging*; full, *100% · full*; battery removed, hidden again. The bus and the mock are stopped however the
+run ends. Run on main's build with this branch's shell: pass (`docs/screenshots/2026-12-04-battery/`). `neutralised.log`
+undoes eleven behaviours (the laptop-battery hide, the rounding, the 0-1 scale, the *charging*, *full* and *left* words, the
+hours' unit, the bare whole hour, minutes alone under an hour and the no-time guard, itself in two forms), each failing at a step of its own (the two forms of the no-time guard share the 20 s step). The
+`services.upower.enable` line cannot be neutralised by this smoke (it runs a development shell against a mock); the unit
+test checks it as text.
+
+Findings from the guest:
+- `upowerd` (nixpkgs `upower` 1.91.5), idle with no battery, run as the guest user on a private bus: 18.8 MB resident (RSS),
+  11.5 MB proportional (PSS). That is an approximation: it was not started by systemd on the system bus, and a machine with a
+  battery may differ. It is a new idle resident for the 1 GiB work, on every Flow machine (the module enables it
+  everywhere; the row hides itself on a desktop, but the daemon runs).
+- The mock's display device has no `PowerSupply` property, which Quickshell's `isLaptopBattery` needs, so the test adds it
+  with `AddProperty`.
+
+- **Policy, not yet visible:** enabling `services.upower` also enables NixOS's critical-battery policy, defaults checked in
+  the pinned nixpkgs: `criticalPowerAction = HybridSleep` at `percentageAction` 2% (`percentageCritical` 5%). A Flow laptop
+  would hybrid-sleep near 2% with no warning, since warnings are not built, and hybrid sleep needs swap and a resume device
+  that Flow does not configure. Flow sets none of these options: that is a power-policy decision for the owner, to be made
+  before this reaches a laptop.
+- The hide rule is checked against hand-set properties on the mock (no `PowerSupply` or `Type` 0), not against what a real
+  `upowerd` reports on a desktop or a UPS-only machine, and the 0-1 scale was measured on the mock only. The *Empty*,
+  *Unknown* and *Pending* states fall to the bare percentage and are not in the smoke. The unit test checks the wiring as
+  source text; behaviour is covered only by the hand-run smoke.
+
+Not covered: a real battery, suspend and resume, the lid, a battery that reports time only some of the time, UPower's own
+display-device summing of several batteries, the keyboard order (the row is not focusable), the narrow-screen layout and
+the installed (not development) shell. The smoke is run by hand; CI runs only the unit tests.
 
 ## What needs bare metal (2026-11-22)
 

@@ -1,0 +1,23 @@
+# Each behaviour of the microphone row neutralised by neutralise.py (symbols kept), run with tests/run_microphone_smoke.sh in the test guest. Branch commit 9bb8aca; baseline is the branch itself. m2 and m4 fail at the source's own step, before the output is compared.
+system: /nix/store/zpn1c3l630r69fd6sl00yqj7rq56llzl-nixos-system-floe-test-26.11.20261107.f4a03c0
+9 neutralised copies in /home/floe/work-microphone-20261204/nz/out
+=== baseline
+ "result": "pass",
+=== m1-no-mute
+Microphone test failed: RuntimeError: Timed out waiting for flow-test-mic to be muted ('Mute: no', {'status': '80%', 'available': True, 'source': 'flow-test-mic', 'mute_enabled': True, 'mute_text': 'Mute', 'slider_enabled': True, 'slider_value': 0.79998779296875, 'error': ''})
+=== m2-mutes-the-sink
+Microphone test failed: RuntimeError: Timed out waiting for flow-test-mic to be muted ('Mute: no', {'status': '80%', 'available': True, 'source': 'flow-test-mic', 'mute_enabled': True, 'mute_text': 'Mute', 'slider_enabled': True, 'slider_value': 0.79998779296875, 'error': ''})
+=== m3-no-level
+Microphone test failed: RuntimeError: Timed out waiting for the source's level to change after a click at 35% (80%, {'status': '80%', 'available': True, 'source': 'flow-test-mic', 'mute_enabled': True, 'mute_text': 'Mute', 'slider_enabled': True, 'slider_value': 0.79998779296875, 'error': ''})
+=== m4-sets-the-sink
+Microphone test failed: RuntimeError: Timed out waiting for the source's level to change after a click at 35% (80%, {'status': '80%', 'available': True, 'source': 'flow-test-mic', 'mute_enabled': True, 'mute_text': 'Mute', 'slider_enabled': True, 'slider_value': 0.79998779296875, 'error': ''})
+=== m5-always-a-microphone
+Microphone test failed: RuntimeError: Timed out waiting for the row to say No microphone ({'status': '0%', 'available': True, 'source': '', 'mute_enabled': True, 'mute_text': 'Mute', 'slider_enabled': True, 'slider_value': 0, 'error': ''}; sources [])
+=== m6-slider-reads-sink
+Microphone test failed: RuntimeError: The slider shows 0.5 for a source at 80%: {'status': '80%', 'available': True, 'source': 'flow-test-mic', 'mute_enabled': True, 'mute_text': 'Mute', 'slider_enabled': True, 'slider_value': 0.5, 'error': ''}
+=== m7-source-untracked
+Microphone test failed: RuntimeError: Timed out waiting for the row on flow-test-mic at 80% ({'status': '0%', 'available': True, 'source': 'flow-test-mic', 'mute_enabled': True, 'mute_text': 'Mute', 'slider_enabled': True, 'slider_value': 0, 'error': ''})
+=== m8-mute-always-enabled
+Microphone test failed: RuntimeError: The row says No microphone but is not disabled: {'status': 'No microphone', 'available': False, 'source': '', 'mute_enabled': True, 'mute_text': 'Mute', 'slider_enabled': False, 'slider_value': 0, 'error': ''}
+=== m9-slider-always-enabled
+Microphone test failed: RuntimeError: The row says No microphone but is not disabled: {'status': 'No microphone', 'available': False, 'source': '', 'mute_enabled': False, 'mute_text': 'Mute', 'slider_enabled': True, 'slider_value': 0, 'error': ''}

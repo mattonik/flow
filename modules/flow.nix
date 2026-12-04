@@ -259,8 +259,24 @@ in {
         Restart = "on-failure";
       };
     };
+    # Compressed swap in memory, twice its size up to 4 GiB; nothing is written to storage. Without swap, 1 GiB does
+    # not hold one Firefox tab; zram half the memory's size was full at one tab, twice it had room left at four
+    # (docs/performance.md, "One gigabyte of memory"). zstd is nixpkgs' default; it is named because it was measured.
+    zramSwap = {
+      enable = lib.mkDefault true;
+      algorithm = lib.mkDefault "zstd";
+      memoryPercent = lib.mkDefault 200;
+      memoryMax = lib.mkDefault (4 * 1024 * 1024 * 1024);
+    };
+    # PipeWire's X11 bell module connects to the X display when PipeWire starts, so Niri started Xwayland at every
+    # login, for no X app. Without it Xwayland starts when the first X app connects.
+    services.pipewire.extraConfig.pipewire."90-flow-no-x11-bell"."context.properties"."module.x11.bell" = false;
     security.pam.services.swaylock = {};
     hardware.graphics.enable = true;
+    # BlueZ, for Quick settings' Bluetooth row, which reads and writes its default adapter. mkDefault: a machine may say otherwise.
+    hardware.bluetooth.enable = lib.mkDefault true;
+    # UPower, for Quick settings' Battery row (shown only on a laptop battery). mkDefault: a machine may say otherwise.
+    services.upower.enable = lib.mkDefault true;
     fonts.packages = with pkgs; [
       noto-fonts
       noto-fonts-cjk-sans

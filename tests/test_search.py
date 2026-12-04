@@ -136,6 +136,9 @@ class SearchTest(unittest.TestCase):
     def test_an_xbel_time_without_a_zone_counts_as_utc(self):
         with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {"TZ": "Asia/Tokyo"}):
             time.tzset()
+            if time.timezone != -9 * 3600:
+                time.tzset()
+                self.skipTest("no Asia/Tokyo zone data here")
             try:
                 home = Path(directory)
                 naive, aware = home / "naive", home / "aware"
@@ -184,6 +187,47 @@ class SearchTest(unittest.TestCase):
             default = search.recent_files(kate.parent / "recently-used.xbel", home, base / "none")
             self.assertEqual(default, [names[name].resolve() for name in ("work", "anon", "old")])
             self.assertEqual(search.recent_files(base / "x.xbel", home, base / "none", base / "missing"), [])
+
+    def test_kates_named_sessions_are_capped_at_the_newest_20_and_a_broken_one_is_skipped(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            kate = home / "kate"
+            (kate / "sessions").mkdir(parents=True)
+            january = datetime(2026, 1, 1, tzinfo=timezone.utc).timestamp()
+            files = []
+            for number in range(22):  # file00 is the newest session and its name sorts last; file20 and file21 are the oldest
+                path = home / f"file{number:02d}.txt"
+                path.write_text("x")
+                files.append(path)
+                session = kate / f"sessions/s{21 - number:02d}.katesession"
+                session.write_text(f"[Recent Files]\nFile1[$e]=$HOME/{path.name}\n")
+                os.utime(session, (january + (100 - number) * 86400,) * 2)
+            (kate / "sessions/dangling.katesession").symlink_to(home / "nowhere")
+            found = search.recent_files(home / "none.xbel", home, home / "none", kate)
+            self.assertEqual(found, [path.resolve() for path in files[:20]])
+            self.assertNotIn(files[20].resolve(), found)  # the 21st named session is not read
+            self.assertNotIn(files[21].resolve(), found)
+
+    def test_a_kate_session_of_100_kib_is_read_but_okulars_file_is_limited_to_64_kib(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            kept = home / "kept.txt"
+            kept.write_text("x")
+            text = "[Document 0]\nURL=x\n" + "#" * 100_000 + "\n[Recent Files]\nFile1[$e]=$HOME/kept.txt\n"
+            (home / "kate").mkdir()
+            (home / "kate/anonymous.katesession").write_text(text)
+            (home / "okularrc").write_text(text)
+            self.assertEqual(search.recent_files(home / "none.xbel", home, home / "none", home / "kate"), [kept.resolve()])
+            self.assertEqual(search.recent_files(home / "none.xbel", home, home / "okularrc", home / "none"), [])
+
+    def test_home_is_expanded_only_for_keys_marked_for_expansion(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            (home / "marked.txt").write_text("x")
+            (home / "plain.txt").write_text("x")
+            config = home / "okularrc"
+            config.write_text("[Recent Files]\nFile1=$HOME/plain.txt\nFile2[$e]=$HOME/marked.txt\n")
+            self.assertEqual(search.recent_files(home / "none.xbel", home, config), [(home / "marked.txt").resolve()])
 
     def test_recent_files_without_okulars_file_its_section_or_the_xbel(self):
         with tempfile.TemporaryDirectory() as directory:

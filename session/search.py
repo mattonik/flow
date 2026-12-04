@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import re
+import stat
 import subprocess
 import sys
 import time
@@ -39,37 +40,54 @@ def xbel_entries(history):
 def kde_entries(config, home, limit=64 * 1024):
     """(time, uri) for the files in a KDE app's own recent list, the [Recent Files] File1, File2... of its config
     file (okularrc, or a Kate session file), newest first. KDE apps record nothing in recently-used.xbel. The
-    file has no per-file times: its modification time stands for all, so the order against the xbel is
-    approximate (any write to the file moves all of them) and the order within it stays. Up to `limit` bytes are
-    read; a missing or malformed file gives nothing."""
+    file has no per-file times: its modification time stands for all, so after the app writes it (Kate does at
+    quit), all its files rank above xbel files opened earlier, and the order within it stays. A key ending in
+    [$e] has a leading $HOME/ expanded, as KDE does; other values stay literal. Only a regular file is read, at
+    most `limit` bytes; a larger, missing or malformed one gives nothing."""
     try:
-        if config.stat().st_size > limit:
+        info = config.stat()
+        if not stat.S_ISREG(info.st_mode):
+            return []
+        with config.open("rb") as handle:
+            data = handle.read(limit + 1)
+        if len(data) > limit:
             return []
         parser = configparser.RawConfigParser(interpolation=None, strict=False)
         parser.optionxform = str
-        parser.read_string(config.read_text(errors="replace"))
-        stamp = config.stat().st_mtime
+        parser.read_string(data.decode(errors="replace"))
         section = parser["Recent Files"]
     except (OSError, configparser.Error, KeyError):
         return []
     entries = []
-    numbered = [(int(found[1]), key) for key in section if (found := re.fullmatch(r"File(\d{1,6})(\[\$e\])?", key))]
-    for _, key in sorted(numbered):
+    numbered = [(int(found[1]), key, bool(found[2])) for key in section
+                if (found := re.fullmatch(r"File(\d{1,6})(\[\$e\])?", key))]
+    for _, key, expanded in sorted(numbered):
         value = section[key].strip()
-        if value.startswith("$HOME/"):  # the [$e] marker: KDE expands the variable on reading
+        if expanded and value.startswith("$HOME/"):
             value = f"{home}/{value[6:]}"
-        entries.append((stamp, value if value.startswith("file:") else f"file://{quote(value)}"))
+        entries.append((info.st_mtime, value if value.startswith("file:") else f"file://{quote(value)}"))
     return entries
+
+
+KATE_SESSIONS = 20
+KATE_SESSION_LIMIT = 1024 * 1024
 
 
 def kate_sessions(folder):
     """Kate's session files, which hold its recent list (written when Kate quits): the anonymous session and the
-    20 most recently written named ones."""
+    KATE_SESSIONS most recently written named ones. At most 21 files of KATE_SESSION_LIMIT bytes are read per
+    run (real ones are a few KiB); one whose stat fails is skipped."""
+    named = []
     try:
-        named = sorted(folder.glob("sessions/*.katesession"), key=lambda item: item.stat().st_mtime, reverse=True)
+        for session in folder.glob("sessions/*.katesession"):
+            try:
+                named.append((session.stat().st_mtime, session))
+            except OSError:
+                continue
     except OSError:
-        named = []
-    return [folder / "anonymous.katesession"] + named[:20]
+        pass
+    named.sort(key=lambda item: item[0], reverse=True)
+    return [folder / "anonymous.katesession"] + [session for _, session in named[:KATE_SESSIONS]]
 
 
 def recent_files(history, home, config=None, kate=None):
@@ -82,7 +100,7 @@ def recent_files(history, home, config=None, kate=None):
         kate = history.parent / "kate"
     candidates = xbel_entries(history) + kde_entries(config, home)
     for session in kate_sessions(kate):
-        candidates += kde_entries(session, home, 1024 * 1024)
+        candidates += kde_entries(session, home, KATE_SESSION_LIMIT)
     found = []
     seen = set()
     for _, href in sorted(candidates, key=lambda item: item[0], reverse=True):
