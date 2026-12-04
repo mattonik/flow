@@ -4,6 +4,7 @@ import QtQuick.Shapes
 import QtCore as Core
 import Quickshell
 import Quickshell.Io
+import Quickshell.Networking
 import Quickshell.Services.Pipewire
 import Quickshell.Services.Mpris
 import Quickshell.Services.Notifications
@@ -44,6 +45,114 @@ ShellRoot {
     readonly property var mediaPlayer: playingPlayers.length === 1 ? playingPlayers[0] :
         playingPlayers.length === 0 && controllablePlayers.length === 1 ? controllablePlayers[0] : null
     property string networkStatus: "Checking network…"
+    // Quick settings' page: "" (its rows) or "wifi" (the Wi-Fi picker).
+    property string quickPage: ""
+    onQuickSettingsOpenChanged: if (!quickSettingsOpen) { quickPage = ""; wifiClose() }
+    // The Wi-Fi picker, on Quickshell's NetworkManager client. It gives NetworkManager a network's password itself
+    // (connectWithPsk). It is no secret agent: when NetworkManager needs a password for a join asked for elsewhere,
+    // only an agent (nm-applet, run with GNOME's panels: modules/flow.nix) can ask for it.
+    readonly property bool wifiShown: quickSettingsOpen && quickPage === "wifi"
+    readonly property var wifiDevices: Networking.devices.values.filter(d => d.type === DeviceType.Wifi)
+    // The networks the radios see, by name (a hidden network has none): the connected one first, then the saved ones,
+    // then by name. The order never depends on signal strength, which changes all the time.
+    readonly property var wifiNetworksLive: [].concat(...wifiDevices.map(d => d.networks.values))
+        .filter(n => n.name !== "")
+        .sort((a, b) => (b.connected - a.connected) || (b.known - a.known) || a.name.localeCompare(b.name))
+    // What the picker lists: the live list, held while a row is open, so a scan never rebuilds the row being typed in.
+    property var wifiNetworks: []
+    onWifiNetworksLiveChanged: if (!wifiTarget) wifiNetworks = wifiNetworksLive
+    onWifiShownChanged: if (wifiShown) wifiNetworks = wifiNetworksLive
+    // The open row's network, what it asks for ("password", "forget" or ""), and what it says (a failure).
+    property var wifiTarget: null
+    onWifiTargetChanged: if (!wifiTarget) wifiNetworks = wifiNetworksLive
+    property string wifiAsk: ""
+    property string wifiMessage: ""
+    // The network a join was asked for here, until it connects or fails, and the names of networks given a profile by
+    // a join here that has not connected yet: one that fails and is given up is forgotten, so no wrong password is kept.
+    property var wifiPending: null
+    property var wifiMade: []
+    function wifiNeedsPassword(network) {
+        return [WifiSecurityType.WpaPsk, WifiSecurityType.Wpa2Psk, WifiSecurityType.Sae].includes(network.security)
+    }
+    // What the picker can join: a saved network, an open one, or one that asks for a password. The rest (work networks
+    // with a user name, WEP) are for GNOME's panel.
+    function wifiSupported(network) {
+        return network.known || wifiNeedsPassword(network)
+            || network.security === WifiSecurityType.Open || network.security === WifiSecurityType.Owe
+    }
+    // WPA: 8 to 63 characters, or 64 hexadecimal digits. WPA3 (SAE) takes any password.
+    function wifiPasswordFits(network, password) {
+        return network.security === WifiSecurityType.Sae ? password.length > 0
+            : (password.length >= 8 && password.length <= 63) || /^[0-9a-fA-F]{64}$/.test(password)
+    }
+    function wifiOpen(network) {
+        wifiClose()
+        wifiTarget = network
+        wifiAsk = !network.known && wifiNeedsPassword(network) ? "password" : ""
+    }
+    function wifiClose() {
+        const network = wifiTarget
+        wifiTarget = null; wifiAsk = ""; wifiMessage = ""
+        // A join that failed, given up: the profile it made goes.
+        if (network && wifiMade.includes(network.name) && network !== wifiPending && !network.connected) {
+            wifiMade = wifiMade.filter(name => name !== network.name)
+            network.forget()
+        }
+    }
+    function wifiJoin(network, password) {
+        if (!network.known && !wifiMade.includes(network.name)) wifiMade = wifiMade.concat([network.name])
+        if (password === undefined) network.connect()
+        else network.connectWithPsk(password)
+        wifiPending = network
+        wifiTarget = null; wifiAsk = ""; wifiMessage = ""
+        wifiWatchdog.restart()
+    }
+    function wifiFailed(network, reason) {
+        if (network !== wifiPending) return   // not a join asked for here: NetworkManager's own, or another app's
+        wifiPending = null
+        wifiWatchdog.stop()
+        const password = wifiNeedsPassword(network)
+        wifiMessage = reason === ConnectionFailReason.NoSecrets
+            ? (password ? "Wrong password. Try again." : "This network needs a password Flow can't give it. Use Wi-Fi settings.")
+            : reason === ConnectionFailReason.WifiAuthTimeout ? "The network didn't answer in time. Try again."
+            : reason === ConnectionFailReason.WifiNetworkLost ? "The network is out of range."
+            : "Couldn't connect."
+        wifiTarget = network
+        wifiAsk = reason === ConnectionFailReason.NoSecrets && password ? "password" : ""
+    }
+    Connections {
+        target: root.wifiPending
+        function onConnectionFailed(reason) { root.wifiFailed(root.wifiPending, reason) }
+        function onConnectedChanged() {
+            const network = root.wifiPending
+            if (!network.connected) return
+            root.wifiPending = null
+            root.wifiMade = root.wifiMade.filter(name => name !== network.name)
+            wifiWatchdog.stop()
+        }
+        // Quickshell reports only some reasons; a join that ends otherwise (no address) has none. Give a reported one
+        // time to arrive first.
+        function onStateChanged() { if (root.wifiPending.state === ConnectionState.Disconnected) wifiSettle.restart() }
+    }
+    Timer {
+        id: wifiSettle; interval: 1000
+        onTriggered: if (root.wifiPending && !root.wifiPending.connected && root.wifiPending.state === ConnectionState.Disconnected)
+            root.wifiFailed(root.wifiPending, ConnectionFailReason.Unknown)
+    }
+    // A join that never starts (NetworkManager refused the request) changes no state.
+    Timer {
+        id: wifiWatchdog; interval: 90000
+        onTriggered: if (root.wifiPending && !root.wifiPending.connected) root.wifiFailed(root.wifiPending, ConnectionFailReason.Unknown)
+    }
+    // The radios scan while the picker shows (Quickshell asks NetworkManager again every few seconds at most).
+    Variants {
+        model: root.wifiDevices
+        Binding {
+            required property var modelData
+            target: modelData; property: "scannerEnabled"; value: true
+            when: root.wifiShown; restoreMode: Binding.RestoreValue
+        }
+    }
     property string quickError: ""
     function trimTrackedNotifications() {
         const tracked = [...notificationServer.trackedNotifications.values]
@@ -1398,6 +1507,7 @@ ShellRoot {
         "pin": "M9 4h6 M10 4l-1 6l-3 3h12l-3 -3l-1 -6 M12 13v7",
         "layer": "M12 4.5l7.5 4l-7.5 4l-7.5 -4z M4.5 12.5l7.5 4l7.5 -4 M4.5 16.5l7.5 4l7.5 -4",
         "power": "M12 4v7.5 M7.8 6.8a7 7 0 1 0 8.4 0",
+        "lock": "M8 11v-3a4 4 0 0 1 8 0v3 M6.5 11h11v8.5h-11z",
         // Desk's tools.
         "grid": "M5 5h5v5h-5z M14 5h5v5h-5z M5 14h5v5h-5z M14 14h5v5h-5z",
         "folder": "M4 7.5a2 2 0 0 1 2 -2h3.5l2 2h6.5a2 2 0 0 1 2 2v7a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2z"
@@ -1689,6 +1799,82 @@ ShellRoot {
             anchors { left: valueLabel.right; leftMargin: 12; right: parent.right; verticalCenter: parent.verticalCenter }
             text: panelValue.value; textFormat: Text.PlainText; elide: Text.ElideRight; horizontalAlignment: Text.AlignRight
             color: floeTheme.textMuted; font.pixelSize: 14; font.family: floeTheme.interfaceFont; font.features: { "tnum": 1 }
+        }
+    }
+    // A network in the Wi-Fi picker: its name, what it is to this device (connected, connecting, saved), a lock when it
+    // asks for a password, and its signal in four bars. Laid out as a PanelRow, and read as one by the shell's checks.
+    component NetworkRow: Button {
+        id: networkRow
+        property var network: null
+        property bool open: false
+        readonly property real signal: network ? network.signalStrength : 0
+        readonly property int bars: signal > 0.75 ? 4 : signal > 0.5 ? 3 : signal > 0.25 ? 2 : 1
+        readonly property bool secure: !!network && network.security !== WifiSecurityType.Open && network.security !== WifiSecurityType.Owe
+        readonly property string value: !network ? "" : network.connected ? "Connected"
+            : network.state === ConnectionState.Connecting ? "Connecting…"
+            : network.state === ConnectionState.Disconnecting ? "Disconnecting…" : network.known ? "Saved" : ""
+        readonly property bool chevron: false
+        text: network ? network.name : ""
+        focusPolicy: Qt.StrongFocus
+        hoverEnabled: true
+        Keys.onReturnPressed: networkRow.clicked()
+        Keys.onEnterPressed: networkRow.clicked()
+        implicitHeight: 48; padding: 0
+        Accessible.name: [text, value, secure ? "secure" : "open", "signal " + bars + " of 4"].filter(s => s).join(", ")
+        Accessible.description: open ? "Open" : ""
+        contentItem: Item {
+            Text {
+                id: networkName
+                anchors.verticalCenter: parent.verticalCenter
+                width: Math.min(implicitWidth, parent.width - networkMarks.width - 12 - (networkValue.text ? 64 : 0))
+                text: networkRow.text; textFormat: Text.PlainText; elide: Text.ElideRight
+                color: floeTheme.textPrimary; font.pixelSize: 14; font.family: floeTheme.interfaceFont
+                font.weight: networkRow.network && networkRow.network.connected ? Font.DemiBold : Font.Medium
+            }
+            Text {
+                id: networkValue
+                anchors { left: networkName.right; leftMargin: 12; right: networkMarks.left; rightMargin: 10; verticalCenter: parent.verticalCenter }
+                text: networkRow.value; textFormat: Text.PlainText; elide: Text.ElideRight; horizontalAlignment: Text.AlignRight
+                color: networkRow.network && networkRow.network.connected ? floeTheme.success : floeTheme.textMuted
+                font.pixelSize: 14; font.family: floeTheme.interfaceFont
+            }
+            Row {
+                id: networkMarks
+                anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+                spacing: 6
+                FlowIcon { anchors.verticalCenter: parent.verticalCenter; name: "lock"; size: 16; color: floeTheme.textMuted; opacity: networkRow.secure ? 1 : 0 }
+                Row {
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 2
+                    Repeater {
+                        model: 4
+                        Rectangle {
+                            required property int index
+                            anchors.bottom: parent.bottom
+                            width: 3; height: 5 + index * 3; radius: 1
+                            color: index < networkRow.bars ? floeTheme.textPrimary : Qt.alpha(floeTheme.textMuted, 0.35)
+                        }
+                    }
+                }
+            }
+        }
+        background: Item {
+            Rectangle {
+                anchors { fill: parent; leftMargin: -10; rightMargin: -10; topMargin: 2; bottomMargin: 2 }
+                radius: 10
+                color: networkRow.open ? floeTheme.surfaceSelected : networkRow.down || networkRow.hovered ? Qt.alpha(floeTheme.textPrimary, 0.06) : "transparent"
+                Behavior on color { ColorAnimation { duration: root.motionQuick } }
+            }
+            Rectangle {
+                visible: !networkRow.open
+                anchors.bottom: parent.bottom; width: parent.width; height: 1
+                color: Qt.alpha(floeTheme.border, 0.3)
+            }
+            Rectangle {
+                visible: networkRow.activeFocus
+                anchors { fill: parent; leftMargin: -13; rightMargin: -13; topMargin: -1; bottomMargin: -1 }
+                radius: 13; color: "transparent"; border.width: 2; border.color: floeTheme.focus
+            }
         }
     }
     // A system panel, after the prototype's: it hangs 12 px below the Island, 370 px wide (less on a
@@ -2154,7 +2340,9 @@ ShellRoot {
         // stopped), the banner's × in its hover state, a panel row its hover tint. Names: home, overview_home
         // and desk_home (the home indicators), overview_row, search_shade, search_row:N (only while the row is
         // wholly in view), banner, banner_dismiss, quick_network (Quick settings' Network row), app_button (the App
-        // button) and app_item:N (the open app menu's row N, only while wholly in view; "hovered": its hover state).
+        // button), app_item:N (the open app menu's row N, only while wholly in view; "hovered": its hover state),
+        // quick_row:TEXT (a row of Quick settings by its label: a Wi-Fi network's is its name) and quick_button:TEXT
+        // (an enabled button there by its label).
         function pointer_target(name: string): string {
             let row = name.startsWith("search_row:") ? searchView.itemAtIndex(Number(name.slice(11))) : null
             if (row) {
@@ -2167,6 +2355,17 @@ ShellRoot {
                 if (top < 0 || top + entry.height > appMenuFlick.height) entry = null
             }
             if (entry) row = null
+            const findIn = (item, test) => {
+                if (!item || !item.visible) return null
+                if (test(item)) return item
+                for (const child of item.children) { const hit = findIn(child, test); if (hit) return hit }
+                return null
+            }
+            const quick = name.startsWith("quick_row:")
+                ? findIn(quickSettingsWindow.contentItem, i => i.chevron !== undefined && i.value !== undefined && i.text === name.slice(10))
+                : name.startsWith("quick_button:")
+                ? findIn(quickSettingsWindow.contentItem, i => i.glyph !== undefined && i.enabled && i.text === name.slice(13)) : null
+            if (quick) { row = null; entry = null }
             const found = ({
                 home: () => [homeIndicator, workHome, workHome.lit],
                 island: () => [workIsland, islandCard, islandHover.hovered],
@@ -2182,7 +2381,7 @@ ShellRoot {
                 app_button: () => [appMenuTrigger, appMenuButton, appMenuButton.hovered]
             })[name]
             const [window, item, hovered] = found ? found() : row ? [searchPanel, row, row.tinted]
-                : entry ? [appMenuSurface, entry, entry.hovered] : [null, null, false]
+                : entry ? [appMenuSurface, entry, entry.hovered] : quick ? [quickSettingsWindow, quick, quick.hovered] : [null, null, false]
             if (!window || !window.visible || !item.visible || !window.screen) return ""
             const corner = item.mapToItem(null, 0, 0)
             return JSON.stringify({ window: [window.width, window.height],
@@ -2190,6 +2389,16 @@ ShellRoot {
                                     place: { anchors: [window.anchors.top, window.anchors.bottom, window.anchors.left, window.anchors.right],
                                              margins: [window.margins.top, window.margins.bottom, window.margins.left, window.margins.right] },
                                     rect: [corner.x, corner.y, item.width, item.height], hovered: hovered === true })
+        }
+        // Read-only, for tests/niri_wifi_hwsim_smoke.py: the Wi-Fi picker as the shell holds it (Quick settings' page and
+        // title, the radios, the networks it lists, the open row, what that asks for and says, and a join still pending).
+        function wifi_view(): string {
+            return JSON.stringify({ page: root.quickPage, title: quickSettingsWindow.title, enabled: Networking.wifiEnabled,
+                                    devices: root.wifiDevices.map(d => d.name),
+                                    networks: root.wifiNetworks.filter(n => !!n).map(n => ({ name: n.name, known: n.known, connected: n.connected,
+                                        security: WifiSecurityType.toString(n.security) })),
+                                    open: root.wifiTarget ? root.wifiTarget.name : "", ask: root.wifiAsk, message: root.wifiMessage,
+                                    pending: root.wifiPending ? root.wifiPending.name : "" })
         }
         function launcher_state(): string { return root.launcherBusy() ? "open" : "closed" }
         // The app menu as the shell holds it, for scripted checks: the focused window, its probe, whether the
@@ -3906,62 +4115,233 @@ ShellRoot {
     }
     SystemPanel {
         id: quickSettingsWindow
-        shown: root.quickSettingsOpen; title: "Quick settings"
+        shown: root.quickSettingsOpen; title: root.quickPage === "wifi" ? "Wi-Fi" : "Quick settings"
         onCloseRequested: root.quickSettingsOpen = false
-        PanelRow {
-            id: networkRow
-            width: parent.width; text: "Network"; value: root.networkStatus
-            valueColor: root.networkStatus === "Connected" ? floeTheme.success : floeTheme.textMuted
-            Accessible.description: "Choose a Wi-Fi network"
-            onClicked: { root.quickSettingsOpen = false; root.launchApp(["flow-wifi-settings"]) }
-        }
-        PanelRow {
-            width: parent.width; text: "Edit connections"
-            onClicked: { root.quickSettingsOpen = false; root.launchApp(["nm-connection-editor"]) }
-        }
-        PanelRow {
-            width: parent.width; text: "On-screen keyboard"; value: "Show or hide"; valueColor: floeTheme.accent; chevron: false
-            onClicked: { root.launchApp(["flow-keyboard"]); root.quickSettingsOpen = false }
-        }
-        PanelValue { width: parent.width; text: "Sound"; value: root.volumeStatus }
-        Row {
-            width: parent.width; spacing: 12
-            VolumeSlider { width: parent.width - muteButton.width - parent.spacing }
-            FlowButton {
-                id: muteButton
-                width: 84; implicitHeight: 44; variant: "quiet"; enabled: root.audioAvailable
-                text: root.audioAvailable && root.audioSink.audio.muted ? "Unmute" : "Mute"
-                onClicked: root.toggleMute()
-            }
-        }
-        Row {
-            visible: !!root.mediaPlayer
-            width: parent.width; spacing: 8; topPadding: 8
-            Column {
-                width: parent.width - mediaToggle.width - parent.spacing; spacing: 2
-                Text {
-                    width: parent.width; maximumLineCount: 1; wrapMode: Text.NoWrap; elide: Text.ElideRight
-                    text: root.mediaPlayer ? (root.mediaPlayer.trackTitle || root.mediaPlayer.identity || "Media player").slice(0, 160) : ""
-                    textFormat: Text.PlainText; color: floeTheme.textPrimary; font.weight: Font.DemiBold; font.pixelSize: 14; font.family: floeTheme.interfaceFont
-                }
-                Text {
-                    visible: !!(root.mediaPlayer && root.mediaPlayer.trackArtist)
-                    width: parent.width; maximumLineCount: 1; wrapMode: Text.NoWrap; elide: Text.ElideRight
-                    text: root.mediaPlayer ? root.mediaPlayer.trackArtist.slice(0, 160) : ""
-                    textFormat: Text.PlainText; color: floeTheme.textMuted; font.pixelSize: 12
+        Column {
+            visible: root.quickPage === ""
+            width: parent.width
+            PanelRow {
+                id: networkRow
+                width: parent.width; text: "Network"; value: root.networkStatus
+                valueColor: root.networkStatus === "Connected" ? floeTheme.success : floeTheme.textMuted
+                Accessible.description: "Choose a Wi-Fi network"
+                onClicked: {
+                    const keyboard = networkRow.focusReason !== Qt.MouseFocusReason
+                    root.quickPage = "wifi"
+                    if (keyboard) wifiBack.forceActiveFocus()
                 }
             }
-            FlowButton {
-                id: mediaToggle; width: 76; implicitHeight: 44
-                text: root.mediaPlayer && root.mediaPlayer.isPlaying ? "Pause" : "Play"
-                Accessible.name: root.mediaPlayer && root.mediaPlayer.isPlaying ? "Pause media" : "Play media"
-                enabled: !!(root.mediaPlayer && root.mediaPlayer.canTogglePlaying)
-                onClicked: if (root.mediaPlayer && root.mediaPlayer.canTogglePlaying) root.mediaPlayer.togglePlaying()
+            PanelRow {
+                width: parent.width; text: "Edit connections"
+                onClicked: { root.quickSettingsOpen = false; root.launchApp(["flow-connection-editor"]) }
+            }
+            PanelRow {
+                width: parent.width; text: "On-screen keyboard"; value: "Show or hide"; valueColor: floeTheme.accent; chevron: false
+                onClicked: { root.launchApp(["flow-keyboard"]); root.quickSettingsOpen = false }
+            }
+            PanelValue { width: parent.width; text: "Sound"; value: root.volumeStatus }
+            Row {
+                width: parent.width; spacing: 12
+                VolumeSlider { width: parent.width - muteButton.width - parent.spacing }
+                FlowButton {
+                    id: muteButton
+                    width: 84; implicitHeight: 44; variant: "quiet"; enabled: root.audioAvailable
+                    text: root.audioAvailable && root.audioSink.audio.muted ? "Unmute" : "Mute"
+                    onClicked: root.toggleMute()
+                }
+            }
+            Row {
+                visible: !!root.mediaPlayer
+                width: parent.width; spacing: 8; topPadding: 8
+                Column {
+                    width: parent.width - mediaToggle.width - parent.spacing; spacing: 2
+                    Text {
+                        width: parent.width; maximumLineCount: 1; wrapMode: Text.NoWrap; elide: Text.ElideRight
+                        text: root.mediaPlayer ? (root.mediaPlayer.trackTitle || root.mediaPlayer.identity || "Media player").slice(0, 160) : ""
+                        textFormat: Text.PlainText; color: floeTheme.textPrimary; font.weight: Font.DemiBold; font.pixelSize: 14; font.family: floeTheme.interfaceFont
+                    }
+                    Text {
+                        visible: !!(root.mediaPlayer && root.mediaPlayer.trackArtist)
+                        width: parent.width; maximumLineCount: 1; wrapMode: Text.NoWrap; elide: Text.ElideRight
+                        text: root.mediaPlayer ? root.mediaPlayer.trackArtist.slice(0, 160) : ""
+                        textFormat: Text.PlainText; color: floeTheme.textMuted; font.pixelSize: 12
+                    }
+                }
+                FlowButton {
+                    id: mediaToggle; width: 76; implicitHeight: 44
+                    text: root.mediaPlayer && root.mediaPlayer.isPlaying ? "Pause" : "Play"
+                    Accessible.name: root.mediaPlayer && root.mediaPlayer.isPlaying ? "Pause media" : "Play media"
+                    enabled: !!(root.mediaPlayer && root.mediaPlayer.canTogglePlaying)
+                    onClicked: if (root.mediaPlayer && root.mediaPlayer.canTogglePlaying) root.mediaPlayer.togglePlaying()
+                }
+            }
+            Text {
+                visible: root.quickError !== ""; topPadding: 8
+                text: root.quickError; color: floeTheme.danger; font.pixelSize: 12; font.family: floeTheme.interfaceFont; width: parent.width; wrapMode: Text.Wrap
             }
         }
-        Text {
-            visible: root.quickError !== ""; topPadding: 8
-            text: root.quickError; color: floeTheme.danger; font.pixelSize: 12; font.family: floeTheme.interfaceFont; width: parent.width; wrapMode: Text.Wrap
+        Column {
+            visible: root.quickPage === "wifi"
+            width: parent.width
+            FlowButton {
+                id: wifiBack
+                width: parent.width; implicitHeight: 44; variant: "plain"; text: "‹ Quick settings"
+                Accessible.name: "Back to quick settings"
+                onClicked: {
+                    const keyboard = wifiBack.focusReason !== Qt.MouseFocusReason
+                    root.quickPage = ""
+                    root.wifiClose()
+                    if (keyboard) networkRow.forceActiveFocus()
+                }
+            }
+            Item {
+                width: parent.width; implicitHeight: 48
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "Wi-Fi"; textFormat: Text.PlainText
+                    color: floeTheme.textPrimary; font.pixelSize: 14; font.weight: Font.Medium; font.family: floeTheme.interfaceFont
+                }
+                FlowSwitch {
+                    id: wifiSwitch
+                    anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+                    enabled: Networking.backend === NetworkBackendType.NetworkManager && Networking.wifiHardwareEnabled
+                    Accessible.name: "Wi-Fi"
+                    onToggled: Networking.wifiEnabled = checked
+                    Binding on checked { value: Networking.wifiEnabled; when: !wifiSwitch.pressed; restoreMode: Binding.RestoreNone }
+                }
+            }
+            Text {
+                readonly property string reason: Networking.backend !== NetworkBackendType.NetworkManager ? "Wi-Fi needs NetworkManager."
+                    : root.wifiDevices.length === 0 ? "No Wi-Fi adapter."
+                    : !Networking.wifiHardwareEnabled ? "Wi-Fi is off by a hardware switch or airplane mode."
+                    : !Networking.wifiEnabled ? "Wi-Fi is off."
+                    : root.wifiNetworks.length === 0 ? "Looking for networks…" : ""
+                visible: reason !== ""; width: parent.width; topPadding: 8; bottomPadding: 12; wrapMode: Text.Wrap
+                text: reason; textFormat: Text.PlainText; color: floeTheme.textMuted; font.pixelSize: 13; font.family: floeTheme.interfaceFont
+            }
+            SectionLabel {
+                visible: Networking.wifiEnabled && root.wifiNetworks.length > 0; topPadding: 10; bottomPadding: 2
+                text: "NETWORKS"; Accessible.role: Accessible.Heading; Accessible.name: "Networks"
+            }
+            Repeater {
+                model: root.wifiShown && Networking.wifiEnabled ? root.wifiNetworks : []
+                delegate: Column {
+                    id: wifiItem
+                    required property var modelData
+                    readonly property bool expanded: !!modelData && root.wifiTarget === modelData
+                    readonly property bool asksPassword: expanded && root.wifiAsk === "password"
+                    visible: !!modelData
+                    width: parent.width
+                    NetworkRow {
+                        width: parent.width; network: wifiItem.modelData; open: wifiItem.expanded
+                        onClicked: wifiItem.expanded ? root.wifiClose() : root.wifiOpen(wifiItem.modelData)
+                    }
+                    Column {
+                        visible: wifiItem.expanded
+                        width: parent.width; spacing: 8; topPadding: 8; bottomPadding: 12
+                        Text {
+                            visible: root.wifiMessage !== ""; width: parent.width; wrapMode: Text.Wrap
+                            text: root.wifiMessage; textFormat: Text.PlainText
+                            color: floeTheme.danger; font.pixelSize: 13; font.family: floeTheme.interfaceFont
+                            Accessible.role: Accessible.AlertMessage; Accessible.name: text
+                        }
+                        Text {
+                            visible: !!wifiItem.modelData && !root.wifiSupported(wifiItem.modelData); width: parent.width; wrapMode: Text.Wrap
+                            text: "Flow can't join this kind of network yet (" + (wifiItem.modelData ? WifiSecurityType.toString(wifiItem.modelData.security) : "") + "). Wi-Fi settings can."
+                            textFormat: Text.PlainText; color: floeTheme.textMuted; font.pixelSize: 13; font.family: floeTheme.interfaceFont
+                        }
+                        Text {
+                            visible: root.wifiAsk === "forget"; width: parent.width; wrapMode: Text.Wrap
+                            text: "Forget this network? Its saved password goes, and this device stops joining it on its own."
+                            textFormat: Text.PlainText; color: floeTheme.textSecondary; font.pixelSize: 13; font.family: floeTheme.interfaceFont
+                        }
+                        Row {
+                            visible: wifiItem.asksPassword
+                            width: parent.width; spacing: 8
+                            TextField {
+                                id: wifiPassword
+                                property bool reveal: false
+                                width: parent.width - wifiReveal.width - parent.spacing; height: 44; maximumLength: 128
+                                leftPadding: 10; rightPadding: 10
+                                echoMode: reveal ? TextInput.Normal : TextInput.Password
+                                inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
+                                placeholderText: "Password"
+                                color: floeTheme.textPrimary; placeholderTextColor: floeTheme.textMuted
+                                selectionColor: floeTheme.accent; selectedTextColor: floeTheme.onAccent
+                                font.pixelSize: 14; font.family: floeTheme.interfaceFont
+                                Accessible.name: "Password for " + (wifiItem.modelData ? wifiItem.modelData.name : "")
+                                background: Rectangle {
+                                    radius: 10; color: floeTheme.surface
+                                    border.width: wifiPassword.activeFocus ? 2 : 1
+                                    border.color: wifiPassword.activeFocus ? floeTheme.focus : floeTheme.border
+                                }
+                                // Nothing typed outlives the question: a closed row, or a join, empties the field.
+                                onVisibleChanged: { if (visible) forceActiveFocus(); else { clear(); reveal = false } }
+                                Keys.onReturnPressed: event => { if (!event.isAutoRepeat) wifiJoinButton.clicked() }
+                                Keys.onEnterPressed: event => { if (!event.isAutoRepeat) wifiJoinButton.clicked() }
+                            }
+                            FlowButton {
+                                id: wifiReveal
+                                width: 64; implicitHeight: 44; variant: "quiet"; text: wifiPassword.reveal ? "Hide" : "Show"
+                                Accessible.name: wifiPassword.reveal ? "Hide password" : "Show password"
+                                onClicked: wifiPassword.reveal = !wifiPassword.reveal
+                            }
+                        }
+                        Row {
+                            width: parent.width; spacing: 8; layoutDirection: Qt.RightToLeft
+                            readonly property var network: wifiItem.modelData
+                            readonly property bool connected: !!network && network.connected
+                            // The main action, at the right: join, disconnect, forget, or GNOME's panel.
+                            FlowButton {
+                                id: wifiJoinButton
+                                visible: !!parent.network && root.wifiAsk !== "forget" && !parent.connected && root.wifiSupported(parent.network)
+                                width: Math.max(44, (parent.width - parent.spacing) / 2); implicitHeight: 44; variant: "primary"; text: "Join"
+                                Accessible.name: "Join " + (parent.network ? parent.network.name : "")
+                                enabled: !!parent.network && !parent.network.stateChanging
+                                    && (!wifiItem.asksPassword || root.wifiPasswordFits(parent.network, wifiPassword.text))
+                                onClicked: {
+                                    if (!visible || !enabled) return
+                                    const password = wifiItem.asksPassword ? wifiPassword.text : undefined
+                                    wifiPassword.clear()
+                                    root.wifiJoin(parent.network, password)
+                                }
+                            }
+                            FlowButton {
+                                visible: parent.connected && root.wifiAsk !== "forget"
+                                width: Math.max(44, (parent.width - parent.spacing) / 2); implicitHeight: 44; text: "Disconnect"
+                                Accessible.name: "Disconnect from " + (parent.network ? parent.network.name : "")
+                                onClicked: { parent.network.disconnect(); root.wifiClose() }
+                            }
+                            FlowButton {
+                                visible: root.wifiAsk === "forget"
+                                width: Math.max(44, (parent.width - parent.spacing) / 2); implicitHeight: 44; variant: "danger"; text: "Forget"
+                                Accessible.name: "Forget " + (parent.network ? parent.network.name : "")
+                                onClicked: { const network = parent.network; root.wifiClose(); network.forget() }
+                            }
+                            FlowButton {
+                                visible: !!parent.network && !root.wifiSupported(parent.network)
+                                width: Math.max(44, (parent.width - parent.spacing) / 2); implicitHeight: 44; variant: "primary"; text: "Wi-Fi settings"
+                                onClicked: { root.quickSettingsOpen = false; root.launchApp(["flow-wifi-settings"]) }
+                            }
+                            FlowButton {
+                                visible: !!parent.network && parent.network.known && root.wifiAsk === ""
+                                width: Math.max(44, (parent.width - parent.spacing) / 2); implicitHeight: 44; variant: "quiet"; text: "Forget…"
+                                Accessible.name: "Forget " + (parent.network ? parent.network.name : "") + "…"
+                                onClicked: root.wifiAsk = "forget"
+                            }
+                            FlowButton {
+                                visible: wifiItem.asksPassword || root.wifiAsk === "forget"
+                                width: Math.max(44, (parent.width - parent.spacing) / 2); implicitHeight: 44; variant: "quiet"; text: "Cancel"
+                                onClicked: root.wifiClose()
+                            }
+                        }
+                    }
+                }
+            }
+            PanelRow {
+                width: parent.width; text: "Other Wi-Fi settings"; value: "Hidden and work networks"; last: true
+                onClicked: { root.quickSettingsOpen = false; root.launchApp(["flow-wifi-settings"]) }
+            }
         }
     }
     SystemPanel {

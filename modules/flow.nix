@@ -133,11 +133,27 @@ let
     SystemdService=flow-screenshot-portal.service
     EOF
   '';
-  wifiSettings = pkgs.writeShellScriptBin "flow-wifi-settings" ''
+  # NetworkManager asks a secret agent for a password it lacks. Outside GNOME Shell, GNOME's Wi-Fi panel and the
+  # connection editor rely on nm-applet for that, so it runs while one of them does, and only then. Quick settings'
+  # Wi-Fi picker gives NetworkManager the password itself: an agent running beside it would be asked too, after a
+  # wrong one, and answer with a dialog of its own. Its package is not installed, so neither is its login autostart
+  # entry, which ran it all session (21 MiB of memory that stays, in a 1 GiB guest). A second panel opened meanwhile hands
+  # its request to the running one and exits, taking its own nm-applet with it.
+  withSecretAgent = name: command: pkgs.writeShellScriptBin name ''
+    ${pkgs.networkmanagerapplet}/bin/nm-applet >/dev/null 2>&1 &
+    agent=$!
+    trap 'kill "$agent" 2>/dev/null' EXIT
+    trap 'exit 143' TERM HUP INT
+    ${command}
+  '';
+  wifiSettings = withSecretAgent "flow-wifi-settings" ''
     export XDG_CURRENT_DESKTOP=GNOME
     export XDG_DATA_DIRS="${pkgs.gnome-control-center}/share:''${XDG_DATA_DIRS:-/run/current-system/sw/share:/usr/share}"
     export PATH="${lib.makeBinPath [ pkgs.gnome-control-center ]}:$PATH"
-    exec ${lib.getExe pkgs.gnome-control-center} wifi
+    ${lib.getExe pkgs.gnome-control-center} wifi
+  '';
+  connectionEditor = withSecretAgent "flow-connection-editor" ''
+    ${pkgs.networkmanagerapplet}/bin/nm-connection-editor "$@"
   '';
   kdeSettings = pkgs.writeShellScriptBin "systemsettings" ''
     export QML2_IMPORT_PATH="${lib.makeSearchPath "lib/qt-6/qml" [ pkgs.qt6.qtpositioning pkgs.qt6.qtlocation pkgs.kdePackages.kirigami-addons pkgs.kdePackages.kdeclarative ]}''${QML2_IMPORT_PATH:+:$QML2_IMPORT_PATH}"
@@ -223,7 +239,7 @@ in {
     systemd.user.services.at-spi-dbus-bus.serviceConfig.ExecStopPost =
       "-${pkgs.systemd}/bin/systemctl --user stop 'dbus-*-org.a11y.atspi.Registry@*.service'";
     environment.systemPackages = (with pkgs; [
-      foot quickshell swaylock firefox nautilus gnome-control-center networkmanagerapplet spaces appmenu keyboard wvkbd wifiSettings niriAppearanceSync grim
+      foot quickshell swaylock firefox nautilus gnome-control-center connectionEditor spaces appmenu keyboard wvkbd wifiSettings niriAppearanceSync grim
       # Search's Lock screen runs it as Super+L does.
       flowLock
       xwayland-satellite mesa-demos wayland-utils recovery search wireplumber networkmanager flowCli controller

@@ -92,9 +92,10 @@ class QuickSettingsTest(unittest.TestCase):
     def test_rows_open_what_they_name_and_take_focus(self):
         quick = panel("quickSettingsOpen")
         rows = {re.search(r'text: "([^"]+)"', row).group(1): row for row in objects(quick, "PanelRow")}
-        self.assertEqual(list(rows), ["Network", "Edit connections", "On-screen keyboard"])
-        self.assertIn('root.quickSettingsOpen = false; root.launchApp(["flow-wifi-settings"])', rows["Network"])
-        self.assertIn('root.quickSettingsOpen = false; root.launchApp(["nm-connection-editor"])', rows["Edit connections"])
+        self.assertEqual(list(rows), ["Network", "Edit connections", "On-screen keyboard", "Other Wi-Fi settings"])
+        self.assertIn('root.quickPage = "wifi"', rows["Network"])
+        self.assertIn('root.quickSettingsOpen = false; root.launchApp(["flow-connection-editor"])', rows["Edit connections"])
+        self.assertIn('root.quickSettingsOpen = false; root.launchApp(["flow-wifi-settings"])', rows["Other Wi-Fi settings"])
         self.assertIn('root.launchApp(["flow-keyboard"]); root.quickSettingsOpen = false', rows["On-screen keyboard"])
         row = own(component("PanelRow"))
         self.assertIn("focusPolicy: Qt.StrongFocus", row)
@@ -130,7 +131,7 @@ class TouchTargetTest(unittest.TestCase):
             self.assertTrue(plain or value.startswith(("Math.max(44,", "parent.width")), f"{name}: width {value}")
 
     def test_every_panel_control_is_a_full_touch_target(self):
-        for name in ("PanelRow", "PanelValue", "VolumeSlider"):
+        for name in ("PanelRow", "PanelValue", "VolumeSlider", "NetworkRow"):
             self.assert_size(component(name), name)
         blocks = [component("SystemPanel"), panel("quickSettingsOpen"), panel("notificationsOpen")]
         buttons = [b for block in blocks for b in objects(block, "FlowButton")]
