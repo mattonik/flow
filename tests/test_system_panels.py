@@ -185,6 +185,28 @@ class QuickSettingsTest(unittest.TestCase):
         self.assertLess(quick.index("id: bluetoothButton"), quick.index("id: batteryRow"))
         self.assertIn("function battery_view(): string", SHELL)
 
+    def test_a_low_battery_warns_once_per_level_and_charging_resets_and_takes_it_back(self):
+        # Quickshell 0.3.2's UPowerDevice has no WarningLevel: the level is the percentage against NixOS's own defaults.
+        self.assertIn("readonly property real batteryLowPercent: 20", SHELL)
+        self.assertIn("readonly property real batteryCriticalPercent: 5", SHELL)
+        level = re.search(r"readonly property int batteryLevel: ([^\n]+\n[^\n]+)", SHELL).group(1)
+        self.assertIn("!batteryAvailable || !battery.ready || battery.state !== UPowerDeviceState.Discharging ? 0", level)
+        self.assertIn("battery.percentage * 100 <= batteryCriticalPercent ? 2 : battery.percentage * 100 <= batteryLowPercent ? 1 : 0", level)
+        self.assertIn("battery.state === UPowerDeviceState.Charging || battery.state === UPowerDeviceState.FullyCharged", SHELL)
+        check = function_body("checkBatteryWarning")
+        self.assertIn("if (batteryCharging) {\n            batteryWarned = 0", check)  # plugging in resets
+        self.assertIn("n.appName === batteryWarningApp) n.dismiss()", check)  # and takes the warning back
+        self.assertIn("if (batteryLevel <= batteryWarned) return\n        batteryWarned = batteryLevel", check)  # once per level
+        self.assertIn("const critical = batteryLevel === 2", check)
+        self.assertIn('"urgency", "y", critical ? "2" : "1"', check)  # critical stays until seen
+        self.assertIn("The computer will soon sleep or turn off", check)
+        self.assertIn('"org.freedesktop.Notifications", "Notify"', check)  # the shell's own server: banner and inbox
+        self.assertIn("onBatteryLevelChanged: checkBatteryWarning()", SHELL)
+        self.assertIn("onBatteryChargingChanged: checkBatteryWarning()", SHELL)
+        completed = re.search(r"    Component.onCompleted: \{\n([^\n]+)", SHELL).group(1)
+        self.assertIn("checkBatteryWarning()", completed)  # a restart at a low level warns again
+        self.assertIn("function inbox(): string", SHELL)
+
     def test_the_module_enables_upower(self):
         module = (Path(__file__).parents[1] / "modules/flow.nix").read_text()
         self.assertIn("services.upower.enable = lib.mkDefault true;", module)
