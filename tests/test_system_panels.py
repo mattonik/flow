@@ -107,9 +107,11 @@ class QuickSettingsTest(unittest.TestCase):
         slider = own(component("VolumeSlider"))
         self.assertIn("from: 0; to: 1; stepSize: 0.05", slider)
         self.assertIn("focusPolicy: Qt.StrongFocus", slider)
-        self.assertIn("onMoved: root.setVolume(value)", slider)
+        self.assertIn("onMoved: microphone ? root.setMicVolume(value) : root.setVolume(value)", slider)
         binding = re.search(r"Binding on value \{([^}]*)\}", component("VolumeSlider")).group(1)
-        self.assertIn("value: root.audioAvailable ? root.audioSink.audio.volume : 0", binding)
+        self.assertIn("value: volumeSlider.ready ? volumeSlider.node.audio.volume : 0", binding)
+        self.assertIn("readonly property var node: microphone ? root.audioSource : root.audioSink", slider)
+        self.assertIn("readonly property bool ready: microphone ? root.micAvailable : root.audioAvailable", slider)
         self.assertIn("when: !volumeSlider.pressed", binding)
         self.assertIn("restoreMode: Binding.RestoreNone", binding)
         self.assertIn("audioSink.audio.volume = Math.max(0, Math.min(1, level))", function_body("setVolume"))
@@ -117,6 +119,30 @@ class QuickSettingsTest(unittest.TestCase):
         quick = panel("quickSettingsOpen")
         self.assertIn("VolumeSlider {", quick)
         self.assertIn("onClicked: root.toggleMute()", quick)
+
+    def test_the_microphone_row_is_the_volume_row_on_the_default_source(self):
+        self.assertIn("readonly property var audioSource: Pipewire.ready ? Pipewire.defaultAudioSource : null", SHELL)
+        self.assertIn("readonly property bool micAvailable: !!(audioSource && audioSource.audio)", SHELL)
+        status = re.search(r"readonly property string micStatus: ([^\n]+\n[^\n]+)", SHELL).group(1)
+        self.assertIn('!Pipewire.ready ? "Checking audio…" : !micAvailable ? "No microphone"', status)
+        self.assertIn('Math.round(audioSource.audio.volume * 100) + "%" + (audioSource.audio.muted ? " · muted" : "")', status)
+        # One tracker keeps both nodes bound, or their volume and mute are never read.
+        self.assertIn("PwObjectTracker { objects: [root.audioSink, root.audioSource].filter(node => !!node) }", SHELL)
+        self.assertEqual(SHELL.count("PwObjectTracker {"), 1)
+        self.assertIn("audioSource.audio.volume = Math.max(0, Math.min(1, level))", function_body("setMicVolume"))
+        self.assertIn("audioSource.audio.muted = !audioSource.audio.muted", function_body("toggleMicMute"))
+        for name in ("setMicVolume", "toggleMicMute"):  # no source: say so, write nothing
+            self.assertLess(function_body(name).index("!micAvailable"), function_body(name).index("audioSource.audio"))
+        quick = panel("quickSettingsOpen")
+        self.assertIn('PanelValue { width: parent.width; text: "Microphone"; value: root.micStatus }', quick)
+        slider = next(b for b in objects(quick, "VolumeSlider") if "id: micSlider" in b)
+        self.assertIn("microphone: true", own(slider))
+        button = next(b for b in objects(quick, "FlowButton") if "id: micMuteButton" in b)
+        self.assertIn("enabled: root.micAvailable", button)
+        self.assertIn('text: root.micAvailable && root.audioSource.audio.muted ? "Unmute" : "Mute"', button)
+        self.assertIn("onClicked: root.toggleMicMute()", button)
+        self.assertIn('Accessible.name: microphone ? "Microphone level" : "Volume"', own(component("VolumeSlider")))
+        self.assertIn('Accessible.name: text + " microphone"', button)
 
 
 class WifiPickerTest(unittest.TestCase):
@@ -162,11 +188,12 @@ class TouchTargetTest(unittest.TestCase):
             self.assertTrue(plain or value.startswith(("Math.max(44,", "parent.width")), f"{name}: width {value}")
 
     def test_every_panel_control_is_a_full_touch_target(self):
-        for name in ("PanelRow", "PanelValue", "VolumeSlider", "NetworkRow"):
+        for name in ("PanelRow", "PanelValue", "VolumeSlider", "NetworkRow"):  # the microphone row is a PanelValue, a VolumeSlider and a FlowButton
             self.assert_size(component(name), name)
         blocks = [component("SystemPanel"), panel("quickSettingsOpen"), panel("notificationsOpen")]
         buttons = [b for block in blocks for b in objects(block, "FlowButton")]
-        self.assertGreaterEqual(len(buttons), 6)  # close, mute, play, clear all, dismiss, actions
+        self.assertGreaterEqual(len(buttons), 7)  # close, mute, mic mute, play, clear all, dismiss, actions
+        self.assertEqual(sum("id: micMuteButton" in b for b in buttons), 1)
         for button in buttons:
             self.assert_size(button, button.split("\n", 2)[1].strip())
 

@@ -39,6 +39,11 @@ ShellRoot {
     readonly property bool audioAvailable: !!(audioSink && audioSink.audio)
     readonly property string volumeStatus: !Pipewire.ready ? "Checking audio…" : !audioAvailable ? "Audio unavailable" :
         Math.round(audioSink.audio.volume * 100) + "%" + (audioSink.audio.muted ? " · muted" : "")
+    // The microphone is the input side of the same: the default source, with its own words when there is none.
+    readonly property var audioSource: Pipewire.ready ? Pipewire.defaultAudioSource : null
+    readonly property bool micAvailable: !!(audioSource && audioSource.audio)
+    readonly property string micStatus: !Pipewire.ready ? "Checking audio…" : !micAvailable ? "No microphone" :
+        Math.round(audioSource.audio.volume * 100) + "%" + (audioSource.audio.muted ? " · muted" : "")
     readonly property var controllablePlayers: Mpris.players.values.filter(player => player.canTogglePlaying)
     readonly property var playingPlayers: controllablePlayers.filter(player => player.isPlaying)
     // shortcut: hide media controls when players are ambiguous; add a player picker if this occurs in practice.
@@ -217,7 +222,7 @@ ShellRoot {
         const tracked = [...notificationServer.trackedNotifications.values]
         for (let i = 0; i < tracked.length - 20; i++) tracked[i].dismiss()
     }
-    PwObjectTracker { objects: root.audioSink ? [root.audioSink] : [] }
+    PwObjectTracker { objects: [root.audioSink, root.audioSource].filter(node => !!node) }
     NotificationServer {
         id: notificationServer
         actionsSupported: true
@@ -279,6 +284,16 @@ ShellRoot {
         if (!audioAvailable) { quickError = "Audio control unavailable"; return }
         quickError = ""
         audioSink.audio.muted = !audioSink.audio.muted
+    }
+    function setMicVolume(level) {
+        if (!micAvailable) { quickError = "Microphone control unavailable"; return }
+        quickError = ""
+        audioSource.audio.volume = Math.max(0, Math.min(1, level))
+    }
+    function toggleMicMute() {
+        if (!micAvailable) { quickError = "Microphone control unavailable"; return }
+        quickError = ""
+        audioSource.audio.muted = !audioSource.audio.muted
     }
     property bool appMenuOpen: false
     property bool appMenuFocusChanged: false
@@ -2022,20 +2037,24 @@ ShellRoot {
             }
         }
     }
-    // The volume, as a slider: drag or tap the track, or use the arrow keys (5% a step).
+    // The volume, as a slider: drag or tap the track, or use the arrow keys (5% a step). The microphone's level
+    // is the same slider on the default source: it names its own node and its setter.
     component VolumeSlider: Slider {
         id: volumeSlider
+        property bool microphone: false
+        readonly property var node: microphone ? root.audioSource : root.audioSink
+        readonly property bool ready: microphone ? root.micAvailable : root.audioAvailable
         from: 0; to: 1; stepSize: 0.05
-        enabled: root.audioAvailable
+        enabled: ready
         implicitHeight: 44
         focusPolicy: Qt.StrongFocus
         opacity: enabled ? 1 : 0.45
-        Accessible.name: "Volume"
-        onMoved: root.setVolume(value)
+        Accessible.name: microphone ? "Microphone level" : "Volume"
+        onMoved: microphone ? root.setMicVolume(value) : root.setVolume(value)
         // The volume follows changes made elsewhere, except while the slider is pressed, so a drag never
         // jumps back to a PipeWire update that is a step behind. RestoreNone: Qt 6's default would put back
         // the value from when the Binding last took over, and a key press counts as a press.
-        Binding on value { value: root.audioAvailable ? root.audioSink.audio.volume : 0; when: !volumeSlider.pressed; restoreMode: Binding.RestoreNone }
+        Binding on value { value: volumeSlider.ready ? volumeSlider.node.audio.volume : 0; when: !volumeSlider.pressed; restoreMode: Binding.RestoreNone }
         background: Rectangle {
             x: volumeSlider.leftPadding; y: volumeSlider.topPadding + volumeSlider.availableHeight / 2 - height / 2
             width: volumeSlider.availableWidth; height: 6; radius: 3
@@ -2403,7 +2422,7 @@ ShellRoot {
         // the item shows of the pointer: a home indicator lit, a search row tinted, a banner held (its time
         // stopped), the banner's × in its hover state, a panel row its hover tint. Names: home, overview_home
         // and desk_home (the home indicators), overview_row, search_shade, search_row:N (only while the row is
-        // wholly in view), banner, banner_dismiss, quick_network (Quick settings' Network row), app_button (the App
+        // wholly in view), banner, banner_dismiss, quick_network (Quick settings' Network row), quick_mic_mute and quick_mic_slider (the microphone's button and slider), app_button (the App
         // button), app_item:N (the open app menu's row N, only while wholly in view; "hovered": its hover state),
         // quick_row:TEXT (a row of Quick settings by its label: a Wi-Fi network's is its name) and quick_button:TEXT
         // (an enabled button there by its label).
@@ -2442,6 +2461,8 @@ ShellRoot {
                 search_shade: () => [searchPanel, searchShade, false],
                 banner: () => [notificationBanner, bannerCard, false],
                 quick_network: () => [quickSettingsWindow, networkRow, networkRow.hovered],
+                quick_mic_mute: () => [quickSettingsWindow, micMuteButton, micMuteButton.hovered],
+                quick_mic_slider: () => [quickSettingsWindow, micSlider, false],
                 app_button: () => [appMenuTrigger, appMenuButton, appMenuButton.hovered]
             })[name]
             const [window, item, hovered] = found ? found() : row ? [searchPanel, row, row.tinted]
@@ -2463,6 +2484,12 @@ ShellRoot {
                                         security: WifiSecurityType.toString(n.security) })),
                                     open: root.wifiTarget ? root.wifiTarget.name : "", ask: root.wifiAsk, message: root.wifiMessage,
                                     pending: root.wifiPending ? root.wifiPending.name : "" })
+        }
+        // Read-only, for tests/niri_microphone_smoke.py: the microphone row as the shell holds it.
+        function microphone_view(): string {
+            return JSON.stringify({ status: root.micStatus, available: root.micAvailable, source: root.audioSource ? root.audioSource.name : "",
+                                    mute_enabled: micMuteButton.enabled, mute_text: micMuteButton.text,
+                                    slider_enabled: micSlider.enabled, slider_value: micSlider.value, error: root.quickError })
         }
         function launcher_state(): string { return root.launcherBusy() ? "open" : "closed" }
         // The app menu as the shell holds it, for scripted checks: the focused window, its probe, whether the
@@ -4209,9 +4236,21 @@ ShellRoot {
                 VolumeSlider { width: parent.width - muteButton.width - parent.spacing }
                 FlowButton {
                     id: muteButton
-                    width: 84; implicitHeight: 44; variant: "quiet"; enabled: root.audioAvailable
+                    width: 96; implicitHeight: 44; variant: "quiet"; enabled: root.audioAvailable
                     text: root.audioAvailable && root.audioSink.audio.muted ? "Unmute" : "Mute"
                     onClicked: root.toggleMute()
+                }
+            }
+            PanelValue { width: parent.width; text: "Microphone"; value: root.micStatus }
+            Row {
+                width: parent.width; spacing: 12
+                VolumeSlider { id: micSlider; width: parent.width - micMuteButton.width - parent.spacing; microphone: true }
+                FlowButton {
+                    id: micMuteButton
+                    width: 96; implicitHeight: 44; variant: "quiet"; enabled: root.micAvailable
+                    text: root.micAvailable && root.audioSource.audio.muted ? "Unmute" : "Mute"
+                    Accessible.name: text + " microphone"
+                    onClicked: root.toggleMicMute()
                 }
             }
             Row {

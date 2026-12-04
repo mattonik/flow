@@ -1,0 +1,15 @@
+# Branch commit 9bb8aca (shell.qml and tests as committed), main's build c8942e8 installed in the guest, 2026-12-04.
+system: /nix/store/zpn1c3l630r69fd6sl00yqj7rq56llzl-nixos-system-floe-test-26.11.20261107.f4a03c0
+{
+ "result": "pass",
+ "steps": [
+  "The Microphone row follows the default source flow-test-mic: 80%, Mute and the slider enabled",
+  "A click on Mute muted the source (pactl: Mute: yes); the row says '80% · muted' and offers Unmute",
+  "A second click unmuted it, and the row says 80% again",
+  "A click at 35% of the slider set the source to 35% (pactl get-source-volume); the row says the same",
+  "A click at 65% of the slider set the source to 65% (pactl get-source-volume); the row says the same",
+  "The default sink's volume and mute are unchanged",
+  "With the module unloaded the row says 'No microphone', and Mute and the slider are disabled"
+ ]
+}
+rc=0
