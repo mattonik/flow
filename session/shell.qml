@@ -4236,7 +4236,7 @@ ShellRoot {
                 VolumeSlider { width: parent.width - muteButton.width - parent.spacing }
                 FlowButton {
                     id: muteButton
-                    width: 84; implicitHeight: 44; variant: "quiet"; enabled: root.audioAvailable
+                    width: 96; implicitHeight: 44; variant: "quiet"; enabled: root.audioAvailable
                     text: root.audioAvailable && root.audioSink.audio.muted ? "Unmute" : "Mute"
                     onClicked: root.toggleMute()
                 }
@@ -4247,7 +4247,7 @@ ShellRoot {
                 VolumeSlider { id: micSlider; width: parent.width - micMuteButton.width - parent.spacing; node: root.audioSource; microphone: true }
                 FlowButton {
                     id: micMuteButton
-                    width: 84; implicitHeight: 44; variant: "quiet"; enabled: root.micAvailable
+                    width: 96; implicitHeight: 44; variant: "quiet"; enabled: root.micAvailable
                     text: root.micAvailable && root.audioSource.audio.muted ? "Unmute" : "Mute"
                     Accessible.name: text + " microphone"
                     onClicked: root.toggleMicMute()
