@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Search local applications and the current Flow workspace."""
 from collections import deque
+import configparser
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
@@ -14,7 +16,8 @@ import xml.etree.ElementTree as ET
 from launching import app_command
 
 
-def recent_files(history, home):
+def xbel_entries(history):
+    """(time, uri) for each bookmark of recently-used.xbel; nothing if it is missing, too big or broken."""
     try:
         # shortcut: limit the recent-file list to 4 MiB and 100 entries; use an index for broader search.
         if history.stat().st_size > 4 * 1024 * 1024:
@@ -22,11 +25,54 @@ def recent_files(history, home):
         bookmarks = ET.parse(history).getroot().findall("bookmark")
     except (OSError, ET.ParseError):
         return []
+    entries = []
+    for bookmark in bookmarks:
+        try:
+            when = datetime.fromisoformat(bookmark.get("modified", ""))
+            stamp = (when if when.tzinfo else when.replace(tzinfo=timezone.utc)).timestamp()
+        except ValueError:
+            stamp = 0.0
+        entries.append((stamp, bookmark.get("href", "")))
+    return entries
+
+
+def recent_document_entries(folder):
+    """(time, uri) for the URL of each KDE RecentDocuments/*.desktop file (Kate, KWrite, Okular), by file time.
+    The 200 newest files are read, each up to 64 KiB, and an unreadable or malformed one is skipped."""
+    found = []
+    try:
+        for entry in folder.glob("*.desktop"):
+            try:
+                found.append((entry.stat().st_mtime, entry))
+            except OSError:
+                continue
+    except OSError:
+        return []
+    entries = []
+    for when, entry in sorted(found, key=lambda item: item[0], reverse=True)[:200]:
+        try:
+            if entry.stat().st_size > 64 * 1024:
+                continue
+            parser = configparser.RawConfigParser(interpolation=None, strict=False)
+            parser.optionxform = str
+            parser.read_string(entry.read_text(errors="replace"))
+            entries.append((when, parser.get("Desktop Entry", "URL")))
+        except (OSError, configparser.Error):
+            continue
+    return entries
+
+
+def recent_files(history, home, documents=None):
+    """The recent local files in the user's home, newest first: recently-used.xbel (GTK and most apps) and KDE's
+    RecentDocuments folder (next to the xbel unless `documents` names it), merged by time."""
+    if documents is None:
+        documents = history.parent / "RecentDocuments"
+    candidates = xbel_entries(history) + recent_document_entries(documents)
     found = []
     seen = set()
-    for bookmark in sorted(bookmarks, key=lambda item: item.get("modified", ""), reverse=True):
+    for _, href in sorted(candidates, key=lambda item: item[0], reverse=True):
         try:
-            uri = urlsplit(bookmark.get("href", ""))
+            uri = urlsplit(href)
             if uri.scheme != "file" or uri.netloc not in ("", "localhost") or uri.query or uri.fragment:
                 continue
             path = Path(unquote(uri.path)).resolve(strict=True)

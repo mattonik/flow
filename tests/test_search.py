@@ -1,4 +1,5 @@
 import contextlib
+from datetime import datetime, timezone
 import importlib.util
 import io
 import json
@@ -73,6 +74,65 @@ class SearchTest(unittest.TestCase):
             self.assertEqual(search.results({}, [], [good])[2][2:4], ("file", good.as_uri()))
             history.write_text("broken")
             self.assertEqual(search.recent_files(history, home), [])
+
+    def test_recent_files_merge_the_xbel_with_kdes_recent_documents(self):
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            home = base / "home"
+            data = home / ".local/share"
+            documents = data / "RecentDocuments"
+            documents.mkdir(parents=True)
+            names = {name: home / name for name in ("gtk-old", "kde-mid", "gtk-new", "both", "outside-kde")}
+            for path in names.values():
+                path.write_text("x")
+            outside = base / "private.txt"
+            outside.write_text("private")
+
+            def kde(name, target, mtime, text=None):
+                entry = documents / f"{name}.desktop"
+                entry.write_text(text if text is not None else
+                                 f"[Desktop Entry]\nName={name}\nURL={target.as_uri()}\nIcon=text-plain\n")
+                os.utime(entry, (mtime, mtime))
+
+            root = ET.Element("xbel")
+            for name, stamp in [("gtk-old", "2026-01-01T00:00:00Z"), ("gtk-new", "2026-01-07T00:00:00Z"),
+                                ("both", "2026-01-02T00:00:00Z")]:
+                ET.SubElement(root, "bookmark", href=names[name].as_uri(), modified=stamp)
+            ET.ElementTree(root).write(data / "recently-used.xbel")
+            day = 86400
+            january = datetime(2026, 1, 1, tzinfo=timezone.utc).timestamp()
+            kde("mid", names["kde-mid"], january + 3 * day)
+            kde("both", names["both"], january + 4 * day)  # a duplicate of an older xbel entry
+            kde("outside", outside, january + 6 * day)  # outside home
+            kde("broken", names["gtk-old"], january + 7 * day, "[Desktop Entry\nURL=%(oops)s\n")  # malformed
+            kde("nourl", names["gtk-old"], january + 8 * day, "[Desktop Entry]\nName=x\n")
+            (documents / "notes.txt").write_text("not a desktop file")
+            # newest first across both sources: "both" ranks by its newer KDE time, above the KDE-only entry
+            expected = [names["gtk-new"], names["both"], names["kde-mid"], names["gtk-old"]]
+            found = search.recent_files(data / "recently-used.xbel", home)
+            self.assertEqual(found, [path.resolve() for path in expected])
+
+    def test_recent_files_without_the_documents_folder_or_the_xbel(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            kept = home / "kept"
+            kept.write_text("x")
+            self.assertEqual(search.recent_files(home / "none.xbel", home), [])
+            documents = home / "RecentDocuments"
+            documents.mkdir()
+            (documents / "a.desktop").write_text(f"[Desktop Entry]\nURL={kept.as_uri()}\n")
+            self.assertEqual(search.recent_files(home / "none.xbel", home), [kept.resolve()])
+            self.assertEqual(search.recent_files(home / "none.xbel", home, home / "nope"), [])
+
+    def test_recent_documents_over_64_kib_are_skipped(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            kept = home / "kept"
+            kept.write_text("x")
+            documents = home / "RecentDocuments"
+            documents.mkdir()
+            (documents / "big.desktop").write_text(f"[Desktop Entry]\nURL={kept.as_uri()}\n" + "#" * 70000)
+            self.assertEqual(search.recent_files(home / "none.xbel", home), [])
 
     def test_user_folders_are_the_xdg_ones_wherever_they_are(self):
         with tempfile.TemporaryDirectory() as directory:
