@@ -165,6 +165,11 @@ MUTANTS = [
      'resetPassword = !pinMode && pinStatus && pinStatus.set && pinStatus.failures > 0 ? password : ""',
      'resetPassword = ""',
      "pin", "pin.off-dark.password: the count is"),
+    # The store's own password check (session/lock_pin_store.py), with a real account (pin.real-password).
+    ("no-account-check", "lock_pin_store.py",
+     "        if result == PAM_SUCCESS:\n            result = pam.pam_acct_mgmt(handle, 0)",
+     "        if False:\n            result = pam.pam_acct_mgmt(handle, 0)",
+     "pin", "pin.real-password: "),
     ("pin-socket-without-test-name", "lock.qml",
      'readonly property string pinSocket: testPin ? (Quickshell.env("FLOW_LOCK_TEST_PIN_SOCKET") || "") : ""',
      'readonly property string pinSocket: Quickshell.env("FLOW_LOCK_TEST_PIN_SOCKET") || ""',

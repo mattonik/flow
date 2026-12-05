@@ -56,6 +56,10 @@ MUTANTS = [
      "store-refuses"),
     ("pin-socket-any-name", 'readonly property string lockPinSocket: lockPinTest ? (Quickshell.env("FLOW_LOCK_TEST_PIN_SOCKET") || "") : ""',
      'readonly property string lockPinSocket: Quickshell.env("FLOW_LOCK_TEST_PIN_SOCKET") || ""', "names: "),
+    ("password-lives-forever", "        interval: 60000\n        onTriggered: {\n            if (root.lockPinPassword",
+     "        interval: 6000000\n        onTriggered: {\n            if (root.lockPinPassword", "held.minute"),
+    ("page-close-keeps-password", "onLockPinPageShownChanged: if (lockPinPageShown) readLockPin(); else lockPinCancel()",
+     "onLockPinPageShownChanged: if (lockPinPageShown) readLockPin()", "held.close"),
     ("pin-state-any-name", 'readonly property string lockPinState: lockPinTest ? (Quickshell.env("FLOW_LOCK_TEST_PIN_STATE") || "") : ""',
      'readonly property string lockPinState: Quickshell.env("FLOW_LOCK_TEST_PIN_STATE") || ""', "names: "),
 ]

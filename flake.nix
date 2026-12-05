@@ -84,10 +84,13 @@
       assert builtins.any (p: lib.getName p == "flow-lock-pin") config.environment.systemPackages;
       assert pinSocket.socketConfig.ListenStream == "/run/flow-lock-pin.sock" && pinSocket.socketConfig.Accept
         && pinSocket.socketConfig.SocketMode == "0666" && pinSocket.socketConfig.MaxConnections <= 8
+        && pinSocket.socketConfig.MaxConnectionsPerSource <= pinSocket.socketConfig.MaxConnections / 2
         && builtins.elem "sockets.target" pinSocket.wantedBy;
       assert pinStore.StandardInput == "socket" && pinStore.StandardOutput == "socket" && pinStore.StateDirectory == "flow-lock-pin"
         && pinStore.StateDirectoryMode == "0700" && pinStore.CapabilityBoundingSet == "" && pinStore.NoNewPrivileges
-        && pinStore.PrivateNetwork && pinStore.ProtectSystem == "strict" && pinStore.RuntimeMaxSec <= 30 && !(pinStore ? User);
+        && pinStore.PrivateNetwork && pinStore.ProtectSystem == "strict" && pinStore.RuntimeMaxSec <= 30 && !(pinStore ? User)
+        && pinStore.ProtectHome == true && pinStore.RestrictAddressFamilies == "AF_UNIX" && pinStore.UMask == "0077"
+        && builtins.elem "@system-service" pinStore.SystemCallFilter;
       assert lib.hasInfix " -m lock_pin_store --libpam /nix/store/" pinStoreExec
         && !(lib.hasInfix "--store" pinStoreExec) && !(lib.hasInfix "--password-service" pinStoreExec);
       assert lib.hasInfix "auth required /nix/store/" pinPasswordPam && lib.hasInfix "account required /nix/store/" pinPasswordPam
@@ -104,11 +107,14 @@
       found=
       for dir in $(echo "$lock_path" | tr : ' '); do [ -x "$dir/flow-lock-pin" ] && found=$dir; done
       [ -n "$found" ] || { echo "flow-lock lacks flow-lock-pin on its PATH" >&2; exit 1; }
-      # The store's libpam exists, and its Python finds lock_pin_store (the checker's client, lock_pin, talks to its socket).
+      # The store's libpam exists, and its Python holds lock_pin_store and nothing else of the session's.
       libpam=$(echo '${pinStoreExec}' | sed -n 's/.*--libpam \([^ ]*\).*/\1/p')
       [ -e "$libpam" ] || { echo "flow-lock-pin's store names no libpam: $libpam" >&2; exit 1; }
-      PYTHONPATH=${config.systemd.services."flow-lock-pin@".environment.PYTHONPATH} ${lib.getExe pkgs.python3} -S -P -c 'import lock_pin_store, lock_pin; assert lock_pin.SOCKET == "/run/flow-lock-pin.sock" and str(lock_pin_store.STORE) == "/var/lib/flow-lock-pin"' \
-        || { echo "flow-lock-pin's store or client is not in its Python" >&2; exit 1; }
+      store_python=${config.systemd.services."flow-lock-pin@".environment.PYTHONPATH}
+      [ "$(ls "$store_python" | grep -v '^__pycache__$')" = lock_pin_store.py ] \
+        || { echo "flow-lock-pin's store Python holds more than lock_pin_store: $(ls "$store_python")" >&2; exit 1; }
+      PYTHONPATH=$store_python ${lib.getExe pkgs.python3} -S -P -c 'import lock_pin_store; assert str(lock_pin_store.STORE) == "/var/lib/flow-lock-pin"' \
+        || { echo "flow-lock-pin's store is not in its Python" >&2; exit 1; }
       # The lock warns at UPower's thresholds, as the shell does.
       for line in 'export FLOW_BATTERY_LOW=${toString config.services.upower.percentageLow}' \
                   'export FLOW_BATTERY_CRITICAL=${toString config.services.upower.percentageCritical}'; do

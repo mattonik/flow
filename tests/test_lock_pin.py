@@ -144,6 +144,31 @@ class StoreTest(unittest.TestCase):
         thread.join(10)
         self.assertEqual(answers, [{"ok": True}])
 
+    def test_more_connections_never_guess_faster(self):
+        """Four wrong passwords at once, with a PAM that answers at once: one at a time, each taking the delay inside the turn,
+        so four take four delays (ADR-0018, the password at the lock's pace)."""
+        threads = [threading.Thread(target=lambda: self.ask(op="set", password="wrong", pin="4826")) for _ in range(4)]
+        started = time.monotonic()
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(20)
+        self.assertGreaterEqual(time.monotonic() - started, 4 * 0.2 - 0.05)
+
+    def test_a_pin_changed_while_a_check_waits_is_the_one_checked(self):
+        """The hash is read under the count's lock: a check that waited while the PIN was removed never takes the old one."""
+        self.set("2580")
+        fd = os.open(self.store / f"{self.uid}.failures", os.O_RDWR)
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        answers = []
+        thread = threading.Thread(target=lambda: answers.append(self.check("2580")))
+        thread.start()
+        time.sleep(0.5)
+        store_module.hash_path(self.store, self.uid).unlink()  # as clear does, under the same lock
+        os.close(fd)
+        thread.join(10)
+        self.assertEqual(answers, [False])
+
     # ---- the PIN's check (ADR-0017's rules, now root-side) ----
     def test_a_set_pin_is_accepted_and_others_are_not(self):
         self.set("4826")
@@ -292,7 +317,9 @@ class StoreTest(unittest.TestCase):
             for bad in (f"scrypt:21:{r}:{p}:{salt}:{key}", f"scrypt:13:{r}:{p}:{salt}:{key}", f"scrypt:{log_n}:7:{p}:{salt}:{key}",
                         f"scrypt:{log_n}:17:{p}:{salt}:{key}", f"scrypt:{log_n}:{r}:5:{salt}:{key}",
                         f"scrypt:{log_n}:{r}:1000000:{salt}:{key}", f"scrypt:{log_n}:{r}:{p}:{b64(b'abc')}:{key}",
-                        f"scrypt:{log_n}:{r}:{p}:{salt}:{b64(stored[:16])}"):
+                        f"scrypt:{log_n}:{r}:{p}:{salt}:{b64(stored[:16])}",
+                        # Within each bound, but 128 * r * N over the memory scrypt is given (2 GiB, 320 MiB).
+                        f"scrypt:20:16:{p}:{salt}:{key}", f"scrypt:18:10:{p}:{salt}:{key}"):
                 self.assertFalse(store_module.matches("2580", bad), bad)
             derive.assert_not_called()
 

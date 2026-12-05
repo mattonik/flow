@@ -1035,7 +1035,8 @@ ShellRoot {
     // Root keeps it (ADR-0018: a scrypt hash behind flow-lock-pin's socket) and checks the account password before any change.
     // The password is asked first, and checked through Flow's lock's own PAM service for an answer at once; it is then held
     // until the PIN is confirmed (or, to remove the PIN, sent at once), and goes to flow-lock-pin on its standard input with the
-    // PIN, never in its arguments. Cancel, a wrong password and closing the page drop it. Tests name PAM services, a store's
+    // PIN, never in its arguments. Cancel, a wrong password and closing the page drop it, and so does a minute after its step: a
+    // form left at "The new PIN" (the screen locked, say) never lets the next person at the keyboard set a PIN with it. Tests name PAM services, a store's
     // socket and a state folder of their own, taken only with names starting with flow-lock-test; nothing Flow ships sets them.
     readonly property string lockPinTestService: Quickshell.env("FLOW_LOCK_TEST_PIN_SERVICE") || ""
     readonly property bool lockPinTest: /^flow-lock-test[a-z0-9-]*$/.test(lockPinTestService)
@@ -1069,6 +1070,19 @@ ShellRoot {
         lockPinAction = action
         lockPinStep = "password"
     }
+    // The held password's minute, from the password step's success.
+    Timer {
+        id: lockPinPasswordLife
+        interval: 60000
+        onTriggered: {
+            if (root.lockPinPassword === "" || root.lockPinStep === "saving") return
+            root.lockPinPassword = ""
+            root.lockPinFirst = ""
+            root.lockPinStep = "password"
+            root.lockPinSay("More than a minute passed: enter your password again.", true)
+        }
+    }
+    onLockPinPasswordChanged: if (lockPinPassword === "") lockPinPasswordLife.stop()
     function lockPinCancel() {
         if (lockPinPam.active) lockPinPam.abort()
         lockPinPam.pending = ""
@@ -1122,7 +1136,7 @@ ShellRoot {
                 root.lockPinStep = "saving"
                 root.lockPinSay("Removing…", false)
                 lockPinClearProcess.running = true
-            } else { root.lockPinSay("", false); root.lockPinStep = "pin" }
+            } else { root.lockPinSay("", false); root.lockPinStep = "pin"; lockPinPasswordLife.restart() }
         }
         onError: error => {
             pending = ""

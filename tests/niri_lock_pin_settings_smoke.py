@@ -28,6 +28,8 @@ In the dark and the light appearance, driven with the pointer (tests/pointer.py)
   longer held, the PIN is unchanged.
 - ``remove``: Remove PIN asks for the password first; a wrong token says "Wrong password" and the PIN stays; the token removes it:
   the hash is gone, "PIN removed: ...", and Set up PIN again.
+- ``held`` (dark): the password held for the store goes when Desk closes at the PIN step, and a minute after its step (the form
+  goes back to the password: "More than a minute passed: ...").
 - ``names`` (once): test services named ``login`` are ignored: Settings uses flow-lock and flow-lock-pin.
 
 Screenshots (``--shots DIR``), in each appearance: the section with an old PIN's file, the password step, with a PIN set, Remove
@@ -394,8 +396,37 @@ exec {shutil.which('python3')} -S -P -m lock_pin --socket {self.work / "pin.sock
             self.step(f"remove.{tag}", f"Remove PIN asks for the password; a wrong token: 'Wrong password', the PIN stays; the "
                                        f"token: the hash is gone, {view['message']!r}, {view['buttons']}")
             self.shot(f"settings-removed-{tag}.png")
+
+            if not light:
+                self.held()
         finally:
             self.stop_shell()
+
+    def held(self):
+        """The password Settings holds for the store goes when the page closes, and a minute after its step at most."""
+        self.click("lockpin_setup", "held.close")
+        self.says(lambda v: v["step"] == "password" and v["field_focused"], "held.close: the password step")
+        self.type(self.token)
+        self.says(lambda v: v["step"] == "pin" and v["password_held"], "held.close: the PIN step, the password held")
+        self.ipc("toggle")  # Desk closes, and the page with it
+        wait_for(lambda: self.ipc("desk_state") == "closed", "held.close: Desk closed")
+        self.ipc("lock_pin_open")
+        view = self.says(lambda v: v["in_view"], "held.close: the page again")
+        if view["step"] != "" or view["password_held"]:
+            self.fail("held.close", f"after the page closed: {view}")
+        self.step("held.close", "Desk closed at the PIN step: the form is gone and the password is no longer held")
+        self.click("lockpin_setup", "held.minute")
+        self.says(lambda v: v["step"] == "password" and v["field_focused"], "held.minute: the password step")
+        self.type(self.token)
+        self.says(lambda v: v["step"] == "pin" and v["password_held"], "held.minute: the PIN step, the password held")
+        started = time.monotonic()
+        view = self.says(lambda v: v["step"] == "password", "held.minute: back at the password step", timeout=75)
+        took = time.monotonic() - started
+        if view["password_held"] or not view["message"].startswith("More than a minute passed") or took < 55:
+            self.fail("held.minute", f"after {took:.0f} s at the PIN step: {view}")
+        self.step("held.minute", f"left at the PIN step: after {took:.0f} s the password is dropped and asked again: "
+                                 f"{view['message']!r}")
+        self.click("lockpin_cancel", "held.minute")
 
     def names(self):
         """Test names that do not start with flow-lock-test are ignored: Settings uses Flow's own services."""

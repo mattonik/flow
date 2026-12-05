@@ -11,6 +11,12 @@ let
     cp ${../session}/*.py $out/
     python3 -m compileall -q --invalidation-mode unchecked-hash $out
   '';
+  # The PIN store's own Python (ADR-0018): only lock_pin_store, so that root imports nothing else of the session's.
+  lockPinStorePython = pkgs.runCommand "flow-lock-pin-store-python" { nativeBuildInputs = [ pkgs.python3 ]; } ''
+    mkdir $out
+    cp ${../session/lock_pin_store.py} $out/lock_pin_store.py
+    python3 -m compileall -q --invalidation-mode unchecked-hash $out
+  '';
   # Where Flow's helpers find apps' desktop entries: the session's, then the Nix profiles'. flow-recovery too, so
   # that the automatic save (in the controller) and the restore after it look in the same folders.
   dataDirs = ''
@@ -364,11 +370,13 @@ in {
         SocketMode = "0666";
         Accept = true;
         MaxConnections = 8;
+        # For AF_UNIX the source is the caller's uid: one user can't take every connection from another.
+        MaxConnectionsPerSource = 4;
       };
     };
     systemd.services."flow-lock-pin@" = {
       description = "Flow's lock screen PIN store (one request)";
-      environment.PYTHONPATH = "${sessionPython}";
+      environment.PYTHONPATH = "${lockPinStorePython}";
       serviceConfig = {
         ExecStart = lockPinStore;
         StandardInput = "socket";

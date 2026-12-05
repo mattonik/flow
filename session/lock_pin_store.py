@@ -45,7 +45,7 @@ COST = (15, 8, 1)
 BOUNDS = ((14, 20), (8, 16), (1, 4))
 SALT_BYTES = 16
 KEY_BYTES = 32
-MAX_MEMORY = 300 * 1024 * 1024  # scrypt needs 128 * r * N bytes: 268 MiB at the upper bounds
+MAX_MEMORY = 300 * 1024 * 1024  # scrypt needs 128 * r * N bytes; a stored cost within BOUNDS that needs more is refused too
 STORE = Path("/var/lib/flow-lock-pin")
 PASSWORD_SERVICE = "flow-lock-pin-password"
 TEST_SERVICE = re.compile(r"flow-lock-test[a-z0-9-]*")
@@ -79,6 +79,9 @@ def matches(pin, stored):
     if kind != "scrypt" or len(salt) < SALT_BYTES or len(key) != KEY_BYTES:
         return False
     if any(not low <= value <= high for value, (low, high) in zip(cost, BOUNDS)):
+        return False
+    log_n, r, _p = cost
+    if 128 * r * (1 << log_n) > MAX_MEMORY - 1024 * 1024:  # hashlib.scrypt would raise; it is never asked
         return False
     return hmac.compare_digest(derive(pin, salt, *cost), key)
 
@@ -205,11 +208,14 @@ def reset(store, uid):
 
 
 def check(store, uid, pin):
-    """True only for the right PIN, while fewer than LIMIT wrong ones came in a row. The try is counted first."""
-    stored = read_owned(hash_path(store, uid))
-    if stored is None:
-        return False
+    """True only for the right PIN, while fewer than LIMIT wrong ones came in a row. The try is counted first. The hash is read
+    under the count's lock, which set and clear hold too, so a PIN just changed or removed never opens once more."""
+    if read_owned(hash_path(store, uid)) is None:
+        return False  # no PIN: nothing to count
     with Failures(store, uid) as failures:
+        stored = read_owned(hash_path(store, uid))
+        if stored is None:
+            return False
         count = failures.get()
         if not PIN.fullmatch(pin):
             failures.set(min(count + 1, LIMIT))
