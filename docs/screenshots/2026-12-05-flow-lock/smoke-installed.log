@@ -1,0 +1,43 @@
+ok preflight: system /nix/store/hxc21czlmwymy3926a1i62s1r085mz9a-nixos-system-floe-test-26.11.20261107.f4a03c0; lock /run/current-system/sw/bin/flow-lock (qml /nix/store/pvwfhgzv18bncszdxnc1fnsnr8nsvfk3-flow-lock-files/lock.qml); session 111
+ok pam: /etc/pam.d/flow-lock-test installed, token in /home/floe/work-flow-lock-20261205/run-installed/pam/token
+ok main.locks: Niri reports the session locked 0.2 s after flow-lock started; lock 846076 secure, PAM service flow-lock-test
+ok main.surfaces: a lock surface on each output: ['Virtual-1']
+ok main.shows: time, date, 'floe', 'Keyboard: English (US)', network 'Ethernet'; battery hidden (no laptop battery); no other text
+ok main.hotplug: Virtual-2 switched on while locked: surfaces ['Virtual-1', 'Virtual-2'], each with the time; Virtual-2 shows the lock's canvas
+ok main.notification: notification 1 taken by the session's server; its text is on no surface and the screen's top band is plain canvas
+ok main.unplug: Virtual-2 off again: surfaces ['Virtual-1']
+ok main.wrong: a wrong token: 'Wrong password' on the lock, still locked
+ok main.caps: the capslock LED set to 1 (input3::capslock) and a key typed: 'Caps Lock is on' in the warning colour
+ok main.term: SIGTERM to lock 846076: Niri logged only 'replacing existing dead lock' (no unlock) and reported the session locked at all 2 samples; the supervisor's new lock 846207 is secure
+ok main.kill: SIGKILL to lock 846207: Niri logged only 'replacing existing dead lock' (no unlock) and reported the session locked at all 3 samples; the supervisor's new lock 846226 is secure
+ok main.unlock: the right token: the supervisor exited 0 and Niri reports the session unlocked
+ok crash.segv: SIGSEGV to lock 846264: Niri logged only 'replacing existing dead lock' (no unlock) and reported the session locked at all 3 samples; the supervisor's new lock 846297 is secure
+ok crash.cores: no core of the crashed lock 846264 in /var/lib/systemd/coredump
+ok crash.unlock: the right token unlocks the restarted lock
+ok false-exit: lock 846337 exited 0 with the session still locked: the supervisor went on with lock 846448; Niri reports the session locked
+ok false-exit.escape: the dead lock was taken over and unlocked (attempt 1, exit 0)
+ok pam-missing: no /etc/pam.d/flow-lock-test-missing: swaylock 846499 after 0.1 s, no Flow lock started
+ok pam-missing.escape: the dead lock was taken over and unlocked (attempt 1, exit 0)
+ok daemon.returns: flow-lock -f returned 0 after 0.3 s, with Niri already reporting the session locked; supervisor 846522 goes on, lock 846523
+ok daemon.second: a second flow-lock and flow-lock -f returned 0 and started no lock
+ok daemon.unlock: the token unlocked; the background supervisor ended
+ok pam-name: FLOW_LOCK_TEST_PAM_SERVICE=login is ignored: the lock uses flow-lock
+ok pam-name.escape: the dead lock was taken over and unlocked (attempt 1, exit 0)
+ok battery.dark.low: 15% discharging: 'Battery 15% · low' in the warning colour #f1baaa
+ok battery.critical: 4%: 'Battery 4% · critically low' in the danger colour #ffb4a8
+ok battery.charging: 50% charging: 'Battery 50% · charging', neither warning nor danger
+ok battery.light.low: 15% discharging: 'Battery 15% · low' in the warning colour #805015
+ok fallback.syntax: lock.qml with a syntax error: swaylock 846707 took over after 0.2 s; Niri reports the session locked
+ok fallback.syntax.escape: the dead lock was taken over and unlocked (attempt 1, exit 0)
+ok fallback.module: lock.qml with a missing module: swaylock 846739 took over after 0.2 s; Niri reports the session locked
+ok fallback.module.escape: the dead lock was taken over and unlocked (attempt 1, exit 0)
+ok fallback.never: lock.qml with no lock: swaylock 846816 took over after 5.1 s; Niri reports the session locked
+ok fallback.never.escape: the dead lock was taken over and unlocked (attempt 1, exit 0)
+ok storm: the lock killed three times within a minute: swaylock 846891 took over; Niri reports the session locked
+ok storm.escape: the dead lock was taken over and unlocked (attempt 1, exit 0)
+ok search.lock: Search's Lock screen returned 0 with the session locked by Flow's lock 846930
+ok search.unlock: unlocked with the token
+ok lock-session.swayidle: swayidle 579184 swapped through Niri for 846969: /nix/store/pcqlha9gzfyxri3aqp9rpd8f9cb75xxs-swayidle-1.9.1/bin/swayidle -C /dev/null -w lock /nix/store/z0wzwyskkyarwh7lq6l45lhfnlwjgrv2-flow-lock/bin/flow-lock -f before-sleep /nix/store/z0wzwyskkyarwh7lq6l45lhfnlwjgrv2-flow-lock/bin/flow-lock -f
+note: stopped 1 leftover process(es) of this run: [846969]
+Flow lock test failed: Failed: expected one swayidle, found []
+exit 1

@@ -1,0 +1,12 @@
+2026-12-05T10:09:28Z hold taken; system /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0; profile /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0
+2026-12-05T10:09:29Z flow lock: claude/flow-lock-2faab1@64beb5b installed /nix/store/hxc21czlmwymy3926a1i62s1r085mz9a-nixos-system-floe-test-26.11.20261107.f4a03c0 (switch-to-configuration test, no generation)
+2026-12-05T10:09:29Z switch to the branch exit 0; system /nix/store/hxc21czlmwymy3926a1i62s1r085mz9a-nixos-system-floe-test-26.11.20261107.f4a03c0
+2026-12-05T10:09:29Z flow-lock: /run/current-system/sw/bin/flow-lock -> /nix/store/z0wzwyskkyarwh7lq6l45lhfnlwjgrv2-flow-lock/bin/flow-lock
+--qml /nix/store/pvwfhgzv18bncszdxnc1fnsnr8nsvfk3-flow-lock-files/lock.qml
+lrwxrwxrwx 1 root root 27 Dec  5 10:09 /etc/pam.d/flow-lock -> /etc/static/pam.d/flow-lock
+lrwxrwxrwx 1 root root 26 Dec  5 10:09 /etc/pam.d/swaylock -> /etc/static/pam.d/swaylock
+active
+2026-12-05T10:10:48Z smoke: exit 1; locked no
+2026-12-05T10:16:12Z mutants: exit 0; locked no
+2026-12-05T10:16:13Z flow lock: main@61ea992 installed /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0 (the system profile re-activated, switch-to-configuration test)
+2026-12-05T10:16:13Z switch back exit 0; system /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0; locked no; swayidle 846982; outputs ['Unknown-1', 'Virtual-1']; flow-shell active

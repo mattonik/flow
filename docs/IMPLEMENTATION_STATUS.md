@@ -1861,8 +1861,9 @@ and unlocks it (`tests/flow_lock_escape.qml`).
 
 **In the guest.** One switch to the branch's build (64beb5b, `hxc21czl…`, `switch-to-configuration test`, logged in
 `installs.log`) and back to main 61ea992's (`lr8kz4q8…`), in one hold of the screen lock (`installed-run.log`,
-`switch-branch.log`, `switch-main.log`): the installed smoke passed every group but lock-session (a test bug: swayidle's commands
-are shell strings, and the Lock came before swayidle had subscribed; both fixed after), and its 20 mutants then were all caught
+`switch-branch.log`, `switch-main.log`): the installed smoke passed every group but lock-session, whose log ends after the swayidle swap
+with the cleanup's own error ("expected one swayidle, found []"), which hid the group's failure; the checkout runs after showed
+the cause, a Lock sent before swayidle had subscribed, and both the smoke's wait and its cleanup were fixed, and its 20 mutants then were all caught
 (`smoke-installed.log`, `mutants-installed.log`); the screenshots are from that run. The final tree, as a checkout on main's
 build (no switch), passed every group, lock-session included, and all 24 mutants were caught (`smoke-checkout.log`,
 `mutants-checkout.log`). What changed after 64beb5b was checked from the checkout, the unit tests and the module check only, not

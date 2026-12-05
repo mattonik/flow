@@ -1,0 +1,14 @@
+Checking switch inhibitors... done
+stopping the following units: polkit.service
+activating the configuration...
+setting up /etc...
+reloading user units for floe...
+stopping the following user units: flow-screenshot-portal.service, flow-shell.service
+reloading the following user units: dbus-broker.service
+starting the following user units: flow-screenshot-portal.service, flow-shell.service
+restarting the following user units: nixos-activation.service
+restarting sysinit-reactivation.target
+reloading the following units: dbus-broker.service
+restarting the following units: systemd-udevd.service
+starting the following units: polkit.service
+the following new units were started: dev-zram0.swap, NetworkManager-dispatcher.service, power-profiles-daemon.service, sys-devices-virtual-block-zram0.device, system-systemd\x2dzram\x2dsetup.slice, systemd-zram-setup@zram0.service, upower.service
