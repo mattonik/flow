@@ -937,7 +937,7 @@ ShellRoot {
         command: ["udevadm", "monitor", "--udev", "--subsystem-match=usb/usb_device", "--subsystem-match=drm"]
         running: true
         onStarted: root.readDisplays()
-        stdout: SplitParser { onRead: line => { if (line.startsWith("UDEV")) displaysSettle.restart() } }
+        stdout: SplitParser { onRead: line => { if (line.startsWith("UDEV  [")) displaysSettle.restart() } }
         stderr: SplitParser { onRead: line => console.warn("udevadm: " + line) }
         // Not started again: Quick settings and the page still read on opening, and a monitor that keeps failing would
         // only fill the log.
@@ -975,7 +975,7 @@ ShellRoot {
     readonly property var displaysFixSteps: !displayLink ? [] : ({
         "driver-off": [
             { text: "1. Turn it on in your NixOS configuration. DisplayLink's driver is not free software, so your configuration allows it, not Flow:" },
-            { command: true, text: "services.flow.displaylink.enable = true;\nnixpkgs.config.allowUnfreePredicate = pkg: lib.getName pkg == \"displaylink\";" },
+            { command: true, text: "services.flow.displaylink.enable = true;\nnixpkgs.config.allowUnfreePackages = [ \"displaylink\" ];" },
             { text: "2. Download the driver once, accepting DisplayLink's licence, from https://www.synaptics.com/products/displaylink-usb-graphics-software-ubuntu-63. Then, in the folder it downloaded to, add it to the Nix store as NixOS asks:" },
             { command: true, text: "mv \"DisplayLink USB Graphics Software for Ubuntu6.3-EXE.zip\" displaylink-630.zip\nnix-prefetch-url file://$PWD/displaylink-630.zip" },
             { text: "3. Rebuild your system (sudo nixos-rebuild switch), restart the computer, and plug the dock in again." }],
@@ -986,12 +986,22 @@ ShellRoot {
             { text: "Restart the service, or unplug the dock and plug it in again, which starts it too. If it stops again, its log says why:" },
             { command: true, text: "sudo systemctl restart dlm\njournalctl -u dlm -b" }]
     })[displayLink.problem] || []
+    // Opened from Quick settings, Desk is not laid out yet, and a reveal then scrolls nothing: it waits for Desk's first
+    // frame (deskDrawn).
+    property bool displaysRevealPending: false
     function openDisplaysPage() {
         quickSettingsOpen = false
         if (!deskOpen) toggleDesk()
         settingsOpen = true
+        displaysRevealPending = true
+        if (deskDrawn) Qt.callLater(revealDisplaysPage)
+    }
+    onDeskDrawnChanged: if (deskDrawn && displaysRevealPending) Qt.callLater(revealDisplaysPage)
+    function revealDisplaysPage() {
+        displaysRevealPending = false
         // The section's foot, then its heading: as much of it as fits, from the top.
-        Qt.callLater(function() { root.reveal(displaysRefresh); root.reveal(displaysHeading) })
+        reveal(displaysRefresh)
+        reveal(displaysHeading)
     }
     readonly property bool displaysPageShown: deskOpen && settingsOpen
     onDisplaysPageShownChanged: if (displaysPageShown) readDisplays()
@@ -1000,6 +1010,16 @@ ShellRoot {
     // shell's own notification server as the low-battery warning goes. A dock that works again, or goes, takes it back.
     readonly property string displaysWarningApp: "Flow displays"
     property var displaysWarnedPlugs: []
+    // Kept in the runtime directory, so a shell restart does not warn again for the same plug-in. It is cleared at reboot,
+    // as USB device numbers are.
+    property bool displaysWarnedLoaded: false
+    FileView {
+        id: displaysWarnedFile
+        path: Quickshell.env("XDG_RUNTIME_DIR") ? Quickshell.env("XDG_RUNTIME_DIR") + "/flow-displays-warned.json" : ""
+        blockLoading: true
+        printErrors: false
+    }
+    onDisplaysWarnedPlugsChanged: if (displaysWarnedLoaded && displaysWarnedFile.path) displaysWarnedFile.setText(JSON.stringify(displaysWarnedPlugs))
     property var displaysSending: []
     onDisplaysStatusChanged: checkDisplaysWarning()
     // It reads the new status itself: bindings on displaysStatus (displayLink, displaysDockTrouble) may not have caught up
@@ -1007,6 +1027,13 @@ ShellRoot {
     function checkDisplaysWarning() {
         const dl = displaysStatus ? displaysStatus.displaylink : null
         if (!dl) return
+        if (!displaysWarnedLoaded) {
+            try {
+                const saved = JSON.parse(displaysWarnedFile.text() || "[]")
+                if (Array.isArray(saved)) displaysWarnedPlugs = saved.filter(plug => typeof plug === "string")
+            } catch (e) {}
+            displaysWarnedLoaded = true
+        }
         const plugs = dl.docks.map(dock => dock.plug)
         displaysWarnedPlugs = displaysWarnedPlugs.filter(plug => plugs.includes(plug))
         if (!(plugs.length > 0 && dl.problem !== "")) {
@@ -2793,6 +2820,10 @@ ShellRoot {
                                     row: { visible: displaysRow.visible && quickSettingsWindow.visible, value: displaysRow.value,
                                            warning: String(displaysRow.valueColor) === String(floeTheme.warning) },
                                     page: { shown: root.displaysPageShown && displaysHeading.visible && deskWindow.visible,
+                                            // The heading on screen inside Desk's scroller, not only visible somewhere below it.
+                                            in_view: deskWindow.visible && displaysHeading.visible
+                                                && displaysHeading.mapToItem(deskScroller, 0, 0).y >= 0
+                                                && displaysHeading.mapToItem(deskScroller, 0, 0).y + displaysHeading.height <= deskScroller.height,
                                             displays: Array.from(displaysHeading.parent.children).filter(c => c.objectName === "displayRow" && c.visible)
                                                 .map(c => c.Accessible.name),
                                             facts: Array.from(displayLinkFacts.children).filter(c => c.value !== undefined).map(c => c.text + ": " + c.value),
@@ -3482,7 +3513,8 @@ ShellRoot {
                                 model: root.displaysFixSteps
                                 TextEdit {
                                     required property var modelData
-                                    width: parent.width; readOnly: true; selectByMouse: true; activeFocusOnTab: false
+                                    width: parent.width; readOnly: true; selectByMouse: true; activeFocusOnTab: !!modelData.command
+                                    onActiveFocusChanged: if (activeFocus) root.reveal(this)
                                     wrapMode: TextEdit.Wrap; textFormat: TextEdit.PlainText; text: modelData.text
                                     leftPadding: modelData.command ? 12 : 0
                                     color: modelData.command ? floeTheme.textPrimary : floeTheme.textSecondary

@@ -240,9 +240,10 @@ the vendor shows it, and the monitor's make, model and mode, in *Displays & Dock
    *DisplayLink*, and the row says *N displays · DisplayLink*. No notification is sent.
 3. **Unplug and plug in again** (in UTM, untick and tick the dock in the USB menu): the display goes and comes
    back with the same number (*External N*). The card number may change. No notification.
-4. **Service stopped** (`sudo systemctl stop dlm` with the dock in; it restarts on its own after 5 s, so
-   look at once, or `systemctl mask --runtime dlm` and unmask it after): one notification, the page says the
-   service is not running, and `sudo systemctl restart dlm` (as the page gives it) brings the display back.
+4. **Service stopped** (`sudo systemctl stop dlm` with the dock in; `Restart=always` restarts it only after a
+   crash, so it stays stopped): stopping a service is no udev event, so open Quick settings or the page to have
+   it read. Then one notification, the row says *DisplayLink dock not working*, the page says the service is not
+   running, and `sudo systemctl restart dlm` (as the page gives it) brings the display back.
 5. **Mixed outputs:** with the machine's own display and the dock's both on, each row names the right backend
    (*Built-in graphics* or *Virtual* for the machine's own, *DisplayLink* for the dock's). Moving a window
    between them, video, and the pointer crossing are smooth enough to use. Note frame drops; F-019 records

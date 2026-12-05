@@ -253,7 +253,9 @@ in {
 
       DisplayLink's driver is unfree, and nixpkgs builds it only from a file you download yourself, so two steps are
       yours. Allow the package in your own configuration (Flow does not):
-      `nixpkgs.config.allowUnfreePredicate = pkg: lib.getName pkg == "displaylink";`
+      `nixpkgs.config.allowUnfreePackages = [ "displaylink" ];`
+      (a list that merges with your other modules' and with allowUnfreePredicate; a nixpkgs older than that option needs
+      `allowUnfreePredicate` instead, which replaces any predicate you already have)
       and download the driver once from https://www.synaptics.com/products/displaylink-usb-graphics-software-ubuntu-63,
       then add it to the Nix store as the build's error message says:
       `mv "DisplayLink USB Graphics Software for Ubuntu6.3-EXE.zip" displaylink-630.zip`
@@ -264,8 +266,9 @@ in {
     '';
   };
   config = lib.mkIf cfg.enable {
-    # DisplayLink (above). "modesetting" stays in the list so a machine that also runs an X server keeps its driver.
-    services.xserver.videoDrivers = lib.mkIf cfg.displaylink.enable [ "displaylink" "modesetting" ];
+    # DisplayLink (above). After the machine's own list, so an X server that some other module runs keeps its drivers
+    # first; "modesetting" is there for a machine that defines none, whose default list this definition replaces.
+    services.xserver.videoDrivers = lib.mkIf cfg.displaylink.enable (lib.mkAfter [ "modesetting" "displaylink" ]);
     programs.niri.enable = true;
     # Screenshot: Flow's own backend, above; the rest stays as Niri's module chose it. The broker reads this when
     # it starts: after the first switch to it, Screenshot reaches Flow's backend from the next login.

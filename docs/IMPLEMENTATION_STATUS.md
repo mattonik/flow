@@ -1793,6 +1793,80 @@ Not checked: a real power-profiles-daemon on real hardware (which profiles a mac
 daemon accepts the write), holds, a daemon that dies while Quick settings stays open, `modules/flow.nix` evaluated or built (the
 guest runs main's build; the line is not built here), and a machine with TLP.
 
+### Displays & Docks (2026-12-05)
+
+Phase 1 of spec §10.2 (F-019): status and DisplayLink's driver. Phase 2, controls for resolution, refresh rate, scale,
+rotation and arrangement (spec §10.1), is not started; the page says they are set in Niri's configuration for now.
+[ADR-0016](engineering/ADR-0016-displays-status-reader.md) records the design.
+
+**What is built.**
+- `flow-displays` (`session/displays.py`) prints one JSON object: each DRM connector with its card, whether a display is
+  connected, the card's kernel driver and its backend (`displaylink` for EVDI, `virtual` for a virtual machine's GPU,
+  `native` for the machine's own graphics, firmware framebuffers included); Niri's outputs with make, model, mode, scale,
+  whether Niri shows anything on them, and their card; and DisplayLink: Flow's switch, EVDI loaded with its version
+  (`/sys/devices/evdi/version`: EVDI 1.15.1 has none under `/sys/module/evdi`) and device count, `dlm.service` installed
+  and active, docks (USB vendor 17e9) with product name and USB speed, EVDI cards, whether a DisplayLink output is in use,
+  and what stops a dock from working (`driver-off`, `evdi-missing`, `service-stopped`). About 60 ms per run in the guest.
+- Settings, **Displays & Docks** (a section of Desk's Settings, after Session recovery): each display by its Flow name
+  (Main, External N, from the controller's displays; *Off* for an output Niri does not use), make and model, connector,
+  mode and refresh, scale and backend; DisplayLink's switch, driver, EVDI, EVDI cards, service and docks; when a dock
+  does not work, the problem and its fix in steps, with the configuration lines and commands selectable to copy (for
+  the driver: the download page and the `mv` and `nix-prefetch-url` commands from nixpkgs' `displaylink` package);
+  Refresh.
+- Quick settings' **Displays** row: "1 display", "2 displays · DisplayLink" when an output on an EVDI card is in use, or
+  "DisplayLink dock not working" in the warning colour. A click opens the page.
+- A **notification**, "DisplayLink dock not working", once per plug-in of a dock that does not work, through the
+  low-battery warning's path; taken back when the dock works or goes. The plug-ins warned about are kept in
+  `$XDG_RUNTIME_DIR`, so a shell restart does not warn again.
+- `services.flow.displaylink.enable` (off by default) adds `"displaylink"` and `"modesetting"` to
+  `services.xserver.videoDrivers`, which turns on nixpkgs' DisplayLink module (EVDI, `dlm.service`, its udev rule) and no X
+  server. Allowing the unfree package (`allowUnfreePackages`) and downloading the driver are the user's, as the option's
+  description says.
+- The reader runs when Quick settings opens, when Desk opens with Settings shown, on Refresh, at shell start, and 1.2 s after udev
+  reports a USB device or DRM card (`udevadm monitor`, resident in the shell). Never on a timer.
+
+**What was checked.**
+- 20 unit tests on fake sysfs trees (`tests/test_displays.py`): no EVDI; EVDI loaded with no device; EVDI's version
+  where older versions put it; the switch on with EVDI not loaded; the switch on
+  with systemctl not answering; a dock with the switch off; a dock with the service
+  stopped and then running; a driver installed outside Flow; systemctl not answering; an EVDI card with a connected
+  connector; an EVDI card with none; an output Niri turned off on an EVDI card (not in use); a laptop with built-in
+  and HDMI outputs and one Niri output whose connector name is on two EVDI cards; a connector name on two cards; malformed files (no driver link, odd status, no status, garbage numbers and
+  service output, non-object Niri entries); Niri not answering; no DRM or USB at all; the test-only options; `main`.
+- The module, evaluated in the guest from the pinned nixpkgs, both ways: with the switch on, the build graph gains
+  only `displaylink-6.3.0-48`, its zip (`requireFile`), `evdi-1.15.1`, `unit-dlm.service`, the udev rule and
+  `40-displaylink.conf` (a text file for X, which Flow does not run); the X server and xrandr derivations are the same
+  five as with it off. CI now evaluates `nixosConfigurations.test-displaylink` (the unfree driver allowed in that
+  fixture only) and builds `checks.aarch64-linux.displaylink`, which asserts EVDI, `dlm` and the udev rule with the
+  switch on, none of them with it off, no X server either way, and the reader's wrapper passing the switch.
+- The guest smoke (`tests/niri_displays_smoke.py`, `tests/run_displays_smoke.sh`), a development shell of this branch,
+  main's build installed, no system switch. Results and screenshots are in
+  [2026-12-05-displays-docks](screenshots/2026-12-05-displays-docks). EVDI: the guest loads EVDI 1.15.1 at boot
+  (its machine configuration, `/etc/floe-test/displaylink.nix`), so the smoke did not build or insmod it. It added
+  one device through `/sys/devices/evdi/add`, saw the new card on the page through udev with no refresh, and removed
+  the device in a `finally`. Niri kept running with the EVDI card present (its connector stays disconnected: nothing
+  connects one without DisplayLinkManager and a dock). A dock with the switch off and a dock with the service stopped
+  use the reader's test-only options (`--test-usb-root`, a fake USB tree; `--test-no-service`). The smoke also
+  checks: the row's click puts the page's heading on screen; Quick settings opening, and Desk opening at Settings,
+  each read a scale changed through `niri msg` (no udev event); one warning per plug-in, a second for a replug, both
+  taken back on unplug, and none again from a restarted shell while the same dock stays in. Each check was proven
+  able to fail by a mutant of the shell or the reader (`neutralise.sh`, log in the screenshots folder).
+
+**Not checked.** Reaching the fix's commands by keyboard (they take Tab focus and scroll into view, but no smoke
+presses Tab); the notification's text when the problem changes while a dock stays in (it keeps the first text, see
+ADR-0016); a real dock (none has been passed to the guest); an EVDI connector with a display, and Niri showing an
+output on an EVDI card; "EVDI not loaded" in the guest (unit-tested); the installed shell (the smoke runs a development
+shell, and `udevadm monitor` was not checked as the installed unit's child); the module built (it is evaluated; the
+driver needs the downloaded file); x86-64; suspend and resume.
+
+**A hardware test on a real dock** should cover, in [hardware testing](hardware-testing.md#displaylink-dock)'s order:
+the switch off (one notification, the page's fix followed as written makes the dock work); the switch on (EVDI loaded,
+a card, the service running, the display as *External N* with *DisplayLink*, the row's *· DisplayLink*, no
+notification); unplug and plug in again (the same number, no notification); the service stopped (one notification,
+`sudo systemctl restart dlm` brings it back); mixed outputs (the right backend for each, a window moved between them,
+video and the pointer crossing, frame drops noted); suspend and resume on bare metal. Record the dock's name, USB IDs,
+USB speed and the monitor's make, model and mode. F-019 passes only for docks tested by name.
+
 ## What needs bare metal (2026-11-22)
 
 The UTM guest can test what reaches it as software or as a USB device: a simulated Wi-Fi network, and USB

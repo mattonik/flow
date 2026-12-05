@@ -114,7 +114,12 @@
       on = self.nixosConfigurations.test-displaylink.config;
       off = self.nixosConfigurations.test.config;
       hasDriver = config: builtins.any (p: lib.getName p == "displaylink") config.services.udev.packages;
-    in assert builtins.elem "evdi" on.boot.kernelModules && on.systemd.services ? dlm && hasDriver on;
+      # The driver's file name and version as Settings' fix (session/shell.qml, displaysFixSteps) and the option's description
+      # (modules/flow.nix) give them, copied from nixpkgs' requireFile message: a nixpkgs that changes them fails here.
+      driver = self.nixosConfigurations.test-displaylink.pkgs.displaylink;
+    in assert driver.version == "6.3.0-48" && driver.src.name == "displaylink-630.zip";
+      assert on.services.xserver.videoDrivers == [ "fbdev" "modesetting" "displaylink" ];
+      assert builtins.elem "evdi" on.boot.kernelModules && on.systemd.services ? dlm && hasDriver on;
       assert builtins.any (p: lib.getName p == "evdi") on.boot.extraModulePackages;
       assert !on.services.xserver.enable && !off.services.xserver.enable;
       assert !(builtins.elem "evdi" off.boot.kernelModules) && !(off.systemd.services ? dlm) && !(hasDriver off);
@@ -133,7 +138,9 @@
       system = "aarch64-linux";
       modules = [ ./tests/configuration.nix ./modules/flow.nix ({ lib, ... }: {
         services.flow.displaylink.enable = true;
-        nixpkgs.config.allowUnfreePredicate = pkg: lib.getName pkg == "displaylink";
+        nixpkgs.config.allowUnfreePackages = [ "displaylink" ];
+        # Another module's list: the two must merge, and its driver must stay first.
+        services.xserver.videoDrivers = [ "fbdev" ];
       }) ];
     };
   };

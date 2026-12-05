@@ -39,6 +39,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -48,7 +49,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 from pointer import Pointer  # noqa: E402
 
 WARNING = "DisplayLink dock not working"
-CHECKS = ["row", "page", "evdi", "dock-off", "service"]
+CHECKS = ["row", "reads", "page", "evdi", "dock-off", "service"]
 
 
 def wait_for(test, label, timeout=15, pause=0.25):
@@ -86,6 +87,15 @@ def evdi_cards():
         except OSError:
             pass
     return found
+
+
+def expected_backend(output):
+    """The backend label for a connector's card, from its driver in sysfs: the guest's drivers only."""
+    for connector in Path("/sys/class/drm").glob(f"card*-{output}"):
+        card = connector.name.split("-", 1)[0]
+        driver = os.path.basename(os.readlink(Path("/sys/class/drm") / card / "device" / "driver"))
+        return {"virtio-pci": "Virtual", "evdi": "DisplayLink", "simple-framebuffer": "Built-in graphics"}.get(driver, f"<driver {driver}>")
+    return f"<no connector {output}>"
 
 
 def fake_dock(root, devnum):
@@ -178,11 +188,15 @@ def check(shell, shots, steps, children, only):
         shell_process = None
         pointer = Pointer(env=env)
         try:
-            shell_process = subprocess.Popen(["quickshell", "-p", shell], env=env, stdin=subprocess.DEVNULL,
-                                             stdout=open(tmp / "shell.log", "w"), stderr=subprocess.STDOUT)
-            children.append(shell_process)
-            wait_for(lambda: ipc("desk_state") == "closed", "the development shell", timeout=20)
-            wait_for(lambda: (v := view()) and v["status"] and v["monitor"] and v, lambda: f"the first read and the monitor ({view()})")
+            def start_shell():
+                process = subprocess.Popen(["quickshell", "-p", shell], env=env, stdin=subprocess.DEVNULL,
+                                           stdout=open(tmp / "shell.log", "a"), stderr=subprocess.STDOUT)
+                children.append(process)
+                wait_for(lambda: ipc("desk_state") == "closed", "the development shell", timeout=20)
+                wait_for(lambda: (v := view()) and v["status"] and v["monitor"] and v, lambda: f"the first read and the monitor ({view()})")
+                return process
+
+            shell_process = start_shell()
 
             # row: the count, and a click opens the page.
             ipc("quick_open")
@@ -190,11 +204,41 @@ def check(shell, shots, steps, children, only):
                            lambda: f"the Displays row to say {count!r} ({view()})")
             if got["row"]["warning"]:
                 raise RuntimeError(f"row: the Displays row is in the warning colour with nothing wrong: {got['row']}")
+            time.sleep(0.6)  # the panel fades in over 220 ms
             screenshot("1-quick-settings-displays-row.png")
             pointer.click(pointer.hover(target("quick_row:Displays"), "the Displays row"))
-            got = page_says(lambda v: not v["row"]["visible"], "after a click on the Displays row")
+            got = page_says(lambda v: not v["row"]["visible"] and v["page"]["in_view"],
+                            "on screen after a click on the Displays row (Desk was closed)")
             steps.append(f"row: Quick settings' Displays row says {count!r} (Niri's enabled outputs: {enabled}); a click on it "
-                         "closes Quick settings and opens Desk at Settings, Displays & Docks")
+                         "closes Quick settings and opens Desk with Displays & Docks' heading on screen")
+
+            # reads: Niri's scale changes with no udev event; opening Quick settings, then the page, each reads again.
+            if only in (None, "reads"):
+                name = enabled[0]
+                before = niri_outputs()[name]["logical"]["scale"]
+                other = 1.5 if before != 1.5 else 1.25
+
+                def reader_scale(v):
+                    return next((o["scale"] for o in v["status"]["outputs"] if o["name"] == name), None) if v and v["status"] else None
+                ipc("toggle")
+                wait_for(lambda: ipc("desk_state") == "closed", "Desk to close")
+                try:
+                    subprocess.run(["niri", "msg", "output", name, "scale", f"{other:g}"], check=True, timeout=10)
+                    time.sleep(2)  # a read now would only come from a udev event, and there is none
+                    if reader_scale(view()) == other:
+                        raise RuntimeError(f"reads: the shell read the new scale with nothing opened ({view()['status']['outputs']})")
+                    ipc("quick_open")
+                    wait_for(lambda: reader_scale(view()) == other, lambda: f"reads: Quick settings opening to read scale {other:g} ({reader_scale(view())})")
+                    ipc("quick")
+                finally:
+                    subprocess.run(["niri", "msg", "output", name, "scale", f"{before:g}"], check=True, timeout=10)
+                time.sleep(2)
+                ipc("displays_open")
+                page_says(lambda v: reader_scale(v) == before and v["page"]["in_view"],
+                          lambda: f"reads: the page opening to read scale {before:g} ({reader_scale(view())})")
+                steps.append(f"reads: with {name}'s scale set to {other:g} through Niri (no udev event) the shell read nothing; "
+                             f"opening Quick settings read {other:g}; set back to {before:g}, opening the page from a closed Desk "
+                             "read it, with the section on screen")
 
             # page: the displays and the guest's DisplayLink facts.
             if only in (None, "page"):
@@ -202,14 +246,16 @@ def check(shell, shots, steps, children, only):
                 main = [r for r in rows if r.startswith("Main  ·  ")]
                 if len(main) != 1 or not all(o in " ".join(rows) for o in enabled):
                     raise RuntimeError(f"page: the displays listed are {rows}, not Main and {enabled}")
-                status = got["status"]
-                for o in status["outputs"]:
-                    if o["enabled"]:
-                        mode = f"{o['mode']['width']} × {o['mode']['height']}"
-                        line = next((r for r in rows if f", {o['name']}  ·  {mode}" in r), None)
-                        backend = {"native": "Built-in graphics", "virtual": "Virtual", "displaylink": "DisplayLink"}[o["backend"]]
-                        if not line or f"scale {o['scale']:g}" not in line or backend not in line:
-                            raise RuntimeError(f"page: no row for {o['name']} with {mode}, scale {o['scale']:g} and {backend}: {rows}")
+                # What each row must say, from Niri and sysfs directly, not from the reader the page shows.
+                for name, o in niri_outputs().items():
+                    if not o.get("logical"):
+                        continue
+                    m = o["modes"][o["current_mode"]]
+                    mode, scale = f"{m['width']} × {m['height']}", o["logical"]["scale"]
+                    backend = expected_backend(name)
+                    line = next((r for r in rows if f", {name}  ·  {mode}" in r), None)
+                    if not line or f"scale {scale:g}" not in line or backend not in line:
+                        raise RuntimeError(f"page: no row for {name} with {mode}, scale {scale:g} and {backend}: {rows}")
                 f = facts()
                 evdi_version = Path("/sys/devices/evdi/version").read_text().strip() if Path("/sys/devices/evdi/version").exists() else ""
                 want = {"EVDI kernel module": f"EVDI loaded · {evdi_version}" if evdi_version else "Not loaded",
@@ -277,15 +323,21 @@ def check(shell, shots, steps, children, only):
                 ipc("displays_open")
                 time.sleep(0.5)
                 screenshot("4-displays-docks-driver-off.png")
-                wait_for(lambda: warnings() == [WARNING], lambda: f"exactly one warning ({inbox()})")
+                wait_for(lambda: warnings(), lambda: f"a warning ({inbox()})")
+                time.sleep(2.5)  # a second one would take a moment to cross the bus
+                if warnings() != [WARNING]:
+                    raise RuntimeError(f"dock-off: warned more than once for one plug-in: {inbox()}")
                 steps.append("dock-off: with a fake dock (test-only USB tree, no service) and the switch off, Refresh (pointer) "
                              "makes the page say the driver is off, with the configuration lines, the download page and "
                              "nix-prefetch-url; Docks says 'Flow test dock (USB 3 · 5 Gbit/s)'; exactly one warning in the inbox")
+                if ipc("desk_state") == "open":
+                    ipc("toggle")  # the row's shot over the empty workspace, not over Desk
                 ipc("quick_open")
                 got = wait_for(lambda: (v := view()) and v["row"]["visible"] and v["row"]["value"] == WARNING and v,
                                lambda: f"the row to say {WARNING!r} ({view()})")
                 if not got["row"]["warning"]:
                     raise RuntimeError(f"dock-off: the row is not in the warning colour: {got['row']}")
+                time.sleep(0.6)
                 screenshot("5-quick-settings-dock-not-working.png")
                 ipc("displays_refresh")
                 time.sleep(2.5)
@@ -301,6 +353,21 @@ def check(shell, shots, steps, children, only):
                 wait_for(lambda: not warnings() and (v := view()) and v["row"]["value"] == count and not v["row"]["warning"],
                          lambda: f"the warnings taken back and the row at {count!r} ({inbox()}, {view()})")
                 steps.append(f"dock-off: unplugged, both warnings are taken back and the row says {count!r}")
+                # A shell restart keeps what it warned about (the runtime directory), so the same plug-in is not warned again.
+                fake_dock(usb, 13)
+                ipc("displays_refresh")
+                wait_for(lambda: warnings() == [WARNING], lambda: f"a warning for plug-in 9:13 ({inbox()})")
+                stop(shell_process)
+                shell_process = start_shell()
+                time.sleep(2.5)
+                if warnings():
+                    raise RuntimeError(f"dock-off: the restarted shell warned again for the same plug-in: {inbox()}")
+                if view()["warned"] != ["9:13"]:
+                    raise RuntimeError(f"dock-off: the restarted shell's guard is {view()['warned']}, not ['9:13']")
+                steps.append("dock-off: plugged in again (9:13) and warned; a restarted shell (same runtime directory) does not warn again")
+                shutil.rmtree(usb)
+                ipc("displays_refresh")
+                wait_for(lambda: (v := view()) and v["warned"] == [], lambda: f"the guard to forget the unplugged dock ({view()['warned']})")
                 ipc("quick")
 
             # service: the fake dock and the guest's real, stopped dlm.service.
@@ -347,6 +414,8 @@ def main():
     if shots:
         shots.mkdir(parents=True, exist_ok=True)
     steps, children = [], []
+    # timeout(1) and kill send SIGTERM: end through SystemExit, so the finally blocks run (the EVDI device's removal).
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     try:
         check(shell, shots, steps, children, args.only)
     except Exception as exc:

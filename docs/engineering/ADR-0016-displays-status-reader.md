@@ -26,8 +26,8 @@ It takes the sysfs root and the command runner as parameters, so unit tests feed
 It also decides what is wrong (`problem`: driver off, EVDI not loaded, service stopped) so the decision is tested there,
 and the shell only words it.
 
-**When it runs:** when Quick settings opens, when the Settings page is shown, on the page's Refresh, once at shell
-start, and 1.2 s after udev reports a USB device or DRM card coming or going. Never on a timer. The udev events come
+**When it runs:** when Quick settings opens, each time Desk opens with Settings shown (the page has no state of its
+own to say it was opened), on the page's Refresh, once at shell start, and 1.2 s after udev reports a USB device or DRM card coming or going. Never on a timer. The udev events come
 from `udevadm monitor --udev --subsystem-match=usb/usb_device --subsystem-match=drm`, run by the shell for its whole
 life: it waits on udev's netlink socket, so it costs nothing between events, and it needs no privileges. One run takes
 about 60 ms in the guest. If the monitor exits, the shell logs it and does not start it again; the row and the page still
@@ -41,13 +41,22 @@ DisplayLink on in its own configuration is not told to turn on Flow's switch.
 
 **The warning** reuses the low-battery warning's path: `busctl --user call … Notify` to the shell's own notification
 server. It is sent once per plug-in. A plug-in is identified by the dock's USB bus and device number, and the kernel
-gives a device a new number each time it is plugged in. A shell restart forgets what it warned about and warns again,
-as the battery warning does. When the dock works again or is unplugged, the warning is taken back.
+gives a device a new number each time it is plugged in. The plug-ins already warned about are kept in
+`$XDG_RUNTIME_DIR/flow-displays-warned.json`, so a shell restart does not warn again for a dock that is still in; the
+file goes with the login session, and plug-ins no longer present are dropped from it at each read. When the dock works
+again or is unplugged, the warning is taken back. The notification's text is the one sent at the plug-in: if the
+problem changes while the dock stays in (the service stops after the driver was fixed), the notification is not
+reworded; the row and the page are.
 
-**The module** turns on nixpkgs' own DisplayLink support, which is keyed on `services.xserver.videoDrivers`, by adding
-`"displaylink"` and `"modesetting"` to that list. That list does not start an X server. Compared with the switch off, the
+**The module** turns on nixpkgs' own DisplayLink support, which is keyed on `services.xserver.videoDrivers`, by appending
+`"modesetting"` and `"displaylink"` to that list (`mkAfter`, so a machine's own drivers come first). That list does not
+start an X server. Compared with the switch off, the
 evaluated build graph gains only `displaylink`, `evdi`, `unit-dlm.service`, the udev rule and an X11 configuration text
-file. Allowing the unfree package and downloading the driver stay in the user's configuration.
+file. Allowing the unfree package (`nixpkgs.config.allowUnfreePackages = [ "displaylink" ]`, which merges across
+modules in the pinned nixpkgs) and downloading the driver stay in the user's configuration.
+
+**The Quick settings row** opens Desk at Settings and scrolls the page into view. The scroll waits for Desk's first
+drawn frame (`deskDrawn`): before it, the Settings column has no height and the scroll lands at the top.
 
 ## Alternatives
 
@@ -63,7 +72,8 @@ file. Allowing the unfree package and downloading the driver stay in the user's 
 
 ## Consequences
 
-- One resident `udevadm` process per shell.
+- One resident `udevadm` process per shell. Its output is read only for event headers (`UDEV  [`); a burst of events
+  is one read, 1.2 s after the last.
 - A dock's arrival that udev does not report as a USB device or DRM event is not seen until Quick settings or the page
   opens.
 - The reader's test-only options (`--test-usb-root`, `--test-no-service`) are how the guest gets a dock it does not

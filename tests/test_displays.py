@@ -186,6 +186,19 @@ class ReaderTest(unittest.TestCase):
         self.assertIn({"card": "card2", "connector": "DVI-I-1", "connected": True, "driver": "evdi", "backend": "displaylink"},
                       got["connectors"])
 
+    def test_an_output_niri_turned_off_on_an_evdi_card_is_not_in_use(self):
+        self.sys.evdi(count=1)
+        self.sys.card("card2", "evdi", ("DVI-I-1", "connected"))
+        self.sys.niri = {"DVI-I-1": niri_output("DVI-I-1", "Dell Inc.", "P2419H", enabled=False)}
+        got = self.sys.status()
+        self.assertEqual((got["outputs"][0]["backend"], got["outputs"][0]["enabled"], got["displaylink"]["in_use"]),
+                         ("displaylink", False, False))
+
+    def test_the_switch_on_counts_as_installed_when_systemctl_does_not_answer(self):
+        self.sys.service_code = None
+        self.assertEqual(self.sys.status(env={"FLOW_DISPLAYLINK": "1"})["displaylink"]["problem"], "evdi-missing")
+        self.assertEqual(self.sys.status(env={"FLOW_DISPLAYLINK": "0"})["displaylink"]["problem"], "")
+
     def test_evdi_card_without_a_display_is_not_in_use(self):
         self.sys.evdi(count=1)
         self.sys.card("card2", "evdi", ("DVI-I-1", "disconnected"))
@@ -193,7 +206,10 @@ class ReaderTest(unittest.TestCase):
         self.assertEqual((dl["cards"], dl["in_use"]), (["card2"], False))
 
     def test_mixed_built_in_and_displaylink_outputs(self):
-        """A laptop: its panel and HDMI on the GPU, and two monitors on two EVDI cards, both of which name theirs DVI-I-1."""
+        """A laptop: its panel and HDMI on the GPU, and one Niri output whose connector name, DVI-I-1, is on two EVDI cards.
+
+        Niri's JSON is keyed by output name, so two monitors whose connectors share a name cannot be shown here; what Niri
+        does with them needs a real pair of docks."""
         self.sys.card("card0", "i915", ("eDP-1", "connected"), ("HDMI-A-1", "connected"))
         self.sys.card("card1", "evdi", ("DVI-I-1", "connected"))
         self.sys.card("card2", "evdi", ("DVI-I-1", "connected"))

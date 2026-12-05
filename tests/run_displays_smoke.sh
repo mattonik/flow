@@ -14,7 +14,17 @@ fi
 echo "installed system: $(readlink /run/current-system)"
 was=$(systemctl --user is-active flow-shell)
 [ "$was" = active ] && systemctl --user stop flow-shell
-FLOW_SHELL="${FLOW_SHELL:-$checkout/session/shell.qml}" python3 "$checkout/tests/niri_displays_smoke.py" "$@"
-rc=$?
+# A test that is killed outright leaves its EVDI device: one more than before is removed here. TERM reaches the test, which
+# removes it itself.
+evdi_before=$(cat /sys/devices/evdi/count 2>/dev/null || echo 0)
+FLOW_SHELL="${FLOW_SHELL:-$checkout/session/shell.qml}" python3 "$checkout/tests/niri_displays_smoke.py" "$@" &
+pid=$!
+trap 'kill -TERM $pid 2>/dev/null' TERM INT HUP
+wait $pid; rc=$?
+while kill -0 $pid 2>/dev/null; do wait $pid; rc=$?; done
+if [ "$evdi_before" = 0 ] && [ "$(cat /sys/devices/evdi/count 2>/dev/null || echo 0)" != 0 ]; then
+    echo "removing the EVDI device the test left"
+    echo 1 | sudo -n tee /sys/devices/evdi/remove_all >/dev/null
+fi
 [ "$was" = active ] && systemctl --user start flow-shell
 exit $rc
