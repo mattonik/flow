@@ -427,7 +427,10 @@ class Run:
         gone_after = time.monotonic() - self.launched
         timed_out = self.hog_alive()
         self.stop_hog()
-        kill = next((k for k in self.kills if k[2] == self.hog_cgroup), None)
+        # oomd's signal can reach the monitor after the hog is gone: wait for it a moment.
+        signal_wait = time.monotonic() + 3
+        while (kill := next((k for k in self.kills if k[2] == self.hog_cgroup), None)) is None and time.monotonic() < signal_wait:
+            time.sleep(0.1)
         killed_at, killed_wall = (kill[0], kill[1]) if kill else (None, None)
         banner_seen = None
         if killed_at:

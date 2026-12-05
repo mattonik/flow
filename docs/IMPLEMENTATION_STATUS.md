@@ -2186,7 +2186,7 @@ Unit tests: `tests/test_launching.py` (scope names, escaping as `systemd-escape`
 signal's text, units to apps, the controller's watch, restart and backoff, the notice reaching the shell's
 connection). `flake.nix`'s module check asserts the slices and the policy.
 
-**Not covered.** The kernel's own killer, when it acts first, closes an app with no notice (…RACECOVER…). A kill while the
+**Not covered.** The kernel's own killer, when it acts first, closes an app with no notice (memory filling faster than oomd's checks, every 150 ms, can do it; no run here did). A kill while the
 controller is restarting is not announced. swayidle is spawned by Niri into app.slice and could in principle be chosen
 (its few hundred KiB make it the last candidate). Real hardware, real apps (Firefox, an IDE) filling memory, and the
 1 GiB devices of docs/performance.md were not run.
