@@ -1850,7 +1850,7 @@ and unlocks it (`tests/flow_lock_escape.qml`).
   `docs/screenshots/2026-12-05-flow-lock/`): groups main, crash, false-exit, pam-missing, daemon, lock-session (`loginctl
   lock-session` through a swayidle running the system's own command), pam-name, battery, fallback, storm, and with
   `--installed` search. The lock must be secure within 3 s. It checks Niri's `LockedHint` and its log ("replacing existing dead lock", no unlock)
-  at every kill (SIGTERM, SIGKILL, SIGSEGV), surfaces by output name, every text on every surface, the screen's pixels for a
+  at every kill (SIGTERM, SIGKILL, SIGSEGV; after the crash no core and no trace of Quickshell's crash handler), surfaces by output name, every text on every surface, the screen's pixels for a
   notification and for a second output's colour, the battery against a mocked UPower and the network against the real wired link.
 - **`tests/flow_lock_mutants.py`**: 24 neutralised copies of the supervisor and the lock, each failing the smoke at its own check
   (`mutants-*.log`). No mutant targets lock-session, the surface list, the unplug or the charging text.

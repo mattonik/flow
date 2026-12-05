@@ -1,0 +1,12 @@
+flake module check on 9fe1204, 2026-12-05T10:55:57Z
+/nix/store/4k537fsk7k5r165pd6pjh5s60lf5rz8f-flow-module-check
+
+flake module check, Flow lock assertions, each undone in a copy of /home/floe/work-flow-lock-20261205/full; 2026-12-05T10:55:59Z
+no-flow-lock-pam: exit 1: error: attribute 'flow-lock' missing
+swaylock-pam-no-unix: exit 1: error: assertion '((lib).hasInfix "pam_unix.so" (config).security.pam.services.swaylock.text)' failed
+test-pam-shipped: exit 1: error: assertion '((! ((builtins).any ((lib).hasPrefix "flow-lock-test") ((builtins).attrNames (config).security.pam.services))) && (! ((builtins).any ((lib).ha
+wrapper-sets-test-var: exit 1:        > flow-lock sets a test variable
+logind-delay-default: exit 1: error: attribute 'InhibitDelayMaxSec' missing
+test-pam-in-etc: exit 1: error: assertion '((! ((builtins).any ((lib).hasPrefix "flow-lock-test") ((builtins).attrNames (config).security.pam.services))) && (! ((builtins).any ((lib).ha
+lock-thresholds-missing: exit 1:        > flow-lock lacks: export FLOW_BATTERY_LOW=20
+lock-thresholds-fixed: exit 1:        > flow-lock with UPower at 30 and 10 lacks: export FLOW_BATTERY_LOW=30
