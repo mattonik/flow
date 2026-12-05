@@ -1872,7 +1872,7 @@ and never touches `enp0s1` (it refuses to run on the ssh link and compares the r
 after). It compares the rows, as the shell draws them, with the kernel's carrier (`ip link`) and NetworkManager's state: before, the guest's
 real link; the ports added; the carrier dropped (peer down) and back; a port set unmanaged and managed again; the ports removed, the rows as
 before; and that the IPC agrees with the words drawn. Dark and light runs passed. Eight behaviours were undone in copies and each failed a
-check (`neutralised.log`). The Wi-Fi smoke (`niri_wifi_hwsim_smoke.py`) passes with this change (`wifi-hwsim.log`, with the installed nm-applet stopped for the run and not restarted by it); the focus-walk smoke was not run.
+check (`neutralised.log`). The Wi-Fi smoke (`niri_wifi_hwsim_smoke.py`) passes with this change (`wifi-hwsim.log`, with the installed nm-applet stopped for the run and not restarted by it); the focus-walk smoke passes too (`focus-walk.log`) after one test change: the extra row makes Quick settings 48 px taller once NetworkManager's devices load, and the smoke now re-reads the panel's size at each try instead of keeping the first one.
 
 **Not tested.** A real cable unplugged and a real USB Ethernet adapter (netdevsim stands in); DHCP (the test link has a static address, so it also
 does not show what a DHCP link says without a carrier); Wi-Fi and Ethernet connected at once (the Wi-Fi smoke's radios

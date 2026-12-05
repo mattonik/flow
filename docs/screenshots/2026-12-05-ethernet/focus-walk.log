@@ -1,0 +1,32 @@
+SpiRegistry daemon is running with well-known name - org.a11y.atspi.Registry
+{
+ "result": "pass",
+ "niri": "Compositor version: 26.04 (Nixpkgs)\nCLI version:        26.04 (Nixpkgs)",
+ "steps": [
+  "work view: checked the names and states of 8 controls in view",
+  "desk: Tab and Shift+Tab went round all 14 enabled controls in reading order, each with its focus ring and no other",
+  "desk: Tab and Shift+Tab went round all 23 enabled controls in reading order, each with its focus ring and no other",
+  "Desk with settings: checked the names and states of 17 controls in view",
+  "Desk: Return opened Settings; Return and keypad Enter toggled Reduce motion off and on",
+  "Desk: Escape closed it and keys reached the app again; none leaked while it was open",
+  "Overview: checked the names and states of 10 controls in view",
+  "overview: Tab and Shift+Tab went round all 9 enabled controls in reading order, each with its focus ring and no other",
+  "Overview: Return on Next space moved the selection; Escape closed it and keys reached the app",
+  "Search: checked the names and states of 2 controls in view",
+  "search: Tab and Shift+Tab went round all 2 enabled controls in reading order, each with its focus ring and no other",
+  "Search: Escape, and Return on Close, each closed it and returned keys to the app",
+  "Spaces switcher: checked the names and states of 16 controls in view",
+  "switcher: Tab and Shift+Tab went round all 14 enabled controls in reading order, each with its focus ring and no other",
+  "Spaces switcher with a Layer: checked the names and states of 16 controls in view",
+  "switcher: Tab and Shift+Tab went round all 15 enabled controls in reading order, each with its focus ring and no other",
+  "Spaces switcher: Escape, and Return on Close, each closed it and returned keys to the app",
+  "Quick settings: checked the names and states of 9 controls in view",
+  "quick: Tab and Shift+Tab went round all 6 enabled controls in reading order, each with its focus ring and no other",
+  "Quick settings: Escape, and keypad Enter on Close, each closed it and returned keys to the app",
+  "Notifications: checked the names and states of 12 controls in view",
+  "notifications: Tab and Shift+Tab went round all 18 enabled controls in reading order, each with its focus ring and no other",
+  "Notifications: Return dismissed the focused notification",
+  "Notifications: Escape closed it and keys reached the app again"
+ ]
+}
+rc=0
