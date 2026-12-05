@@ -55,6 +55,7 @@ try store-other-user modules/flow.nix "        RuntimeMaxSec = 30;" "        Run
 try store-password-permit modules/flow.nix "    security.pam.services.flow-lock-pin-password.text = ''\n      auth required \${pkgs.pam}/lib/security/pam_unix.so" "    security.pam.services.flow-lock-pin-password.text = ''\n      auth required \${pkgs.pam}/lib/security/pam_permit.so"
 try store-no-libpam modules/flow.nix "--libpam \${pkgs.pam}/lib/libpam.so.0\";" "--libpam \${pkgs.pam}/lib/libpam-missing.so.0\";"
 try store-per-source-off modules/flow.nix "        MaxConnectionsPerSource = 4;" ""
+try store-per-source-zero modules/flow.nix "        MaxConnectionsPerSource = 4;" "        MaxConnectionsPerSource = 0;"
 try store-home-open modules/flow.nix "        ProtectHome = true;" "        ProtectHome = false;"
 try store-any-family modules/flow.nix "        RestrictAddressFamilies = \"AF_UNIX\";" "        RestrictAddressFamilies = \"AF_UNIX AF_INET\";"
 try store-no-syscall-filter modules/flow.nix "        SystemCallFilter = [ \"@system-service\" ];" ""

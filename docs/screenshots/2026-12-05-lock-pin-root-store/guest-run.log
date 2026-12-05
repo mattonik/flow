@@ -1,5 +1,5 @@
-# Final guest run of claude/lock-pin-root-store-c04e2b, 2026-12-05 (tests/ and docs/ at 27f36a9; the installed build cx84k2cx is 0ce34a0, whose session and modules are unchanged since).
-# Hold 1: install, unit, pin, pin-installed, settings. pin failed in the test only (env resolved to coreutils multi-call; fixed in bda5b34, 27f36a9).
+# Final guest run of claude/lock-pin-root-store-c04e2b, 2026-12-05. The installed build cx84k2cx is 0ce34a0 (session/ and modules/ unchanged since).
+# Hold 1, tests at 0ce34a0: install, unit, pin, pin-installed, settings. pin failed in the test only (env resolved to coreutils multi-call; fixed in bda5b34, 27f36a9); pin-installed and settings passed and were not run again (0ce34a0..27f36a9 changes only pin_real_password's client and TestStore's extra lock_pin.py copy).
 system: /nix/store/5kjc5fzsw1k1wg5zgb0s5my602psnclb-nixos-system-floe-test-26.11.20261107.f4a03c0
 ==== install 18:19:22
 Dec 05 18:19:23 floe-test zram-generator[967699]: Caused by:
@@ -96,7 +96,7 @@ leftover accounts:
 locked hint: no
 
 # Hold 2 (an attempt with the throwaway account unable to read the client was stopped by PID, all of it cleaned up).
-# Hold 3: pin, lock-mutants (the 18 PIN rows), unit-mutants, settings-mutants, module, flake-mutants.
+# Hold 3, tests at 27f36a9: pin, lock-mutants (the 18 PIN rows), unit-mutants, settings-mutants, module, flake-mutants.
 system: /nix/store/cx84k2cxqnlxxjn229qn806jyybmkab5-nixos-system-floe-test-26.11.20261107.f4a03c0
 ==== pin 18:23:11
 ok preflight: system /nix/store/cx84k2cxqnlxxjn229qn806jyybmkab5-nixos-system-floe-test-26.11.20261107.f4a03c0; lock /home/floe/work-lock-pin-root-20261205/run-pin/flow-lock (qml /home/floe/work-lock-pin-root-20261205/run-pin/lock/lock.qml); session 111
@@ -292,5 +292,38 @@ leftover test stores in /tmp:
 leftover accounts: 
 locked hint: no
 
-# After hold 3: the installed socket per uid (6 connections from floe):
-MaxConnections=8 MaxConnectionsPerSource=4; connections 1-4 open, 5 and 6 closed at once
+# After hold 3, on the installed build, as floe: the socket's limits, then 6 connections held open at once.
+$ systemctl show flow-lock-pin.socket -p MaxConnections -p MaxConnectionsPerSource
+MaxConnections=8
+MaxConnectionsPerSource=4
+$ python3 (stdin):
+import socket, time
+conns=[]
+for i in range(6):
+    s=socket.socket(socket.AF_UNIX); s.connect("/run/flow-lock-pin.sock"); conns.append(s)
+time.sleep(0.5)
+res=[]
+for i,s in enumerate(conns):
+    s.settimeout(0.3)
+    try:
+        d=s.recv(100); res.append((i,"closed" if d==b"" else d))
+    except socket.timeout: res.append((i,"open, waiting"))
+    except OSError as e: res.append((i,repr(e)))
+print(res)
+for s in conns: s.close()
+[(0, 'open, waiting'), (1, 'open, waiting'), (2, 'open, waiting'), (3, 'open, waiting'), (4, 'closed'), (5, 'closed')]
+
+# Back to main's build, holding /tmp/floe-screen.lock (zram's failure lines left out of the switch's output):
+before: /nix/store/cx84k2cxqnlxxjn229qn806jyybmkab5-nixos-system-floe-test-26.11.20261107.f4a03c0
+/nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0
+restarting the following units: systemd-udevd.service
+starting the following units: polkit.service
+the following new units were started: NetworkManager-dispatcher.service
+2026-12-05T19:02:15Z lock PIN root store: main@ the system profile re-activated (/nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0), switch-to-configuration test
+after: /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0
+# Left by this branch's install: sudo ls -la /var/lib/flow-lock-pin; ls /run/flow-lock-pin.sock; systemctl is-active flow-lock-pin.socket
+-rw-------  1 root root    0 Dec  5 17:55 1000.password
+/run/flow-lock-pin.sock
+inactive
+# Both deleted; installs.log:
+2026-12-05T19:02:28Z lock PIN root store: (the line above is main@61ea992, lr8kz4q8); removed this branch's leftovers: the stale /run/flow-lock-pin.sock and the empty /var/lib/flow-lock-pin (an empty lock file of its tests)

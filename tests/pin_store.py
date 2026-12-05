@@ -2,8 +2,10 @@
 smokes: run as root with ``sudo -n``, by ``systemd-socket-activate --inetd --accept`` (one process per connection, as the shipped
 flow-lock-pin.socket with Accept=yes), with a test password service (a ``flow-lock-test`` one). Everything root runs or reads sits
 in a folder that root makes (``mktemp -d`` under /tmp, mode 711): a root-owned copy of the code (755; the client, lock_pin, beside it), the store (700) and the
-socket (666, as the shipped one). The activator and Python are resolved to their /nix/store paths. So nothing the user can write
-runs as root, or is read by it. ``stop`` ends it by its PID and deletes the folder.
+socket (666, as the shipped one). The activator and Python are resolved to their /nix/store paths. One exception: a flow-lock-test
+password service is the smoke's token check, so through pam_exec the root process runs the smoke's own script and reads its token,
+both in the user's work folder. A copy of the shipped flow-lock-pin-password (pin.real-password) has no such script. ``stop`` ends
+it by its PID and deletes the folder.
 
 Also, for the installed runs: planting a test PIN's hash into the shipped store (which only root may write), and deleting only the
 files the test made there.

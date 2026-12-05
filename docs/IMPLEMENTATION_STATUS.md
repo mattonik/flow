@@ -1995,11 +1995,13 @@ key binding, an autostart entry), and such code can end a Wayland lock.
   23 copies of the shell.
 - **The flake's module check** adds the socket (path, 666, `Accept`, the limits), the service's sandbox, its `ExecStart` (no
   `--store` or `--password-service`), the store-only Python path, libpam, and the password service's text (pam_unix only).
-  `tests/flow_lock_flake_mutants.sh` has 17 more copies (32 in all).
+  `tests/flow_lock_flake_mutants.sh` has 18 more copies (33 in all), one of them `MaxConnectionsPerSource = 0` (systemd's
+  "no limit").
 
 **In the guest** (`docs/screenshots/2026-12-05-lock-pin-root-store/guest-run.log`). One switch to the branch's build (`cx84k2cx…`,
 0ce34a0, `switch-to-configuration test`, logged in `installs.log`; systemd's zram swap unit failed to start, Flow's units started),
-then the tests at 27f36a9 (later commits changed only tests). Each hold of the screen lock:
+then the tests: a first hold at 0ce34a0's tests, a third at 27f36a9's (between them only `pin.real-password`'s client changed).
+Across the holds:
 - `test_lock_pin` and `test_flow_lock` passed (73 tests).
 - The `pin` group passed (both appearances), including `pin.no-password` and `pin.real-password`.
 - `pin-installed` passed: through the shipped socket, store and PAM service, nothing changed without the password (a wrong one
@@ -2009,7 +2011,10 @@ then the tests at 27f36a9 (later commits changed only tests). Each hold of the s
 - Mutants: all 18 PIN rows of the lock (`no-account-check` among them), all 62 unit mutants (`unit-mutants-guest.log`;
   `peer-uid-swapped` caught by `test_the_peer_is_the_kernels_uid`), and all 23 of Settings. The module check passed, and all 32
   flake mutants failed it.
-- The installed socket kept 4 connections from one uid open and closed the 5th and 6th at once.
+- The installed socket kept 4 connections from one uid open and closed the 5th and 6th at once (the probe and its output are
+  at the end of the log, with the switch back).
+- After a second nemesis pass (`guest-run-nemesis-2.log`, the same build): the Settings smoke passed again in both appearances, the
+  module check passed, and all 33 flake mutants failed it, the new `store-per-source-zero` at its assertion.
 - Back: the system profile (main's `lr8kz4q8…`) re-activated and logged; the stale socket file and the empty store folder that
   this branch's install left deleted; no test store, PAM file, throwaway account or process left; the guest unlocked.
 

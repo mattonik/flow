@@ -1036,7 +1036,7 @@ ShellRoot {
     // The password is asked first, and checked through Flow's lock's own PAM service for an answer at once; it is then held
     // until the PIN is confirmed (or, to remove the PIN, sent at once), and goes to flow-lock-pin on its standard input with the
     // PIN, never in its arguments. Cancel, a wrong password and closing the page drop it, and so does a minute after its step: a
-    // form left at "The new PIN" (the screen locked, say) never lets the next person at the keyboard set a PIN with it. Tests name PAM services, a store's
+    // form left at "The new PIN" in an unattended, unlocked session never lets the next person at the keyboard set a PIN with it. Tests name PAM services, a store's
     // socket and a state folder of their own, taken only with names starting with flow-lock-test; nothing Flow ships sets them.
     readonly property string lockPinTestService: Quickshell.env("FLOW_LOCK_TEST_PIN_SERVICE") || ""
     readonly property bool lockPinTest: /^flow-lock-test[a-z0-9-]*$/.test(lockPinTestService)

@@ -84,6 +84,7 @@
       assert builtins.any (p: lib.getName p == "flow-lock-pin") config.environment.systemPackages;
       assert pinSocket.socketConfig.ListenStream == "/run/flow-lock-pin.sock" && pinSocket.socketConfig.Accept
         && pinSocket.socketConfig.SocketMode == "0666" && pinSocket.socketConfig.MaxConnections <= 8
+        && pinSocket.socketConfig.MaxConnectionsPerSource > 0  # 0 is systemd's "no limit"
         && pinSocket.socketConfig.MaxConnectionsPerSource <= pinSocket.socketConfig.MaxConnections / 2
         && builtins.elem "sockets.target" pinSocket.wantedBy;
       assert pinStore.StandardInput == "socket" && pinStore.StandardOutput == "socket" && pinStore.StateDirectory == "flow-lock-pin"

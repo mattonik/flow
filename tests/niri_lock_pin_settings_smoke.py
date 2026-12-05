@@ -134,11 +134,15 @@ typed=$({tools['head']} -c 512 | {tools['tr']} -d '\\000\\n')
 [ "$typed" = "$expected" ]
 """)
         script.chmod(0o700)
+        # The store first: the PIN checker below names its socket (pam_exec reads the service's file only when it runs).
+        self.store = pin_store.TestStore(self.work, self.session, SERVICE)
+        self.store.start()
+        self.step("store", f"the test store on {self.store.socket} (root, pid {self.store.pid}), its password service {SERVICE}")
         checker = pam / "check-pin"
         checker.write_text(f"""#!/bin/sh
 # Test-only: the PIN checker next to the shell under test, on the test's state folder.
 export PYTHONPATH="{self.session}"
-exec {shutil.which('python3')} -S -P -m lock_pin --socket {self.work / "pin.sock"} check
+exec {shutil.which('python3')} -S -P -m lock_pin --socket {self.store.socket} check
 """)
         checker.chmod(0o700)
         head = f"# Test-only, from tests/niri_lock_pin_settings_smoke.py in {self.work}; deleted when it ends.\n"
@@ -148,9 +152,6 @@ exec {shutil.which('python3')} -S -P -m lock_pin --socket {self.work / "pin.sock
                 + f"auth required {lib}/pam_deny.so\naccount required {lib}/pam_permit.so\n")
             self.installed.append(path)
         self.step("pam", f"{', '.join(map(str, PAM_FILES))} installed; token in {token}")
-        self.store = pin_store.TestStore(self.work, self.session, SERVICE)
-        self.store.start()
-        self.step("store", f"the test store on {self.store.socket} (root, pid {self.store.pid}), its password service {SERVICE}")
 
     def remove_pam(self):
         if self.store is not None:

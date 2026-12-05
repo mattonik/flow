@@ -125,7 +125,8 @@ FLOW_LOCK_TEST_PIN_SOCKET names a store's socket (`flow-lock-pin --socket PATH`)
 `flow-lock-test` service), beside FLOW_LOCK_TEST_PIN_STATE, which now names the folder of the old files. The smokes start a store of their own as root, with `sudo -n systemd-socket-activate
 --inetd --accept`, the same per-connection shape as the unit, with ADR-0015's token service as `--password-service`. Its socket,
 store and a copy of the code sit in a folder that root makes under /tmp (mode 711; the code 755, the store 700), and the activator
-and Python are their /nix/store paths, so nothing the user can write runs as root. For a real password, a second test store uses a
+and Python are their /nix/store paths. The one thing of the user's that runs as root is the token service's own script, which
+pam_exec runs, with the token it reads, from the test's work folder (the guest's test user has `sudo -n` anyway). For a real password, a second test store uses a
 copy of `flow-lock-pin-password` under a `flow-lock-test` name, and a throwaway account (made and deleted by the test) sets and
 clears a PIN with its own password. `lock_pin_store` takes `--store` and `--password-service` only for that, and the latter only with a `flow-lock-test` name.
 The flake's module check fails if the shipped unit passes either. The installed run sets its test PIN by writing a hash into the
@@ -142,9 +143,10 @@ shipped store as root (`sudo -n`), since it has no password to give, and deletes
   the user later: a key binding in Niri's configuration, an autostart entry, a user unit. Code like that can end a Wayland lock.
   The PIN was the way that needed no code, used a feature Flow ships, and left a credential that the lock itself accepts.
 - Two new units run as root, and a root process parses requests from any local user. Its input is one JSON line of at most 4 KiB.
-- A local user can hold 4 of the socket's 8 connections for 5 s at a time (`MaxConnectionsPerSource`; for a Unix socket the
-  source is the uid). A second user can still be answered; several users together can fill it, and then PIN checks fail for that
-  long. The password still works.
+- A local user can hold 4 of the socket's 8 connections (`MaxConnectionsPerSource`; for a Unix socket the source is the uid),
+  for as long as it keeps reconnecting: an idle connection lasts 5 s, a password request waiting its turn up to 30 s
+  (`RuntimeMaxSec`). A second user can still be answered; several users together can fill it, and then PIN checks fail meanwhile.
+  The password still works.
 - The password now reaches a root process: at each password unlock while a PIN is set and the count is above 0, and at each set
   or removal. It goes over the socket, never in arguments.
 - A PIN set before this change stops working. The user sets it again in Settings, which says so.
