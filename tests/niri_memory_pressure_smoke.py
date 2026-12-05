@@ -64,6 +64,8 @@ SHELL_LIMIT_MS = 1500
 SHELL_CPU_LIMIT_MS = 1500
 BANNER_WAIT = 5.0
 CPU_SECONDS = 40
+BURST_WORK = 30_000_000  # loop steps: about a second of one CPU in the guest
+BURST_LIMIT = 1.5  # an even share against twice as many busy apps as CPUs would take about 2x
 # Each piece switched off at run time, by a runtime drop-in the run removes at the end.
 NEUTRALISE = {"oomd": [("app.slice", "ManagedOOMMemoryPressure=auto"), ("app.slice", "ManagedOOMSwap=auto")],
               "swap": [("session.slice", "MemorySwapMax=infinity")]}
@@ -372,6 +374,9 @@ class Run:
             self.neutralise()
         if meminfo().get("SwapTotal", 0) == 0:
             raise Failed("no swap: the swap check would mean nothing (the module turns zram on)")
+        held = int(read(f"{USER}/session.slice/memory.swap.current", "0") or 0)
+        if held:
+            raise Failed(f"session.slice already holds {held >> 10} KiB of swap from before (a mutant run?): swapoff and swapon the zram device first")
         bindir = self.wrappers()
         desktop = self.desktop_entry()
         self.start_shell(bindir)
@@ -468,18 +473,37 @@ class Run:
         self.units.append(unit)
         busy = "import time\nend = time.monotonic() + %d\nwhile time.monotonic() < end: pass\n" % CPU_SECONDS
         children = " & ".join([f"{sys.executable} -c '{busy}'"] * (2 * os.cpu_count())) + " & wait"
-        run("systemd-run", "--user", "--scope", "--quiet", "--collect", f"--unit={unit}", "-p", f"RuntimeMaxSec={CPU_SECONDS + 30}",
-            "--", "sh", "-c", children, timeout=CPU_SECONDS + 60)
+        self.burst_times = {"idle": self.burst()}
+        hog = subprocess.Popen(["systemd-run", "--user", "--scope", "--quiet", "--collect", f"--unit={unit}", "-p",
+                                f"RuntimeMaxSec={CPU_SECONDS + 30}", "--", "sh", "-c", children])
+        self.children.append(hog)
+        time.sleep(5)
+        self.burst_times["busy"] = self.burst()
+        hog.wait(timeout=CPU_SECONDS + 60)
         end_wall = time.time()
         Path(self.stop_file).touch()
         time.sleep(1.5)
         rows = self.samples_rows()
         window = [r for r in rows if self.baseline_end < r["t"] <= end_wall]
         self.report(rows, window)
-        busy_share = None
+        burst = self.burst_times
+        print(f"desktop burst: {burst['idle']:.2f} s idle, {burst['busy']:.2f} s beside the busy apps "
+              f"({burst['busy'] / burst['idle']:.2f}x)", flush=True)
         if not self.args.measure:
             self.limits(window, cpu=True)
-        return busy_share
+            self.check(burst["busy"] < BURST_LIMIT * burst["idle"],
+                       f"a burst of work in session.slice took under {BURST_LIMIT}x as long beside busy apps as alone",
+                       f"{burst['busy'] / burst['idle']:.2f}x")
+
+    def burst(self):
+        """Seconds for as many processes as CPUs, each doing BURST_WORK loop steps, in session.slice: the desktop drawing
+        while apps keep every CPU busy needs this share of the CPU."""
+        code = f"for _ in range({BURST_WORK}): pass"
+        script = " & ".join([f"{sys.executable} -c '{code}'"] * os.cpu_count()) + " & wait"
+        start = time.monotonic()
+        run("systemd-run", "--user", "--quiet", "--collect", "--wait", "--pipe", "--slice=session.slice",
+            f"--unit=flow-test-mp-burst-{self.tag}-{secrets.token_hex(2)}.service", "sh", "-c", script, timeout=120)
+        return time.monotonic() - start
 
     def report(self, rows, window):
         def summary(values):
