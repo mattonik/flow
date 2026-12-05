@@ -283,9 +283,13 @@ typed=$({tools['head']} -c 512 | {tools['tr']} -d '\\000\\n')
         return process
 
     def marker_supervisor(self):
+        """The supervisor the marker names, if it is a live one: a supervisor stopped by SIGTERM (as the escape does) leaves
+        its marker behind, which the next flow-lock replaces."""
         try:
             pid = int((self.runtime / "flow-lock.locked").read_text().split()[0])
         except (OSError, ValueError, IndexError):
+            return None
+        if "flow_lock" not in cmdline(pid):
             return None
         self.supervisors.add(pid)
         return pid
@@ -679,8 +683,9 @@ typed=$({tools['head']} -c 512 | {tools['tr']} -d '\\000\\n')
             raise Failed("lock-session: the session runs no swayidle, or more than one")
         original_pid, original = idle
         line = next(l for l in Path("/etc/niri/config.kdl").read_text().splitlines() if "swayidle" in l and "spawn-at-startup" in l)
-        command = [self.lock if arg.endswith("/bin/flow-lock") else arg for arg in re.findall(r'"([^"]*)"', line)]
-        if self.lock not in command:
+        # swayidle's commands are shell strings ("<store>/bin/flow-lock -f"): the flow-lock in them becomes the one under test.
+        command = [re.sub(r"\S*/bin/flow-lock\b", self.lock, arg) for arg in re.findall(r'"([^"]*)"', line)]
+        if not any(arg.startswith(self.lock + " ") for arg in command):
             raise Failed(f"lock-session: no flow-lock in Niri's swayidle command: {command}")
         kill(original_pid, signal.SIGTERM)
         wait_for(lambda: "swayidle" not in cmdline(original_pid), "the session's swayidle to stop")
@@ -689,8 +694,20 @@ typed=$({tools['head']} -c 512 | {tools['tr']} -d '\\000\\n')
             f"FLOW_LOCK_TEST_RUN={self.nonce}", *command)
         test_pid = wait_for(lambda: (idle := self.swayidle()) and idle[0], "the test's swayidle")
         self.step("lock-session.swayidle", f"swayidle {original_pid} swapped through Niri for {test_pid}: {' '.join(command)}")
-        run("loginctl", "lock-session", self.session)
-        supervisor = wait_for(self.marker_supervisor, "a flow-lock supervisor after loginctl lock-session")
+        # swayidle's process exists before it has subscribed to logind's Lock signal, and a Lock sent in between is lost
+        # (seen: no flow-lock at all within 15 s), so lock-session is sent again every 2 s; a second Lock while locked
+        # only starts a flow-lock that finds the session locked and returns.
+        supervisor = None
+        for attempt in range(1, 6):
+            run("loginctl", "lock-session", self.session)
+            try:
+                supervisor = wait_for(self.marker_supervisor, "", timeout=2)
+                break
+            except Failed:
+                continue
+        if supervisor is None:
+            raise Failed("no flow-lock supervisor locked within 10 s of loginctl lock-session, sent 5 times")
+        self.step("lock-session.signal", f"loginctl lock-session (attempt {attempt}) started flow-lock -f: supervisor {supervisor}")
         pid, state = self.secure_lock(supervisor, "lock-session")
         self.step("lock-session.lock", f"loginctl lock-session: swayidle ran flow-lock -f, Flow's lock {pid} is secure")
         self.unlock(None, supervisor, "lock-session.unlock")
