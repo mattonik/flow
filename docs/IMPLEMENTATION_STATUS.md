@@ -1998,8 +1998,8 @@ key binding, an autostart entry), and such code can end a Wayland lock.
   `tests/flow_lock_flake_mutants.sh` has 17 more copies (32 in all).
 
 **In the guest** (`docs/screenshots/2026-12-05-lock-pin-root-store/guest-run.log`). One switch to the branch's build (`cx84k2cx…`,
-0ce34a0, `switch-to-configuration test`, logged in `installs.log`; it exits 4 because systemd's zram swap unit fails to start, as on
-main's build), then the tests at 27f36a9 (later commits changed only tests). Each hold of the screen lock:
+0ce34a0, `switch-to-configuration test`, logged in `installs.log`; systemd's zram swap unit failed to start, Flow's units started),
+then the tests at 27f36a9 (later commits changed only tests). Each hold of the screen lock:
 - `test_lock_pin` and `test_flow_lock` passed (73 tests).
 - The `pin` group passed (both appearances), including `pin.no-password` and `pin.real-password`.
 - `pin-installed` passed: through the shipped socket, store and PAM service, nothing changed without the password (a wrong one
