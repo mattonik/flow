@@ -1,0 +1,477 @@
+==== no-restart: flow_lock.py: 'if outcome == "failed":\n                    break' -> 'if outcome in ("failed", "died", "lost"):\n                    return 1'; group main
+ok preflight: system /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0; lock /home/floe/work-lock-pin-20261205/final/mut-checkout/no-restart/flow-lock (qml /home/floe/work-lock-pin-20261205/final/mut-checkout/no-restart/lock/lock.qml); session 111
+ok pam: /etc/pam.d/flow-lock-test installed, token in /home/floe/work-lock-pin-20261205/final/mut-checkout/no-restart/run/pam/token
+ok main.locks: Niri reports the session locked 0.2 s after flow-lock started; lock 918316 secure, PAM service flow-lock-test
+ok main.surfaces: a lock surface on each output: ['Virtual-1']
+ok main.shows: time, date, 'floe', 'Keyboard: English (US)', network 'Ethernet'; battery hidden (no laptop battery); no other text
+ok main.hotplug: Virtual-2 switched on while locked: surfaces ['Virtual-1', 'Virtual-2'], each with the time; Virtual-2 shows the lock's canvas
+ok main.notification: notification 2 taken by the session's server; its text is on no surface and the screen's top band is plain canvas
+ok main.unplug: Virtual-2 off again: surfaces ['Virtual-1']
+ok main.wrong: a wrong token: 'Wrong password' on the lock, still locked
+ok main.caps: the capslock LED set to 1 (input3::capslock) and a key typed: 'Caps Lock is on' in the warning colour
+ok cleanup.escape: the dead lock was taken over and unlocked (attempt 1, exit 0)
+Flow lock test failed: Failed: main.term: no new secure lock within 20 s after SIGTERM (supervisor 1)
+
+==== no-restart: FAILED THE SMOKE AS EXPECTED (exit 1): Flow lock test failed: Failed: main.term: no new secure lock within 20 s after SIGTERM (supervisor 1)
+==== crash-handler-on: flow_lock.py: 'env = dict(self.env, FLOW_LOCK_READY=self.ready_file, QS_DISABLE_CRASH_HANDLER="1",' -> 'env = dict(self.env, FLOW_LOCK_READY=self.ready_file,'; group crash
+ok preflight: system /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0; lock /home/floe/work-lock-pin-20261205/final/mut-checkout/crash-handler-on/flow-lock (qml /home/floe/work-lock-pin-20261205/final/mut-checkout/crash-handler-on/lock/lock.qml); session 111
+ok pam: /etc/pam.d/flow-lock-test installed, token in /home/floe/work-lock-pin-20261205/final/mut-checkout/crash-handler-on/run/pam/token
+ok cleanup.escape: the dead lock was taken over and unlocked (attempt 1, exit 0)
+Flow lock test failed: Failed: crash.segv: no new secure lock within 20 s after SIGSEGV (supervisor None)
+
+==== crash-handler-on: FAILED THE SMOKE AS EXPECTED (exit 1): Flow lock test failed: Failed: crash.segv: no new secure lock within 20 s after SIGSEGV (supervisor None)
+==== cores-on: flow_lock.py: 'resource.setrlimit(resource.RLIMIT_CORE, (0, 0))' -> 'pass'; group crash
+ok preflight: system /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0; lock /home/floe/work-lock-pin-20261205/final/mut-checkout/cores-on/flow-lock (qml /home/floe/work-lock-pin-20261205/final/mut-checkout/cores-on/lock/lock.qml); session 111
+ok pam: /etc/pam.d/flow-lock-test installed, token in /home/floe/work-lock-pin-20261205/final/mut-checkout/cores-on/run/pam/token
+ok crash.segv: SIGSEGV to lock 919726: Niri logged only 'replacing existing dead lock' (no unlock) and reported the session locked at all 9 samples; the supervisor's new lock 919786 is secure
+ok cleanup.escape: the dead lock was taken over and unlocked (attempt 1, exit 0)
+Flow lock test failed: Failed: crash.cores: systemd-coredump kept a core of the crashed lock 919726
+
+==== cores-on: FAILED THE SMOKE AS EXPECTED (exit 1): Flow lock test failed: Failed: crash.cores: systemd-coredump kept a core of the crashed lock 919726
+==== no-unlock-confirm: flow_lock.py: 'if wait_for(lambda: session_locked(self.env) is not True, UNLOCK_CONFIRM):' -> 'if True:'; group false-exit
+ok preflight: system /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0; lock /home/floe/work-lock-pin-20261205/final/mut-checkout/no-unlock-confirm/flow-lock (qml /home/floe/work-lock-pin-20261205/final/mut-checkout/no-unlock-confirm/lock/lock.qml); session 111
+ok pam: /etc/pam.d/flow-lock-test installed, token in /home/floe/work-lock-pin-20261205/final/mut-checkout/no-unlock-confirm/run/pam/token
+ok cleanup.escape: the dead lock was taken over and unlocked (attempt 1, exit 0)
+Flow lock test failed: Failed: Timed out waiting for false-exit: a new lock after the lock exited 0 with the session locked: a secure Flow lock under supervisor 919836
+
+==== no-unlock-confirm: FAILED THE SMOKE AS EXPECTED (exit 1): Flow lock test failed: Failed: Timed out waiting for false-exit: a new lock after the lock exited 0 with the session locked: a secure Flow lock under supervisor 919836
+==== no-pam-check: flow_lock.py: 'if not os.path.exists(os.path.join(PAM_DIR, service)):' -> 'if False:'; group pam-missing
+ok preflight: system /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0; lock /home/floe/work-lock-pin-20261205/final/mut-checkout/no-pam-check/flow-lock (qml /home/floe/work-lock-pin-20261205/final/mut-checkout/no-pam-check/lock/lock.qml); session 111
+ok pam: /etc/pam.d/flow-lock-test installed, token in /home/floe/work-lock-pin-20261205/final/mut-checkout/no-pam-check/run/pam/token
+ok cleanup.escape: the dead lock was taken over and unlocked (attempt 1, exit 0)
+Flow lock test failed: Failed: Timed out waiting for pam-missing: swaylock under the supervisor
+
+==== no-pam-check: FAILED THE SMOKE AS EXPECTED (exit 1): Flow lock test failed: Failed: Timed out waiting for pam-missing: swaylock under the supervisor
+==== no-fallback: flow_lock.py: 'if self.run_swaylock():\n            return 0' -> 'if False:\n            return 0'; group fallback
+ok preflight: system /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0; lock /home/floe/work-lock-pin-20261205/final/mut-checkout/no-fallback/flow-lock (qml /home/floe/work-lock-pin-20261205/final/mut-checkout/no-fallback/lock/lock.qml); session 111
+ok pam: /etc/pam.d/flow-lock-test installed, token in /home/floe/work-lock-pin-20261205/final/mut-checkout/no-fallback/run/pam/token
+Flow lock test failed: Failed: Timed out waiting for fallback.syntax: swaylock under the supervisor
+
+==== no-fallback: FAILED THE SMOKE AS EXPECTED (exit 1): Flow lock test failed: Failed: Timed out waiting for fallback.syntax: swaylock under the supervisor
+==== no-ready-wait: flow_lock.py: 'while not os.path.exists(self.ready_file):' -> 'while False:'; group fallback
+ok preflight: system /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0; lock /home/floe/work-lock-pin-20261205/final/mut-checkout/no-ready-wait/flow-lock (qml /home/floe/work-lock-pin-20261205/final/mut-checkout/no-ready-wait/lock/lock.qml); session 111
+ok pam: /etc/pam.d/flow-lock-test installed, token in /home/floe/work-lock-pin-20261205/final/mut-checkout/no-ready-wait/run/pam/token
+ok fallback.syntax: lock.qml with a syntax error: swaylock 920290 took over after 0.2 s; Niri reports the session locked
+ok fallback.syntax.escape: the dead lock was taken over and unlocked (attempt 1, exit 0)
+ok fallback.module: lock.qml with a missing module: swaylock 920334 took over after 0.3 s; Niri reports the session locked
+ok fallback.module.escape: the dead lock was taken over and unlocked (attempt 1, exit 0)
+Flow lock test failed: Failed: Timed out waiting for fallback.never: swaylock under the supervisor
+
+==== no-ready-wait: FAILED THE SMOKE AS EXPECTED (exit 1): Flow lock test failed: Failed: Timed out waiting for fallback.never: swaylock under the supervisor
+==== no-start-timeout: flow_lock.py: 'if time.monotonic() > deadline:\n                log(f"the lock did not lock' -> 'if False:\n                log(f"the lock did not lock'; group fallback
+ok preflight: system /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0; lock /home/floe/work-lock-pin-20261205/final/mut-checkout/no-start-timeout/flow-lock (qml /home/floe/work-lock-pin-20261205/final/mut-checkout/no-start-timeout/lock/lock.qml); session 111
+ok pam: /etc/pam.d/flow-lock-test installed, token in /home/floe/work-lock-pin-20261205/final/mut-checkout/no-start-timeout/run/pam/token
+ok fallback.syntax: lock.qml with a syntax error: swaylock 920516 took over after 0.2 s; Niri reports the session locked
+ok fallback.syntax.escape: the dead lock was taken over and unlocked (attempt 1, exit 0)
+ok fallback.module: lock.qml with a missing module: swaylock 920547 took over after 0.2 s; Niri reports the session locked
+ok fallback.module.escape: the dead lock was taken over and unlocked (attempt 1, exit 0)
+Flow lock test failed: Failed: Timed out waiting for fallback.never: swaylock under the supervisor
+
+==== no-start-timeout: FAILED THE SMOKE AS EXPECTED (exit 1): Flow lock test failed: Failed: Timed out waiting for fallback.never: swaylock under the supervisor
+==== no-restart-limit: flow_lock.py: 'if len(exits) >= RESTARTS:' -> 'if False:'; group storm
+ok preflight: system /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0; lock /home/floe/work-lock-pin-20261205/final/mut-checkout/no-restart-limit/flow-lock (qml /home/floe/work-lock-pin-20261205/final/mut-checkout/no-restart-limit/lock/lock.qml); session 111
+ok pam: /etc/pam.d/flow-lock-test installed, token in /home/floe/work-lock-pin-20261205/final/mut-checkout/no-restart-limit/run/pam/token
+ok cleanup.escape: the dead lock was taken over and unlocked (attempt 1, exit 0)
+Flow lock test failed: Failed: Timed out waiting for storm: swaylock under the supervisor
+
+==== no-restart-limit: FAILED THE SMOKE AS EXPECTED (exit 1): Flow lock test failed: Failed: Timed out waiting for storm: swaylock under the supervisor
+==== daemon-returns-at-once: flow_lock.py: 'readable, _, _ = select.select([ready], [], [], DAEMON_TIMEOUT)\n            return 0 if readable and os.read(ready, 1) == b"L" else 1' -> 'return 0'; group daemon
+ok preflight: system /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0; lock /home/floe/work-lock-pin-20261205/final/mut-checkout/daemon-returns-at-once/flow-lock (qml /home/floe/work-lock-pin-20261205/final/mut-checkout/daemon-returns-at-once/lock/lock.qml); session 111
+ok pam: /etc/pam.d/flow-lock-test installed, token in /home/floe/work-lock-pin-20261205/final/mut-checkout/daemon-returns-at-once/run/pam/token
+ok cleanup.escape: the dead lock was taken over and unlocked (attempt 1, exit 0)
+Flow lock test failed: Failed: daemon.returns: flow-lock -f exited 0; locked when it returned: False; supervisor None
+
+==== daemon-returns-at-once: FAILED THE SMOKE AS EXPECTED (exit 1): Flow lock test failed: Failed: daemon.returns: flow-lock -f exited 0; locked when it returned: False; supervisor None
+==== no-single-supervisor: flow_lock.py: 'fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)' -> 'pass'; group daemon
+ok preflight: system /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0; lock /home/floe/work-lock-pin-20261205/final/mut-checkout/no-single-supervisor/flow-lock (qml /home/floe/work-lock-pin-20261205/final/mut-checkout/no-single-supervisor/lock/lock.qml); session 111
+ok pam: /etc/pam.d/flow-lock-test installed, token in /home/floe/work-lock-pin-20261205/final/mut-checkout/no-single-supervisor/run/pam/token
+ok daemon.returns: flow-lock -f returned 0 after 0.2 s, with Niri already reporting the session locked; supervisor 920944 goes on, lock 920945
+ok cleanup.escape: the dead lock was taken over and unlocked (attempt 1, exit 0)
+Flow lock test failed: Failed: daemon.second: a second flow-lock  did not return within 10 s
+
+==== no-single-supervisor: FAILED THE SMOKE AS EXPECTED (exit 1): Flow lock test failed: Failed: daemon.second: a second flow-lock  did not return within 10 s
+==== never-locks: lock.qml: 'locked: true' -> 'locked: false'; group main
+ok preflight: system /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0; lock /home/floe/work-lock-pin-20261205/final/mut-checkout/never-locks/flow-lock (qml /home/floe/work-lock-pin-20261205/final/mut-checkout/never-locks/lock/lock.qml); session 111
+ok pam: /etc/pam.d/flow-lock-test installed, token in /home/floe/work-lock-pin-20261205/final/mut-checkout/never-locks/run/pam/token
+ok cleanup.escape: the dead lock was taken over and unlocked (attempt 1, exit 0)
+Flow lock test failed: Failed: Timed out waiting for main: a secure Flow lock under supervisor 921046
+
+==== never-locks: FAILED THE SMOKE AS EXPECTED (exit 1): Flow lock test failed: Failed: Timed out waiting for main: a secure Flow lock under supervisor 921046
+==== wrong-password-unlocks: lock.qml: 'if (result === PamResult.Success) {' -> 'if (result === PamResult.Success || result === PamResult.Failed) {'; group main
+ok preflight: system /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0; lock /home/floe/work-lock-pin-20261205/final/mut-checkout/wrong-password-unlocks/flow-lock (qml /home/floe/work-lock-pin-20261205/final/mut-checkout/wrong-password-unlocks/lock/lock.qml); session 111
+ok pam: /etc/pam.d/flow-lock-test installed, token in /home/floe/work-lock-pin-20261205/final/mut-checkout/wrong-password-unlocks/run/pam/token
+ok main.locks: Niri reports the session locked 0.2 s after flow-lock started; lock 921301 secure, PAM service flow-lock-test
+ok main.surfaces: a lock surface on each output: ['Virtual-1']
+ok main.shows: time, date, 'floe', 'Keyboard: English (US)', network 'Ethernet'; battery hidden (no laptop battery); no other text
+ok main.hotplug: Virtual-2 switched on while locked: surfaces ['Virtual-1', 'Virtual-2'], each with the time; Virtual-2 shows the lock's canvas
+ok main.notification: notification 3 taken by the session's server; its text is on no surface and the screen's top band is plain canvas
+ok main.unplug: Virtual-2 off again: surfaces ['Virtual-1']
+Flow lock test failed: Failed: Timed out waiting for main.wrong: the lock to count a failed attempt
+
+==== wrong-password-unlocks: FAILED THE SMOKE AS EXPECTED (exit 1): Flow lock test failed: Failed: Timed out waiting for main.wrong: the lock to count a failed attempt
+==== exit-without-unlock: lock.qml: 'lock.locked = false' -> 'void 0'; group main
+ok preflight: system /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0; lock /home/floe/work-lock-pin-20261205/final/mut-checkout/exit-without-unlock/flow-lock (qml /home/floe/work-lock-pin-20261205/final/mut-checkout/exit-without-unlock/lock/lock.qml); session 111
+ok pam: /etc/pam.d/flow-lock-test installed, token in /home/floe/work-lock-pin-20261205/final/mut-checkout/exit-without-unlock/run/pam/token
+ok main.locks: Niri reports the session locked 0.3 s after flow-lock started; lock 921527 secure, PAM service flow-lock-test
+ok main.surfaces: a lock surface on each output: ['Virtual-1']
+ok main.shows: time, date, 'floe', 'Keyboard: English (US)', network 'Ethernet'; battery hidden (no laptop battery); no other text
+ok main.hotplug: Virtual-2 switched on while locked: surfaces ['Virtual-1', 'Virtual-2'], each with the time; Virtual-2 shows the lock's canvas
+ok main.notification: notification 4 taken by the session's server; its text is on no surface and the screen's top band is plain canvas
+ok main.unplug: Virtual-2 off again: surfaces ['Virtual-1']
+ok main.wrong: a wrong token: 'Wrong password' on the lock, still locked
+ok main.caps: the capslock LED set to 1 (input3::capslock) and a key typed: 'Caps Lock is on' in the warning colour
+ok main.term: SIGTERM to lock 921527: Niri logged only 'replacing existing dead lock' (no unlock) and reported the session locked at all 2 samples; the supervisor's new lock 921655 is secure
+ok main.kill: SIGKILL to lock 921655: Niri logged only 'replacing existing dead lock' (no unlock) and reported the session locked at all 2 samples; the supervisor's new lock 921675 is secure
+ok cleanup.escape: the dead lock was taken over and unlocked (attempt 1, exit 0)
+Flow lock test failed: Failed: Timed out waiting for main.unlock: the supervisor to end after the right token
+
+==== exit-without-unlock: FAILED THE SMOKE AS EXPECTED (exit 1): Flow lock test failed: Failed: Timed out waiting for main.unlock: the supervisor to end after the right token
+==== second-output-blank: lock.qml: 'id: view\n                anchors.fill: parent' -> 'id: view\n                anchors.fill: parent\n                visible: !surface.screen || surface.screen.name !== "Virtu'; group main
+ok preflight: system /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0; lock /home/floe/work-lock-pin-20261205/final/mut-checkout/second-output-blank/flow-lock (qml /home/floe/work-lock-pin-20261205/final/mut-checkout/second-output-blank/lock/lock.qml); session 111
+ok pam: /etc/pam.d/flow-lock-test installed, token in /home/floe/work-lock-pin-20261205/final/mut-checkout/second-output-blank/run/pam/token
+ok main.locks: Niri reports the session locked 0.1 s after flow-lock started; lock 921811 secure, PAM service flow-lock-test
+ok main.surfaces: a lock surface on each output: ['Virtual-1']
+ok main.shows: time, date, 'floe', 'Keyboard: English (US)', network 'Ethernet'; battery hidden (no laptop battery); no other text
+ok cleanup.escape: the dead lock was taken over and unlocked (attempt 1, exit 0)
+Flow lock test failed: Failed: main.hotplug: Virtual-2 shows no time: []
+
+==== second-output-blank: FAILED THE SMOKE AS EXPECTED (exit 1): Flow lock test failed: Failed: main.hotplug: Virtual-2 shows no time: []
+==== no-network: lock.qml: ': wiredUp ? "Ethernet" + networkReach' -> ': wiredUp ? ""'; group main
+ok preflight: system /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0; lock /home/floe/work-lock-pin-20261205/final/mut-checkout/no-network/flow-lock (qml /home/floe/work-lock-pin-20261205/final/mut-checkout/no-network/lock/lock.qml); session 111
+ok pam: /etc/pam.d/flow-lock-test installed, token in /home/floe/work-lock-pin-20261205/final/mut-checkout/no-network/run/pam/token
+ok main.locks: Niri reports the session locked 0.3 s after flow-lock started; lock 921934 secure, PAM service flow-lock-test
+ok main.surfaces: a lock surface on each output: ['Virtual-1']
+ok cleanup.escape: the dead lock was taken over and unlocked (attempt 1, exit 0)
+Flow lock test failed: Failed: main.shows: network '', NetworkManager says Ethernet
+
+==== no-network: FAILED THE SMOKE AS EXPECTED (exit 1): Flow lock test failed: Failed: main.shows: network '', NetworkManager says Ethernet
+==== shows-notifications: lock.qml: 'property date now: new Date()' -> 'property date now: new Date()\n    property string spied: ""\n    Process { running: true; command: ["dbus-monitor", "--se'; group main
+ok preflight: system /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0; lock /home/floe/work-lock-pin-20261205/final/mut-checkout/shows-notifications/flow-lock (qml /home/floe/work-lock-pin-20261205/final/mut-checkout/shows-notifications/lock/lock.qml); session 111
+ok pam: /etc/pam.d/flow-lock-test installed, token in /home/floe/work-lock-pin-20261205/final/mut-checkout/shows-notifications/run/pam/token
+ok main.locks: Niri reports the session locked 0.2 s after flow-lock started; lock 922009 secure, PAM service flow-lock-test
+ok main.surfaces: a lock surface on each output: ['Virtual-1']
+ok main.shows: time, date, 'floe', 'Keyboard: English (US)', network 'Ethernet'; battery hidden (no laptop battery); no other text
+ok main.hotplug: Virtual-2 switched on while locked: surfaces ['Virtual-1', 'Virtual-2'], each with the time; Virtual-2 shows the lock's canvas
+ok cleanup.escape: the dead lock was taken over and unlocked (attempt 1, exit 0)
+cleanup: leftovers: Failed: processes of this run outlived it (stopped now): {922019: "/run/current-system/sw/bin/dbus-monitor --session interface='org.freedesktop.Notifications',member='Notify'"}
+Flow lock test failed: Failed: main.notification: the notification's text is on the lock
+
+==== shows-notifications: FAILED THE SMOKE AS EXPECTED (exit 1): Flow lock test failed: Failed: main.notification: the notification's text is on the lock
+==== no-battery: lock.qml: 'readonly property bool batteryShown: !!battery && battery.isLaptopBattery' -> 'readonly property bool batteryShown: !!battery && battery.isLaptopBattery && false'; group battery
+ok preflight: system /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0; lock /home/floe/work-lock-pin-20261205/final/mut-checkout/no-battery/flow-lock (qml /home/floe/work-lock-pin-20261205/final/mut-checkout/no-battery/lock/lock.qml); session 111
+ok pam: /etc/pam.d/flow-lock-test installed, token in /home/floe/work-lock-pin-20261205/final/mut-checkout/no-battery/run/pam/token
+ok cleanup.escape: the dead lock was taken over and unlocked (attempt 1, exit 0)
+Flow lock test failed: Failed: Timed out waiting for battery.dark: the lock to show 'Battery 15% · low' in warning ({'locked': True, 'secure': True, 'pam_service': 'flow-lock-test', 'failures': 0, 'pin': {'mode': False, 'available': False, 'service': 'flow-lock-pin', 'status': {'set': False, 'failures': 0, 'limit': 5, 'locked_out': False, 'service': False}, 'typed': 0}, 'message': '', 'checking': False, 'caps_lock': False, 'layout': 'English (US)', 'light': False, 'reduce_motion': False, 'network': '', 'battery': '', 'battery_level': 0, 'colors': {'warning': '#f1baaa', 'danger': '#ffb4a8', 'canvas': '#0b1218'}, 'surfaces': [{'screen': 'Virtual-1', 'width': 1280, 'height': 800, 'texts': [{'text': '12:33\u202fPM', 'color': '#ebf1eb'}, {'text': 'Saturday 5 December', 'color': '#bddad1'}, {'text': 'floe', 'color': '#ebf1eb'}, {'text': 'Password', 'color': '#9db2b4'}, {'text': 'Keyboard: English (US)', 'color': '#9db2b4'}]}]})
+
+==== no-battery: FAILED THE SMOKE AS EXPECTED (exit 1): Flow lock test failed: Failed: Timed out waiting for battery.dark: the lock to show 'Battery 15% · low' in warning ({'locked': True, 'secure': True, 'pam_service': 'flow-lock-test', 'failures': 0, 'pin': {'mode': False, 'available': False, 'service': 'flow-lock-pin', 'status': {'set': False, 'failures': 0, 'limit': 5, 'locked_out': False, 'service': False}, 'typed': 0}, 'message': '', 'checking': False, 'caps_lock': False, 'layout': 'English (US)', 'light': False, 'reduce_motion': False, 'network': '', 'battery': '', 'battery_level': 0, 'colors': {'warning': '#f1baaa', 'danger': '#ffb4a8', 'canvas': '#0b1218'}, 'surfaces': [{'screen': 'Virtual-1', 'width': 1280, 'height': 800, 'texts': [{'text': '12:33\u202fPM', 'color': '#ebf1eb'}, {'text': 'Saturday 5 December', 'color': '#bddad1'}, {'text': 'floe', 'color': '#ebf1eb'}, {'text': 'Password', 'color': '#9db2b4'}, {'text': 'Keyboard: English (US)', 'color': '#9db2b4'}]}]})
+==== no-low-colour: lock.qml: 'root.batteryLevel === 1 ? theme.warning' -> 'root.batteryLevel === 1 ? theme.textSecondary'; group battery
+ok preflight: system /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0; lock /home/floe/work-lock-pin-20261205/final/mut-checkout/no-low-colour/flow-lock (qml /home/floe/work-lock-pin-20261205/final/mut-checkout/no-low-colour/lock/lock.qml); session 111
+ok pam: /etc/pam.d/flow-lock-test installed, token in /home/floe/work-lock-pin-20261205/final/mut-checkout/no-low-colour/run/pam/token
+ok cleanup.escape: the dead lock was taken over and unlocked (attempt 1, exit 0)
+Flow lock test failed: Failed: Timed out waiting for battery.dark: the lock to show 'Battery 15% · low' in warning ({'locked': True, 'secure': True, 'pam_service': 'flow-lock-test', 'failures': 0, 'pin': {'mode': False, 'available': False, 'service': 'flow-lock-pin', 'status': {'set': False, 'failures': 0, 'limit': 5, 'locked_out': False, 'service': False}, 'typed': 0}, 'message': '', 'checking': False, 'caps_lock': False, 'layout': 'English (US)', 'light': False, 'reduce_motion': False, 'network': '', 'battery': 'Battery 15% · low', 'battery_level': 1, 'colors': {'warning': '#f1baaa', 'danger': '#ffb4a8', 'canvas': '#0b1218'}, 'surfaces': [{'screen': 'Virtual-1', 'width': 1280, 'height': 800, 'texts': [{'text': '12:33\u202fPM', 'color': '#ebf1eb'}, {'text': 'Saturday 5 December', 'color': '#bddad1'}, {'text': 'floe', 'color': '#ebf1eb'}, {'text': 'Password', 'color': '#9db2b4'}, {'text': 'Keyboard: English (US)', 'color': '#9db2b4'}, {'text': 'Battery 15% · low', 'color': '#bddad1'}]}]})
+
+==== no-low-colour: FAILED THE SMOKE AS EXPECTED (exit 1): Flow lock test failed: Failed: Timed out waiting for battery.dark: the lock to show 'Battery 15% · low' in warning ({'locked': True, 'secure': True, 'pam_service': 'flow-lock-test', 'failures': 0, 'pin': {'mode': False, 'available': False, 'service': 'flow-lock-pin', 'status': {'set': False, 'failures': 0, 'limit': 5, 'locked_out': False, 'service': False}, 'typed': 0}, 'message': '', 'checking': False, 'caps_lock': False, 'layout': 'English (US)', 'light': False, 'reduce_motion': False, 'network': '', 'battery': 'Battery 15% · low', 'battery_level': 1, 'colors': {'warning': '#f1baaa', 'danger': '#ffb4a8', 'canvas': '#0b1218'}, 'surfaces': [{'screen': 'Virtual-1', 'width': 1280, 'height': 800, 'texts': [{'text': '12:33\u202fPM', 'color': '#ebf1eb'}, {'text': 'Saturday 5 December', 'color': '#bddad1'}, {'text': 'floe', 'color': '#ebf1eb'}, {'text': 'Password', 'color': '#9db2b4'}, {'text': 'Keyboard: English (US)', 'color': '#9db2b4'}, {'text': 'Battery 15% · low', 'color': '#bddad1'}]}]})
+==== no-critical-colour: lock.qml: 'root.batteryLevel === 2 ? theme.danger' -> 'root.batteryLevel === 2 ? theme.warning'; group battery
+ok preflight: system /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0; lock /home/floe/work-lock-pin-20261205/final/mut-checkout/no-critical-colour/flow-lock (qml /home/floe/work-lock-pin-20261205/final/mut-checkout/no-critical-colour/lock/lock.qml); session 111
+ok pam: /etc/pam.d/flow-lock-test installed, token in /home/floe/work-lock-pin-20261205/final/mut-checkout/no-critical-colour/run/pam/token
+ok battery.dark.low: 15% discharging: 'Battery 15% · low' in the warning colour #f1baaa
+ok cleanup.escape: the dead lock was taken over and unlocked (attempt 1, exit 0)
+Flow lock test failed: Failed: Timed out waiting for battery.critical: the lock to show 'Battery 4% · critically low' in danger ({'locked': True, 'secure': True, 'pam_service': 'flow-lock-test', 'failures': 0, 'pin': {'mode': False, 'available': False, 'service': 'flow-lock-pin', 'status': {'set': False, 'failures': 0, 'limit': 5, 'locked_out': False, 'service': False}, 'typed': 0}, 'message': '', 'checking': False, 'caps_lock': False, 'layout': 'English (US)', 'light': False, 'reduce_motion': False, 'network': '', 'battery': 'Battery 4% · critically low', 'battery_level': 2, 'colors': {'warning': '#f1baaa', 'danger': '#ffb4a8', 'canvas': '#0b1218'}, 'surfaces': [{'screen': 'Virtual-1', 'width': 1280, 'height': 800, 'texts': [{'text': '12:33\u202fPM', 'color': '#ebf1eb'}, {'text': 'Saturday 5 December', 'color': '#bddad1'}, {'text': 'floe', 'color': '#ebf1eb'}, {'text': 'Password', 'color': '#9db2b4'}, {'text': 'Keyboard: English (US)', 'color': '#9db2b4'}, {'text': 'Battery 4% · critically low', 'color': '#f1baaa'}]}]})
+
+==== no-critical-colour: FAILED THE SMOKE AS EXPECTED (exit 1): Flow lock test failed: Failed: Timed out waiting for battery.critical: the lock to show 'Battery 4% · critically low' in danger ({'locked': True, 'secure': True, 'pam_service': 'flow-lock-test', 'failures': 0, 'pin': {'mode': False, 'available': False, 'service': 'flow-lock-pin', 'status': {'set': False, 'failures': 0, 'limit': 5, 'locked_out': False, 'service': False}, 'typed': 0}, 'message': '', 'checking': False, 'caps_lock': False, 'layout': 'English (US)', 'light': False, 'reduce_motion': False, 'network': '', 'battery': 'Battery 4% · critically low', 'battery_level': 2, 'colors': {'warning': '#f1baaa', 'danger': '#ffb4a8', 'canvas': '#0b1218'}, 'surfaces': [{'screen': 'Virtual-1', 'width': 1280, 'height': 800, 'texts': [{'text': '12:33\u202fPM', 'color': '#ebf1eb'}, {'text': 'Saturday 5 December', 'color': '#bddad1'}, {'text': 'floe', 'color': '#ebf1eb'}, {'text': 'Password', 'color': '#9db2b4'}, {'text': 'Keyboard: English (US)', 'color': '#9db2b4'}, {'text': 'Battery 4% · critically low', 'color': '#f1baaa'}]}]})
+==== no-caps-hint: lock.qml: 'visible: root.capsLock\n                        textFormat: Text.PlainText\n                        text: "Caps Lock is on"' -> 'visible: false\n                        textFormat: Text.PlainText\n                        text: "Caps Lock is on"'; group main
+ok preflight: system /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0; lock /home/floe/work-lock-pin-20261205/final/mut-checkout/no-caps-hint/flow-lock (qml /home/floe/work-lock-pin-20261205/final/mut-checkout/no-caps-hint/lock/lock.qml); session 111
+ok pam: /etc/pam.d/flow-lock-test installed, token in /home/floe/work-lock-pin-20261205/final/mut-checkout/no-caps-hint/run/pam/token
+ok main.locks: Niri reports the session locked 0.3 s after flow-lock started; lock 922651 secure, PAM service flow-lock-test
+ok main.surfaces: a lock surface on each output: ['Virtual-1']
+ok main.shows: time, date, 'floe', 'Keyboard: English (US)', network 'Ethernet'; battery hidden (no laptop battery); no other text
+ok main.hotplug: Virtual-2 switched on while locked: surfaces ['Virtual-1', 'Virtual-2'], each with the time; Virtual-2 shows the lock's canvas
+ok main.notification: notification 6 taken by the session's server; its text is on no surface and the screen's top band is plain canvas
+ok main.unplug: Virtual-2 off again: surfaces ['Virtual-1']
+ok main.wrong: a wrong token: 'Wrong password' on the lock, still locked
+ok cleanup.escape: the dead lock was taken over and unlocked (attempt 1, exit 0)
+Flow lock test failed: Failed: main.caps: no 'Caps Lock is on' in the warning colour: []
+
+==== no-caps-hint: FAILED THE SMOKE AS EXPECTED (exit 1): Flow lock test failed: Failed: main.caps: no 'Caps Lock is on' in the warning colour: []
+==== fixed-thresholds: lock.qml: 'return { low: low, critical: critical }\n    }\n    readonly property var battery:' -> 'return defaults\n    }\n    readonly property var battery:'; group battery
+ok preflight: system /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0; lock /home/floe/work-lock-pin-20261205/final/mut-checkout/fixed-thresholds/flow-lock (qml /home/floe/work-lock-pin-20261205/final/mut-checkout/fixed-thresholds/lock/lock.qml); session 111
+ok pam: /etc/pam.d/flow-lock-test installed, token in /home/floe/work-lock-pin-20261205/final/mut-checkout/fixed-thresholds/run/pam/token
+ok battery.dark.low: 15% discharging: 'Battery 15% · low' in the warning colour #f1baaa
+ok battery.critical: 4%: 'Battery 4% · critically low' in the danger colour #ffb4a8
+ok battery.charging: 50% charging: 'Battery 50% · charging', neither warning nor danger
+ok battery.light.low: 15% discharging: 'Battery 15% · low' in the warning colour #805015
+ok cleanup.escape: the dead lock was taken over and unlocked (attempt 1, exit 0)
+Flow lock test failed: Failed: Timed out waiting for battery.thresholds: the lock to show 'Battery 25% · low' in warning ({'locked': True, 'secure': True, 'pam_service': 'flow-lock-test', 'failures': 0, 'pin': {'mode': False, 'available': False, 'service': 'flow-lock-pin', 'status': {'set': False, 'failures': 0, 'limit': 5, 'locked_out': False, 'service': False}, 'typed': 0}, 'message': '', 'checking': False, 'caps_lock': False, 'layout': 'English (US)', 'light': False, 'reduce_motion': False, 'network': '', 'battery': 'Battery 25%', 'battery_level': 0, 'colors': {'warning': '#f1baaa', 'danger': '#ffb4a8', 'canvas': '#0b1218'}, 'surfaces': [{'screen': 'Virtual-1', 'width': 1280, 'height': 800, 'texts': [{'text': '12:34\u202fPM', 'color': '#ebf1eb'}, {'text': 'Saturday 5 December', 'color': '#bddad1'}, {'text': 'floe', 'color': '#ebf1eb'}, {'text': 'Password', 'color': '#9db2b4'}, {'text': 'Keyboard: English (US)', 'color': '#9db2b4'}, {'text': 'Battery 25%', 'color': '#bddad1'}]}]})
+
+==== fixed-thresholds: FAILED THE SMOKE AS EXPECTED (exit 1): Flow lock test failed: Failed: Timed out waiting for battery.thresholds: the lock to show 'Battery 25% · low' in warning ({'locked': True, 'secure': True, 'pam_service': 'flow-lock-test', 'failures': 0, 'pin': {'mode': False, 'available': False, 'service': 'flow-lock-pin', 'status': {'set': False, 'failures': 0, 'limit': 5, 'locked_out': False, 'service': False}, 'typed': 0}, 'message': '', 'checking': False, 'caps_lock': False, 'layout': 'English (US)', 'light': False, 'reduce_motion': False, 'network': '', 'battery': 'Battery 25%', 'battery_level': 0, 'colors': {'warning': '#f1baaa', 'danger': '#ffb4a8', 'canvas': '#0b1218'}, 'surfaces': [{'screen': 'Virtual-1', 'width': 1280, 'height': 800, 'texts': [{'text': '12:34\u202fPM', 'color': '#ebf1eb'}, {'text': 'Saturday 5 December', 'color': '#bddad1'}, {'text': 'floe', 'color': '#ebf1eb'}, {'text': 'Password', 'color': '#9db2b4'}, {'text': 'Keyboard: English (US)', 'color': '#9db2b4'}, {'text': 'Battery 25%', 'color': '#bddad1'}]}]})
+==== invalid-thresholds-taken: lock.qml: 'isNaN(low) || isNaN(critical) || critical >= low) {' -> 'false) {'; group battery
+ok preflight: system /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0; lock /home/floe/work-lock-pin-20261205/final/mut-checkout/invalid-thresholds-taken/flow-lock (qml /home/floe/work-lock-pin-20261205/final/mut-checkout/invalid-thresholds-taken/lock/lock.qml); session 111
+ok pam: /etc/pam.d/flow-lock-test installed, token in /home/floe/work-lock-pin-20261205/final/mut-checkout/invalid-thresholds-taken/run/pam/token
+ok battery.dark.low: 15% discharging: 'Battery 15% · low' in the warning colour #f1baaa
+ok battery.critical: 4%: 'Battery 4% · critically low' in the danger colour #ffb4a8
+ok battery.charging: 50% charging: 'Battery 50% · charging', neither warning nor danger
+ok battery.light.low: 15% discharging: 'Battery 15% · low' in the warning colour #805015
+ok battery.thresholds: with FLOW_BATTERY_LOW=30 and FLOW_BATTERY_CRITICAL=10: 25% reads low (warning), 10% critically low (danger)
+ok cleanup.escape: the dead lock was taken over and unlocked (attempt 1, exit 0)
+Flow lock test failed: Failed: Timed out waiting for battery.invalid: the lock to show 'Battery 15% · low' in warning ({'locked': True, 'secure': True, 'pam_service': 'flow-lock-test', 'failures': 0, 'pin': {'mode': False, 'available': False, 'service': 'flow-lock-pin', 'status': {'set': False, 'failures': 0, 'limit': 5, 'locked_out': False, 'service': False}, 'typed': 0}, 'message': '', 'checking': False, 'caps_lock': False, 'layout': 'English (US)', 'light': False, 'reduce_motion': False, 'network': '', 'battery': 'Battery 15% · critically low', 'battery_level': 2, 'colors': {'warning': '#f1baaa', 'danger': '#ffb4a8', 'canvas': '#0b1218'}, 'surfaces': [{'screen': 'Virtual-1', 'width': 1280, 'height': 800, 'texts': [{'text': '12:34\u202fPM', 'color': '#ebf1eb'}, {'text': 'Saturday 5 December', 'color': '#bddad1'}, {'text': 'floe', 'color': '#ebf1eb'}, {'text': 'Password', 'color': '#9db2b4'}, {'text': 'Keyboard: English (US)', 'color': '#9db2b4'}, {'text': 'Battery 15% · critically low', 'color': '#ffb4a8'}]}]})
+
+==== invalid-thresholds-taken: FAILED THE SMOKE AS EXPECTED (exit 1): Flow lock test failed: Failed: Timed out waiting for battery.invalid: the lock to show 'Battery 15% · low' in warning ({'locked': True, 'secure': True, 'pam_service': 'flow-lock-test', 'failures': 0, 'pin': {'mode': False, 'available': False, 'service': 'flow-lock-pin', 'status': {'set': False, 'failures': 0, 'limit': 5, 'locked_out': False, 'service': False}, 'typed': 0}, 'message': '', 'checking': False, 'caps_lock': False, 'layout': 'English (US)', 'light': False, 'reduce_motion': False, 'network': '', 'battery': 'Battery 15% · critically low', 'battery_level': 2, 'colors': {'warning': '#f1baaa', 'danger': '#ffb4a8', 'canvas': '#0b1218'}, 'surfaces': [{'screen': 'Virtual-1', 'width': 1280, 'height': 800, 'texts': [{'text': '12:34\u202fPM', 'color': '#ebf1eb'}, {'text': 'Saturday 5 December', 'color': '#bddad1'}, {'text': 'floe', 'color': '#ebf1eb'}, {'text': 'Password', 'color': '#9db2b4'}, {'text': 'Keyboard: English (US)', 'color': '#9db2b4'}, {'text': 'Battery 15% · critically low', 'color': '#ffb4a8'}]}]})
+==== any-test-pam-name: lock.qml: '/^flow-lock-test[a-z0-9-]*$/.test(testService) ? testService' -> 'testService !== "" ? testService'; group pam-name
+ok preflight: system /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0; lock /home/floe/work-lock-pin-20261205/final/mut-checkout/any-test-pam-name/flow-lock (qml /home/floe/work-lock-pin-20261205/final/mut-checkout/any-test-pam-name/lock/lock.qml); session 111
+ok pam: /etc/pam.d/flow-lock-test installed, token in /home/floe/work-lock-pin-20261205/final/mut-checkout/any-test-pam-name/run/pam/token
+ok cleanup.escape: the dead lock was taken over and unlocked (attempt 1, exit 0)
+Flow lock test failed: Failed: pam-name: FLOW_LOCK_TEST_PAM_SERVICE=login made the lock use 'login'
+
+==== any-test-pam-name: FAILED THE SMOKE AS EXPECTED (exit 1): Flow lock test failed: Failed: pam-name: FLOW_LOCK_TEST_PAM_SERVICE=login made the lock use 'login'
+==== pin-never-asked: lock.qml: 'readonly property bool pinAvailable: !!pinStatus && pinStatus.set === true' -> 'readonly property bool pinAvailable: false && !!pinStatus && pinStatus.set === true'; group pin
+ok preflight: system /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0; lock /home/floe/work-lock-pin-20261205/final/mut-checkout/pin-never-asked/flow-lock (qml /home/floe/work-lock-pin-20261205/final/mut-checkout/pin-never-asked/lock/lock.qml); session 111
+ok pam: /etc/pam.d/flow-lock-test installed, token in /home/floe/work-lock-pin-20261205/final/mut-checkout/pin-never-asked/run/pam/token
+ok pin.set: /etc/pam.d/flow-lock-test-pin installed; a random test PIN of 6 digits set in /home/floe/work-lock-pin-20261205/final/mut-checkout/pin-never-asked/run/pin-state (lock-pin mode 600, scrypt:15:8:1)
+ok cleanup.escape: the dead lock was taken over and unlocked (attempt 1, exit 0)
+Flow lock test failed: Failed: Timed out waiting for pin.dark: the lock to ask for the PIN
+
+==== pin-never-asked: FAILED THE SMOKE AS EXPECTED (exit 1): Flow lock test failed: Failed: Timed out waiting for pin.dark: the lock to ask for the PIN
+==== no-keypad: lock.qml: 'visible: root.pinMode\n                        anchors.horizontalCenter: parent.horizontalCenter\n                        columns: 3' -> 'visible: false\n                        anchors.horizontalCenter: parent.horizontalCenter\n                        columns'; group pin
+ok preflight: system /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0; lock /home/floe/work-lock-pin-20261205/final/mut-checkout/no-keypad/flow-lock (qml /home/floe/work-lock-pin-20261205/final/mut-checkout/no-keypad/lock/lock.qml); session 111
+ok pam: /etc/pam.d/flow-lock-test installed, token in /home/floe/work-lock-pin-20261205/final/mut-checkout/no-keypad/run/pam/token
+ok pin.set: /etc/pam.d/flow-lock-test-pin installed; a random test PIN of 6 digits set in /home/floe/work-lock-pin-20261205/final/mut-checkout/no-keypad/run/pin-state (lock-pin mode 600, scrypt:15:8:1)
+ok cleanup.escape: the dead lock was taken over and unlocked (attempt 1, exit 0)
+Flow lock test failed: Failed: pin.dark.keypad: Virtual-1 does not show '1': ['12:34\u202fPM', 'Saturday 5 December', 'floe', 'PIN', 'Keyboard: English (US)', 'Use password instead', 'Ethernet']
+
+==== no-keypad: FAILED THE SMOKE AS EXPECTED (exit 1): Flow lock test failed: Failed: pin.dark.keypad: Virtual-1 does not show '1': ['12:34\u202fPM', 'Saturday 5 December', 'floe', 'PIN', 'Keyboard: English (US)', 'Use password instead', 'Ethernet']
+==== keys-type-nothing: lock.qml: 'else if (root.password.length < 12 && !root.checking) root.password += key.modelData' -> 'else if (false) root.password += key.modelData'; group pin
+ok preflight: system /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0; lock /home/floe/work-lock-pin-20261205/final/mut-checkout/keys-type-nothing/flow-lock (qml /home/floe/work-lock-pin-20261205/final/mut-checkout/keys-type-nothing/lock/lock.qml); session 111
+ok pam: /etc/pam.d/flow-lock-test installed, token in /home/floe/work-lock-pin-20261205/final/mut-checkout/keys-type-nothing/run/pam/token
+ok pin.set: /etc/pam.d/flow-lock-test-pin installed; a random test PIN of 6 digits set in /home/floe/work-lock-pin-20261205/final/mut-checkout/keys-type-nothing/run/pin-state (lock-pin mode 600, scrypt:15:8:1)
+ok pin.dark.keypad: the lock asks for the PIN: 'PIN', the pad (0-9, ⌫, OK) and 'Use password instead' on ['Virtual-1']
+ok cleanup.escape: the dead lock was taken over and unlocked (attempt 1, exit 0)
+Flow lock test failed: Failed: Timed out waiting for pin.dark.wrong: 6 digits in the field
+
+==== keys-type-nothing: FAILED THE SMOKE AS EXPECTED (exit 1): Flow lock test failed: Failed: Timed out waiting for pin.dark.wrong: 6 digits in the field
+==== no-delete-key: lock.qml: 'if (key.modelData === "⌫") root.password = root.password.slice(0, -1)' -> 'if (key.modelData === "⌫") root.password = root.password'; group pin
+ok preflight: system /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0; lock /home/floe/work-lock-pin-20261205/final/mut-checkout/no-delete-key/flow-lock (qml /home/floe/work-lock-pin-20261205/final/mut-checkout/no-delete-key/lock/lock.qml); session 111
+ok pam: /etc/pam.d/flow-lock-test installed, token in /home/floe/work-lock-pin-20261205/final/mut-checkout/no-delete-key/run/pam/token
+ok pin.set: /etc/pam.d/flow-lock-test-pin installed; a random test PIN of 6 digits set in /home/floe/work-lock-pin-20261205/final/mut-checkout/no-delete-key/run/pin-state (lock-pin mode 600, scrypt:15:8:1)
+ok pin.dark.keypad: the lock asks for the PIN: 'PIN', the pad (0-9, ⌫, OK) and 'Use password instead' on ['Virtual-1']
+ok pin.dark.wrong: a wrong PIN pressed on the pad: 'Wrong PIN · 4 tries left', still locked, count 1
+ok cleanup.escape: the dead lock was taken over and unlocked (attempt 1, exit 0)
+Flow lock test failed: Failed: Timed out waiting for pin.dark.right: 6 digits in the field
+
+==== no-delete-key: FAILED THE SMOKE AS EXPECTED (exit 1): Flow lock test failed: Failed: Timed out waiting for pin.dark.right: 6 digits in the field
+==== no-tries-left: lock.qml: 'root.message = "Wrong PIN · " + left + (left === 1 ? " try left" : " tries left")' -> 'root.message = "Wrong PIN"'; group pin
+ok preflight: system /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0; lock /home/floe/work-lock-pin-20261205/final/mut-checkout/no-tries-left/flow-lock (qml /home/floe/work-lock-pin-20261205/final/mut-checkout/no-tries-left/lock/lock.qml); session 111
+ok pam: /etc/pam.d/flow-lock-test installed, token in /home/floe/work-lock-pin-20261205/final/mut-checkout/no-tries-left/run/pam/token
+ok pin.set: /etc/pam.d/flow-lock-test-pin installed; a random test PIN of 6 digits set in /home/floe/work-lock-pin-20261205/final/mut-checkout/no-tries-left/run/pin-state (lock-pin mode 600, scrypt:15:8:1)
+ok pin.dark.keypad: the lock asks for the PIN: 'PIN', the pad (0-9, ⌫, OK) and 'Use password instead' on ['Virtual-1']
+ok cleanup.escape: the dead lock was taken over and unlocked (attempt 1, exit 0)
+Flow lock test failed: Failed: pin.dark.wrong: after a wrong PIN the lock says 'Wrong PIN', not 'Wrong PIN · 4 tries left'
+
+==== no-tries-left: FAILED THE SMOKE AS EXPECTED (exit 1): Flow lock test failed: Failed: pin.dark.wrong: after a wrong PIN the lock says 'Wrong PIN', not 'Wrong PIN · 4 tries left'
+==== pin-to-password-service: lock.qml: 'config: root.attemptWasPin ? root.pinService : root.pamService' -> 'config: root.pamService'; group pin
+ok preflight: system /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0; lock /home/floe/work-lock-pin-20261205/final/mut-checkout/pin-to-password-service/flow-lock (qml /home/floe/work-lock-pin-20261205/final/mut-checkout/pin-to-password-service/lock/lock.qml); session 111
+ok pam: /etc/pam.d/flow-lock-test installed, token in /home/floe/work-lock-pin-20261205/final/mut-checkout/pin-to-password-service/run/pam/token
+ok pin.set: /etc/pam.d/flow-lock-test-pin installed; a random test PIN of 6 digits set in /home/floe/work-lock-pin-20261205/final/mut-checkout/pin-to-password-service/run/pin-state (lock-pin mode 600, scrypt:15:8:1)
+ok pin.dark.keypad: the lock asks for the PIN: 'PIN', the pad (0-9, ⌫, OK) and 'Use password instead' on ['Virtual-1']
+ok cleanup.escape: the dead lock was taken over and unlocked (attempt 1, exit 0)
+Flow lock test failed: Failed: pin.dark.wrong: after a wrong PIN the lock says 'Wrong PIN · 5 tries left', not 'Wrong PIN · 4 tries left'
+
+==== pin-to-password-service: FAILED THE SMOKE AS EXPECTED (exit 1): Flow lock test failed: Failed: pin.dark.wrong: after a wrong PIN the lock says 'Wrong PIN · 5 tries left', not 'Wrong PIN · 4 tries left'
+==== lockout-ignored: lock.qml: '&& pinStatus.locked_out === false' -> '&& true'; group pin
+ok preflight: system /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0; lock /home/floe/work-lock-pin-20261205/final/mut-checkout/lockout-ignored/flow-lock (qml /home/floe/work-lock-pin-20261205/final/mut-checkout/lockout-ignored/lock/lock.qml); session 111
+ok pam: /etc/pam.d/flow-lock-test installed, token in /home/floe/work-lock-pin-20261205/final/mut-checkout/lockout-ignored/run/pam/token
+ok pin.set: /etc/pam.d/flow-lock-test-pin installed; a random test PIN of 6 digits set in /home/floe/work-lock-pin-20261205/final/mut-checkout/lockout-ignored/run/pin-state (lock-pin mode 600, scrypt:15:8:1)
+ok pin.dark.keypad: the lock asks for the PIN: 'PIN', the pad (0-9, ⌫, OK) and 'Use password instead' on ['Virtual-1']
+ok pin.dark.wrong: a wrong PIN pressed on the pad: 'Wrong PIN · 4 tries left', still locked, count 1
+ok pin.dark.right: the right PIN pressed on the pad (a digit too many taken back with ⌫): unlocked, the supervisor exited 0, count 0
+ok pin.light.keypad: the lock asks for the PIN: 'PIN', the pad (0-9, ⌫, OK) and 'Use password instead' on ['Virtual-1']
+ok pin.light.wrong: a wrong PIN pressed on the pad: 'Wrong PIN · 4 tries left', still locked, count 1
+ok pin.light.right: the right PIN pressed on the pad (a digit too many taken back with ⌫): unlocked, the supervisor exited 0, count 0
+ok cleanup.escape: the dead lock was taken over and unlocked (attempt 1, exit 0)
+Flow lock test failed: Failed: Timed out waiting for pin.off-dark: the password field
+
+==== lockout-ignored: FAILED THE SMOKE AS EXPECTED (exit 1): Flow lock test failed: Failed: Timed out waiting for pin.off-dark: the password field
+==== no-reset-after-password: lock.qml: 'if (!root.attemptWasPin && root.pinStatus && root.pinStatus.set) {' -> 'if (false) {'; group pin
+ok preflight: system /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0; lock /home/floe/work-lock-pin-20261205/final/mut-checkout/no-reset-after-password/flow-lock (qml /home/floe/work-lock-pin-20261205/final/mut-checkout/no-reset-after-password/lock/lock.qml); session 111
+ok pam: /etc/pam.d/flow-lock-test installed, token in /home/floe/work-lock-pin-20261205/final/mut-checkout/no-reset-after-password/run/pam/token
+ok pin.set: /etc/pam.d/flow-lock-test-pin installed; a random test PIN of 6 digits set in /home/floe/work-lock-pin-20261205/final/mut-checkout/no-reset-after-password/run/pin-state (lock-pin mode 600, scrypt:15:8:1)
+ok pin.dark.keypad: the lock asks for the PIN: 'PIN', the pad (0-9, ⌫, OK) and 'Use password instead' on ['Virtual-1']
+ok pin.dark.wrong: a wrong PIN pressed on the pad: 'Wrong PIN · 4 tries left', still locked, count 1
+ok pin.dark.right: the right PIN pressed on the pad (a digit too many taken back with ⌫): unlocked, the supervisor exited 0, count 0
+ok pin.light.keypad: the lock asks for the PIN: 'PIN', the pad (0-9, ⌫, OK) and 'Use password instead' on ['Virtual-1']
+ok pin.light.wrong: a wrong PIN pressed on the pad: 'Wrong PIN · 4 tries left', still locked, count 1
+ok pin.light.right: the right PIN pressed on the pad (a digit too many taken back with ⌫): unlocked, the supervisor exited 0, count 0
+ok pin.off-dark: five wrong PINs typed: 'PIN turned off after 5 wrong tries. Unlock with your password to turn it on again.'; 'Password', no pad, no 'Use PIN'; the checker refuses the right PIN (exit 1)
+Flow lock test failed: Failed: pin.off-dark.password: the count is 5 after the password unlock
+
+==== no-reset-after-password: FAILED THE SMOKE AS EXPECTED (exit 1): Flow lock test failed: Failed: pin.off-dark.password: the count is 5 after the password unlock
+==== no-password-instead: lock.qml: 'onClicked: { root.choosePassword(root.pinMode); field.forceActiveFocus() }' -> 'onClicked: { field.forceActiveFocus() }'; group pin
+ok preflight: system /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0; lock /home/floe/work-lock-pin-20261205/final/mut-checkout/no-password-instead/flow-lock (qml /home/floe/work-lock-pin-20261205/final/mut-checkout/no-password-instead/lock/lock.qml); session 111
+ok pam: /etc/pam.d/flow-lock-test installed, token in /home/floe/work-lock-pin-20261205/final/mut-checkout/no-password-instead/run/pam/token
+ok pin.set: /etc/pam.d/flow-lock-test-pin installed; a random test PIN of 6 digits set in /home/floe/work-lock-pin-20261205/final/mut-checkout/no-password-instead/run/pin-state (lock-pin mode 600, scrypt:15:8:1)
+ok pin.dark.keypad: the lock asks for the PIN: 'PIN', the pad (0-9, ⌫, OK) and 'Use password instead' on ['Virtual-1']
+ok pin.dark.wrong: a wrong PIN pressed on the pad: 'Wrong PIN · 4 tries left', still locked, count 1
+ok pin.dark.right: the right PIN pressed on the pad (a digit too many taken back with ⌫): unlocked, the supervisor exited 0, count 0
+ok pin.light.keypad: the lock asks for the PIN: 'PIN', the pad (0-9, ⌫, OK) and 'Use password instead' on ['Virtual-1']
+ok pin.light.wrong: a wrong PIN pressed on the pad: 'Wrong PIN · 4 tries left', still locked, count 1
+ok pin.light.right: the right PIN pressed on the pad (a digit too many taken back with ⌫): unlocked, the supervisor exited 0, count 0
+ok pin.off-dark: five wrong PINs typed: 'PIN turned off after 5 wrong tries. Unlock with your password to turn it on again.'; 'Password', no pad, no 'Use PIN'; the checker refuses the right PIN (exit 1)
+ok pin.off-dark.password: the password token unlocks, and the count is back to 0 (the PIN works again)
+ok pin.off-light: five wrong PINs typed: 'PIN turned off after 5 wrong tries. Unlock with your password to turn it on again.'; 'Password', no pad, no 'Use PIN'; the checker refuses the right PIN (exit 1)
+ok pin.off-light.password: the password token unlocks, and the count is back to 0 (the PIN works again)
+ok pin.short: three digits and OK: 'A PIN has 4 to 12 digits', no try counted
+ok pin.habit: four digits then letters typed in PIN mode (a password from habit): the letter switches to the password, keeping the digits; 'Wrong password', no PIN try counted
+ok cleanup.escape: the dead lock was taken over and unlocked (attempt 1, exit 0)
+Flow lock test failed: Failed: Timed out waiting for pin.instead: the password field
+
+==== no-password-instead: FAILED THE SMOKE AS EXPECTED (exit 1): Flow lock test failed: Failed: Timed out waiting for pin.instead: the password field
+==== pin-without-service: lock.qml: '&& pinStatus.service === true' -> ''; group pin
+ok preflight: system /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0; lock /home/floe/work-lock-pin-20261205/final/mut-checkout/pin-without-service/flow-lock (qml /home/floe/work-lock-pin-20261205/final/mut-checkout/pin-without-service/lock/lock.qml); session 111
+ok pam: /etc/pam.d/flow-lock-test installed, token in /home/floe/work-lock-pin-20261205/final/mut-checkout/pin-without-service/run/pam/token
+ok pin.set: /etc/pam.d/flow-lock-test-pin installed; a random test PIN of 6 digits set in /home/floe/work-lock-pin-20261205/final/mut-checkout/pin-without-service/run/pin-state (lock-pin mode 600, scrypt:15:8:1)
+ok pin.dark.keypad: the lock asks for the PIN: 'PIN', the pad (0-9, ⌫, OK) and 'Use password instead' on ['Virtual-1']
+ok pin.dark.wrong: a wrong PIN pressed on the pad: 'Wrong PIN · 4 tries left', still locked, count 1
+ok pin.dark.right: the right PIN pressed on the pad (a digit too many taken back with ⌫): unlocked, the supervisor exited 0, count 0
+ok pin.light.keypad: the lock asks for the PIN: 'PIN', the pad (0-9, ⌫, OK) and 'Use password instead' on ['Virtual-1']
+ok pin.light.wrong: a wrong PIN pressed on the pad: 'Wrong PIN · 4 tries left', still locked, count 1
+ok pin.light.right: the right PIN pressed on the pad (a digit too many taken back with ⌫): unlocked, the supervisor exited 0, count 0
+ok pin.off-dark: five wrong PINs typed: 'PIN turned off after 5 wrong tries. Unlock with your password to turn it on again.'; 'Password', no pad, no 'Use PIN'; the checker refuses the right PIN (exit 1)
+ok pin.off-dark.password: the password token unlocks, and the count is back to 0 (the PIN works again)
+ok pin.off-light: five wrong PINs typed: 'PIN turned off after 5 wrong tries. Unlock with your password to turn it on again.'; 'Password', no pad, no 'Use PIN'; the checker refuses the right PIN (exit 1)
+ok pin.off-light.password: the password token unlocks, and the count is back to 0 (the PIN works again)
+ok pin.short: three digits and OK: 'A PIN has 4 to 12 digits', no try counted
+ok pin.habit: four digits then letters typed in PIN mode (a password from habit): the letter switches to the password, keeping the digits; 'Wrong password', no PIN try counted
+ok pin.instead: 'Use password instead': 'Password', no pad, and 'Use PIN'
+ok pin.back: 'Use PIN' brings the pad back; in password mode the PIN is 'Wrong password'
+ok pin.instead.password: the password token unlocks
+ok cleanup.escape: the dead lock was taken over and unlocked (attempt 1, exit 0)
+Flow lock test failed: Failed: pin.no-service: a PIN set, its service missing from /etc/pam.d: {'mode': True, 'available': True, 'service': 'flow-lock-test-pin-missing', 'status': {'set': True, 'failures': 0, 'limit': 5, 'locked_out': False, 'service': False}, 'typed': 0}
+
+==== pin-without-service: FAILED THE SMOKE AS EXPECTED (exit 1): Flow lock test failed: Failed: pin.no-service: a PIN set, its service missing from /etc/pam.d: {'mode': True, 'available': True, 'service': 'flow-lock-test-pin-missing', 'status': {'set': True, 'failures': 0, 'limit': 5, 'locked_out': False, 'service': False}, 'typed': 0}
+==== any-test-pin-name: lock.qml: 'readonly property bool testPin: /^flow-lock-test[a-z0-9-]*$/.test(testPinService)' -> 'readonly property bool testPin: testPinService !== ""'; group pin
+ok preflight: system /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0; lock /home/floe/work-lock-pin-20261205/final/mut-checkout/any-test-pin-name/flow-lock (qml /home/floe/work-lock-pin-20261205/final/mut-checkout/any-test-pin-name/lock/lock.qml); session 111
+ok pam: /etc/pam.d/flow-lock-test installed, token in /home/floe/work-lock-pin-20261205/final/mut-checkout/any-test-pin-name/run/pam/token
+ok pin.set: /etc/pam.d/flow-lock-test-pin installed; a random test PIN of 6 digits set in /home/floe/work-lock-pin-20261205/final/mut-checkout/any-test-pin-name/run/pin-state (lock-pin mode 600, scrypt:15:8:1)
+ok pin.dark.keypad: the lock asks for the PIN: 'PIN', the pad (0-9, ⌫, OK) and 'Use password instead' on ['Virtual-1']
+ok pin.dark.wrong: a wrong PIN pressed on the pad: 'Wrong PIN · 4 tries left', still locked, count 1
+ok pin.dark.right: the right PIN pressed on the pad (a digit too many taken back with ⌫): unlocked, the supervisor exited 0, count 0
+ok pin.light.keypad: the lock asks for the PIN: 'PIN', the pad (0-9, ⌫, OK) and 'Use password instead' on ['Virtual-1']
+ok pin.light.wrong: a wrong PIN pressed on the pad: 'Wrong PIN · 4 tries left', still locked, count 1
+ok pin.light.right: the right PIN pressed on the pad (a digit too many taken back with ⌫): unlocked, the supervisor exited 0, count 0
+ok pin.off-dark: five wrong PINs typed: 'PIN turned off after 5 wrong tries. Unlock with your password to turn it on again.'; 'Password', no pad, no 'Use PIN'; the checker refuses the right PIN (exit 1)
+ok pin.off-dark.password: the password token unlocks, and the count is back to 0 (the PIN works again)
+ok pin.off-light: five wrong PINs typed: 'PIN turned off after 5 wrong tries. Unlock with your password to turn it on again.'; 'Password', no pad, no 'Use PIN'; the checker refuses the right PIN (exit 1)
+ok pin.off-light.password: the password token unlocks, and the count is back to 0 (the PIN works again)
+ok pin.short: three digits and OK: 'A PIN has 4 to 12 digits', no try counted
+ok pin.habit: four digits then letters typed in PIN mode (a password from habit): the letter switches to the password, keeping the digits; 'Wrong password', no PIN try counted
+ok pin.instead: 'Use password instead': 'Password', no pad, and 'Use PIN'
+ok pin.back: 'Use PIN' brings the pad back; in password mode the PIN is 'Wrong password'
+ok pin.instead.password: the password token unlocks
+ok pin.no-service: a PIN set but no /etc/pam.d/flow-lock-test-pin-missing (a rollback): the lock asks for the password, with no pad and no 'Use PIN'
+ok cleanup.escape: the dead lock was taken over and unlocked (attempt 1, exit 0)
+Flow lock test failed: Failed: pin.name: FLOW_LOCK_TEST_PIN_SERVICE=login with the test's state: {'mode': True, 'available': True, 'service': 'login', 'status': {'set': True, 'failures': 0, 'limit': 5, 'locked_out': False, 'service': True}, 'typed': 0}
+
+==== any-test-pin-name: FAILED THE SMOKE AS EXPECTED (exit 1): Flow lock test failed: Failed: pin.name: FLOW_LOCK_TEST_PIN_SERVICE=login with the test's state: {'mode': True, 'available': True, 'service': 'login', 'status': {'set': True, 'failures': 0, 'limit': 5, 'locked_out': False, 'service': True}, 'typed': 0}
+==== short-pin-counts: lock.qml: 'if (pinMode && password.length < 4) {' -> 'if (false) {'; group pin
+ok preflight: system /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0; lock /home/floe/work-lock-pin-20261205/final/mut-checkout/short-pin-counts/flow-lock (qml /home/floe/work-lock-pin-20261205/final/mut-checkout/short-pin-counts/lock/lock.qml); session 111
+ok pam: /etc/pam.d/flow-lock-test installed, token in /home/floe/work-lock-pin-20261205/final/mut-checkout/short-pin-counts/run/pam/token
+ok pin.set: /etc/pam.d/flow-lock-test-pin installed; a random test PIN of 6 digits set in /home/floe/work-lock-pin-20261205/final/mut-checkout/short-pin-counts/run/pin-state (lock-pin mode 600, scrypt:15:8:1)
+ok pin.dark.keypad: the lock asks for the PIN: 'PIN', the pad (0-9, ⌫, OK) and 'Use password instead' on ['Virtual-1']
+ok pin.dark.wrong: a wrong PIN pressed on the pad: 'Wrong PIN · 4 tries left', still locked, count 1
+ok pin.dark.right: the right PIN pressed on the pad (a digit too many taken back with ⌫): unlocked, the supervisor exited 0, count 0
+ok pin.light.keypad: the lock asks for the PIN: 'PIN', the pad (0-9, ⌫, OK) and 'Use password instead' on ['Virtual-1']
+ok pin.light.wrong: a wrong PIN pressed on the pad: 'Wrong PIN · 4 tries left', still locked, count 1
+ok pin.light.right: the right PIN pressed on the pad (a digit too many taken back with ⌫): unlocked, the supervisor exited 0, count 0
+ok pin.off-dark: five wrong PINs typed: 'PIN turned off after 5 wrong tries. Unlock with your password to turn it on again.'; 'Password', no pad, no 'Use PIN'; the checker refuses the right PIN (exit 1)
+ok pin.off-dark.password: the password token unlocks, and the count is back to 0 (the PIN works again)
+ok pin.off-light: five wrong PINs typed: 'PIN turned off after 5 wrong tries. Unlock with your password to turn it on again.'; 'Password', no pad, no 'Use PIN'; the checker refuses the right PIN (exit 1)
+ok pin.off-light.password: the password token unlocks, and the count is back to 0 (the PIN works again)
+ok cleanup.escape: the dead lock was taken over and unlocked (attempt 1, exit 0)
+Flow lock test failed: Failed: Timed out waiting for pin.short: the message
+
+==== short-pin-counts: FAILED THE SMOKE AS EXPECTED (exit 1): Flow lock test failed: Failed: Timed out waiting for pin.short: the message
+==== habit-goes-to-pin: lock.qml: '} else if (root.pinMode && event.text.length === 1 && event.text.charCodeAt(0) >= 32' -> '} else if (false && event.text.length === 1 && event.text.charCodeAt(0) >= 32'; group pin
+ok preflight: system /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0; lock /home/floe/work-lock-pin-20261205/final/mut-checkout/habit-goes-to-pin/flow-lock (qml /home/floe/work-lock-pin-20261205/final/mut-checkout/habit-goes-to-pin/lock/lock.qml); session 111
+ok pam: /etc/pam.d/flow-lock-test installed, token in /home/floe/work-lock-pin-20261205/final/mut-checkout/habit-goes-to-pin/run/pam/token
+ok pin.set: /etc/pam.d/flow-lock-test-pin installed; a random test PIN of 6 digits set in /home/floe/work-lock-pin-20261205/final/mut-checkout/habit-goes-to-pin/run/pin-state (lock-pin mode 600, scrypt:15:8:1)
+ok pin.dark.keypad: the lock asks for the PIN: 'PIN', the pad (0-9, ⌫, OK) and 'Use password instead' on ['Virtual-1']
+ok pin.dark.wrong: a wrong PIN pressed on the pad: 'Wrong PIN · 4 tries left', still locked, count 1
+ok pin.dark.right: the right PIN pressed on the pad (a digit too many taken back with ⌫): unlocked, the supervisor exited 0, count 0
+ok pin.light.keypad: the lock asks for the PIN: 'PIN', the pad (0-9, ⌫, OK) and 'Use password instead' on ['Virtual-1']
+ok pin.light.wrong: a wrong PIN pressed on the pad: 'Wrong PIN · 4 tries left', still locked, count 1
+ok pin.light.right: the right PIN pressed on the pad (a digit too many taken back with ⌫): unlocked, the supervisor exited 0, count 0
+ok pin.off-dark: five wrong PINs typed: 'PIN turned off after 5 wrong tries. Unlock with your password to turn it on again.'; 'Password', no pad, no 'Use PIN'; the checker refuses the right PIN (exit 1)
+ok pin.off-dark.password: the password token unlocks, and the count is back to 0 (the PIN works again)
+ok pin.off-light: five wrong PINs typed: 'PIN turned off after 5 wrong tries. Unlock with your password to turn it on again.'; 'Password', no pad, no 'Use PIN'; the checker refuses the right PIN (exit 1)
+ok pin.off-light.password: the password token unlocks, and the count is back to 0 (the PIN works again)
+ok pin.short: three digits and OK: 'A PIN has 4 to 12 digits', no try counted
+ok cleanup.escape: the dead lock was taken over and unlocked (attempt 1, exit 0)
+Flow lock test failed: Failed: Timed out waiting for pin.habit: the lock to answer a password typed in PIN mode
+
+==== habit-goes-to-pin: FAILED THE SMOKE AS EXPECTED (exit 1): Flow lock test failed: Failed: Timed out waiting for pin.habit: the lock to answer a password typed in PIN mode
+==== pin-state-without-test-name: lock.qml: 'readonly property string pinState: testPin ? (Quickshell.env("FLOW_LOCK_TEST_PIN_STATE") || "") : ""' -> 'readonly property string pinState: Quickshell.env("FLOW_LOCK_TEST_PIN_STATE") || ""'; group pin
+ok preflight: system /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0; lock /home/floe/work-lock-pin-20261205/final/mut-checkout/pin-state-without-test-name/flow-lock (qml /home/floe/work-lock-pin-20261205/final/mut-checkout/pin-state-without-test-name/lock/lock.qml); session 111
+ok pam: /etc/pam.d/flow-lock-test installed, token in /home/floe/work-lock-pin-20261205/final/mut-checkout/pin-state-without-test-name/run/pam/token
+ok pin.set: /etc/pam.d/flow-lock-test-pin installed; a random test PIN of 6 digits set in /home/floe/work-lock-pin-20261205/final/mut-checkout/pin-state-without-test-name/run/pin-state (lock-pin mode 600, scrypt:15:8:1)
+ok pin.dark.keypad: the lock asks for the PIN: 'PIN', the pad (0-9, ⌫, OK) and 'Use password instead' on ['Virtual-1']
+ok pin.dark.wrong: a wrong PIN pressed on the pad: 'Wrong PIN · 4 tries left', still locked, count 1
+ok pin.dark.right: the right PIN pressed on the pad (a digit too many taken back with ⌫): unlocked, the supervisor exited 0, count 0
+ok pin.light.keypad: the lock asks for the PIN: 'PIN', the pad (0-9, ⌫, OK) and 'Use password instead' on ['Virtual-1']
+ok pin.light.wrong: a wrong PIN pressed on the pad: 'Wrong PIN · 4 tries left', still locked, count 1
+ok pin.light.right: the right PIN pressed on the pad (a digit too many taken back with ⌫): unlocked, the supervisor exited 0, count 0
+ok pin.off-dark: five wrong PINs typed: 'PIN turned off after 5 wrong tries. Unlock with your password to turn it on again.'; 'Password', no pad, no 'Use PIN'; the checker refuses the right PIN (exit 1)
+ok pin.off-dark.password: the password token unlocks, and the count is back to 0 (the PIN works again)
+ok pin.off-light: five wrong PINs typed: 'PIN turned off after 5 wrong tries. Unlock with your password to turn it on again.'; 'Password', no pad, no 'Use PIN'; the checker refuses the right PIN (exit 1)
+ok pin.off-light.password: the password token unlocks, and the count is back to 0 (the PIN works again)
+ok pin.short: three digits and OK: 'A PIN has 4 to 12 digits', no try counted
+ok pin.habit: four digits then letters typed in PIN mode (a password from habit): the letter switches to the password, keeping the digits; 'Wrong password', no PIN try counted
+ok pin.instead: 'Use password instead': 'Password', no pad, and 'Use PIN'
+ok pin.back: 'Use PIN' brings the pad back; in password mode the PIN is 'Wrong password'
+ok pin.instead.password: the password token unlocks
+ok pin.no-service: a PIN set but no /etc/pam.d/flow-lock-test-pin-missing (a rollback): the lock asks for the password, with no pad and no 'Use PIN'
+ok cleanup.escape: the dead lock was taken over and unlocked (attempt 1, exit 0)
+Flow lock test failed: Failed: pin.name: FLOW_LOCK_TEST_PIN_SERVICE=login with the test's state: {'mode': False, 'available': False, 'service': 'flow-lock-pin', 'status': {'set': True, 'failures': 0, 'limit': 5, 'locked_out': False, 'service': False}, 'typed': 0}
+
+==== pin-state-without-test-name: FAILED THE SMOKE AS EXPECTED (exit 1): Flow lock test failed: Failed: pin.name: FLOW_LOCK_TEST_PIN_SERVICE=login with the test's state: {'mode': False, 'available': False, 'service': 'flow-lock-pin', 'status': {'set': True, 'failures': 0, 'limit': 5, 'locked_out': False, 'service': False}, 'typed': 0}
+
+==== summary
+caught  no-restart: Flow lock test failed: Failed: main.term: no new secure lock within 20 s after SIGTERM (supervisor 1)
+caught  crash-handler-on: Flow lock test failed: Failed: crash.segv: no new secure lock within 20 s after SIGSEGV (supervisor None)
+caught  cores-on: Flow lock test failed: Failed: crash.cores: systemd-coredump kept a core of the crashed lock 919726
+caught  no-unlock-confirm: Flow lock test failed: Failed: Timed out waiting for false-exit: a new lock after the lock exited 0 with the session locked: a secure Flow lock under supervisor 919836
+caught  no-pam-check: Flow lock test failed: Failed: Timed out waiting for pam-missing: swaylock under the supervisor
+caught  no-fallback: Flow lock test failed: Failed: Timed out waiting for fallback.syntax: swaylock under the supervisor
+caught  no-ready-wait: Flow lock test failed: Failed: Timed out waiting for fallback.never: swaylock under the supervisor
+caught  no-start-timeout: Flow lock test failed: Failed: Timed out waiting for fallback.never: swaylock under the supervisor
+caught  no-restart-limit: Flow lock test failed: Failed: Timed out waiting for storm: swaylock under the supervisor
+caught  daemon-returns-at-once: Flow lock test failed: Failed: daemon.returns: flow-lock -f exited 0; locked when it returned: False; supervisor None
+caught  no-single-supervisor: Flow lock test failed: Failed: daemon.second: a second flow-lock  did not return within 10 s
+caught  never-locks: Flow lock test failed: Failed: Timed out waiting for main: a secure Flow lock under supervisor 921046
+caught  wrong-password-unlocks: Flow lock test failed: Failed: Timed out waiting for main.wrong: the lock to count a failed attempt
+caught  exit-without-unlock: Flow lock test failed: Failed: Timed out waiting for main.unlock: the supervisor to end after the right token
+caught  second-output-blank: Flow lock test failed: Failed: main.hotplug: Virtual-2 shows no time: []
+caught  no-network: Flow lock test failed: Failed: main.shows: network '', NetworkManager says Ethernet
+caught  shows-notifications: Flow lock test failed: Failed: main.notification: the notification's text is on the lock
+caught  no-battery: Flow lock test failed: Failed: Timed out waiting for battery.dark: the lock to show 'Battery 15% · low' in warning ({'locked': True, 'secure': True, 'pam_service': 'flow-lock-test', 'failures': 0, 'pin': {'mode': False, 'available': False, 'service': 'flow-lock-pin', 'status': {'set': False, 'failures': 0, 'limit': 5, 'locked_out': False, 'service': False}, 'typed': 0}, 'message': '', 'checking': False, 'caps_lock': False, 'layout': 'English (US)', 'light': False, 'reduce_motion': False, 'network': '', 'battery': '', 'battery_level': 0, 'colors': {'warning': '#f1baaa', 'danger': '#ffb4a8', 'canvas': '#0b1218'}, 'surfaces': [{'screen': 'Virtual-1', 'width': 1280, 'height': 800, 'texts': [{'text': '12:33\u202fPM', 'color': '#ebf1eb'}, {'text': 'Saturday 5 December', 'color': '#bddad1'}, {'text': 'floe', 'color': '#ebf1eb'}, {'text': 'Password', 'color': '#9db2b4'}, {'text': 'Keyboard: English (US)', 'color': '#9db2b4'}]}]})
+caught  no-low-colour: Flow lock test failed: Failed: Timed out waiting for battery.dark: the lock to show 'Battery 15% · low' in warning ({'locked': True, 'secure': True, 'pam_service': 'flow-lock-test', 'failures': 0, 'pin': {'mode': False, 'available': False, 'service': 'flow-lock-pin', 'status': {'set': False, 'failures': 0, 'limit': 5, 'locked_out': False, 'service': False}, 'typed': 0}, 'message': '', 'checking': False, 'caps_lock': False, 'layout': 'English (US)', 'light': False, 'reduce_motion': False, 'network': '', 'battery': 'Battery 15% · low', 'battery_level': 1, 'colors': {'warning': '#f1baaa', 'danger': '#ffb4a8', 'canvas': '#0b1218'}, 'surfaces': [{'screen': 'Virtual-1', 'width': 1280, 'height': 800, 'texts': [{'text': '12:33\u202fPM', 'color': '#ebf1eb'}, {'text': 'Saturday 5 December', 'color': '#bddad1'}, {'text': 'floe', 'color': '#ebf1eb'}, {'text': 'Password', 'color': '#9db2b4'}, {'text': 'Keyboard: English (US)', 'color': '#9db2b4'}, {'text': 'Battery 15% · low', 'color': '#bddad1'}]}]})
+caught  no-critical-colour: Flow lock test failed: Failed: Timed out waiting for battery.critical: the lock to show 'Battery 4% · critically low' in danger ({'locked': True, 'secure': True, 'pam_service': 'flow-lock-test', 'failures': 0, 'pin': {'mode': False, 'available': False, 'service': 'flow-lock-pin', 'status': {'set': False, 'failures': 0, 'limit': 5, 'locked_out': False, 'service': False}, 'typed': 0}, 'message': '', 'checking': False, 'caps_lock': False, 'layout': 'English (US)', 'light': False, 'reduce_motion': False, 'network': '', 'battery': 'Battery 4% · critically low', 'battery_level': 2, 'colors': {'warning': '#f1baaa', 'danger': '#ffb4a8', 'canvas': '#0b1218'}, 'surfaces': [{'screen': 'Virtual-1', 'width': 1280, 'height': 800, 'texts': [{'text': '12:33\u202fPM', 'color': '#ebf1eb'}, {'text': 'Saturday 5 December', 'color': '#bddad1'}, {'text': 'floe', 'color': '#ebf1eb'}, {'text': 'Password', 'color': '#9db2b4'}, {'text': 'Keyboard: English (US)', 'color': '#9db2b4'}, {'text': 'Battery 4% · critically low', 'color': '#f1baaa'}]}]})
+caught  no-caps-hint: Flow lock test failed: Failed: main.caps: no 'Caps Lock is on' in the warning colour: []
+caught  fixed-thresholds: Flow lock test failed: Failed: Timed out waiting for battery.thresholds: the lock to show 'Battery 25% · low' in warning ({'locked': True, 'secure': True, 'pam_service': 'flow-lock-test', 'failures': 0, 'pin': {'mode': False, 'available': False, 'service': 'flow-lock-pin', 'status': {'set': False, 'failures': 0, 'limit': 5, 'locked_out': False, 'service': False}, 'typed': 0}, 'message': '', 'checking': False, 'caps_lock': False, 'layout': 'English (US)', 'light': False, 'reduce_motion': False, 'network': '', 'battery': 'Battery 25%', 'battery_level': 0, 'colors': {'warning': '#f1baaa', 'danger': '#ffb4a8', 'canvas': '#0b1218'}, 'surfaces': [{'screen': 'Virtual-1', 'width': 1280, 'height': 800, 'texts': [{'text': '12:34\u202fPM', 'color': '#ebf1eb'}, {'text': 'Saturday 5 December', 'color': '#bddad1'}, {'text': 'floe', 'color': '#ebf1eb'}, {'text': 'Password', 'color': '#9db2b4'}, {'text': 'Keyboard: English (US)', 'color': '#9db2b4'}, {'text': 'Battery 25%', 'color': '#bddad1'}]}]})
+caught  invalid-thresholds-taken: Flow lock test failed: Failed: Timed out waiting for battery.invalid: the lock to show 'Battery 15% · low' in warning ({'locked': True, 'secure': True, 'pam_service': 'flow-lock-test', 'failures': 0, 'pin': {'mode': False, 'available': False, 'service': 'flow-lock-pin', 'status': {'set': False, 'failures': 0, 'limit': 5, 'locked_out': False, 'service': False}, 'typed': 0}, 'message': '', 'checking': False, 'caps_lock': False, 'layout': 'English (US)', 'light': False, 'reduce_motion': False, 'network': '', 'battery': 'Battery 15% · critically low', 'battery_level': 2, 'colors': {'warning': '#f1baaa', 'danger': '#ffb4a8', 'canvas': '#0b1218'}, 'surfaces': [{'screen': 'Virtual-1', 'width': 1280, 'height': 800, 'texts': [{'text': '12:34\u202fPM', 'color': '#ebf1eb'}, {'text': 'Saturday 5 December', 'color': '#bddad1'}, {'text': 'floe', 'color': '#ebf1eb'}, {'text': 'Password', 'color': '#9db2b4'}, {'text': 'Keyboard: English (US)', 'color': '#9db2b4'}, {'text': 'Battery 15% · critically low', 'color': '#ffb4a8'}]}]})
+caught  any-test-pam-name: Flow lock test failed: Failed: pam-name: FLOW_LOCK_TEST_PAM_SERVICE=login made the lock use 'login'
+caught  pin-never-asked: Flow lock test failed: Failed: Timed out waiting for pin.dark: the lock to ask for the PIN
+caught  no-keypad: Flow lock test failed: Failed: pin.dark.keypad: Virtual-1 does not show '1': ['12:34\u202fPM', 'Saturday 5 December', 'floe', 'PIN', 'Keyboard: English (US)', 'Use password instead', 'Ethernet']
+caught  keys-type-nothing: Flow lock test failed: Failed: Timed out waiting for pin.dark.wrong: 6 digits in the field
+caught  no-delete-key: Flow lock test failed: Failed: Timed out waiting for pin.dark.right: 6 digits in the field
+caught  no-tries-left: Flow lock test failed: Failed: pin.dark.wrong: after a wrong PIN the lock says 'Wrong PIN', not 'Wrong PIN · 4 tries left'
+caught  pin-to-password-service: Flow lock test failed: Failed: pin.dark.wrong: after a wrong PIN the lock says 'Wrong PIN · 5 tries left', not 'Wrong PIN · 4 tries left'
+caught  lockout-ignored: Flow lock test failed: Failed: Timed out waiting for pin.off-dark: the password field
+caught  no-reset-after-password: Flow lock test failed: Failed: pin.off-dark.password: the count is 5 after the password unlock
+caught  no-password-instead: Flow lock test failed: Failed: Timed out waiting for pin.instead: the password field
+caught  pin-without-service: Flow lock test failed: Failed: pin.no-service: a PIN set, its service missing from /etc/pam.d: {'mode': True, 'available': True, 'service': 'flow-lock-test-pin-missing', 'status': {'set': True, 'failures': 0, 'limit': 5, 'locked_out': False, 'service': False}, 'typed': 0}
+caught  any-test-pin-name: Flow lock test failed: Failed: pin.name: FLOW_LOCK_TEST_PIN_SERVICE=login with the test's state: {'mode': True, 'available': True, 'service': 'login', 'status': {'set': True, 'failures': 0, 'limit': 5, 'locked_out': False, 'service': True}, 'typed': 0}
+caught  short-pin-counts: Flow lock test failed: Failed: Timed out waiting for pin.short: the message
+caught  habit-goes-to-pin: Flow lock test failed: Failed: Timed out waiting for pin.habit: the lock to answer a password typed in PIN mode
+caught  pin-state-without-test-name: Flow lock test failed: Failed: pin.name: FLOW_LOCK_TEST_PIN_SERVICE=login with the test's state: {'mode': False, 'available': False, 'service': 'flow-lock-pin', 'status': {'set': True, 'failures': 0, 'limit': 5, 'locked_out': False, 'service': False}, 'typed': 0}
+
+all 38 mutants caught
+exit 0

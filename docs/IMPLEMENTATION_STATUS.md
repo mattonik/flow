@@ -1926,9 +1926,21 @@ and delete both at the end.
 
   `tests/flow_lock_flake_mutants.sh` has 7 more copies.
 
-**In the guest.** Checkout runs on main's build (no switch) passed the `pin` group and the Settings smoke, and caught every PIN
-mutant (the screenshots in `docs/screenshots/2026-12-05-lock-pin/` are from them). The final run of the whole tree, including one
-switch to the branch's build for `pin-installed`, is in progress.
+**In the guest.** The final run of 87a12bb, in one hold of the screen lock (`docs/screenshots/2026-12-05-lock-pin/installed-run.log`):
+- **On main's build** (61ea992's `lr8kz4q8…`, from the checkout):
+  - the whole lock smoke passed, and all 38 lock mutants were caught;
+  - the Settings smoke passed, and its 12 mutants were caught.
+- **Builds:** the module check passed, and all 15 flake mutants failed it.
+- **Installed:** one switch to the branch's build (`ifx29yvd…`, `switch-to-configuration test`, logged in `installs.log`). It exited
+  4 because systemd's zram swap unit failed to start; Flow's units started. Then:
+  - the installed smoke passed every group, `pin-installed` included: through the shipped `flow-lock-pin` service, a wrong PIN was
+    refused after 1.5 s and the right one, pressed on the pad, unlocked;
+  - its 38 mutants were caught.
+- **Back:** the system profile re-activated, the guest unlocked, and no test PAM file or PIN left.
+
+The run before (a779c6f) is in `first-final-run-a779c6f.log`. Its module check failed on a Nix regex that named a store path
+(fixed in 9ae3fc3), which made its flake mutants meaningless. Its installed smoke stopped at an early network reading ("Offline"
+while NetworkManager said Ethernet), so the smoke now waits up to 5 s for it.
 
 Not checked: touch itself (the pad is pressed with a virtual pointer), a large font and the screen reader on the pad, and a
 tablet after 5 wrong PINs (only the password then works, and the lock has no on-screen keyboard yet: a follow-up).

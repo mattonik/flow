@@ -1,0 +1,33 @@
+installed system: /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0
+ok preflight: system /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0; shell /home/floe/work-lock-pin-20261205/branch/session/shell.qml
+ok pam: /etc/pam.d/flow-lock-test-settings, /etc/pam.d/flow-lock-test-settings-pin installed; token in /home/floe/work-lock-pin-20261205/final/settings/pam/token
+ok open.dark: Settings' Lock screen in view: 'No PIN: the lock screen asks for your password.', buttons ['Set up PIN']
+ok password.dark: Set up PIN asks for the password: a wrong token says 'Wrong password', the token moves on to the PIN
+ok pin.dark: 3 digits: 'A PIN has 4 to 12 digits'; letters are not taken; a confirmation that differs asks again; the same PIN twice: 'PIN set. The lock screen asks for it first; your password still works.', ['Change PIN', 'Remove PIN']; lock-pin mode 600, scrypt:15:8:1, not the PIN; the checker takes the PIN set (0) and refuses another (1)
+ok cancel.dark: Change PIN, then Cancel: the form closes, the field is empty, the PIN unchanged
+ok remove.dark: Remove PIN: the file is gone, 'PIN removed: the lock screen asks for your password.', ['Set up PIN']
+ok open.light: Settings' Lock screen in view: 'No PIN: the lock screen asks for your password.', buttons ['Set up PIN']
+ok password.light: Set up PIN asks for the password: a wrong token says 'Wrong password', the token moves on to the PIN
+ok pin.light: 3 digits: 'A PIN has 4 to 12 digits'; letters are not taken; a confirmation that differs asks again; the same PIN twice: 'PIN set. The lock screen asks for it first; your password still works.', ['Change PIN', 'Remove PIN']; lock-pin mode 600, scrypt:15:8:1, not the PIN; the checker takes the PIN set (0) and refuses another (1)
+ok cancel.light: Change PIN, then Cancel: the form closes, the field is empty, the PIN unchanged
+ok remove.light: Remove PIN: the file is gone, 'PIN removed: the lock screen asks for your password.', ['Set up PIN']
+ok names: test services named login are ignored: Settings uses flow-lock for the password and flow-lock-pin
+{
+ "result": "pass",
+ "steps": [
+  "preflight: system /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0; shell /home/floe/work-lock-pin-20261205/branch/session/shell.qml",
+  "pam: /etc/pam.d/flow-lock-test-settings, /etc/pam.d/flow-lock-test-settings-pin installed; token in /home/floe/work-lock-pin-20261205/final/settings/pam/token",
+  "open.dark: Settings' Lock screen in view: 'No PIN: the lock screen asks for your password.', buttons ['Set up PIN']",
+  "password.dark: Set up PIN asks for the password: a wrong token says 'Wrong password', the token moves on to the PIN",
+  "pin.dark: 3 digits: 'A PIN has 4 to 12 digits'; letters are not taken; a confirmation that differs asks again; the same PIN twice: 'PIN set. The lock screen asks for it first; your password still works.', ['Change PIN', 'Remove PIN']; lock-pin mode 600, scrypt:15:8:1, not the PIN; the checker takes the PIN set (0) and refuses another (1)",
+  "cancel.dark: Change PIN, then Cancel: the form closes, the field is empty, the PIN unchanged",
+  "remove.dark: Remove PIN: the file is gone, 'PIN removed: the lock screen asks for your password.', ['Set up PIN']",
+  "open.light: Settings' Lock screen in view: 'No PIN: the lock screen asks for your password.', buttons ['Set up PIN']",
+  "password.light: Set up PIN asks for the password: a wrong token says 'Wrong password', the token moves on to the PIN",
+  "pin.light: 3 digits: 'A PIN has 4 to 12 digits'; letters are not taken; a confirmation that differs asks again; the same PIN twice: 'PIN set. The lock screen asks for it first; your password still works.', ['Change PIN', 'Remove PIN']; lock-pin mode 600, scrypt:15:8:1, not the PIN; the checker takes the PIN set (0) and refuses another (1)",
+  "cancel.light: Change PIN, then Cancel: the form closes, the field is empty, the PIN unchanged",
+  "remove.light: Remove PIN: the file is gone, 'PIN removed: the lock screen asks for your password.', ['Set up PIN']",
+  "names: test services named login are ignored: Settings uses flow-lock for the password and flow-lock-pin"
+ ]
+}
+exit 0

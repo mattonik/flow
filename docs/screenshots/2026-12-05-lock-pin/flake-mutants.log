@@ -1,0 +1,16 @@
+flake module check, Flow lock assertions, each undone in a copy of /home/floe/work-lock-pin-20261205/branch; 2026-12-05T12:42:05Z
+no-flow-lock-pam: exit 1: error: attribute 'flow-lock' missing
+swaylock-pam-no-unix: exit 1: error: assertion '((lib).hasInfix "pam_unix.so" (config).security.pam.services.swaylock.text)' failed
+test-pam-shipped: exit 1: error: assertion '((! ((builtins).any ((lib).hasPrefix "flow-lock-test") ((builtins).attrNames (config).security.pam.services))) && (! ((builtins).any ((lib).ha
+wrapper-sets-test-var: exit 1:        > flow-lock sets a test variable
+logind-delay-default: exit 1: error: attribute 'InhibitDelayMaxSec' missing
+test-pam-in-etc: exit 1: error: assertion '((! ((builtins).any ((lib).hasPrefix "flow-lock-test") ((builtins).attrNames (config).security.pam.services))) && (! ((builtins).any ((lib).ha
+lock-thresholds-missing: exit 1:        > flow-lock lacks: export FLOW_BATTERY_LOW=20
+lock-thresholds-fixed: exit 1:        > flow-lock with UPower at 30 and 10 lacks: export FLOW_BATTERY_LOW=30
+pin-pam-missing: exit 1: error: attribute 'flow-lock-pin' missing
+pin-no-authtok: exit 1: error: assertion '(((lib).hasInfix "/pam_exec.so expose_authtok quiet /nix/store/" pinPam) && ((lib).hasInfix "/pam_faildelay.so delay=1000000\n" pinPam))' fail
+pin-no-delay: exit 1: error: assertion '(((lib).hasInfix "/pam_exec.so expose_authtok quiet /nix/store/" pinPam) && ((lib).hasInfix "/pam_faildelay.so delay=1000000\n" pinPam))' fail
+pin-permit: exit 1: error: assertion '(((lib).hasInfix ((builtins).unsafeDiscardStringContext ("auth required " + (pkgs).pam + "/lib/security/pam_deny.so\n")) pinPam) && (! ((lib).
+pin-check-state: exit 1:        > flow-lock-pin's PAM service runs no lock_pin check
+pin-not-on-lock-path: exit 1:        > flow-lock lacks flow-lock-pin on its PATH
+pin-not-installed: exit 1: error: assertion '((builtins).any (p: (((lib).getName p) == "flow-lock-pin")) (config).environment.systemPackages)' failed
