@@ -239,7 +239,11 @@ the vendor shows it, and the monitor's make, model and mode, in *Displays & Dock
    *Running*, and the dock. The dock's display is listed as *External N* with make, model, mode, scale and
    *DisplayLink*, and the row says *N displays · DisplayLink*. No notification is sent.
 3. **Unplug and plug in again** (in UTM, untick and tick the dock in the USB menu): the display goes and comes
-   back with the same number (*External N*). The card number may change. No notification.
+   back with the same number (*External N*). The card number may change. No notification. After the unplug,
+   record `niri msg outputs` (is the dock's display still listed, as an output that is off?),
+   `ls -l /proc/$(pgrep -x niri)/fd | grep -c 'dri/card.*(deleted)'` and `cat /sys/module/evdi/refcnt`. Niri 26.04
+   keeps a removed card open (see *Displays & Docks* in [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md)), so a
+   count that rises by two per unplug means the unplug removed the EVDI card.
 4. **Service stopped** (`sudo systemctl stop dlm` with the dock in; `Restart=always` restarts it only after a
    crash, so it stays stopped): stopping a service is no udev event, so open Quick settings or the page to have
    it read. Then one notification, the row says *DisplayLink dock not working*, the page says the service is not

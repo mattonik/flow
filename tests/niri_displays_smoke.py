@@ -13,8 +13,9 @@ arguments the test sets in files the wrapper reads. Checks (``--only NAME`` runs
 - ``evdi``: an EVDI device added through ``/sys/devices/evdi/add`` (as root, with ``sudo -n``) gives a new DRM card
   whose driver is evdi; with no refresh asked for, the page shows "EVDI cards: cardN" (the shell's udevadm monitor saw
   the card arrive), and the reader lists its connector with backend displaylink. The device is removed in a
-  ``finally`` (``remove_all``), and the page shows "None" again. If EVDI was not loaded, the test loads it and unloads
-  it afterwards; it refuses to start when EVDI already has a device (someone else's).
+  ``finally`` (``remove_all``), and the page shows "None" again. If EVDI was not loaded, the test loads it and tries
+  to unload it afterwards, which fails while Niri runs: Niri 26.04 keeps every removed card open. It refuses to start
+  when EVDI already has a device (someone else's).
 - ``dock-off``: a DisplayLink dock with the switch off, which the guest cannot have: the reader's test-only
   ``--test-usb-root`` gives it a fake USB tree with one device of vendor 17e9, and ``--test-no-service`` hides the
   guest's dlm.service. After Refresh (the pointer, on the page's button): the page says the driver is off and gives the
