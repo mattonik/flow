@@ -80,28 +80,38 @@ The supervisor:
    runs swaylock with that configuration and its arguments, as before. Someone who configured swaylock chose swaylock. That path
    is unchanged and has no supervisor, as before.
 2. **One supervisor per user.** It takes `$XDG_RUNTIME_DIR/flow-lock.lock` (`flock`, not waiting). A second `flow-lock` (Super+L
-   while locked, a lock-session during a lock) finds it taken and exits 0; with `-f` it first waits for the lock to be up.
+   while locked, a lock-session during a lock) finds it taken and exits 0 once the session is locked (logind's `LockedHint`, or
+   the supervisor's marker where that can't be read). If the first supervisor ends before that (it was unlocking, or it failed),
+   the second takes the `flock` and locks itself; after 15 s without either it exits 1.
 3. **Starts the lock** with `FLOW_LOCK_READY` naming a file in `$XDG_RUNTIME_DIR`, which the lock writes once `secure` is true,
    that is once Niri has confirmed the lock.
 4. **Falls back to swaylock at once** if the lock exits before it is ready (a QML error, a missing module, a refused lock), or is
-   not ready within 5 s (it is then killed). swaylock runs with Flow's theme and `--ready-fd`. A Quickshell lock killed after it
+   not ready within 5 s (it is then killed), or if the PAM service it would use is missing from `/etc/pam.d` (it would turn down
+   every password; a rollback while locked could do that, since the running lock keeps its store path). swaylock runs with Flow's theme and `--ready-fd`. A Quickshell lock killed after it
    took the lock leaves a dead lock, which swaylock takes over.
 5. **Starts the lock again** when it exits for any reason other than a successful unlock (killed, crashed, lost the lock), at once.
    A restarted lock takes over the dead lock. After three such exits within 60 s it falls back to swaylock.
-6. **Only exit status 0 after ready means unlocked.** The lock exits 0 only after PAM succeeded and it called `unlock()`, and only
-   then does the supervisor end.
-7. **Retries swaylock** that fails before it is ready (Niri may still be finishing another client's lock), every 0.5 s, 20 times.
-   If that fails too, it gives up with an error in the journal: by then another live client holds the lock, or the compositor
-   refuses every locker.
-8. **Never unlocks anything itself**, and its own death does not touch the lock: SIGTERM, SIGHUP and SIGINT end the supervisor and
-   leave its lock running (it holds the lock; a second `flow-lock` can then take over a dead one, Super+L is allowed while locked).
+6. **Only exit status 0 after ready, confirmed by logind, means unlocked.** The lock exits 0 only after PAM succeeded and it asked
+   Niri to unlock. The supervisor then waits up to 3 s for logind's `LockedHint` (which Niri sets) to read `no`; if it still
+   reads `yes`, the unlock did not happen, and it counts as a death (a new lock takes the dead one over). Without a readable hint
+   (no `XDG_SESSION_ID`), exit 0 is trusted.
+7. **Retries swaylock** that fails before it is ready (Niri may still be finishing another client's lock, or swaylock is not ready
+   within 5 s and is killed), every 0.5 s, 20 times. A swaylock that dies after it locked is started again and does not count.
+   If every try fails and the session was never locked, it gives up with an error (exit 1): another live client holds the lock,
+   or the compositor refuses every locker. **Once the session was locked, it never gives up**: a dead lock holds the session, so it
+   starts over (Flow's lock, then swaylock) every 2 s until a lock unlocks.
+8. **Never unlocks anything itself**, and its own death does not touch the lock. It ignores SIGHUP and SIGINT (so do the locks it
+   starts, which also run in a session of their own). SIGTERM ends the supervisor and leaves its lock running; a second
+   `flow-lock` (Super+L is allowed while locked) can then take a dead lock over.
 9. **Turns core dumps off** (`RLIMIT_CORE` 0) for itself and the locks it starts. A lock's core could hold a typed password, and
    systemd-coredump keeps a crashed process from exiting until it has written the whole core: in the guest a crashed lock with
    core dumps on was not replaced within 20 s, because the supervisor saw no exit. Quickshell's crash handler is off for the same
    reason (above): after 10 s of running it would relaunch in the crashed lock's process instead of exiting.
 
 `-f` (swaylock's "daemonize", used by swayidle and Search): the supervisor forks, and the caller returns once the lock (Flow's or
-swaylock) is ready, or fails after 15 s. `before-sleep` relies on that: swayidle holds the sleep until the screen is locked.
+swaylock) is ready, or fails after 15 s. `before-sleep` relies on that: swayidle holds the sleep with a logind delay lock until
+`flow-lock -f` returns. logind waits for delay locks for `InhibitDelayMaxSec`, 5 s by default, which a lock needing the fallback
+(5 s, then swaylock) would overrun; Flow's module sets it to 20 s (`mkDefault`). The guest smoke fails if the lock takes over 3 s.
 
 ### What it shows
 
@@ -159,6 +169,7 @@ guest before the first lock (above). `loginctl unlock-session` is not a way out:
 - The typed password lives in the lock's QML strings until PAM is answered, as in any Quickshell lock; it is never logged and is
   cleared after each attempt.
 - A fall back to swaylock looks like the old lock screen (Flow's colours, no status), and asks for the same password.
-- Quickshell's own reaction to a broken surface on a hotplugged screen is to unlock; the lock catches the lost lock and the
-  supervisor locks again at once, but the session may be open for that moment. This needs a component that worked at the start and
-  fails later; it was not seen.
+- Quickshell's own reaction to a broken surface on a hotplugged screen is to unlock; the lock catches the lost lock (exit 3) and
+  the supervisor locks again at once, but the session is open until the new lock is up (a Quickshell start, under a second). This
+  needs a component that worked at the start and fails later; it was not seen, and the guest smoke does not reach this path (the
+  supervisor's side is covered by the unit tests' `ready3`).

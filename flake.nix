@@ -50,7 +50,10 @@
       # configuration, and no test-only service (the guest smoke adds one in /etc/pam.d itself, and deletes it).
       assert lib.hasInfix "pam_unix.so" config.security.pam.services.flow-lock.text;
       assert lib.hasInfix "pam_unix.so" config.security.pam.services.swaylock.text;
-      assert !(builtins.any (lib.hasPrefix "flow-lock-test") (builtins.attrNames config.security.pam.services));
+      assert !(builtins.any (lib.hasPrefix "flow-lock-test") (builtins.attrNames config.security.pam.services))
+        && !(builtins.any (lib.hasPrefix "pam.d/flow-lock-test") (builtins.attrNames config.environment.etc));
+      # before-sleep waits for flow-lock -f (15 s at most): logind must wait longer.
+      assert config.services.logind.settings.Login.InhibitDelayMaxSec >= 20;
       pkgs.runCommand "flow-module-check" { } ''
       # The test-only PAM variable is never set by the shipped flow-lock.
       if grep -q FLOW_LOCK_TEST ${flowLock}/bin/flow-lock; then echo "flow-lock sets a test variable" >&2; exit 1; fi

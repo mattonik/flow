@@ -13,11 +13,12 @@ flow-lock runs swaylock with it and these arguments, as Flow did before. The ins
 before "--": --quickshell, --qml, --swaylock and --themes (swaylock-dark.conf and swaylock-light.conf from the design tokens).
 
 Exit status: 0 once unlocked (or, with -f, once locked; or when another flow-lock already supervises the lock); 1 if no lock
-could be started at all.
+could be started at all. Once the session has been locked, it never gives up: it keeps trying until a lock unlocks it.
 """
 
 import fcntl
 import os
+import re
 import resource
 import select
 import signal
@@ -33,6 +34,10 @@ SWAYLOCK_TRIES = 20  # swaylock starts that fail before locking, then flow-lock 
 SWAYLOCK_PAUSE = 0.5
 POLL = 0.05
 LOST = 3  # lock.qml's exit status when the compositor refused or ended its lock
+UNLOCK_CONFIRM = 3.0  # seconds for logind to report the session unlocked after the lock exited 0
+RETRY_PAUSE = 2.0  # after every lock failed while the session is still locked (a dead lock holds it)
+PAM_DIR = "/etc/pam.d"
+TEST_SERVICE = re.compile(r"flow-lock-test[a-z0-9-]*")  # lock.qml takes FLOW_LOCK_TEST_PAM_SERVICE only with this name
 
 
 def log(message):
@@ -60,6 +65,26 @@ def appearance(env):
     return "lightMode=true" in lines, "reduceMotion=true" in lines
 
 
+def session_locked(env):
+    """logind's LockedHint for this session (Niri sets it once every output shows a lock, and clears it on unlock): True,
+    False, or None when it can't be read (no XDG_SESSION_ID, no loginctl)."""
+    session = env.get("XDG_SESSION_ID")
+    if not session:
+        return None
+    try:
+        done = subprocess.run(["loginctl", "show-session", session, "-p", "LockedHint", "--value"], env=env,
+                              stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=2)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return {"yes": True, "no": False}.get(done.stdout.strip()) if done.returncode == 0 else None
+
+
+def pam_service(env):
+    """The PAM service lock.qml will use (the same rule)."""
+    name = env.get("FLOW_LOCK_TEST_PAM_SERVICE", "")
+    return name if TEST_SERVICE.fullmatch(name) else "flow-lock"
+
+
 def remove(path):
     try:
         os.unlink(path)
@@ -76,9 +101,11 @@ class Supervisor:
         self.marker = os.path.join(runtime, "flow-lock.locked")
         self.ready_file = os.path.join(runtime, f"flow-lock.ready.{os.getpid()}")
         self.light, self.reduce_motion = appearance(env)
+        self.has_locked = False
 
     def locked(self):
         """The screen is locked (Flow's lock or swaylock): tell flow-lock -f's caller, and a second flow-lock -f."""
+        self.has_locked = True
         with open(self.marker, "w", encoding="utf-8") as file:
             file.write(f"{os.getpid()}\n")
         if self.notify is not None:
@@ -118,8 +145,13 @@ class Supervisor:
         status = lock.wait()
         remove(self.ready_file)
         if status == 0:
-            return "unlocked"
-        log(f"the lock exited ({status}) without unlocking")
+            # lock.qml exits 0 only after PAM succeeded and it asked Niri to unlock; logind says whether Niri did.
+            if wait_for(lambda: session_locked(self.env) is not True, UNLOCK_CONFIRM):
+                return "unlocked"
+            log("the lock exited 0, but logind still reports the session locked")
+        else:
+            log(f"the lock exited ({status}) without unlocking")
+        remove(self.marker)  # until the next lock is up
         return "lost" if status == LOST else "died"
 
     def run_swaylock(self):
@@ -138,8 +170,13 @@ class Supervisor:
                 log(f"cannot start swaylock: {error}")
                 return False
             os.close(ready_w)
-            with os.fdopen(ready, "rb") as pipe:
-                is_ready = bool(pipe.read(1))  # a newline once locked; nothing if swaylock exits first
+            # A newline once locked; nothing (end of file) if swaylock exits first.
+            readable, _, _ = select.select([ready], [], [], READY_TIMEOUT)
+            is_ready = bool(readable) and os.read(ready, 1) == b"\n"
+            os.close(ready)
+            if not readable:
+                log(f"swaylock did not lock within {READY_TIMEOUT:g} s; stopping it")
+                swaylock.kill()
             if is_ready:
                 self.locked()
             status = swaylock.wait()
@@ -148,6 +185,7 @@ class Supervisor:
             if is_ready:
                 # It held the lock and died: the session is still locked, and the next swaylock takes it over.
                 log(f"swaylock exited ({status}) without unlocking")
+                remove(self.marker)
                 time.sleep(SWAYLOCK_PAUSE)
                 continue
             failures += 1
@@ -156,10 +194,15 @@ class Supervisor:
         log(f"swaylock could not lock {SWAYLOCK_TRIES} times; giving up")
         return False
 
-    def run(self):
-        remove(self.marker)
-        exits = []
-        try:
+    def attempt(self):
+        """Flow's lock, started again as needed, then swaylock: 0 once unlocked; 1 if nothing could lock and the session was
+        never locked; None if nothing could lock but the session is locked (a dead lock holds it, so give up is no option)."""
+        service = pam_service(self.env)
+        if not os.path.exists(os.path.join(PAM_DIR, service)):
+            # The lock would turn down every password (PAM's "other" service); swaylock's service still works.
+            log(f"no PAM service {service} in {PAM_DIR}")
+        else:
+            exits = []
             while True:
                 outcome = self.run_lock()
                 if outcome == "unlocked":
@@ -171,8 +214,22 @@ class Supervisor:
                 if len(exits) >= RESTARTS:
                     log(f"the lock exited {RESTARTS} times within {RESTART_WINDOW:g} s")
                     break
-            log("falling back to swaylock")
-            return 0 if self.run_swaylock() else 1
+        log("falling back to swaylock")
+        if self.run_swaylock():
+            return 0
+        if self.has_locked or session_locked(self.env):
+            return None
+        return 1
+
+    def run(self):
+        remove(self.marker)
+        try:
+            while True:
+                result = self.attempt()
+                if result is not None:
+                    return result
+                log(f"the session is still locked and no lock is running; trying again in {RETRY_PAUSE:g} s")
+                time.sleep(RETRY_PAUSE)
         finally:
             remove(self.marker)
             remove(self.ready_file)
@@ -218,15 +275,26 @@ def main(argv=None, env=None):
         log("no XDG_RUNTIME_DIR; locking with swaylock")
         config = os.path.join(programs["themes"], f"swaylock-{'light' if light else 'dark'}.conf")
         os.execve(programs["swaylock"], [programs["swaylock"], "--config", config, *(["-f"] if daemon else [])], env)
-    # One supervisor per user: another flow-lock (Super+L while locked, a second lock-session) leaves the lock to it.
+    # One supervisor per user: another flow-lock (Super+L while locked, a second lock-session) leaves the lock to it once the
+    # session is locked (logind's word, else the supervisor's marker), and takes over if that supervisor ends first (it was
+    # unlocking, or failed).
     lock_fd = os.open(os.path.join(runtime, "flow-lock.lock"), os.O_RDWR | os.O_CREAT | os.O_CLOEXEC, 0o600)
-    try:
-        fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
-        os.close(lock_fd)
-        if daemon:
-            return 0 if wait_for(lambda: os.path.exists(os.path.join(runtime, "flow-lock.locked")), DAEMON_TIMEOUT) else 1
-        return 0
+    marker = os.path.join(runtime, "flow-lock.locked")
+    deadline = time.monotonic() + DAEMON_TIMEOUT
+    while True:
+        try:
+            fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            break
+        except BlockingIOError:
+            hint = session_locked(env)
+            if hint or (hint is None and os.path.exists(marker)):
+                os.close(lock_fd)
+                return 0
+            if time.monotonic() > deadline:
+                os.close(lock_fd)
+                log(f"another flow-lock runs, and the session is not locked after {DAEMON_TIMEOUT:g} s")
+                return 1
+            time.sleep(0.1)
     signal.signal(signal.SIGHUP, signal.SIG_IGN)
     signal.signal(signal.SIGINT, signal.SIG_IGN)
     # No core dumps, for the supervisor and the locks it starts: a lock's core could hold a typed password, and systemd-coredump
@@ -245,7 +313,10 @@ def main(argv=None, env=None):
         devnull = os.open(os.devnull, os.O_RDONLY)
         os.dup2(devnull, 0)
         os.close(devnull)
-    return Supervisor(programs, env, runtime, notify).run()
+    try:
+        return Supervisor(programs, env, runtime, notify).run()
+    finally:
+        os.close(lock_fd)  # the flock ends with the supervisor
 
 
 if __name__ == "__main__":

@@ -110,7 +110,16 @@ ShellRoot {
             root.message = said + (root.failures > 1 ? " (" + root.failures + " attempts)" : "")
             root.shakes += 1
         }
-        onError: error => console.warn("flow-lock: PAM: " + PamError.toString(error))
+        // PAM could not run the check: the field must take a new attempt, whether or not completed follows.
+        onError: error => {
+            console.warn("flow-lock: PAM: " + PamError.toString(error))
+            if (active) abort()
+            root.checking = false
+            root.pending = null
+            root.prompt = ""
+            root.messageIsError = true
+            root.message = "Couldn’t check the password"
+        }
     }
 
     function release() {

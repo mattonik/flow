@@ -70,13 +70,14 @@ let
   # design tokens and nothing of the shell. flow-lock (session/flow_lock.py) runs it by this store path, so a switch while
   # locked never changes the files under a running lock; it starts it again if it exits without unlocking and falls back to
   # swaylock in Flow's colours (swaylock-*.conf, from the tokens) if it cannot start. The lock asks Niri for the keyboard
-  # layouts, getent for the user's name, and sh and cat for the Caps Lock LED.
+  # layouts, getent for the user's name, and sh and cat for the Caps Lock LED; the supervisor asks loginctl whether an unlock
+  # happened.
   lockFiles = pkgs.linkFarm "flow-lock-files" [
     { name = "lock.qml"; path = ../session/lock.qml; }
     { name = "FloeTheme.qml"; path = ../session/FloeTheme.qml; }
   ];
   flowLock = pkgs.writeShellScriptBin "flow-lock" ''
-    export PATH="${lib.makeBinPath [ config.programs.niri.package pkgs.getent pkgs.coreutils pkgs.bash ]}:$PATH"
+    export PATH="${lib.makeBinPath [ config.programs.niri.package config.systemd.package pkgs.getent pkgs.coreutils pkgs.bash ]}:$PATH"
     export PYTHONPATH="${sessionPython}"
     exec ${pkgs.python3}/bin/python3 -S -P -m flow_lock --quickshell ${lib.getExe pkgs.quickshell} --qml ${lockFiles}/lock.qml \
       --swaylock ${lib.getExe pkgs.swaylock} --themes ${../design/generated} -- "$@"
@@ -283,6 +284,9 @@ in {
     # Flow's lock authenticates through its own service; swaylock's stays for the fallback and for a user's own swaylock configuration.
     security.pam.services.flow-lock = {};
     security.pam.services.swaylock = {};
+    # swayidle's before-sleep holds the sleep with a logind delay lock until flow-lock -f returns (locked, or after 15 s);
+    # logind's default 5 s would suspend before a lock that needs its fallback (5 s to give up on Flow's lock, then swaylock).
+    services.logind.settings.Login.InhibitDelayMaxSec = lib.mkDefault 20;
     hardware.graphics.enable = true;
     # BlueZ, for Quick settings' Bluetooth row, which reads and writes its default adapter. mkDefault: a machine may say otherwise.
     hardware.bluetooth.enable = lib.mkDefault true;

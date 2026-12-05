@@ -21,6 +21,9 @@ Groups (``--only`` picks some; each is a full lock and unlock):
   reports the session unlocked.
 - ``crash``: SIGSEGV to a fresh lock: as above, the session stays locked and the supervisor's new lock is secure (a fresh
   supervisor, since three exits within a minute hand over to swaylock); no core of the crashed lock is kept; the token unlocks.
+- ``false-exit``: a lock.qml that exits 0 after the right token without asking Niri to unlock: the supervisor sees logind still
+  reporting the session locked and starts a new lock, which is secure; the session stays locked. Escape route.
+- ``pam-missing``: the lock's PAM service missing from /etc/pam.d (a test name with no file): swaylock within 3 s. Escape route.
 - ``daemon``: ``flow-lock -f`` returns 0, and at that moment Niri already reports the session locked; a second ``flow-lock`` and
   a second ``flow-lock -f`` return 0 and start no lock; the token unlocks and the background supervisor ends.
 - ``search`` (``--installed``): Search's *Lock screen* (``flow-search --open command lock``) returns once locked, with Flow's lock.
@@ -58,6 +61,9 @@ import time
 HERE = Path(__file__).resolve().parent
 ESCAPE = HERE / "flow_lock_escape.qml"
 SERVICE = "flow-lock-test"
+# Seconds from flow-lock's start to a secure lock, at most. before-sleep waits for it under logind's InhibitDelayMaxSec (20 s
+# in Flow, 5 s by default); the guest takes well under a second.
+LOCK_BOUND = 3.0
 PAM_FILE = Path("/etc/pam.d") / SERVICE
 UPOWER = "org.freedesktop.UPower"
 DISPLAY = "/org/freedesktop/UPower/devices/DisplayDevice"
@@ -257,7 +263,10 @@ typed=$({tools['head']} -c 512 | {tools['tr']} -d '\\000\\n')
         config = self.work / ("config-light" if light else "config-dark")
         config.mkdir(exist_ok=True)
         (config / "floe-appearance.ini").write_text(f"[General]\nlightMode={'true' if light else 'false'}\nreduceMotion=false\n")
-        env = dict(os.environ, XDG_CONFIG_HOME=str(config), FLOW_LOCK_TEST_PAM_SERVICE=test_service, FLOW_LOCK_TEST_RUN=self.nonce)
+        # XDG_SESSION_ID: the graphical session's (the test runs over ssh, in a session of its own), whose LockedHint flow-lock
+        # reads to confirm an unlock, as it does under Niri.
+        env = dict(os.environ, XDG_CONFIG_HOME=str(config), FLOW_LOCK_TEST_PAM_SERVICE=test_service, FLOW_LOCK_TEST_RUN=self.nonce,
+                   XDG_SESSION_ID=self.session)
         if system_bus:
             env["DBUS_SYSTEM_BUS_ADDRESS"] = system_bus
         return env
@@ -337,20 +346,24 @@ typed=$({tools['head']} -c 512 | {tools['tr']} -d '\\000\\n')
         return found
 
     def stop_everything(self):
-        for pid in self.tagged():
-            if "flow_lock" in cmdline(pid):
-                self.supervisors.add(pid)
-            elif kind(pid) in ("quickshell", "swaylock"):
-                self.locks.add(pid)
-        for pid in sorted(self.supervisors):
-            if "flow_lock" in cmdline(pid):
+        """Stops this run's supervisors, then its locks, until none is left: a supervisor may start a lock in between."""
+        for _ in range(5):
+            for pid in self.tagged():
+                if "flow_lock" in cmdline(pid):
+                    self.supervisors.add(pid)
+                elif kind(pid) in ("quickshell", "swaylock"):
+                    self.locks.add(pid)
+            live = [pid for pid in self.supervisors if "flow_lock" in cmdline(pid)]
+            for pid in live:
                 self.locks.update(child for child in children(pid) if kind(child) in ("quickshell", "swaylock"))
                 kill(pid, signal.SIGTERM)
-        time.sleep(0.2)
-        for pid in sorted(self.locks):
-            if kind(pid) in ("quickshell", "swaylock"):
+            time.sleep(0.2)
+            locks = [pid for pid in self.locks if kind(pid) in ("quickshell", "swaylock")]
+            for pid in locks:
                 kill(pid, signal.SIGKILL)
-        time.sleep(0.5)
+            time.sleep(0.5)
+            if not live and not locks:
+                return
 
     def escape(self, label):
         """Stops this test's supervisors and locks, then takes the dead lock over and unlocks it: no password."""
@@ -358,6 +371,7 @@ typed=$({tools['head']} -c 512 | {tools['tr']} -d '\\000\\n')
         if not self.locked_hint():
             return
         for attempt in range(3):
+            self.stop_everything()
             code = subprocess.run(["quickshell", "-p", str(ESCAPE)], env=dict(os.environ, QS_DISABLE_CRASH_HANDLER="1"),
                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30).returncode
             time.sleep(0.5)
@@ -428,7 +442,10 @@ typed=$({tools['head']} -c 512 | {tools['tr']} -d '\\000\\n')
         started = time.monotonic()
         process = self.start()
         pid, state = self.secure_lock(process.pid, "main")
-        self.step("main.locks", f"Niri reports the session locked {time.monotonic() - started:.1f} s after flow-lock started; "
+        took = time.monotonic() - started
+        if took > LOCK_BOUND:
+            self.fail("main.locks", f"the lock was secure only {took:.1f} s after flow-lock started (limit {LOCK_BOUND:g} s)")
+        self.step("main.locks", f"Niri reports the session locked {took:.1f} s after flow-lock started; "
                                 f"lock {pid} secure, PAM service {state['pam_service']}")
         if state["pam_service"] != SERVICE:
             self.fail("main.locks", f"the lock uses PAM service {state['pam_service']!r}, not the test's")
@@ -578,10 +595,13 @@ typed=$({tools['head']} -c 512 | {tools['tr']} -d '\\000\\n')
         started = time.monotonic()
         code = subprocess.run([self.lock, "-f"], env=self.env(), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                               stderr=subprocess.DEVNULL, timeout=30).returncode
+        took = time.monotonic() - started
         hint = self.locked_hint()
         supervisor = self.marker_supervisor()
         if code != 0 or not hint or not supervisor:
             self.fail("daemon.returns", f"flow-lock -f exited {code}; locked when it returned: {hint}; supervisor {supervisor}")
+        if took > LOCK_BOUND:
+            self.fail("daemon.returns", f"flow-lock -f returned only after {took:.1f} s (limit {LOCK_BOUND:g} s)")
         pid, state = self.secure_lock(supervisor, "daemon")
         self.step("daemon.returns", f"flow-lock -f returned 0 after {time.monotonic() - started:.1f} s, with Niri already reporting "
                                     f"the session locked; supervisor {supervisor} goes on, lock {pid}")
@@ -763,6 +783,27 @@ typed=$({tools['head']} -c 512 | {tools['tr']} -d '\\000\\n')
                 self.save_shot("fallback-swaylock.png")
             self.escape(f"fallback.{name}")
 
+    def group_false_exit(self):
+        """A lock that exits 0 after the right password without unlocking (lock.qml's unlock request left out): logind still
+        reports the session locked, so the supervisor starts a lock again, which takes the dead lock over."""
+        process = self.start(lock=self.broken_wrapper("false-exit", lambda q: q.replace("        lock.locked = false\n", "        void 0\n", 1)))
+        pid, _ = self.secure_lock(process.pid, "false-exit")
+        self.type_token(self.token)
+        new, _ = self.secure_lock(process.pid, "false-exit: a new lock after the lock exited 0 with the session locked", old=pid)
+        if not self.locked_hint() or process.poll() is not None:
+            self.fail("false-exit", f"locked {self.locked_hint()}, supervisor {process.poll()}")
+        self.step("false-exit", f"lock {pid} exited 0 with the session still locked: the supervisor went on with lock {new}; "
+                                "Niri reports the session locked")
+        self.escape("false-exit")
+
+    def group_pam_missing(self):
+        """A PAM service the lock would use but /etc/pam.d lacks (a test name with no file; on a real system, a rollback while
+        locked): Flow's lock would turn down every password, so swaylock takes over at once."""
+        process = self.start(test_service=SERVICE + "-missing")
+        swaylock, took = self.expect_swaylock(process, "pam-missing", 3)
+        self.step("pam-missing", f"no /etc/pam.d/{SERVICE}-missing: swaylock {swaylock} after {took:.1f} s, no Flow lock started")
+        self.escape("pam-missing")
+
     def group_storm(self):
         process = self.start()
         pid, _ = self.secure_lock(process.pid, "storm")
@@ -825,7 +866,7 @@ typed=$({tools['head']} -c 512 | {tools['tr']} -d '\\000\\n')
         print(json.dumps({"result": "pass", "steps": self.steps}, indent=1, ensure_ascii=False))
 
 
-GROUPS = ["main", "crash", "daemon", "pam-name", "battery", "fallback", "storm"]
+GROUPS = ["main", "crash", "false-exit", "pam-missing", "daemon", "pam-name", "battery", "fallback", "storm"]
 INSTALLED = ["search", "lock-session"]
 
 

@@ -33,6 +33,14 @@ MUTANTS = [
      '    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))',
      '    pass',
      "crash", "crash."),  # the core delays the exit (crash.segv) or is kept (crash.cores)
+    ("no-unlock-confirm", "flow_lock.py",
+     'if wait_for(lambda: session_locked(self.env) is not True, UNLOCK_CONFIRM):',
+     'if True:',
+     "false-exit", "false-exit: a new lock"),
+    ("no-pam-check", "flow_lock.py",
+     'if not os.path.exists(os.path.join(PAM_DIR, service)):',
+     'if False:',
+     "pam-missing", "pam-missing: swaylock under the supervisor"),
     ("no-fallback", "flow_lock.py",
      '            return 0 if self.run_swaylock() else 1',
      '            return 1',
@@ -69,7 +77,7 @@ MUTANTS = [
     ("exit-without-unlock", "lock.qml",
      '        lock.locked = false\n',
      '        void 0\n',
-     "main", "main.unlock: Niri to report the session unlocked"),
+     "main", "main.unlock"),
     ("second-output-blank", "lock.qml",
      '                id: view\n                anchors.fill: parent\n',
      '                id: view\n                anchors.fill: parent\n                visible: !surface.screen || surface.screen.name !== "Virtual-2"\n',
@@ -142,9 +150,22 @@ def main():
                           .replace(f"--qml {qml}", f"--qml {folder / 'lock' / 'lock.qml'}"))
         mutant.chmod(0o755)
         print(f"==== {name}: {file}: {old.strip()!r} -> {new.strip()[:120]!r}; group {group}", flush=True)
-        done = subprocess.run([sys.executable, str(HERE / "niri_flow_lock_smoke.py"), "--work", str(folder / "run"),
-                               "--lock", str(mutant), "--only", group], text=True, stdout=subprocess.PIPE,
-                              stderr=subprocess.STDOUT, timeout=900)
+        # A smoke past its time gets SIGTERM, which it turns into an exit through its cleanup (unlocked, the test PAM service
+        # removed); SIGKILL only if that hangs too.
+        smoke = subprocess.Popen([sys.executable, str(HERE / "niri_flow_lock_smoke.py"), "--work", str(folder / "run"),
+                                  "--lock", str(mutant), "--only", group], text=True, stdout=subprocess.PIPE,
+                                 stderr=subprocess.STDOUT)
+        try:
+            output, _ = smoke.communicate(timeout=900)
+        except subprocess.TimeoutExpired:
+            smoke.terminate()
+            try:
+                output, _ = smoke.communicate(timeout=120)
+            except subprocess.TimeoutExpired:
+                smoke.kill()
+                output, _ = smoke.communicate()
+            output += "\n(the smoke ran past 900 s and was stopped)"
+        done = subprocess.CompletedProcess(smoke.args, smoke.returncode, output)
         print(done.stdout, flush=True)
         failure = next((line for line in done.stdout.splitlines() if line.startswith("Flow lock test failed:")), "")
         ok = done.returncode != 0 and expected in failure

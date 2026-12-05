@@ -5,13 +5,20 @@ Each stand-in reads its next step from a plan file, one line per start, and reco
 - quickshell: ``ready0`` (reports locked, then exits 0 as after a successful unlock), ``ready3`` (locked, then exits 3:
   the lock was lost), ``readykill`` (locked, then dies of SIGKILL), ``exit255`` (fails to load), ``exit0`` (exits 0
   without ever locking), ``hang`` (never locks), ``ready-wait`` (locked, then waits for a file to exist and exits 0).
-- swaylock: ``ready0`` (writes to --ready-fd, exits 0), ``fail2`` (exits 2 before locking), ``readykill``.
+- swaylock: ``ready0`` (writes to --ready-fd, exits 0), ``fail2`` (exits 2 before locking), ``readykill``, ``exit0`` (exits 0
+  without locking), ``hang`` (never locks, ignores SIGTERM).
+- loginctl: prints the contents of ``lockedhint`` (yes or no) for ``show-session``, as logind's LockedHint; with no such file,
+  fails. Only used when the environment has XDG_SESSION_ID.
 """
 import os
 from pathlib import Path
+import re
+import resource
+import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest.mock import patch
@@ -28,12 +35,19 @@ case $step in
     ready0) echo $$ > "$FLOW_LOCK_READY"; exit 0 ;;
     ready3) echo $$ > "$FLOW_LOCK_READY"; exit 3 ;;
     readykill) echo $$ > "$FLOW_LOCK_READY"; kill -9 $$ ;;
-    ready-wait) echo $$ > "$FLOW_LOCK_READY"; while [ ! -e "$dir/go" ]; do sleep 0.02; done; exit 0 ;;
+    ready-wait) echo $$ > "$FLOW_LOCK_READY"; while [ ! -e "$dir/go" ] && [ -d "$dir" ]; do sleep 0.02; done; exit 0 ;;
     exit255) exit 255 ;;
     exit0) exit 0 ;;
-    hang) echo $$ > "$dir/hang.pid"; exec sleep 30 ;;
+    hang) echo $$ > "$dir/hang.pid"; trap '' TERM; exec sleep 60 ;;
     *) echo "no plan" >&2; exit 99 ;;
 esac
+"""
+
+LOGINCTL = r"""#!/bin/sh
+dir=$(dirname "$0")
+echo "$*" >> "$dir/loginctl.calls"
+[ -f "$dir/lockedhint" ] && exec cat "$dir/lockedhint"
+exit 1
 """
 
 SWAYLOCK = r"""#!/bin/sh
@@ -46,6 +60,8 @@ case $step in
     ready0) [ -n "$fd" ] && eval "echo >&$fd"; exit 0 ;;
     readykill) [ -n "$fd" ] && eval "echo >&$fd"; kill -9 $$ ;;
     fail2) exit 2 ;;
+    exit0) exit 0 ;;
+    hang) echo $$ > "$dir/swaylock-hang.pid"; trap '' TERM; exec sleep 60 ;;
     *) echo "no plan" >&2; exit 99 ;;
 esac
 """
@@ -57,23 +73,36 @@ class Stage:
     def __init__(self, quickshell=(), swaylock=()):
         self.tmp = tempfile.TemporaryDirectory()
         self.dir = Path(self.tmp.name)
-        for name, body, plan in (("quickshell", QUICKSHELL, quickshell), ("swaylock", SWAYLOCK, swaylock)):
+        for name, body, plan in (("quickshell", QUICKSHELL, quickshell), ("swaylock", SWAYLOCK, swaylock),
+                                 ("loginctl", LOGINCTL, ())):
             path = self.dir / name
             path.write_text(body)
             path.chmod(0o755)
             (self.dir / f"{name}.plan").write_text("".join(f"{step}\n" for step in plan))
+        self.pam = self.dir / "pam.d"
+        self.pam.mkdir()
+        (self.pam / "flow-lock").write_text("auth required pam_unix.so\n")
         self.runtime = self.dir / "run"
         self.runtime.mkdir(mode=0o700)
         self.home = self.dir / "home"
         (self.home / ".config").mkdir(parents=True)
         self.themes = self.dir / "themes"
         self.themes.mkdir()
-        self.env = {"HOME": str(self.home), "XDG_RUNTIME_DIR": str(self.runtime), "PATH": os.environ["PATH"]}
+        self.env = {"HOME": str(self.home), "XDG_RUNTIME_DIR": str(self.runtime), "PATH": f"{self.dir}:{os.environ['PATH']}"}
         self.programs = {"quickshell": str(self.dir / "quickshell"), "qml": "/store/lock.qml",
                          "swaylock": str(self.dir / "swaylock"), "themes": str(self.themes)}
 
     def argv(self, *user):
         return [arg for name, value in self.programs.items() for arg in (f"--{name}", value)] + ["--", *user]
+
+    def hint(self, value):
+        """logind's LockedHint as the stand-in loginctl reports it, for session 7."""
+        self.env["XDG_SESSION_ID"] = "7"
+        (self.dir / "lockedhint").write_text(f"{value}\n")
+
+    def script(self, *settings):
+        """python -c for flow-lock as a process of its own, with the stage's PAM folder and these module settings."""
+        return "; ".join(["import sys, flow_lock", f"flow_lock.PAM_DIR = {str(self.pam)!r}", *settings, "sys.exit(flow_lock.main())"])
 
     def calls(self, name):
         path = self.dir / f"{name}.calls"
@@ -98,6 +127,9 @@ class SupervisorTest(unittest.TestCase):
     def stage(self, **plans):
         stage = Stage(**plans)
         self.addCleanup(stage.close)
+        patcher = patch.object(flow_lock, "PAM_DIR", str(stage.pam))
+        patcher.start()
+        self.addCleanup(patcher.stop)
         return stage
 
     def run_main(self, stage, *user):
@@ -154,11 +186,80 @@ class SupervisorTest(unittest.TestCase):
 
     def test_a_lock_that_never_locks_is_stopped_and_swaylock_takes_over(self):
         stage = self.stage(quickshell=["hang"], swaylock=["ready0"])
+        start = time.monotonic()
         with patch.object(flow_lock, "READY_TIMEOUT", 0.3):
             self.assertEqual(self.run_main(stage), 0)
+        self.assertLess(time.monotonic() - start, 10)  # the hang ignores SIGTERM and would sleep 60 s
         pid = int((stage.dir / "hang.pid").read_text())
         self.assertFalse(Path(f"/proc/{pid}").exists() if Path("/proc").exists() else _alive(pid))
         self.assertEqual(len(stage.calls("swaylock")), 1)
+
+    def test_an_exit_zero_that_leaves_the_session_locked_is_no_unlock(self):
+        stage = self.stage(quickshell=["ready0", "ready0"])
+        stage.hint("yes")
+        original = flow_lock.session_locked
+        def unlocked_later(env):
+            # The second lock's exit 0 is a real unlock: logind turns to "no".
+            if len(stage.calls("quickshell")) >= 2:
+                stage.hint("no")
+            return original(env)
+        with patch.object(flow_lock, "UNLOCK_CONFIRM", 0.3), patch.object(flow_lock, "session_locked", side_effect=unlocked_later):
+            self.assertEqual(self.run_main(stage), 0)
+        self.assertEqual(len(stage.calls("quickshell")), 2)
+        self.assertIn("show-session 7 -p LockedHint --value", stage.calls("loginctl"))
+
+    def test_an_unreadable_locked_hint_trusts_exit_zero(self):
+        stage = self.stage(quickshell=["ready0"])
+        stage.env["XDG_SESSION_ID"] = "7"  # and no lockedhint file: the stand-in loginctl fails
+        self.assertEqual(self.run_main(stage), 0)
+        self.assertEqual(len(stage.calls("quickshell")), 1)
+
+    def test_a_missing_pam_service_falls_back_to_swaylock_at_once(self):
+        stage = self.stage(quickshell=["ready0"], swaylock=["ready0"])
+        (stage.pam / "flow-lock").unlink()
+        self.assertEqual(self.run_main(stage), 0)
+        self.assertEqual(stage.calls("quickshell"), [])
+        self.assertEqual(len(stage.calls("swaylock")), 1)
+
+    def test_the_test_pam_service_is_checked_by_the_locks_rule(self):
+        stage = self.stage(quickshell=["ready0"], swaylock=["ready0"])
+        stage.env["FLOW_LOCK_TEST_PAM_SERVICE"] = "flow-lock-test"
+        self.assertEqual(self.run_main(stage), 0)  # no flow-lock-test in the stage's PAM folder
+        self.assertEqual(stage.calls("quickshell"), [])
+        stage.env["FLOW_LOCK_TEST_PAM_SERVICE"] = "login"  # not a test name: flow-lock, which is there
+        self.assertEqual(self.run_main(stage), 0)
+        self.assertEqual(len(stage.calls("quickshell")), 1)
+        rule = re.search(r"/\^(flow-lock-test[^$]*)\$/", (Path(flow_lock.__file__).parent / "lock.qml").read_text()).group(1)
+        self.assertEqual(rule, flow_lock.TEST_SERVICE.pattern)
+
+    def test_swaylock_exiting_zero_before_it_locked_is_no_unlock(self):
+        stage = self.stage(quickshell=["exit255"], swaylock=["exit0", "ready0"])
+        self.assertEqual(self.run_main(stage), 0)
+        self.assertEqual(len(stage.calls("swaylock")), 2)
+
+    def test_swaylock_that_never_locks_is_stopped(self):
+        stage = self.stage(quickshell=["exit255"], swaylock=["hang", "ready0"])
+        with patch.object(flow_lock, "READY_TIMEOUT", 0.3):
+            start = time.monotonic()
+            self.assertEqual(self.run_main(stage), 0)
+        self.assertLess(time.monotonic() - start, 10)
+        self.assertFalse(_alive(int((stage.dir / "swaylock-hang.pid").read_text())))
+        self.assertEqual(len(stage.calls("swaylock")), 2)
+
+    def test_swaylock_dying_locked_does_not_count_as_a_failed_start(self):
+        stage = self.stage(quickshell=["exit255"], swaylock=["readykill", "readykill", "readykill", "ready0"])
+        with patch.object(flow_lock, "SWAYLOCK_TRIES", 1):
+            self.assertEqual(self.run_main(stage), 0)
+        self.assertEqual(len(stage.calls("swaylock")), 4)
+        self.assertEqual(len(stage.calls("quickshell")), 1)  # no new round: swaylock never gave up
+
+    def test_once_locked_it_never_gives_up(self):
+        # Flow's lock dies locked three times, swaylock can't lock (all its tries): the session holds a dead lock, so the
+        # supervisor starts over, and the next Flow lock unlocks.
+        stage = self.stage(quickshell=["readykill", "readykill", "readykill", "ready0"], swaylock=["fail2", "fail2"])
+        with patch.object(flow_lock, "SWAYLOCK_TRIES", 2), patch.object(flow_lock, "RETRY_PAUSE", 0.01):
+            self.assertEqual(self.run_main(stage), 0)
+        self.assertEqual(len(stage.calls("quickshell")), 4)
 
     def test_a_missing_quickshell_falls_back_to_swaylock(self):
         stage = self.stage(swaylock=["ready0"])
@@ -198,7 +299,7 @@ class SupervisorTest(unittest.TestCase):
 
     def test_a_second_flow_lock_leaves_the_lock_to_the_first(self):
         stage = self.stage(quickshell=["ready-wait"])
-        first = subprocess.Popen([sys.executable, "-c", "import sys, flow_lock; sys.exit(flow_lock.main())", *stage.argv()],
+        first = subprocess.Popen([sys.executable, "-c", stage.script(), *stage.argv()],
                                  env=dict(stage.env, PYTHONPATH=str(Path(flow_lock.__file__).parent)))
         try:
             self.assertTrue(flow_lock.wait_for(lambda: (stage.runtime / "flow-lock.locked").exists(), 10))
@@ -212,8 +313,11 @@ class SupervisorTest(unittest.TestCase):
 
     def test_daemonize_returns_once_locked_and_the_supervisor_goes_on(self):
         stage = self.stage(quickshell=["ready-wait"])
-        code = subprocess.run([sys.executable, "-c", "import sys, flow_lock; sys.exit(flow_lock.main())", *stage.argv("-f")],
-                              env=dict(stage.env, PYTHONPATH=str(Path(flow_lock.__file__).parent)), timeout=20).returncode
+        # The caller's soft core limit raised to the hard one first, so the lock's 0 comes from flow-lock.
+        hard = resource.getrlimit(resource.RLIMIT_CORE)[1]
+        code = subprocess.run([sys.executable, "-c", stage.script(), *stage.argv("-f")],
+                              env=dict(stage.env, PYTHONPATH=str(Path(flow_lock.__file__).parent)), timeout=20,
+                              preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_CORE, (hard, hard))).returncode
         self.assertEqual(code, 0)
         self.assertTrue((stage.runtime / "flow-lock.locked").exists())
         # No core dumps for the lock (its core could hold a typed password).
@@ -221,9 +325,58 @@ class SupervisorTest(unittest.TestCase):
         (stage.dir / "go").touch()
         self.assertTrue(flow_lock.wait_for(lambda: not (stage.runtime / "flow-lock.locked").exists(), 10))
 
+    def test_a_second_daemonize_returns_1_when_the_first_never_locks(self):
+        stage = self.stage(quickshell=["hang"])
+        first = subprocess.Popen([sys.executable, "-c", stage.script("flow_lock.READY_TIMEOUT = 30"), *stage.argv()],
+                                 env=dict(stage.env, PYTHONPATH=str(Path(flow_lock.__file__).parent)))
+        try:
+            self.assertTrue(flow_lock.wait_for(lambda: (stage.dir / "hang.pid").exists(), 10))
+            with patch.object(flow_lock, "DAEMON_TIMEOUT", 0.5):
+                self.assertEqual(self.run_main(stage, "-f"), 1)
+        finally:
+            first.kill()
+            first.wait(10)
+            os.kill(int((stage.dir / "hang.pid").read_text()), signal.SIGKILL)
+
+    def test_a_second_flow_lock_takes_over_when_the_first_ends(self):
+        stage = self.stage(quickshell=["hang", "ready0"])
+        first = subprocess.Popen([sys.executable, "-c", stage.script("flow_lock.READY_TIMEOUT = 30"), *stage.argv()],
+                                 env=dict(stage.env, PYTHONPATH=str(Path(flow_lock.__file__).parent)))
+        try:
+            self.assertTrue(flow_lock.wait_for(lambda: (stage.dir / "hang.pid").exists(), 10))
+            threading.Timer(0.5, first.kill).start()  # the first supervisor goes away without locking
+            self.assertEqual(self.run_main(stage), 0)
+            self.assertEqual(len(stage.calls("quickshell")), 2)
+        finally:
+            first.wait(10)
+            os.kill(int((stage.dir / "hang.pid").read_text()), signal.SIGKILL)
+
+    def test_hangup_and_interrupt_reach_neither_the_supervisor_nor_its_lock_and_terminate_spares_the_lock(self):
+        stage = self.stage(quickshell=["ready-wait"])
+        first = subprocess.Popen([sys.executable, "-c", stage.script(), *stage.argv()],
+                                 env=dict(stage.env, PYTHONPATH=str(Path(flow_lock.__file__).parent)), start_new_session=True,
+                                 preexec_fn=_default_signals)
+        try:
+            self.assertTrue(flow_lock.wait_for(lambda: (stage.runtime / "flow-lock.locked").exists(), 10))
+            lock = int(next(stage.runtime.glob("flow-lock.ready.*")).read_text())
+            for sig in (signal.SIGHUP, signal.SIGINT):
+                os.killpg(first.pid, sig)  # the supervisor's process group, as a terminal sends them
+                os.kill(lock, sig)
+            time.sleep(0.5)
+            self.assertIsNone(first.poll())
+            self.assertTrue(_alive(lock))
+            # SIGTERM to the supervisor's whole process group ends the supervisor, not its lock (a session of its own).
+            os.killpg(first.pid, signal.SIGTERM)
+            self.assertEqual(first.wait(10), -signal.SIGTERM)
+            time.sleep(0.2)
+            self.assertTrue(_alive(lock))
+        finally:
+            (stage.dir / "go").touch()
+            first.wait(10)
+
     def test_daemonize_fails_when_nothing_could_lock(self):
         stage = self.stage(quickshell=["exit255"], swaylock=["fail2"] * 3)
-        script = "import sys, flow_lock; flow_lock.SWAYLOCK_TRIES = 3; flow_lock.SWAYLOCK_PAUSE = 0.01; sys.exit(flow_lock.main())"
+        script = stage.script("flow_lock.SWAYLOCK_TRIES = 3", "flow_lock.SWAYLOCK_PAUSE = 0.01")
         code = subprocess.run([sys.executable, "-c", script, *stage.argv("-f")],
                               env=dict(stage.env, PYTHONPATH=str(Path(flow_lock.__file__).parent)), timeout=20).returncode
         self.assertEqual(code, 1)
@@ -233,6 +386,16 @@ class SupervisorTest(unittest.TestCase):
             flow_lock.parse(["--quickshell", "q", "--"])
         with self.assertRaises(SystemExit):
             flow_lock.parse(["-f"])
+
+
+_SET_SIGNAL = signal.signal  # the real one: SupervisorTest patches signal.signal (flow_lock.signal is the same module)
+
+
+def _default_signals():
+    """SIGHUP and SIGINT at their defaults in the child, whatever the test runner inherited (a background job ignores SIGINT,
+    and so would flow-lock without ignoring it itself)."""
+    _SET_SIGNAL(signal.SIGHUP, signal.SIG_DFL)
+    _SET_SIGNAL(signal.SIGINT, signal.SIG_DFL)
 
 
 def _alive(pid):
@@ -248,12 +411,18 @@ class ShippedConfigTest(unittest.TestCase):
 
     def test_no_shipped_file_sets_the_test_pam_service(self):
         root = Path(__file__).parents[1]
-        for path in [root / "modules" / "flow.nix", root / "flake.nix", *sorted((root / "session").iterdir())]:
-            if path.is_file() and path.name != "lock.qml":
-                self.assertNotIn("FLOW_LOCK_TEST_PAM_SERVICE", path.read_text(errors="replace"), path)
-        lock = (root / "session" / "lock.qml").read_text()
-        self.assertIn('Quickshell.env("FLOW_LOCK_TEST_PAM_SERVICE")', lock)
-
+        readers = {"lock.qml": 'Quickshell.env("FLOW_LOCK_TEST_PAM_SERVICE")', "flow_lock.py": 'env.get("FLOW_LOCK_TEST_PAM_SERVICE"'}
+        skip = {"tests", "docs", ".git", ".claude", "__pycache__"}
+        for path in sorted(root.rglob("*")):
+            if not path.is_file() or skip & set(path.relative_to(root).parts):
+                continue
+            text = path.read_text(errors="replace")
+            if path.name in readers and path.parent.name == "session":
+                self.assertIn(readers[path.name], text)
+                # Read only: never assigned, exported or put in an environment.
+                self.assertNotRegex(text, r"FLOW_LOCK_TEST_PAM_SERVICE\s*[=:]|[\[(,]\s*FLOW_LOCK_TEST_PAM_SERVICE\s*=", path)
+            else:
+                self.assertNotIn("FLOW_LOCK_TEST_PAM_SERVICE", text, path)
 
 if __name__ == "__main__":
     unittest.main()
