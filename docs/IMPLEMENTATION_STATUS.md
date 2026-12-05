@@ -1882,10 +1882,51 @@ output on an EVDI card; "EVDI not loaded" in the guest (unit-tested); the instal
 shell, and `udevadm monitor` was not checked as the installed unit's child); the module built (it is evaluated; the
 driver needs the downloaded file); x86-64; suspend and resume.
 
+**Niri never closes a removed DRM card (Niri 26.04, investigated 2026-12-05).** Each EVDI device added and then
+removed leaves one open DRM file in Niri, held through two descriptors on the deleted `/dev/dri/cardN`. Each one holds
+a reference to the `evdi` module, so EVDI cannot be unloaded until Niri exits.
+- *Evidence.* The guest ran main's build (`lr8kz4q8…-nixos-system-floe-test-26.11.20261107.f4a03c0`) with Niri 26.04,
+  kernel 6.18.62 and EVDI 1.15.1; Niri had been running since 4 December. Before: evdi's use count
+  (`/sys/module/evdi/refcnt`) 15, EVDI devices 0, and Niri held 30 descriptors on 15 deleted cards (card2–card16, two
+  each), one card for each earlier add and remove. One `echo 1 | sudo -n tee /sys/devices/evdi/add`: card17
+  (226:17), count 1, use count 16, two descriptors on it. One `remove_all`: count 0, use count still 16, and the
+  descriptors 32, now on 16 deleted cards. The two descriptors on each card share one open file (`kcmp`): one
+  session open plus a duplicate, so one DRM client per card, which matches the use count. Niri logged
+  `removing device: 57873`, then `WARN error creating DrmNode`, and nothing else. Its journal has that pair for all 16
+  removals since it started, one for each card it holds. The leaked cards cost no CPU: Niri used 0.01 s in 10 s.
+- *Cause.* In Niri's `src/backend/tty.rs`, `device_removed()` first calls Smithay's
+  `DrmNode::from_dev_id(device_id)` (the `drm` crate 0.14.1, re-exported by Smithay `ff5fa7d`). On Linux that checks
+  that `/sys/dev/char/MAJ:MIN/device/drm` exists. By the time the udev remove event reaches Niri, the kernel has
+  already deleted that path: for card17 it existed while the device was present and was gone after `remove_all`. So
+  the check fails, Niri logs the warning and returns. It never runs the rest: disconnecting the card's connectors,
+  removing the device from its table and the GPU manager, removing its event source, dropping the `DrmDevice` and its
+  GBM device, and closing the session fd. Nothing in that path depends on the driver, so any DRM card that really
+  goes away leaks the same way (a GPU unbound, an eGPU unplugged). Discussions [#683](https://github.com/niri-wm/niri/discussions/683)
+  and [#2247](https://github.com/niri-wm/niri/discussions/2247) report the symptoms, Niri still on an unloaded GPU
+  and outputs that stay after their GPU is gone, but not this cause. Note that #683's `udevadm trigger --action=remove`
+  leaves sysfs in place, so it takes a different path. Niri's `main` has the same code today, and so does Smithay's
+  example compositor, anvil. No issue or PR in niri-wm/niri, Smithay/smithay or Smithay/drm-rs covers it. A draft
+  issue is in the session notes, not filed.
+- *Not checked.* Another driver: the virtio card is the guest's only display, simpledrm is its console framebuffer,
+  and this kernel's vkms has no configfs, so loading it would add a connected output to the session that, with this
+  bug, could not be removed. Also not checked: a card removed while Niri shows an output on it. The code skips
+  disconnecting that output, so it would probably stay in Niri's output list (as in #2247), but no EVDI connector got
+  an output here: Niri tried card17's `Unknown-1` at 800×600 and gave up with `NoSupportedPlaneFormat`. Whether a real
+  dock's unplug removes its EVDI card at all depends on DisplayLinkManager, which needs a dock to check.
+- *What Flow does.* Nothing in code, and Niri is not changed. Flow cannot close another process's descriptors, Niri
+  has no newer release with a fix to pin, and patching Niri belongs upstream. It is a known limitation: after a dock
+  is unplugged, EVDI stays loaded and its old cards stay open, and logging out and back in (which restarts Niri)
+  releases them. That matters when EVDI must be reloaded, for example after a DisplayLink driver update, or if a
+  display from a removed card stays in Niri's output list. Smokes that add EVDI devices should keep to one cycle per
+  run, as `tests/niri_displays_smoke.py` does, because each cycle leaves one more card in Niri. The reader could count
+  the deleted cards Niri holds (`/proc/<niri>/fd`) and the page could suggest logging out. That is not built, and is
+  worth building only if a real dock shows the leak.
+
 **A hardware test on a real dock** should cover, in [hardware testing](hardware-testing.md#displaylink-dock)'s order:
 the switch off (one notification, the page's fix followed as written makes the dock work); the switch on (EVDI loaded,
 a card, the service running, the display as *External N* with *DisplayLink*, the row's *· DisplayLink*, no
-notification); unplug and plug in again (the same number, no notification); the service stopped (one notification,
+notification); unplug and plug in again (the same number, no notification; after the unplug, whether the display
+leaves `niri msg outputs` and whether Niri holds a deleted `/dev/dri/card*`, see above); the service stopped (one notification,
 `sudo systemctl restart dlm` brings it back); mixed outputs (the right backend for each, a window moved between them,
 video and the pointer crossing, frame drops noted); suspend and resume on bare metal. Record the dock's name, USB IDs,
 USB speed and the monitor's make, model and mode. F-019 passes only for docks tested by name.
