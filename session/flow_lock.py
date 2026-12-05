@@ -18,6 +18,7 @@ could be started at all.
 
 import fcntl
 import os
+import resource
 import select
 import signal
 import subprocess
@@ -228,6 +229,9 @@ def main(argv=None, env=None):
         return 0
     signal.signal(signal.SIGHUP, signal.SIG_IGN)
     signal.signal(signal.SIGINT, signal.SIG_IGN)
+    # No core dumps, for the supervisor and the locks it starts: a lock's core could hold a typed password, and systemd-coredump
+    # keeps a crashed process from exiting (so from being replaced) until it has written the whole core.
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     notify = None
     if daemon:
         ready, notify = os.pipe()

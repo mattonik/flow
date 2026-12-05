@@ -22,8 +22,8 @@ import flow_lock  # noqa: E402
 QUICKSHELL = r"""#!/bin/sh
 dir=$(dirname "$0")
 step=$(head -n 1 "$dir/quickshell.plan"); sed -i.bak 1d "$dir/quickshell.plan"
-printf '%s|%s|%s|%s|%s|%s\n' "$*" "$FLOW_LOCK_READY" "$QS_DISABLE_CRASH_HANDLER" "$FLOW_LOCK_APPEARANCE" \
-    "$FLOW_LOCK_REDUCE_MOTION" "$FLOW_LOCK_TEST_PAM_SERVICE" >> "$dir/quickshell.calls"
+printf '%s|%s|%s|%s|%s|%s|%s\n' "$*" "$FLOW_LOCK_READY" "$QS_DISABLE_CRASH_HANDLER" "$FLOW_LOCK_APPEARANCE" \
+    "$FLOW_LOCK_REDUCE_MOTION" "$FLOW_LOCK_TEST_PAM_SERVICE" "$(ulimit -c)" >> "$dir/quickshell.calls"
 case $step in
     ready0) echo $$ > "$FLOW_LOCK_READY"; exit 0 ;;
     ready3) echo $$ > "$FLOW_LOCK_READY"; exit 3 ;;
@@ -89,6 +89,11 @@ class SupervisorTest(unittest.TestCase):
             patcher = patch.object(flow_lock, name, value)
             patcher.start()
             self.addCleanup(patcher.stop)
+        # main() ignores SIGHUP and SIGINT and turns core dumps off for good: not for the test runner itself. The tests that run
+        # flow-lock as a process of its own see the real calls.
+        self.signals = patch.object(flow_lock.signal, "signal").start()
+        self.rlimit = patch.object(flow_lock.resource, "setrlimit").start()
+        self.addCleanup(patch.stopall)
 
     def stage(self, **plans):
         stage = Stage(**plans)
@@ -102,10 +107,11 @@ class SupervisorTest(unittest.TestCase):
         stage = self.stage(quickshell=["ready0"])
         self.assertEqual(self.run_main(stage), 0)
         [call] = stage.calls("quickshell")
-        argv, ready, no_crash_handler, look, motion, _ = call.split("|")
+        argv, ready, no_crash_handler, look, motion, _, _ = call.split("|")
         self.assertEqual(argv, "-p /store/lock.qml")
         self.assertEqual(Path(ready).parent, stage.runtime)
         self.assertEqual((no_crash_handler, look, motion), ("1", "dark", "0"))
+        self.rlimit.assert_called_once_with(flow_lock.resource.RLIMIT_CORE, (0, 0))
         self.assertEqual(stage.calls("swaylock"), [])
         self.assertEqual(sorted(p.name for p in stage.runtime.iterdir()), ["flow-lock.lock"])
 
@@ -175,7 +181,7 @@ class SupervisorTest(unittest.TestCase):
         stage = self.stage(quickshell=["exit255"], swaylock=["ready0"])
         (stage.home / ".config" / "floe-appearance.ini").write_text("[General]\nlightMode=true\nreduceMotion=true\n")
         self.assertEqual(self.run_main(stage), 0)
-        _, _, _, look, motion, _ = stage.calls("quickshell")[0].split("|")
+        _, _, _, look, motion, _, _ = stage.calls("quickshell")[0].split("|")
         self.assertEqual((look, motion), ("light", "1"))
         self.assertIn("swaylock-light.conf", stage.calls("swaylock")[0])
 
@@ -210,6 +216,8 @@ class SupervisorTest(unittest.TestCase):
                               env=dict(stage.env, PYTHONPATH=str(Path(flow_lock.__file__).parent)), timeout=20).returncode
         self.assertEqual(code, 0)
         self.assertTrue((stage.runtime / "flow-lock.locked").exists())
+        # No core dumps for the lock (its core could hold a typed password).
+        self.assertEqual(stage.calls("quickshell")[0].split("|")[6], "0")
         (stage.dir / "go").touch()
         self.assertTrue(flow_lock.wait_for(lambda: not (stage.runtime / "flow-lock.locked").exists(), 10))
 

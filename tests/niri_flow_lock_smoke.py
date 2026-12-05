@@ -19,6 +19,8 @@ Groups (``--only`` picks some; each is a full lock and unlock):
   token says "Wrong password" and stays locked; SIGTERM to the lock, then SIGKILL: Niri reports the session locked at every
   sample until the supervisor's new lock (a new PID) is secure again; the right token unlocks: the supervisor exits 0 and Niri
   reports the session unlocked.
+- ``crash``: SIGSEGV to a fresh lock: as above, the session stays locked and the supervisor's new lock is secure (a fresh
+  supervisor, since three exits within a minute hand over to swaylock); no core of the crashed lock is kept; the token unlocks.
 - ``daemon``: ``flow-lock -f`` returns 0, and at that moment Niri already reports the session locked; a second ``flow-lock`` and
   a second ``flow-lock -f`` return 0 and start no lock; the token unlocks and the background supervisor ends.
 - ``search`` (``--installed``): Search's *Lock screen* (``flow-search --open command lock``) returns once locked, with Flow's lock.
@@ -158,6 +160,7 @@ class Smoke:
         self.second_was = None
         self.bus = self.mock = None
         self.restore_idle = None
+        self.crashed = []  # locks this test crashed: systemd-coredump keeps their cores, which the test removes
 
     # ---- reporting ------------------------------------------------------------------------------------------------------
     def step(self, name, detail=""):
@@ -342,6 +345,14 @@ typed=$({tools['head']} -c 512 | {tools['tr']} -d '\\000\\n')
                 return
         raise Failed("THE GUEST IS STILL LOCKED after three escapes: unlock it by hand (tests/flow_lock_escape.qml)")
 
+    def cores(self, pid):
+        return run("sudo", "-n", "find", "/var/lib/systemd/coredump", "-name", f"core.*.{pid}.*", check=False).stdout.split()
+
+    def remove_cores(self):
+        """A core of a lock this test crashed (only if core dumps were not off, as in a mutant) is the test's: removed."""
+        for pid in self.crashed:
+            run("sudo", "-n", "find", "/var/lib/systemd/coredump", "-name", f"core.*.{pid}.*", "-delete", check=False)
+
     # ---- what a lock shows ----------------------------------------------------------------------------------------------
     def expected_network(self):
         devices = run("nmcli", "-t", "-f", "TYPE,STATE", "device", check=False).stdout.splitlines()
@@ -458,7 +469,7 @@ typed=$({tools['head']} -c 512 | {tools['tr']} -d '\\000\\n')
         # A wrong token.
         self.type_token(f"wrong-{self.nonce}")
         state = wait_for(lambda: (s := self.state(pid)) and s["failures"] == 1 and not s["checking"] and s,
-                         "the lock to count a failed attempt")
+                         "main.wrong: the lock to count a failed attempt")
         if not state["message"].startswith("Wrong password") or not self.locked_hint() or process.poll() is not None:
             self.fail("main.wrong", f"after a wrong token: message {state['message']!r}, locked {self.locked_hint()}, "
                                     f"supervisor {process.poll()}")
@@ -466,36 +477,57 @@ typed=$({tools['head']} -c 512 | {tools['tr']} -d '\\000\\n')
         self.step("main.wrong", f"a wrong token: {state['message']!r} on the lock, still locked")
         self.save_shot("dark-wrong.png")
 
-        # The lock killed, gracefully and not.
+        # The lock killed, gracefully and not. Quickshell 0.3.2 has no SIGTERM handler, so SIGTERM ends it without running QML,
+        # as SIGKILL does; a later Quickshell might. (A third exit within a minute would hand over to swaylock: the crash has its
+        # own group.)
         for sig, label in ((signal.SIGTERM, "main.term"), (signal.SIGKILL, "main.kill")):
-            old = pid
-            since = time.time()
-            kill(old, sig)
-            samples, unlocked = 0, 0
-            deadline = time.monotonic() + 20
-            new = None
-            while time.monotonic() < deadline:
-                samples += 1
-                if not self.locked_hint():
-                    unlocked += 1
-                candidate = self.lock_child(process.pid)
-                if candidate and candidate != old and (s := self.state(candidate)) and s["secure"]:
-                    new = candidate
-                    break
-                time.sleep(0.05)
-            if unlocked:
-                self.fail(label, f"Niri reported the session unlocked in {unlocked} of {samples} samples after {sig.name}")
-            if not new:
-                self.fail(label, f"no new secure lock within 20 s after {sig.name} (supervisor {process.poll()})")
-            events = self.niri_events(since, expect="replace")
-            if events != ["replace"]:
-                self.fail(label, f"Niri's log after {sig.name}: {events}, not one dead lock taken over and no unlock")
-            pid = new
-            self.step(label, f"{sig.name} to lock {old}: Niri logged only 'replacing existing dead lock' (no unlock) and reported "
-                             f"the session locked at all {samples} samples; the supervisor's new lock {new} is secure")
+            pid = self.kill_round(process, pid, sig, label)
 
         self.unlock(process, process.pid, "main.unlock")
         self.step("main.unlock", "the right token: the supervisor exited 0 and Niri reports the session unlocked")
+
+    def kill_round(self, process, old, sig, label):
+        """Sends sig to the lock old: Niri must report the session locked at every sample, log only that a dead lock was taken
+        over, and the supervisor's new lock must be secure. Returns the new lock's PID."""
+        since = time.time()
+        kill(old, sig)
+        samples, unlocked = 0, 0
+        deadline = time.monotonic() + 20
+        new = None
+        while time.monotonic() < deadline:
+            samples += 1
+            if not self.locked_hint():
+                unlocked += 1
+            candidate = self.lock_child(process.pid)
+            if candidate and candidate != old and (s := self.state(candidate)) and s["secure"]:
+                new = candidate
+                break
+            time.sleep(0.05)
+        if unlocked:
+            self.fail(label, f"Niri reported the session unlocked in {unlocked} of {samples} samples after {sig.name}")
+        if not new:
+            self.fail(label, f"no new secure lock within 20 s after {sig.name} (supervisor {process.poll()})")
+        events = self.niri_events(since, expect="replace")
+        if events != ["replace"]:
+            self.fail(label, f"Niri's log after {sig.name}: {events}, not one dead lock taken over and no unlock")
+        self.step(label, f"{sig.name} to lock {old}: Niri logged only 'replacing existing dead lock' (no unlock) and reported "
+                         f"the session locked at all {samples} samples; the supervisor's new lock {new} is secure")
+        return new
+
+    def group_crash(self):
+        # SIGSEGV is a crash. With Quickshell's crash handler (which flow-lock turns off) the PID would live on as a crash
+        # reporter instead of exiting; with core dumps on (flow-lock turns them off), systemd-coredump keeps it from exiting
+        # until the core is written, and the core could hold a typed password.
+        process = self.start()
+        pid, _ = self.secure_lock(process.pid, "crash")
+        self.crashed.append(pid)
+        self.kill_round(process, pid, signal.SIGSEGV, "crash.segv")
+        time.sleep(3)
+        if self.cores(pid):
+            self.fail("crash.cores", f"systemd-coredump kept a core of the crashed lock {pid}")
+        self.step("crash.cores", f"no core of the crashed lock {pid} in /var/lib/systemd/coredump")
+        self.unlock(process, process.pid, "crash.unlock")
+        self.step("crash.unlock", "the right token unlocks the restarted lock")
 
     def group_daemon(self):
         started = time.monotonic()
@@ -727,6 +759,7 @@ typed=$({tools['head']} -c 512 | {tools['tr']} -d '\\000\\n')
             finally:
                 self.remove_pam()
                 self.put_back_idle()
+                self.remove_cores()
                 for child in (self.mock, self.bus):
                     if child and child.poll() is None:
                         child.terminate()
@@ -737,7 +770,7 @@ typed=$({tools['head']} -c 512 | {tools['tr']} -d '\\000\\n')
         print(json.dumps({"result": "pass", "steps": self.steps}, indent=1, ensure_ascii=False))
 
 
-GROUPS = ["main", "daemon", "pam-name", "battery", "fallback", "storm"]
+GROUPS = ["main", "crash", "daemon", "pam-name", "battery", "fallback", "storm"]
 INSTALLED = ["search", "lock-session"]
 
 
