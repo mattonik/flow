@@ -51,6 +51,14 @@ let
     export PATH="${pkgs.glib}/bin:$PATH"
     exec ${pkgs.python3.withPackages (p: [ p.pygobject3 ])}/bin/python3 -P -m search "$@"
   '';
+  # Displays & Docks' status reader (session/displays.py; ADR-0015): one JSON object per run, read by Settings and Quick
+  # settings. FLOW_DISPLAYLINK is services.flow.displaylink.enable, which a running shell learns from its next run.
+  displaysReader = pkgs.writeShellScriptBin "flow-displays" ''
+    export PYTHONPATH="${sessionPython}"
+    export FLOW_DISPLAYLINK=${if cfg.displaylink.enable then "1" else "0"}
+    export PATH="${lib.makeBinPath [ config.programs.niri.package pkgs.systemd ]}:$PATH"
+    exec ${pkgs.python3}/bin/python3 -S -P -m displays "$@"
+  '';
   # The shell's files, as one store directory: /etc/flow, and the restart trigger of the shell's unit.
   # Niri's appearance files are here because the shell copies the active one for Niri to include.
   shellFiles = pkgs.linkFarm "flow-shell" [
@@ -235,7 +243,29 @@ let
   };
 in {
   options.services.flow.enable = lib.mkEnableOption "the experimental Flow session";
+  options.services.flow.displaylink.enable = lib.mkOption {
+    type = lib.types.bool;
+    default = false;
+    description = ''
+      Whether to support DisplayLink docks and adapters (USB graphics, vendor 17e9): the EVDI kernel module and
+      DisplayLink's service, dlm.service, which udev starts when a dock arrives. Flow turns on nixpkgs' own DisplayLink
+      support, which is keyed on services.xserver.videoDrivers; that list is all Flow sets, and it starts no X server.
+
+      DisplayLink's driver is unfree, and nixpkgs builds it only from a file you download yourself, so two steps are
+      yours. Allow the package in your own configuration (Flow does not):
+      `nixpkgs.config.allowUnfreePredicate = pkg: lib.getName pkg == "displaylink";`
+      and download the driver once from https://www.synaptics.com/products/displaylink-usb-graphics-software-ubuntu-63,
+      then add it to the Nix store as the build's error message says:
+      `mv "DisplayLink USB Graphics Software for Ubuntu6.3-EXE.zip" displaylink-630.zip`
+      `nix-prefetch-url file://$PWD/displaylink-630.zip`
+
+      Settings, Displays & Docks shows whether the driver, EVDI and the service work. Flow promises support only for
+      docks tested by name (docs/IMPLEMENTATION_STATUS.md, F-019).
+    '';
+  };
   config = lib.mkIf cfg.enable {
+    # DisplayLink (above). "modesetting" stays in the list so a machine that also runs an X server keeps its driver.
+    services.xserver.videoDrivers = lib.mkIf cfg.displaylink.enable [ "displaylink" "modesetting" ];
     programs.niri.enable = true;
     # Screenshot: Flow's own backend, above; the rest stays as Niri's module chose it. The broker reads this when
     # it starts: after the first switch to it, Screenshot reaches Flow's backend from the next login.
@@ -305,6 +335,7 @@ in {
       # Search's Lock screen runs it as Super+L does.
       flowLock
       xwayland-satellite mesa-demos wayland-utils recovery search wireplumber networkmanager flowCli controller
+      displaysReader
     ]) ++ lib.optionals config.services.desktopManager.plasma6.enable [ (lib.hiPrio kdeSettings) ];
     services.dbus.packages = [ flowApiActivation ];
     # Started on first use by D-Bus activation; it reads Flow state through flow-spaces.
