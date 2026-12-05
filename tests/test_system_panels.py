@@ -187,9 +187,10 @@ class QuickSettingsTest(unittest.TestCase):
         self.assertIn("function battery_view(): string", SHELL)
 
     def test_a_low_battery_warns_once_per_level_and_charging_resets_and_takes_it_back(self):
-        # Quickshell 0.3.2's UPowerDevice has no WarningLevel: the level is the percentage against NixOS's own defaults.
-        self.assertIn("readonly property real batteryLowPercent: 20", SHELL)
-        self.assertIn("readonly property real batteryCriticalPercent: 5", SHELL)
+        # Quickshell 0.3.2's UPowerDevice has no WarningLevel: the level is the percentage against UPower's thresholds
+        # (test_the_battery_thresholds_come_from_upowers_options).
+        self.assertIn("readonly property real batteryLowPercent: batteryThresholds.low", SHELL)
+        self.assertIn("readonly property real batteryCriticalPercent: batteryThresholds.critical", SHELL)
         level = re.search(r"readonly property int batteryLevel: ([^\n]+\n[^\n]+)", SHELL).group(1)
         self.assertIn("!batteryAvailable || !battery.ready || battery.state !== UPowerDeviceState.Discharging ? 0", level)
         self.assertIn("battery.percentage * 100 <= batteryCriticalPercent ? 2 : battery.percentage * 100 <= batteryLowPercent ? 1 : 0", level)
@@ -208,6 +209,24 @@ class QuickSettingsTest(unittest.TestCase):
         completed = re.search(r"    Component.onCompleted: \{\n([^\n]+)", SHELL).group(1)
         self.assertIn("checkBatteryWarning()", completed)  # a restart at a low level warns again
         self.assertIn("function inbox(): string", SHELL)
+
+    def test_the_battery_thresholds_come_from_upowers_options(self):
+        module = (Path(__file__).parents[1] / "modules/flow.nix").read_text()
+        launcher = module.split('shellLauncher = pkgs.writeShellScriptBin "flow-shell"')[1].split("exec ${lib.getExe pkgs.quickshell}")[0]
+        self.assertIn("export FLOW_BATTERY_LOW=${toString config.services.upower.percentageLow}\n", launcher)
+        self.assertIn("export FLOW_BATTERY_CRITICAL=${toString config.services.upower.percentageCritical}\n", launcher)
+        thresholds = re.search(r"readonly property var batteryThresholds: \{\n(.*?)\n    \}\n", SHELL, re.S).group(1)
+        self.assertIn('const defaults = { low: 20, critical: 5 }', thresholds)  # a shell without the launcher
+        self.assertIn('Quickshell.env(name)', thresholds)
+        self.assertIn('read("FLOW_BATTERY_LOW")', thresholds)
+        self.assertIn('read("FLOW_BATTERY_CRITICAL")', thresholds)
+        self.assertIn("/^[0-9]+(\\.[0-9]+)?$/.test(text) && Number(text) <= 100) return Number(text)", thresholds)  # not a number, or out of 0-100
+        self.assertIn("if (low === null || critical === null) {", thresholds)  # one set, the other not: the defaults
+        self.assertIn("if (critical >= low) {", thresholds)  # critical must be below low
+        self.assertIn("if (low === null && critical === null) return defaults", thresholds)  # unset: silently the defaults
+        # Every rejection is logged where the value is read, in a binding with no inputs: once, never per frame.
+        self.assertEqual(thresholds.count("console.warn("), 3)
+        self.assertIn("low_percent: root.batteryLowPercent, critical_percent: root.batteryCriticalPercent", function_body("battery_view"))
 
     def test_the_module_enables_upower(self):
         module = (Path(__file__).parents[1] / "modules/flow.nix").read_text()

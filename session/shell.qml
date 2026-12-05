@@ -64,11 +64,36 @@ ShellRoot {
         (battery.state === UPowerDeviceState.Charging ? " · charging" : battery.state === UPowerDeviceState.FullyCharged ? " · full" :
         battery.state === UPowerDeviceState.Discharging && Math.round(battery.timeToEmpty / 60) > 0 ? " · " + batteryTime(battery.timeToEmpty) + " left" : "")
     // Low-battery warnings. Quickshell 0.3.2's UPowerDevice does not expose UPower's WarningLevel, so the level comes from the
-    // percentage against NixOS's own defaults, read from the pinned nixpkgs (services.upower.percentageLow = 20,
-    // percentageCritical = 5; percentageAction = 2 is where NixOS sleeps or powers off). A machine that changes those options
-    // will warn at these numbers all the same. 0 = none, 1 = low, 2 = critical; only while discharging and once UPower has told us.
-    readonly property real batteryLowPercent: 20
-    readonly property real batteryCriticalPercent: 5
+    // percentage against UPower's own thresholds. The installed launcher (modules/flow.nix) exports them from
+    // services.upower.percentageLow and percentageCritical as FLOW_BATTERY_LOW and FLOW_BATTERY_CRITICAL, so a machine that
+    // changes those options warns at its own numbers; it uses them also when usePercentageForPolicy is false (UPower then
+    // decides by time left, which Quickshell does not expose). A shell run without the launcher, or with a value that is
+    // not a number from 0 to 100 or a critical not below low, uses NixOS's defaults, 20 and 5, and logs one warning for it.
+    // 0 = none, 1 = low, 2 = critical; only while discharging and once UPower has told us.
+    readonly property var batteryThresholds: {
+        const defaults = { low: 20, critical: 5 }
+        const read = name => {
+            const text = Quickshell.env(name)
+            if (text === undefined || text === null || text === "") return null
+            if (/^[0-9]+(\.[0-9]+)?$/.test(text) && Number(text) <= 100) return Number(text)
+            console.warn("battery: " + name + "=" + JSON.stringify(text) + " is not a number from 0 to 100; using " + defaults.low + " and " + defaults.critical)
+            return NaN
+        }
+        const low = read("FLOW_BATTERY_LOW"), critical = read("FLOW_BATTERY_CRITICAL")
+        if (low === null && critical === null) return defaults
+        if (low === null || critical === null) {
+            console.warn("battery: FLOW_BATTERY_LOW and FLOW_BATTERY_CRITICAL come as a pair; using " + defaults.low + " and " + defaults.critical)
+            return defaults
+        }
+        if (isNaN(low) || isNaN(critical)) return defaults
+        if (critical >= low) {
+            console.warn("battery: FLOW_BATTERY_CRITICAL=" + critical + " is not below FLOW_BATTERY_LOW=" + low + "; using " + defaults.low + " and " + defaults.critical)
+            return defaults
+        }
+        return { low: low, critical: critical }
+    }
+    readonly property real batteryLowPercent: batteryThresholds.low
+    readonly property real batteryCriticalPercent: batteryThresholds.critical
     readonly property bool batteryCharging: batteryAvailable && (battery.state === UPowerDeviceState.Charging || battery.state === UPowerDeviceState.FullyCharged)
     readonly property int batteryLevel: !batteryAvailable || !battery.ready || battery.state !== UPowerDeviceState.Discharging ? 0 :
         battery.percentage * 100 <= batteryCriticalPercent ? 2 : battery.percentage * 100 <= batteryLowPercent ? 1 : 0
@@ -2835,6 +2860,7 @@ ShellRoot {
             return JSON.stringify({ status: root.batteryStatus, available: root.batteryAvailable, row_visible: batteryRow.visible,
                                     percentage: root.battery ? root.battery.percentage : -1, state: root.battery ? UPowerDeviceState.toString(root.battery.state) : "",
                                     ready: !!root.battery && root.battery.ready, level: root.batteryLevel, warned: root.batteryWarned,
+                                    low_percent: root.batteryLowPercent, critical_percent: root.batteryCriticalPercent,
                                     island: islandBatteryView(workIslandContent), error: root.quickError })
         }
         // Read-only, for tests/niri_microphone_smoke.py: the microphone row as the shell holds it.

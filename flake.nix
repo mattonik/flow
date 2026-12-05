@@ -32,6 +32,13 @@
       # WirePlumber too).
       portals = config.environment.etc."xdg/xdg-desktop-portal/niri-portals.conf".text;
       portalNames = map (p: lib.getName p) config.xdg.portal.extraPortals;
+      # The shell's battery thresholds are UPower's own: the launcher exports them from services.upower.percentage*, and a
+      # machine that changes the options must change what it exports (session/shell.qml reads the two variables).
+      launcher = config.systemd.user.services.flow-shell.serviceConfig.ExecStart;
+      customLauncher = (self.nixosConfigurations.test.extendModules { modules = [ {
+        services.upower.percentageLow = 30;
+        services.upower.percentageCritical = 10;
+      } ]; }).config.systemd.user.services.flow-shell.serviceConfig.ExecStart;
     in assert wrappers != [ ]; assert config.services.gnome.at-spi2-core.enable;
       assert lib.hasInfix "default=gnome;gtk\n" portals && !(lib.hasInfix "FileChooser=" portals);
       assert lib.hasInfix "org.freedesktop.impl.portal.Screenshot=flow\n" portals;
@@ -51,6 +58,11 @@
       # PipeWire must still load the bell module only on that setting, or the drop-in above turns nothing off.
       grep -qF 'module.x11.bell = !false' ${config.services.pipewire.package}/share/pipewire/pipewire.conf
       ${lib.getExe config.programs.niri.package} validate -c ${niriConfig}
+      # One grep per line: in `a && b` a failing `a` does not stop a build that runs under set -e.
+      grep -qxF 'export FLOW_BATTERY_LOW=20' ${launcher}
+      grep -qxF 'export FLOW_BATTERY_CRITICAL=5' ${launcher}
+      grep -qxF 'export FLOW_BATTERY_LOW=30' ${customLauncher}
+      grep -qxF 'export FLOW_BATTERY_CRITICAL=10' ${customLauncher}
       # With Reduce motion the user's include points at niri-still.kdl: Niri must accept it there too, or it would refuse
       # every reload, appearance changes included, while the setting is on.
       mkdir -p $TMPDIR/motion/.config/flow

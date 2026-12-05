@@ -87,6 +87,12 @@ let
     export PATH="''${session_path:-/run/wrappers/bin:/etc/profiles/per-user/$(${pkgs.coreutils}/bin/id -un)/bin:/run/current-system/sw/bin}"
     # Apps the shell opens get app scopes of their own (session/launching.py).
     export FLOW_APP_SCOPES=1
+    # The battery warnings and the Island's battery colour use UPower's own thresholds (session/shell.qml reads these two,
+    # and falls back to 20 and 5 for a value that is not a number, outside 0 to 100, or a critical not below low). They are the
+    # percentage options whatever usePercentageForPolicy says: with it false UPower decides by time left, which Quickshell
+    # does not expose, so the shell keeps warning by percentage.
+    export FLOW_BATTERY_LOW=${toString config.services.upower.percentageLow}
+    export FLOW_BATTERY_CRITICAL=${toString config.services.upower.percentageCritical}
     # One installed shell per user. This also ends a shell Niri started before the shell was a unit.
     shell_line='(/[^ ]*/)?quickshell -p /etc/flow/shell\.qml'
     if ${pkgs.procps}/bin/pkill -u "$(${pkgs.coreutils}/bin/id -u)" -f -x "$shell_line"; then

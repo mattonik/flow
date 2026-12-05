@@ -1,0 +1,157 @@
+system: /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0
+checkout: /home/floe/work-battery-thresholds-20261205/src
+
+=== control: the unmutated checkout, every scenario
+  "With no battery (the mock's display device is not a battery) the panel is open and the Battery row is hidden",
+  "With no battery the Island shows no battery item",
+  "Discharging at 76% with 7800 s: the row says '76% · 2 h 10 min left' (raw percentage 0.76: Quickshell's scale is 0-1)",
+  "Discharging at 64%: the Island shows '64%' (no charging mark, the normal text colour), accessible name 'Battery 64 percent, 2 h 10 min left'",
+  "75.6% reads '76%' and 75.4% reads '75%'",
+  "2700 s reads '45 min left', 7200 s '2 h left', and 20 s or no time leaves the bare '76%' (never '0 min left')",
+  "Charging: the row says '76% · charging'",
+  "Charging: the Island shows '+76%' (the mark), accessible name 'Battery 76 percent, charging'",
+  "Fully charged: the row says '100% · full'",
+  "Discharging at 25%: no warning (inbox empty, no banner)",
+  "At 20% (Low): exactly one 'Battery low', as a banner and in the inbox",
+  "At 20% (Low) the Island's '20%' is in the warning colour",
+  "Still low (19%, then 18%; a moment of Unknown and back to discharging): no second warning",
+  "At 4% (Critical): one 'Battery critically low' (banner and inbox), none again at 3%",
+  "At 3% (Critical) the Island's '3%' is in the danger colour",
+  "Charging: both warnings are taken back (inbox empty, no banner)",
+  "Unplugged again at 18%: exactly one 'Battery low' (the charge reset the guard; critical is not repeated)",
+  "At 800 px wide: the chip (budget 260, compact False), the clock and the battery item (58 wide) are in a row with nothing overlapping, inside the Island and the screen",
+  "At 560 px wide: the chip's budget is 162 (260 or the room less 300 less the battery item 58), compact False, nothing overlaps",
+  "At 480 px wide: the chip's budget is 82, so it compacts to a dot (compact True) and nothing overlaps",
+  "With the battery removed the row is hidden again",
+  "With the battery removed the Island's item is hidden again",
+  "== custom ==",
+  "FLOW_BATTERY_LOW=30 and FLOW_BATTERY_CRITICAL=10: battery_view reports 30 and 10, and the shell logs no complaint",
+  "Discharging at 35%, five above Low 30: no warning, the Island in the normal colour",
+  "31%: none; 30% (Low): exactly one 'Battery low' (banner and inbox), the Island's '30%' in the warning colour",
+  "11%: still Low only; 10% (Critical): one 'Battery critically low', the Island's '10%' in the danger colour",
+  "== invalid ==",
+  "('30', '40') (critical 40 is not below low 30): the shell uses 20 and 5 (battery_view) and logs one warning ('FLOW_BATTERY_CRITICAL=40 is not below FLOW_BATTERY_LOW=30; using 20 and 5')",
+  "Discharging at 25%, five above Low 20: no warning, the Island in the normal colour",
+  "21%: none; 20% (Low): exactly one 'Battery low' (banner and inbox), the Island's '20%' in the warning colour",
+  "Above 5%: still Low only; 5% (Critical): one 'Battery critically low', the Island's '5%' in the danger colour",
+  "== text ==",
+  "('0x1e', '5') (low 0x1e is not a plain decimal number): the shell uses 20 and 5 (battery_view) and logs one warning ('FLOW_BATTERY_LOW=\"0x1e\" is not a number from 0 to 100; using 20 and 5')",
+  "== range ==",
+  "('101', '10') (low 101 is above 100): the shell uses 20 and 5 (battery_view) and logs one warning ('FLOW_BATTERY_LOW=\"101\" is not a number from 0 to 100; using 20 and 5')",
+  "== half ==",
+  "('30', None) (only low is set): the shell uses 20 and 5 (battery_view) and logs one warning ('FLOW_BATTERY_LOW and FLOW_BATTERY_CRITICAL come as a pair; using 20 and 5')"
+ ]
+}
+control: PASS
+
+=== mutant ignores-env: both thresholds stay 20 and 5, the environment ignored
+----------------------------------------------------------------------
+Ran 16 tests in 0.026s
+
+FAILED (failures=1)
+unit tests: FAIL (killed)
+Battery test failed: RuntimeError: With ('30', '10') the shell uses 20 and 5, not 30 and 10: {'status': '', 'available': False, 'row_visible': False, 'percentage': 0, 'state': 'Unknown', 'ready': True, 'level': 0, 'warned': 0, 'low_percent': 20, 'critical_percent': 5, 'island': {'visible': False, 'text': '0%', 'color': '#ebf1eb', 'accessible': 'Battery ', 'warning': '#f1baaa', 'danger': '#ffb4a8', 'text_primary': '#ebf1eb', 'battery': {'x': 12, 'width': 58, 'visible': False}, 'chip': {'x': 12, 'width': 38, 'visible': False, 'compact': False, 'budget': 260}, 'clock': {'x': 125.40625, 'width': 56, 'visible': True}, 'controls': {'x': 12, 'width': 257.40625, 'visible': True}, 'island': {'x': 6, 'width': 269.40625, 'visible': True}, 'screen_width': 1280}, 'error': ''}
+smoke: FAIL with the check's own message (killed)
+
+=== mutant ignores-low-env: the Low threshold stays 20
+----------------------------------------------------------------------
+Ran 16 tests in 0.028s
+
+FAILED (failures=1)
+unit tests: FAIL (killed)
+Battery test failed: RuntimeError: With ('30', '10') the shell uses 20 and 10, not 30 and 10: {'status': '', 'available': False, 'row_visible': False, 'percentage': 0, 'state': 'Unknown', 'ready': True, 'level': 0, 'warned': 0, 'low_percent': 20, 'critical_percent': 10, 'island': {'visible': False, 'text': '0%', 'color': '#ebf1eb', 'accessible': 'Battery ', 'warning': '#f1baaa', 'danger': '#ffb4a8', 'text_primary': '#ebf1eb', 'battery': {'x': 12, 'width': 58, 'visible': False}, 'chip': {'x': 12, 'width': 38, 'visible': False, 'compact': False, 'budget': 260}, 'clock': {'x': 125.40625, 'width': 56, 'visible': True}, 'controls': {'x': 12, 'width': 257.40625, 'visible': True}, 'island': {'x': 6, 'width': 269.40625, 'visible': True}, 'screen_width': 1280}, 'error': ''}
+smoke: FAIL with the check's own message (killed)
+
+=== mutant ignores-critical-env: the Critical threshold stays 5
+----------------------------------------------------------------------
+Ran 16 tests in 0.027s
+
+FAILED (failures=1)
+unit tests: FAIL (killed)
+Battery test failed: RuntimeError: With ('30', '10') the shell uses 30 and 5, not 30 and 10: {'status': '', 'available': False, 'row_visible': False, 'percentage': 0, 'state': 'Unknown', 'ready': True, 'level': 0, 'warned': 0, 'low_percent': 30, 'critical_percent': 5, 'island': {'visible': False, 'text': '0%', 'color': '#ebf1eb', 'accessible': 'Battery ', 'warning': '#f1baaa', 'danger': '#ffb4a8', 'text_primary': '#ebf1eb', 'battery': {'x': 12, 'width': 58, 'visible': False}, 'chip': {'x': 12, 'width': 38, 'visible': False, 'compact': False, 'budget': 260}, 'clock': {'x': 125.40625, 'width': 56, 'visible': True}, 'controls': {'x': 12, 'width': 257.40625, 'visible': True}, 'island': {'x': 6, 'width': 269.40625, 'visible': True}, 'screen_width': 1280}, 'error': ''}
+smoke: FAIL with the check's own message (killed)
+
+=== mutant wrong-default: a shell without the variables uses 25 for Low
+----------------------------------------------------------------------
+Ran 16 tests in 0.025s
+
+FAILED (failures=1)
+unit tests: FAIL (killed)
+Battery test failed: RuntimeError: With neither FLOW_BATTERY_LOW nor FLOW_BATTERY_CRITICAL the shell uses 25 and 5, not 20 and 5: {'status': '', 'available': False, 'row_visible': False, 'percentage': 0, 'state': 'Unknown', 'ready': True, 'level': 0, 'warned': 0, 'low_percent': 25, 'critical_percent': 5, 'island': {'visible': False, 'text': '0%', 'color': '#ebf1eb', 'accessible': 'Battery ', 'warning': '#f1baaa', 'danger': '#ffb4a8', 'text_primary': '#ebf1eb', 'battery': {'x': 12, 'width': 58, 'visible': False}, 'chip': {'x': 12, 'width': 38, 'visible': False, 'compact': False, 'budget': 260}, 'clock': {'x': 125.40625, 'width': 56, 'visible': True}, 'controls': {'x': 12, 'width': 257.40625, 'visible': True}, 'island': {'x': 6, 'width': 269.40625, 'visible': True}, 'screen_width': 1280}, 'error': ''}
+smoke: FAIL with the check's own message (killed)
+
+=== mutant accepts-invalid-pair: a critical not below low is accepted
+----------------------------------------------------------------------
+Ran 16 tests in 0.027s
+
+FAILED (failures=1)
+unit tests: FAIL (killed)
+Battery test failed: RuntimeError: With ('30', '40') the shell uses 30 and 40, not 20 and 5: {'status': '', 'available': False, 'row_visible': False, 'percentage': 0, 'state': 'Unknown', 'ready': True, 'level': 0, 'warned': 0, 'low_percent': 30, 'critical_percent': 40, 'island': {'visible': False, 'text': '0%', 'color': '#ebf1eb', 'accessible': 'Battery ', 'warning': '#f1baaa', 'danger': '#ffb4a8', 'text_primary': '#ebf1eb', 'battery': {'x': 12, 'width': 58, 'visible': False}, 'chip': {'x': 12, 'width': 38, 'visible': False, 'compact': False, 'budget': 260}, 'clock': {'x': 125.40625, 'width': 56, 'visible': True}, 'controls': {'x': 12, 'width': 257.40625, 'visible': True}, 'island': {'x': 6, 'width': 269.40625, 'visible': True}, 'screen_width': 1280}, 'error': ''}
+smoke: FAIL with the check's own message (killed)
+
+=== mutant no-complaint-for-pair: a critical not below low is refused but not logged
+----------------------------------------------------------------------
+Ran 16 tests in 0.024s
+
+FAILED (failures=1)
+unit tests: FAIL (killed)
+Battery test failed: RuntimeError: With ('30', '40') (critical 40 is not below low 30) the shell should log one warning, not 0: []
+smoke: FAIL with the check's own message (killed)
+
+=== mutant accepts-half-pair: only one variable set is taken as it is
+----------------------------------------------------------------------
+Ran 16 tests in 0.026s
+
+FAILED (failures=1)
+unit tests: FAIL (killed)
+Battery test failed: RuntimeError: With ('30', None) the shell uses 30 and 0, not 20 and 5: {'status': '', 'available': False, 'row_visible': False, 'percentage': 0, 'state': 'Unknown', 'ready': True, 'level': 0, 'warned': 0, 'low_percent': 30, 'critical_percent': 0, 'island': {'visible': False, 'text': '0%', 'color': '#ebf1eb', 'accessible': 'Battery ', 'warning': '#f1baaa', 'danger': '#ffb4a8', 'text_primary': '#ebf1eb', 'battery': {'x': 12, 'width': 58, 'visible': False}, 'chip': {'x': 12, 'width': 38, 'visible': False, 'compact': False, 'budget': 260}, 'clock': {'x': 125.40625, 'width': 56, 'visible': True}, 'controls': {'x': 12, 'width': 257.40625, 'visible': True}, 'island': {'x': 6, 'width': 269.40625, 'visible': True}, 'screen_width': 1280}, 'error': ''}
+smoke: FAIL with the check's own message (killed)
+
+=== mutant accepts-above-100: a value above 100 is accepted
+----------------------------------------------------------------------
+Ran 16 tests in 0.024s
+
+FAILED (failures=1)
+unit tests: FAIL (killed)
+Battery test failed: RuntimeError: With ('101', '10') the shell uses 101 and 10, not 20 and 5: {'status': '', 'available': False, 'row_visible': False, 'percentage': 0, 'state': 'Unknown', 'ready': True, 'level': 0, 'warned': 0, 'low_percent': 101, 'critical_percent': 10, 'island': {'visible': False, 'text': '0%', 'color': '#ebf1eb', 'accessible': 'Battery ', 'warning': '#f1baaa', 'danger': '#ffb4a8', 'text_primary': '#ebf1eb', 'battery': {'x': 12, 'width': 58, 'visible': False}, 'chip': {'x': 12, 'width': 38, 'visible': False, 'compact': False, 'budget': 260}, 'clock': {'x': 125.40625, 'width': 56, 'visible': True}, 'controls': {'x': 12, 'width': 257.40625, 'visible': True}, 'island': {'x': 6, 'width': 269.40625, 'visible': True}, 'screen_width': 1280}, 'error': ''}
+smoke: FAIL with the check's own message (killed)
+
+=== mutant accepts-hex: any text JavaScript reads as a number is accepted
+----------------------------------------------------------------------
+Ran 16 tests in 0.025s
+
+FAILED (failures=1)
+unit tests: FAIL (killed)
+Battery test failed: RuntimeError: With ('0x1e', '5') the shell uses 30 and 5, not 20 and 5: {'status': '', 'available': False, 'row_visible': False, 'percentage': 0, 'state': 'Unknown', 'ready': True, 'level': 0, 'warned': 0, 'low_percent': 30, 'critical_percent': 5, 'island': {'visible': False, 'text': '0%', 'color': '#ebf1eb', 'accessible': 'Battery ', 'warning': '#f1baaa', 'danger': '#ffb4a8', 'text_primary': '#ebf1eb', 'battery': {'x': 12, 'width': 58, 'visible': False}, 'chip': {'x': 12, 'width': 38, 'visible': False, 'compact': False, 'budget': 260}, 'clock': {'x': 125.40625, 'width': 56, 'visible': True}, 'controls': {'x': 12, 'width': 257.40625, 'visible': True}, 'island': {'x': 6, 'width': 269.40625, 'visible': True}, 'screen_width': 1280}, 'error': ''}
+smoke: FAIL with the check's own message (killed)
+
+=== mutant accepts-garbage: every value is taken as it is (no check at all)
+----------------------------------------------------------------------
+Ran 16 tests in 0.025s
+
+FAILED (failures=1)
+unit tests: FAIL (killed)
+Battery test failed: RuntimeError: With ('0x1e', '5') the shell uses 30 and 5, not 20 and 5: {'status': '', 'available': False, 'row_visible': False, 'percentage': 0, 'state': 'Unknown', 'ready': True, 'level': 0, 'warned': 0, 'low_percent': 30, 'critical_percent': 5, 'island': {'visible': False, 'text': '0%', 'color': '#ebf1eb', 'accessible': 'Battery ', 'warning': '#f1baaa', 'danger': '#ffb4a8', 'text_primary': '#ebf1eb', 'battery': {'x': 12, 'width': 58, 'visible': False}, 'chip': {'x': 12, 'width': 38, 'visible': False, 'compact': False, 'budget': 260}, 'clock': {'x': 125.40625, 'width': 56, 'visible': True}, 'controls': {'x': 12, 'width': 257.40625, 'visible': True}, 'island': {'x': 6, 'width': 269.40625, 'visible': True}, 'screen_width': 1280}, 'error': ''}
+smoke: FAIL with the check's own message (killed)
+
+=== mutant launcher-hardcoded: the launcher exports 20, whatever the option
+unit tests: FAIL (killed)
+flow-module-check> 2026-12-05T07:48:06.355350Z DEBUG niri_config: loaded config from "/nix/store/mn9b094yj7y985fsz43vwavn9mi1j5hz-niri.kdl"
+flow-module-check> 2026-12-05T07:48:06.355379Z  INFO niri: config is valid
+error: Cannot build '/nix/store/9mrmzcix2yfa9qk27s12b6cswqshhavd-flow-module-check.drv'.
+       Reason: builder failed with exit code 1.
+       Output paths:
+         /nix/store/6jlcylgd6s17bjyqp3avxgp9ayyqxjzm-flow-module-check
+module check: FAIL in flow-module-check itself (killed)
+
+=== mutant launcher-no-critical: the launcher exports no Critical
+unit tests: FAIL (killed)
+flow-module-check> 2026-12-05T07:48:08.283820Z DEBUG niri_config: loaded config from "/nix/store/mn9b094yj7y985fsz43vwavn9mi1j5hz-niri.kdl"
+flow-module-check> 2026-12-05T07:48:08.283834Z  INFO niri: config is valid
+error: Cannot build '/nix/store/g8s4rv69gb43gmw2awbxf3zvijzmgrpd-flow-module-check.drv'.
+       Reason: builder failed with exit code 1.
+       Output paths:
+         /nix/store/3sz2ykgj1xvczxpbjldy1qvmqkfqbafy-flow-module-check
+module check: FAIL in flow-module-check itself (killed)
+
+RESULT: the control passes and every mutant is killed
