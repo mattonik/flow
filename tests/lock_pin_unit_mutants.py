@@ -77,6 +77,10 @@ M = [
     (S, "peer-uid-swapped", [("    _pid, uid, _gid = struct.unpack", "    uid, _pid, _gid = struct.unpack")]),
     (S, "shipped-store-elsewhere", [('STORE = Path("/var/lib/flow-lock-pin")', 'STORE = Path("/tmp/flow-lock-pin")')]),
     (S, "any-password-service", [("(service is not None and not TEST_SERVICE.fullmatch(service))", "False")]),
+    (S, "conv-answers-every-prompt", [("        if len(prompts) + len(answered) > 1:\n", "        if False:\n")]),
+    (S, "conv-answers-messages", [("        for index in prompts:\n", "        for index in range(count):\n")]),
+    (S, "conv-failure-is-success", [("        except Exception:\n            return PAM_CONV_ERR\n", "        except Exception:\n            return PAM_SUCCESS\n")]),
+    (S, "conv-no-count-bound", [("        if count <= 0 or count > 32:\n", "        if count < 0:\n")]),
     # flow-lock-pin, the user's side.
     (C, "any-user", [("    if user.pw_uid != os.getuid():\n        return 1\n", "")]),
     (C, "any-pam-type", [('if os.environ.get("PAM_TYPE", "auth") != "auth":', 'if os.environ.get("PAM_TYPE", "auth") == "never":')]),

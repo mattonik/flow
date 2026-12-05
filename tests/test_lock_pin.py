@@ -314,6 +314,41 @@ class StoreTest(unittest.TestCase):
         self.assertEqual(run("--libpam", "/no/libpam.so", "extra"), 2)
 
 
+class ConversationTest(unittest.TestCase):
+    """PAM's conversation, as libpam calls it: an array of message pointers and a place for the answers' array."""
+
+    def call(self, callback, styles):
+        import ctypes
+        messages = [store_module._Message(style, b"Password: ") for style in styles]
+        pointers = (ctypes.POINTER(store_module._Message) * max(1, len(messages)))(*[ctypes.pointer(m) for m in messages])
+        answers = ctypes.POINTER(store_module._Response)()
+        result = callback(len(styles), pointers, ctypes.byref(answers), None)
+        if result != store_module.PAM_SUCCESS:
+            return result, None
+        return result, [ctypes.string_at(answers[i].resp) if answers[i].resp else None for i in range(len(styles))]
+
+    def test_the_first_prompt_gets_the_password_and_messages_get_nothing(self):
+        info, off, on = 4, store_module.PAM_PROMPT_ECHO_OFF, store_module.PAM_PROMPT_ECHO_ON
+        self.assertEqual(self.call(store_module.conversation(b"s3cret"), [info, off]), (0, [None, b"s3cret"]))
+        self.assertEqual(self.call(store_module.conversation(b"s3cret"), [on]), (0, [b"s3cret"]))
+
+    def test_a_second_prompt_ends_the_check(self):
+        off = store_module.PAM_PROMPT_ECHO_OFF
+        callback = store_module.conversation(b"s3cret")
+        self.assertEqual(self.call(callback, [off])[0], 0)
+        self.assertEqual(self.call(callback, [off]), (store_module.PAM_CONV_ERR, None))  # a new password, say
+        self.assertEqual(self.call(store_module.conversation(b"s3cret"), [off, off]), (store_module.PAM_CONV_ERR, None))
+
+    def test_no_messages_too_many_or_a_failure_inside_is_an_error_never_success(self):
+        callback = store_module.conversation(b"s3cret")
+        self.assertEqual(self.call(callback, []), (store_module.PAM_CONV_ERR, None))
+        self.assertEqual(self.call(callback, [4] * 33), (store_module.PAM_CONV_ERR, None))
+        broken = mock.Mock()
+        broken.calloc.side_effect = RuntimeError("no memory")
+        self.assertEqual(self.call(store_module.conversation(b"s3cret", broken), [store_module.PAM_PROMPT_ECHO_OFF]),
+                         (store_module.PAM_CONV_ERR, None))
+
+
 class ShippedTest(unittest.TestCase):
     def test_the_shipped_delay_is_no_shorter_than_the_locks(self):
         """pam_unix's own delay at the lock is 2 s (randomised by libpam): a refused password at the store takes no less."""

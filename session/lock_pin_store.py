@@ -244,42 +244,61 @@ PAM_PROMPT_ECHO_OFF, PAM_PROMPT_ECHO_ON = 1, 2
 PAM_SUCCESS, PAM_CONV_ERR = 0, 19
 
 
-def pam_password(libpam, service, user, password):
-    """Whether PAM's service accepts password for user: pam_authenticate, then pam_acct_mgmt (an expired or locked account is
-    refused). Every prompt PAM asks with hidden or shown input gets the password, and only once."""
-    pam = ctypes.CDLL(libpam)
+def _libc():
     libc = ctypes.CDLL(None)
     libc.calloc.restype = ctypes.c_void_p
     libc.calloc.argtypes = [ctypes.c_size_t, ctypes.c_size_t]
     libc.strdup.restype = ctypes.c_void_p
     libc.strdup.argtypes = [ctypes.c_char_p]
-    secret = password.encode()
+    libc.free.argtypes = [ctypes.c_void_p]
+    return libc
+
+
+def conversation(secret, libc=None):
+    """PAM's conversation function (a ctypes callback) for one check: the first prompt with hidden or shown input gets secret
+    (bytes), messages get no answer, and a second prompt (a new password, say) ends the check. The answers are malloc'd, for PAM
+    to free."""
+    libc = libc or _libc()
     answered = []
 
-    def converse(count, messages, responses, _data):
+    def answer(count, messages, responses):
         if count <= 0 or count > 32:
+            return PAM_CONV_ERR
+        prompts = [index for index in range(count)
+                   if messages[index].contents.msg_style in (PAM_PROMPT_ECHO_OFF, PAM_PROMPT_ECHO_ON)]
+        if len(prompts) + len(answered) > 1:
             return PAM_CONV_ERR
         block = libc.calloc(count, ctypes.sizeof(_Response))
         if not block:
             return PAM_CONV_ERR
         answers = ctypes.cast(block, ctypes.POINTER(_Response))
-        for index in range(count):
-            if messages[index].contents.msg_style in (PAM_PROMPT_ECHO_OFF, PAM_PROMPT_ECHO_ON):
-                if answered:  # a second prompt (a new password, say) is never answered with this one
-                    libc.free(ctypes.c_void_p(block))
-                    return PAM_CONV_ERR
-                answered.append(True)
-                answers[index].resp = libc.strdup(secret)
+        for index in prompts:
+            answered.append(True)
+            answers[index].resp = libc.strdup(secret)
         responses[0] = answers
         return PAM_SUCCESS
 
-    callback = _CONVERSE(converse)
-    conversation = _Conversation(callback, None)
+    def converse(count, messages, responses, data):
+        # An exception in a ctypes callback returns 0, PAM_SUCCESS, with no answers set: every failure is PAM_CONV_ERR instead.
+        try:
+            return answer(count, messages, responses)
+        except Exception:
+            return PAM_CONV_ERR
+
+    return _CONVERSE(converse)
+
+
+def pam_password(libpam, service, user, password):
+    """Whether PAM's service accepts password for user: pam_authenticate, then pam_acct_mgmt (an expired or locked account is
+    refused), with conversation's answers."""
+    pam = ctypes.CDLL(libpam)
+    callback = conversation(password.encode())
+    talk = _Conversation(callback, None)
     handle = ctypes.c_void_p()
     pam.pam_start.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.POINTER(_Conversation), ctypes.POINTER(ctypes.c_void_p)]
     pam.pam_authenticate.argtypes = pam.pam_acct_mgmt.argtypes = [ctypes.c_void_p, ctypes.c_int]
     pam.pam_end.argtypes = [ctypes.c_void_p, ctypes.c_int]
-    result = pam.pam_start(service.encode(), user.encode(), ctypes.byref(conversation), ctypes.byref(handle))
+    result = pam.pam_start(service.encode(), user.encode(), ctypes.byref(talk), ctypes.byref(handle))
     if result != PAM_SUCCESS:
         return False
     try:

@@ -2,6 +2,9 @@
 
 **Status:** Accepted, 5 December 2026. The user asked for a PIN on the lock screen, "especially for touch devices like tablet",
 and chose a follow-up to [ADR-0015](ADR-0015-flow-lock.md) with the PIN's hash in the user's own state folder.
+**Amended by [ADR-0018](ADR-0018-lock-pin-root-store.md)** (5 December 2026): the hash and the count moved to a store that root
+owns, behind a socket, which checks the account password before any change. *Where the PIN lives*, the gap in *Settings* and the
+first two *Consequences* below describe this ADR as it was merged; ADR-0018 says what replaced them.
 
 ## Context
 
@@ -157,12 +160,12 @@ deletes the files it made.
 ## Consequences
 
 - A tablet can unlock with a PIN on a number pad, and the password always works.
-- **Code running as the user can read the hash and guess it offline.** It can also reset the count or set a new PIN. A 4-digit PIN
+- *(Closed by ADR-0018.)* **Code running as the user can read the hash and guess it offline.** It can also reset the count or set a new PIN. A 4-digit PIN
   at about 45 ms per scrypt check falls in about 8 minutes on one core, and a 6-digit one in about 13 hours. ADR-0015 already
   says that the lock defends the session against people at the keyboard, not against code running as the user: such code can
   already end any Wayland lock, or read what the user types. The user accepted this when choosing the state folder. A root-owned
   hash would need a setuid helper or a system service, which would be a later decision.
-- **One moment at an unlocked session becomes a lasting way past the lock.** Whoever finds the session unlocked can set a PIN
+- *(Closed by ADR-0018, for the PIN's way.)* **One moment at an unlocked session becomes a lasting way past the lock.** Whoever finds the session unlocked can set a PIN
   from a terminal with no password (`echo 1234 | flow-lock-pin set`), or clear the count of wrong tries with `flow-lock-pin
   reset`, and unlock with that PIN on any later lock, until the user changes or removes it. Settings' password step does not
   prevent this: it guards only Settings. The fix is a root-owned store, behind a setuid helper or a system service, that asks

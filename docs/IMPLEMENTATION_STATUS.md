@@ -1879,10 +1879,9 @@ since 2026-12-05 a PIN on the lock's own number pad, see *Lock screen PIN*; a ke
 
 A PIN of 4 to 12 digits unlocks Flow's lock screen, with a number pad the lock draws (ADR-0017). Set it in Settings, *Lock
 screen*: **Set up PIN** asks for the password first (through `flow-lock`'s PAM service), then the PIN twice. **Change PIN** and
-**Remove PIN** are there too. The password step guards only Settings: `flow-lock-pin` is on every user's PATH, so anyone at
-an unlocked session can run `echo 1234 | flow-lock-pin set` (or `reset`) with no password and later unlock with that PIN
-(ADR-0017, *Consequences*; a root-owned store is left for later). `flow-lock-pin` (`session/lock_pin.py`) keeps it in
-`~/.local/state/flow/lock-pin`:
+**Remove PIN** are there too. Since ADR-0018 the PIN lives in a store that root owns, and every change needs the account password
+(*Lock screen PIN: root-owned store*, below). As first merged, `flow-lock-pin` (`session/lock_pin.py`) kept it in
+`~/.local/state/flow/lock-pin`, which let anyone at an unlocked session set one with no password:
 - mode 600;
 - scrypt, N = 2^15, r = 8, p = 1, 32 MiB;
 - a random 16-byte salt and a 32-byte key.

@@ -98,8 +98,8 @@ class TestStore:
         sudo("install", "-d", "-m", "755", "-o", "root", "-g", "root", self.code)
         sudo("install", "-m", "644", "-o", "root", "-g", "root", self.code_source, self.code / "lock_pin_store.py")
         activate = shutil.which("systemd-socket-activate")
-        # umask 0: the socket is mode 777, as the shipped one is 666, so the user may connect. The PID is the activator's: exec.
-        script = ('umask 0; echo $$ > "$1"; exec "$2" --inetd --accept -l "$3" -E PYTHONPATH="$4" "$5" -S -P -m lock_pin_store '
+        # The PID is the activator's (exec). The socket is made 666 below, as the shipped one is, so that the user may connect.
+        script = ('echo $$ > "$1"; exec "$2" --inetd --accept -l "$3" -E PYTHONPATH="$4" "$5" -S -P -m lock_pin_store '
                   '--libpam "$6" --store "$7" --password-service "$8"')
         self.process = subprocess.Popen(["sudo", "-n", "sh", "-c", script, "sh", str(self.pidfile), activate, str(self.socket),
                                          str(self.code), self.python, str(libpam()), str(self.store), self.password_service],
@@ -112,6 +112,8 @@ class TestStore:
         if not self.socket.exists():
             raise RuntimeError(f"the test store made no socket: {self.log.read_text()[-300:]}")
         self.pid = int(self.pidfile.read_text())
+        # sudo's umask wins over the script's: the socket comes up 644, which the user can't connect to.
+        sudo("chmod", "666", self.socket)
 
     def running(self):
         return self.pid is not None and sudo("kill", "-0", self.pid, check=False).returncode == 0
