@@ -51,7 +51,8 @@ Groups (``--only`` picks some; each is a full lock and unlock):
   back to 0. Then, in each appearance, five wrong PINs typed: the lock turns the PIN off ("PIN turned off after 5 wrong
   tries..."), asks for the password with no pad and no "Use PIN", and the right PIN is refused by the checker; the password token
   unlocks and the count is back to 0. "Use password instead" shows the password field and "Use PIN"; "Use PIN" brings the pad
-  back; in password mode the PIN is a wrong password; the token unlocks. A test PIN service that does not start with
+  back; in password mode the PIN is a wrong password; the token unlocks. A PIN set whose service is missing from /etc/pam.d (a
+  rollback): the password, with no pad and no "Use PIN". A test PIN service that does not start with
   flow-lock-test (``login``) is ignored, and so is the test state folder with it: the lock asks flow-lock-pin about the user's
   own state, which holds no PIN.
 - ``pin-installed`` (``--installed``): the shipped flow-lock-pin PAM service and the user's own state folder, with a test PIN set
@@ -1163,6 +1164,17 @@ exec {python} -S -P -m lock_pin --state {self.pin_state} check
         self.step("pin.back", "'Use PIN' brings the pad back; in password mode the PIN is 'Wrong password'")
         self.unlock(process, process.pid, "pin.instead.password")
         self.step("pin.instead.password", "the password token unlocks")
+
+        process = self.start(pin_service=PIN_SERVICE + "-missing")
+        pid, state = self.secure_lock(process.pid, "pin.no-service")
+        state = wait_for(lambda: (s := self.state(pid)) and s["pin"]["status"] is not None and s, "pin.no-service: the PIN status",
+                         timeout=5)
+        if state["pin"]["mode"] or state["pin"]["available"] or not state["pin"]["status"]["set"]:
+            self.fail("pin.no-service", f"a PIN set, its service missing from /etc/pam.d: {state['pin']}")
+        self.check_texts("pin.no-service", state)
+        self.step("pin.no-service", f"a PIN set but no /etc/pam.d/{PIN_SERVICE}-missing (a rollback): the lock asks for the password, "
+                                    "with no pad and no 'Use PIN'")
+        self.unlock(process, process.pid, "pin.no-service")
 
         process = self.start(pin_service="login")
         pid, state = self.secure_lock(process.pid, "pin.name")

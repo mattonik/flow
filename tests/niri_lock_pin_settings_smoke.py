@@ -20,6 +20,7 @@ In the dark and the light appearance, driven with the pointer (tests/pointer.py)
   lock's checker (the same lock_pin, through ``check`` as pam_exec runs it) takes the PIN set and refuses another.
 - ``cancel``: Change PIN, then Cancel: the form closes, the field is empty, the PIN is unchanged.
 - ``remove``: Remove PIN: the file is gone, "PIN removed: ...", and Set up PIN again.
+- ``names`` (once): test services named ``login`` are ignored: Settings uses flow-lock and flow-lock-pin.
 
 Screenshots (``--shots DIR``): the section with no PIN, the password step, and with a PIN set, in each appearance.
 
@@ -139,7 +140,7 @@ exec {shutil.which('python3')} -S -P -m lock_pin --state {self.state} check
         shutil.rmtree(self.work / "pam", ignore_errors=True)
 
     # ---- the shell ------------------------------------------------------------------------------------------------------
-    def start_shell(self, light):
+    def start_shell(self, light, names=None):
         real_runtime = Path(os.environ["XDG_RUNTIME_DIR"])
         tag = "light" if light else "dark"
         home = self.work / f"shell-{tag}"
@@ -159,6 +160,8 @@ exec {shutil.which('python3')} -S -P -m lock_pin --state {self.state} check
                         DBUS_SESSION_BUS_ADDRESS=os.environ.get("DBUS_SESSION_BUS_ADDRESS", f"unix:path={real_runtime}/bus"),
                         PATH=f"{home / 'bin'}:{os.environ['PATH']}", FLOW_LOCK_TEST_PAM_SERVICE=SERVICE,
                         FLOW_LOCK_TEST_PIN_SERVICE=PIN_SERVICE, FLOW_LOCK_TEST_PIN_STATE=str(self.state))
+        if names:
+            self.env.update(FLOW_LOCK_TEST_PAM_SERVICE=names, FLOW_LOCK_TEST_PIN_SERVICE=names)
         self.process = subprocess.Popen(["quickshell", "-p", self.shell], env=self.env, stdin=subprocess.DEVNULL,
                                         stdout=open(self.work / f"shell-{tag}.log", "a"), stderr=subprocess.STDOUT)
         wait_for(lambda: self.ipc("desk_state") == "closed", "the development shell", timeout=30)
@@ -313,6 +316,19 @@ exec {shutil.which('python3')} -S -P -m lock_pin --state {self.state} check
         finally:
             self.stop_shell()
 
+    def names(self):
+        """Test names that do not start with flow-lock-test are ignored: Settings uses Flow's own services."""
+        self.start_shell(False, names="login")
+        try:
+            self.ipc("lock_pin_open")
+            view = self.says(lambda v: v["status"] is not None, "names: the section read")
+            if (view["service"], view["password_service"]) != ("flow-lock-pin", "flow-lock"):
+                self.fail("names", f"FLOW_LOCK_TEST_PAM_SERVICE and FLOW_LOCK_TEST_PIN_SERVICE=login made Settings use "
+                                   f"{view['password_service']!r} and {view['service']!r}")
+            self.step("names", "test services named login are ignored: Settings uses flow-lock for the password and flow-lock-pin")
+        finally:
+            self.stop_shell()
+
     def run(self):
         self.work.mkdir(parents=True, exist_ok=True)
         if subprocess.run(["systemctl", "--user", "is-active", "--quiet", "flow-shell"]).returncode == 0:
@@ -322,6 +338,7 @@ exec {shutil.which('python3')} -S -P -m lock_pin --state {self.state} check
         try:
             for light in (False, True):
                 self.appearance(light)
+            self.names()
         finally:
             self.stop_shell()
             self.remove_pam()
