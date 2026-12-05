@@ -36,10 +36,13 @@
       # The shell's battery thresholds are UPower's own: the launcher exports them from services.upower.percentage*, and a
       # machine that changes the options must change what it exports (session/shell.qml reads the two variables).
       launcher = config.systemd.user.services.flow-shell.serviceConfig.ExecStart;
-      customLauncher = (self.nixosConfigurations.test.extendModules { modules = [ {
+      customConfig = (self.nixosConfigurations.test.extendModules { modules = [ {
         services.upower.percentageLow = 30;
         services.upower.percentageCritical = 10;
-      } ]; }).config.systemd.user.services.flow-shell.serviceConfig.ExecStart;
+      } ]; }).config;
+      customLauncher = customConfig.systemd.user.services.flow-shell.serviceConfig.ExecStart;
+      # The lock exports the same thresholds (ADR-0015): checked at the defaults and at the custom ones, so a fixed number fails.
+      customLock = lib.findFirst (p: lib.getName p == "flow-lock") (throw "no flow-lock") customConfig.environment.systemPackages;
     in assert wrappers != [ ]; assert config.services.gnome.at-spi2-core.enable;
       assert lib.hasInfix "default=gnome;gtk\n" portals && !(lib.hasInfix "FileChooser=" portals);
       assert lib.hasInfix "org.freedesktop.impl.portal.Screenshot=flow\n" portals;
@@ -67,6 +70,8 @@
       # The lock warns at UPower's thresholds, as the shell does.
       grep -qxF 'export FLOW_BATTERY_LOW=${toString config.services.upower.percentageLow}' ${flowLock}/bin/flow-lock
       grep -qxF 'export FLOW_BATTERY_CRITICAL=${toString config.services.upower.percentageCritical}' ${flowLock}/bin/flow-lock
+      grep -qxF 'export FLOW_BATTERY_LOW=30' ${customLock}/bin/flow-lock
+      grep -qxF 'export FLOW_BATTERY_CRITICAL=10' ${customLock}/bin/flow-lock
       ${lib.getExe pkgs.jq} -e '."context.properties"."module.x11.bell" == false' \
         ${config.environment.etc.pipewire.source}/pipewire.conf.d/90-flow-no-x11-bell.conf
       # PipeWire must still load the bell module only on that setting, or the drop-in above turns nothing off.

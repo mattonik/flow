@@ -160,6 +160,19 @@ If a test leaves the guest locked, the way out needs no password: kill the super
 throwaway Quickshell client that takes the dead lock over and unlocks it (`tests/flow_lock_escape.qml`). This was checked in the
 guest before the first lock (above). `loginctl unlock-session` is not a way out: Niri does not handle it.
 
+### What was tested
+
+What Niri 26.04 does when a lock client dies, seen in the guest at every kill the smoke makes (SIGTERM, SIGKILL, SIGSEGV): the
+session stays locked. Niri draws a dark red screen on every output, logind's `LockedHint` stays `yes`, and Niri's log has
+"replacing existing dead lock" when the next client locks and no unlock in between. A new client (the supervisor's next lock,
+swaylock, or the escape) takes the dead lock over. `loginctl unlock-session` does nothing under Niri.
+
+Every check of the guest smoke and every unit test was shown to fail on a copy of the supervisor or the lock with the behaviour
+under test neutralised and its names kept: 15 unit mutants (`tests/flow_lock_unit_mutants.py`), 21 smoke mutants
+(`tests/flow_lock_mutants.py`, each failing at the check it names), and the flake module check's assertions, each undone in a
+copy. The logs are in `docs/screenshots/2026-12-05-flow-lock/`, and *Flow lock* in the implementation status lists what was not
+checked.
+
 ## Consequences
 
 - The lock screen meets the spec's status line, in Flow's theme, with the same readings as the shell.

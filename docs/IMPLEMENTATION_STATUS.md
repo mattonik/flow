@@ -1846,16 +1846,18 @@ and unlocks it (`tests/flow_lock_escape.qml`).
   the appearance, a user's swaylock configuration, one supervisor and its takeover, `-f`, signals, core dumps off.
   `tests/flow_lock_unit_mutants.py`: 15 neutralised copies of the supervisor, each failing a test (`unit-mutants.log`).
 - **`tests/niri_flow_lock_smoke.py`** (guest, `tests/run_flow_lock_smoke.sh`; screenshots and logs in
-  `docs/screenshots/2026-12-05-flow-lock/`): groups main, crash, false-exit, pam-missing, daemon, pam-name, battery, fallback,
-  storm, and with `--installed` search and lock-session. The lock must be secure within 3 s. It checks Niri's `LockedHint` and its log ("replacing existing dead lock", no unlock)
+  `docs/screenshots/2026-12-05-flow-lock/`): groups main, crash, false-exit, pam-missing, daemon, lock-session (`loginctl
+  lock-session` through a swayidle running the system's own command), pam-name, battery, fallback, storm, and with
+  `--installed` search. The lock must be secure within 3 s. It checks Niri's `LockedHint` and its log ("replacing existing dead lock", no unlock)
   at every kill (SIGTERM, SIGKILL, SIGSEGV), surfaces by output name, every text on every surface, the screen's pixels for a
   notification and for a second output's colour, the battery against a mocked UPower and the network against the real wired link.
-- **`tests/flow_lock_mutants.py`**: 20 neutralised copies of the supervisor and the lock, each failing the smoke at its own check
+- **`tests/flow_lock_mutants.py`**: 21 neutralised copies of the supervisor and the lock, each failing the smoke at its own check
   (`mutants-*.log`). The flake's module check: the lock's PAM service, no test service, no test variable in the wrapper and the
-  inhibit delay, each undone in a copy (`flake-mutants.log`; swaylock's service also comes from Niri's NixOS module).
+  inhibit delay and the battery thresholds the wrapper exports, each undone in a copy (`flake-mutants.log`; swaylock's
+  service also comes from Niri's NixOS module).
 
 Not checked: a real battery, real Wi-Fi, `before-sleep` with a real suspend, Super+L itself (wtype's keys don't reach Niri's
-bindings), Niri's Caps Lock LED (the guest's hint came from the lock's case fallback), a large font and the screen reader on the
+bindings), the Caps Lock key itself (the smoke sets the keyboard's capslock LED, which the lock reads), a large font and the screen reader on the
 lock, a broken surface on a screen plugged in later (Quickshell would unlock; the lock catches it and the supervisor locks again,
 not seen), and touch: a device without a keyboard can't type the password (Flow's on-screen keyboard doesn't show over a lock; a
 PIN and the lock's own keypads are the next step).
