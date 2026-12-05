@@ -1,7 +1,7 @@
 """A PIN store of the test's own (session/lock_pin_store.py; docs/engineering/ADR-0018-lock-pin-root-store.md), for the guest's
 smokes: run as root with ``sudo -n``, by ``systemd-socket-activate --inetd --accept`` (one process per connection, as the shipped
 flow-lock-pin.socket with Accept=yes), with a test password service (a ``flow-lock-test`` one). Everything root runs or reads sits
-in a folder that root makes (``mktemp -d`` under /tmp, mode 711): a root-owned copy of the code (755), the store (700) and the
+in a folder that root makes (``mktemp -d`` under /tmp, mode 711): a root-owned copy of the code (755; the client, lock_pin, beside it), the store (700) and the
 socket (666, as the shipped one). The activator and Python are resolved to their /nix/store paths. So nothing the user can write
 runs as root, or is read by it. ``stop`` ends it by its PID and deletes the folder.
 
@@ -103,6 +103,8 @@ class TestStore:
         sudo("install", "-d", "-m", "700", "-o", "root", "-g", "root", self.store)
         sudo("install", "-d", "-m", "755", "-o", "root", "-g", "root", self.code)
         sudo("install", "-m", "644", "-o", "root", "-g", "root", self.code_source, self.code / "lock_pin_store.py")
+        # The client beside it, for a throwaway account that can't read the test's work folder (pin.real-password).
+        sudo("install", "-m", "644", "-o", "root", "-g", "root", self.code_source.parent / "lock_pin.py", self.code / "lock_pin.py")
         # The PID is the activator's (exec). The socket is made 666 below, as the shipped one is, so that the user may connect.
         script = ('echo $$ > "$1"; exec "$2" --inetd --accept -l "$3" -E PYTHONPATH="$4" "$5" -S -P -m lock_pin_store '
                   '--libpam "$6" --store "$7" --password-service "$8"')
