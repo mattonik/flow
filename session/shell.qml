@@ -1032,45 +1032,62 @@ ShellRoot {
     // frame (deskDrawn).
     property bool displaysRevealPending: false
     // ---- The lock screen's PIN (docs/engineering/ADR-0017-lock-pin.md): Settings, Lock screen ----------------------------
-    // flow-lock-pin keeps it (a scrypt hash in ~/.local/state/flow); the password is asked first, through Flow's lock's own PAM
-    // service, and the PIN goes to flow-lock-pin on its standard input, never in its arguments. Tests name PAM services and a
-    // state folder of their own, taken only with names starting with flow-lock-test; nothing Flow ships sets them.
+    // Root keeps it (ADR-0018: a scrypt hash behind flow-lock-pin's socket) and checks the account password before any change.
+    // The password is asked first, and checked through Flow's lock's own PAM service for an answer at once; it is then held
+    // until the PIN is confirmed (or, to remove the PIN, sent at once), and goes to flow-lock-pin on its standard input with the
+    // PIN, never in its arguments. Cancel, a wrong password and closing the page drop it. Tests name PAM services, a store's
+    // socket and a state folder of their own, taken only with names starting with flow-lock-test; nothing Flow ships sets them.
     readonly property string lockPinTestService: Quickshell.env("FLOW_LOCK_TEST_PIN_SERVICE") || ""
     readonly property bool lockPinTest: /^flow-lock-test[a-z0-9-]*$/.test(lockPinTestService)
     readonly property string lockPinService: lockPinTest ? lockPinTestService : "flow-lock-pin"
     readonly property string lockPinState: lockPinTest ? (Quickshell.env("FLOW_LOCK_TEST_PIN_STATE") || "") : ""
+    readonly property string lockPinSocket: lockPinTest ? (Quickshell.env("FLOW_LOCK_TEST_PIN_SOCKET") || "") : ""
     readonly property string lockPasswordTestService: Quickshell.env("FLOW_LOCK_TEST_PAM_SERVICE") || ""
     readonly property string lockPasswordService: /^flow-lock-test[a-z0-9-]*$/.test(lockPasswordTestService) ? lockPasswordTestService : "flow-lock"
     property var lockPinStatus: null
-    property string lockPinStep: ""  // "", then "password", "pin", "confirm" and "saving"
+    property string lockPinStep: ""  // "", then "password", "pin", "confirm" and "saving" (to remove: "password", "saving")
+    property string lockPinAction: "set"  // or "remove"
     property string lockPinFirst: ""  // the new PIN, until it is confirmed or the form closes
+    property string lockPinPassword: ""  // the account password, from its step until it is sent or the form closes
     property string lockPinMessage: ""
     property bool lockPinMessageIsError: false
     readonly property string lockPinSummary: !lockPinStatus ? "Couldn’t read whether a PIN is set."
         : lockPinStatus.service === false ? "PIN unlock isn’t available here: its PAM service, flow-lock-pin, is not installed."
+        : !lockPinStatus.set && lockPinStatus.legacy ? "No PIN: the lock screen asks for your password. A PIN set before Flow kept it safe from other programs no longer works: set it up again."
         : !lockPinStatus.set ? "No PIN: the lock screen asks for your password."
         : lockPinStatus.locked_out ? "PIN set, but turned off after " + lockPinStatus.limit + " wrong tries, until your password unlocks the lock screen."
         : "PIN set: the lock screen asks for it first, with a number pad. Your password still works."
-    function lockPinCommand(args) { return ["flow-lock-pin"].concat(lockPinState !== "" ? ["--state", lockPinState] : []).concat(args) }
+    function lockPinCommand(args) {
+        return ["flow-lock-pin"].concat(lockPinSocket !== "" ? ["--socket", lockPinSocket] : [])
+            .concat(lockPinState !== "" ? ["--state", lockPinState] : []).concat(args)
+    }
     function readLockPin() { lockPinStatusProcess.running = true }
-    function lockPinBegin() {
+    function lockPinBegin(action) {
         lockPinFirst = ""
+        lockPinPassword = ""
         lockPinMessage = ""
+        lockPinAction = action
         lockPinStep = "password"
     }
     function lockPinCancel() {
         if (lockPinPam.active) lockPinPam.abort()
         lockPinPam.pending = ""
         lockPinFirst = ""
-        lockPinStep = ""
+        lockPinPassword = ""
+        if (lockPinStep !== "saving") lockPinStep = ""
+    }
+    // What flow-lock-pin's exit status says (session/lock_pin.py): 2 not a PIN, 3 a wrong password, else the store didn't answer.
+    function lockPinRefused(code, failed) {
+        lockPinSay(code === 3 ? "Wrong password" : code === 2 ? "A PIN has 4 to 12 digits" : failed, true)
     }
     function lockPinSay(text, isError) { lockPinMessage = text; lockPinMessageIsError = isError }
     function lockPinNext(text) {
         if (lockPinStep === "password") {
             if (text === "" || lockPinPam.active) return
+            lockPinPassword = text
             lockPinPam.pending = text
             lockPinSay("Checking…", false)
-            if (!lockPinPam.start()) { lockPinPam.pending = ""; lockPinSay("Couldn’t check the password", true) }
+            if (!lockPinPam.start()) { lockPinPam.pending = ""; lockPinPassword = ""; lockPinSay("Couldn’t check the password", true) }
         } else if (lockPinStep === "pin") {
             if (!/^[0-9]{4,12}$/.test(text)) { lockPinSay("A PIN has 4 to 12 digits", true); return }
             lockPinFirst = text
@@ -1100,11 +1117,16 @@ ShellRoot {
         onCompleted: result => {
             pending = ""
             if (root.lockPinStep !== "password") return
-            if (result === PamResult.Success) { root.lockPinSay("", false); root.lockPinStep = "pin" }
-            else { lockPinField.clear(); root.lockPinSay("Wrong password", true) }
+            if (result !== PamResult.Success) { root.lockPinPassword = ""; lockPinField.clear(); root.lockPinSay("Wrong password", true) }
+            else if (root.lockPinAction === "remove") {
+                root.lockPinStep = "saving"
+                root.lockPinSay("Removing…", false)
+                lockPinClearProcess.running = true
+            } else { root.lockPinSay("", false); root.lockPinStep = "pin" }
         }
         onError: error => {
             pending = ""
+            root.lockPinPassword = ""
             if (active) abort()
             lockPinField.clear()
             root.lockPinSay("Couldn’t check the password", true)
@@ -1122,12 +1144,13 @@ ShellRoot {
         stderr: SplitParser { onRead: line => console.warn("flow-lock-pin: " + line) }
         command: root.lockPinCommand(["set"])
         stdinEnabled: true
-        onStarted: { write(root.lockPinFirst + "\n"); root.lockPinFirst = "" }
+        onStarted: { write(root.lockPinPassword + "\n" + root.lockPinFirst + "\n"); root.lockPinFirst = ""; root.lockPinPassword = "" }
         onExited: (code, status) => {
             root.lockPinFirst = ""
+            root.lockPinPassword = ""
             root.lockPinStep = ""
             if (code === 0) root.lockPinSay("PIN set. The lock screen asks for it first; your password still works.", false)
-            else root.lockPinSay("Couldn’t save the PIN", true)
+            else root.lockPinRefused(code, "Couldn’t save the PIN")
             root.readLockPin()
         }
     }
@@ -1135,8 +1158,13 @@ ShellRoot {
         id: lockPinClearProcess
         stderr: SplitParser { onRead: line => console.warn("flow-lock-pin: " + line) }
         command: root.lockPinCommand(["clear"])
+        stdinEnabled: true
+        onStarted: { write(root.lockPinPassword + "\n"); root.lockPinPassword = "" }
         onExited: (code, status) => {
-            root.lockPinSay(code === 0 ? "PIN removed: the lock screen asks for your password." : "Couldn’t remove the PIN", code !== 0)
+            root.lockPinPassword = ""
+            root.lockPinStep = ""
+            if (code === 0) root.lockPinSay("PIN removed: the lock screen asks for your password.", false)
+            else root.lockPinRefused(code, "Couldn’t remove the PIN")
             root.readLockPin()
         }
     }
@@ -3024,7 +3052,9 @@ ShellRoot {
         // For tests/niri_lock_pin_settings_smoke.py: Settings' Lock screen as the shell holds it (never a typed value: only
         // how many characters the field holds), and a way to open it.
         function lock_pin_view(): string {
-            return JSON.stringify({ status: root.lockPinStatus, step: root.lockPinStep, message: root.lockPinMessage,
+            // password_held: whether the account password is held for the store (never the password itself).
+            return JSON.stringify({ status: root.lockPinStatus, step: root.lockPinStep, action: root.lockPinAction,
+                                    password_held: root.lockPinPassword !== "", socket: root.lockPinSocket, message: root.lockPinMessage,
                                     error: root.lockPinMessageIsError, summary: root.lockPinSummary, typed: lockPinField.text.length,
                                     field_focused: lockPinField.activeFocus, service: root.lockPinService, password_service: root.lockPasswordService,
                                     in_view: deskWindow.visible && lockPinHeading.visible && lockPinHeading.mapToItem(deskScroller, 0, 0).y >= 0
@@ -3613,7 +3643,8 @@ ShellRoot {
                             Text {
                                 text: root.lockPinStep === "password" ? "First, your password"
                                     : root.lockPinStep === "pin" ? "The new PIN, 4 to 12 digits"
-                                    : root.lockPinStep === "confirm" ? "The new PIN again" : "Saving the PIN"
+                                    : root.lockPinStep === "confirm" ? "The new PIN again"
+                                    : root.lockPinAction === "remove" ? "Removing the PIN" : "Saving the PIN"
                                 textFormat: Text.PlainText
                                 color: floeTheme.textSecondary; font.pixelSize: 14; font.family: floeTheme.interfaceFont
                             }
@@ -3631,7 +3662,7 @@ ShellRoot {
                                 color: floeTheme.textPrimary; placeholderTextColor: floeTheme.textMuted
                                 selectionColor: floeTheme.accent; selectedTextColor: floeTheme.onAccent
                                 font.pixelSize: 14; font.family: floeTheme.interfaceFont
-                                Accessible.name: root.lockPinStep === "password" ? "Your password, to set a PIN" : root.lockPinStep === "confirm" ? "The new PIN again" : "New PIN"
+                                Accessible.name: root.lockPinStep === "password" ? (root.lockPinAction === "remove" ? "Your password, to remove the PIN" : "Your password, to set a PIN") : root.lockPinStep === "confirm" ? "The new PIN again" : "New PIN"
                                 background: Rectangle {
                                     radius: 10; color: floeTheme.surface
                                     border.width: lockPinField.activeFocus ? 2 : 1
@@ -3662,18 +3693,18 @@ ShellRoot {
                                 visible: root.lockPinStep === "" && !!root.lockPinStatus && root.lockPinStatus.service !== false
                                 implicitHeight: 44
                                 text: root.lockPinStatus && root.lockPinStatus.set ? "Change PIN" : "Set up PIN"
-                                onClicked: root.lockPinBegin()
+                                onClicked: root.lockPinBegin("set")
                             }
                             FlowButton {
                                 id: lockPinRemove
                                 visible: root.lockPinStep === "" && !!root.lockPinStatus && root.lockPinStatus.set
                                 implicitHeight: 44; variant: "danger"; text: "Remove PIN"
                                 enabled: !lockPinClearProcess.running
-                                onClicked: lockPinClearProcess.running = true
+                                onClicked: root.lockPinBegin("remove")
                             }
                             FlowButton {
                                 id: lockPinCancelButton
-                                visible: root.lockPinStep !== ""
+                                visible: root.lockPinStep !== "" && root.lockPinStep !== "saving"
                                 implicitHeight: 44; variant: "quiet"; text: "Cancel"
                                 onClicked: { root.lockPinCancel(); root.lockPinSay("", false) }
                             }

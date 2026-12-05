@@ -84,8 +84,9 @@ let
     { name = "lock.qml"; path = ../session/lock.qml; }
     { name = "FloeTheme.qml"; path = ../session/FloeTheme.qml; }
   ];
-  # The lock screen's PIN (session/lock_pin.py; ADR-0017): Settings sets it, the lock asks whether one is set, and the
-  # flow-lock-pin PAM service checks it with pam_exec. pam_exec runs its program with an empty environment, as the user.
+  # The lock screen's PIN (session/lock_pin.py; ADR-0017, ADR-0018): Settings sets it, the lock asks whether one is set, and the
+  # flow-lock-pin PAM service checks it with pam_exec. pam_exec runs its program with an empty environment, as the user. All of
+  # them talk to the root-owned store (lockPinStore, below) on /run/flow-lock-pin.sock.
   lockPin = pkgs.writeShellScriptBin "flow-lock-pin" ''
     export PYTHONPATH="${sessionPython}"
     exec ${pkgs.python3}/bin/python3 -S -P -m lock_pin "$@"
@@ -94,6 +95,9 @@ let
     export PYTHONPATH="${sessionPython}"
     exec ${pkgs.python3}/bin/python3 -S -P -m lock_pin check
   '';
+  # The PIN's store (session/lock_pin_store.py; ADR-0018), run as root, one process per connection: the hash and the count
+  # in /var/lib/flow-lock-pin, the account password checked by PAM (libpam through ctypes) before any change.
+  lockPinStore = "${pkgs.python3}/bin/python3 -S -P -m lock_pin_store --libpam ${pkgs.pam}/lib/libpam.so.0";
   flowLock = pkgs.writeShellScriptBin "flow-lock" ''
     export PATH="${lib.makeBinPath [ config.programs.niri.package config.systemd.package pkgs.getent pkgs.coreutils pkgs.bash lockPin ]}:$PATH"
     export PYTHONPATH="${sessionPython}"
@@ -337,13 +341,68 @@ in {
     security.pam.services.flow-lock = {};
     security.pam.services.swaylock = {};
     # The lock screen's PIN (ADR-0017): a service of its own that only Flow's lock uses, so a PIN opens nothing else. pam_exec
-    # gives the PIN to flow-lock-pin check, which counts the try and compares it with the hash in the user's state folder;
+    # gives the PIN to flow-lock-pin check, which asks the root-owned store (ADR-0018) to count the try and compare it;
     # every other answer is a refusal, delayed about a second (libpam randomises it to 0.5-1.5 s). The account is checked as for
     # the password.
     security.pam.services.flow-lock-pin.text = ''
       auth optional ${pkgs.pam}/lib/security/pam_faildelay.so delay=1000000
       auth [success=done default=ignore] ${pkgs.pam}/lib/security/pam_exec.so expose_authtok quiet ${lockPinCheck}
       auth required ${pkgs.pam}/lib/security/pam_deny.so
+      account required ${pkgs.pam}/lib/security/pam_unix.so
+    '';
+    # The PIN's store (ADR-0018). Any local user may connect, and is answered about their own PIN only: the store takes the
+    # caller's uid from the kernel (SO_PEERCRED). Each connection starts one flow-lock-pin@ process, which reads one request,
+    # answers and exits: 8 at once at most, 5 s for the request, 30 s for the whole. Root, sandboxed: no capabilities, no network,
+    # nothing writable but its state folder (700). Setting, changing or removing the PIN, or forgetting wrong tries, needs the
+    # account password, checked with flow-lock-pin-password; the store itself makes a refused password take 2 s, one at a time
+    # for each user.
+    systemd.sockets.flow-lock-pin = {
+      description = "Flow's lock screen PIN store";
+      wantedBy = [ "sockets.target" ];
+      socketConfig = {
+        ListenStream = "/run/flow-lock-pin.sock";
+        SocketMode = "0666";
+        Accept = true;
+        MaxConnections = 8;
+      };
+    };
+    systemd.services."flow-lock-pin@" = {
+      description = "Flow's lock screen PIN store (one request)";
+      environment.PYTHONPATH = "${sessionPython}";
+      serviceConfig = {
+        ExecStart = lockPinStore;
+        StandardInput = "socket";
+        StandardOutput = "socket";
+        StandardError = "journal";
+        StateDirectory = "flow-lock-pin";
+        StateDirectoryMode = "0700";
+        UMask = "0077";
+        RuntimeMaxSec = 30;
+        CapabilityBoundingSet = "";
+        NoNewPrivileges = true;
+        ProtectSystem = "strict";
+        ProtectHome = true;
+        PrivateTmp = true;
+        PrivateDevices = true;
+        PrivateNetwork = true;
+        RestrictAddressFamilies = "AF_UNIX";
+        ProtectKernelTunables = true;
+        ProtectKernelModules = true;
+        ProtectKernelLogs = true;
+        ProtectControlGroups = true;
+        ProtectClock = true;
+        ProtectHostname = true;
+        RestrictNamespaces = true;
+        RestrictRealtime = true;
+        RestrictSUIDSGID = true;
+        LockPersonality = true;
+        SystemCallArchitectures = "native";
+        SystemCallFilter = [ "@system-service" ];
+      };
+    };
+    # The store's password check: the account password, as at a login (and the account still valid).
+    security.pam.services.flow-lock-pin-password.text = ''
+      auth required ${pkgs.pam}/lib/security/pam_unix.so
       account required ${pkgs.pam}/lib/security/pam_unix.so
     '';
     # swayidle's before-sleep holds the sleep with a logind delay lock until flow-lock -f returns (locked, or after 15 s);

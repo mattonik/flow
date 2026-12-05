@@ -407,15 +407,17 @@ def _alive(pid):
 
 
 class ShippedConfigTest(unittest.TestCase):
-    """The test-only variables (FLOW_LOCK_TEST_*: the lock's PAM services and the PIN's state folder) are read by the lock, the
+    """The test-only variables (FLOW_LOCK_TEST_*: the lock's PAM services, the PIN's store socket and old state folder) are read by the lock, the
     supervisor and Settings, and set by the guest smokes, never by what Flow installs."""
 
     def test_no_shipped_file_sets_a_test_variable(self):
         root = Path(__file__).parents[1]
         readers = {"lock.qml": ['Quickshell.env("FLOW_LOCK_TEST_PAM_SERVICE")', 'Quickshell.env("FLOW_LOCK_TEST_PIN_SERVICE")',
-                                'Quickshell.env("FLOW_LOCK_TEST_PIN_STATE")'],
+                                'Quickshell.env("FLOW_LOCK_TEST_PIN_STATE")',
+                                'Quickshell.env("FLOW_LOCK_TEST_PIN_SOCKET")'],
                    "shell.qml": ['Quickshell.env("FLOW_LOCK_TEST_PAM_SERVICE")', 'Quickshell.env("FLOW_LOCK_TEST_PIN_SERVICE")',
-                                 'Quickshell.env("FLOW_LOCK_TEST_PIN_STATE")'],
+                                 'Quickshell.env("FLOW_LOCK_TEST_PIN_STATE")',
+                                'Quickshell.env("FLOW_LOCK_TEST_PIN_SOCKET")'],
                    "flow_lock.py": ['env.get("FLOW_LOCK_TEST_PAM_SERVICE"']}
         skip = {"tests", "docs", ".git", ".claude", "__pycache__"}
         for path in sorted(root.rglob("*")):
