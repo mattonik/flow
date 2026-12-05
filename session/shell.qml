@@ -3641,7 +3641,7 @@ ShellRoot {
                             visible: root.lockPinStep !== ""
                             width: parent.width; spacing: 8
                             Text {
-                                text: root.lockPinStep === "password" ? "First, your password"
+                                text: root.lockPinStep === "password" ? (root.lockPinAction === "remove" ? "To remove the PIN, first your password" : "First, your password")
                                     : root.lockPinStep === "pin" ? "The new PIN, 4 to 12 digits"
                                     : root.lockPinStep === "confirm" ? "The new PIN again"
                                     : root.lockPinAction === "remove" ? "Removing the PIN" : "Saving the PIN"
@@ -3713,7 +3713,7 @@ ShellRoot {
                                 visible: root.lockPinStep !== "" && root.lockPinStep !== "saving"
                                 enabled: !lockPinPam.active
                                 implicitHeight: 44; variant: "primary"
-                                text: root.lockPinStep === "confirm" ? "Save PIN" : "Continue"
+                                text: root.lockPinStep === "confirm" ? "Save PIN" : root.lockPinAction === "remove" ? "Remove PIN" : "Continue"
                                 onClicked: root.lockPinNext(lockPinField.text)
                             }
                         }

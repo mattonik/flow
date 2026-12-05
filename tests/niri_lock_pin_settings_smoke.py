@@ -378,8 +378,8 @@ exec {shutil.which('python3')} -S -P -m lock_pin --socket {self.work / "pin.sock
             self.click("lockpin_remove", f"remove.{tag}")
             view = self.says(lambda v: v["step"] == "password" and v["action"] == "remove" and v["field_focused"],
                              f"remove.{tag}: Remove PIN asks for the password")
-            if self.hash() != before:
-                self.fail(f"remove.{tag}", "Remove PIN changed the PIN before the password")
+            if self.hash() != before or view["buttons"] != ["Cancel", "Remove PIN"]:
+                self.fail(f"remove.{tag}", f"Remove PIN's password step: {view['buttons']}, PIN changed {self.hash() != before}")
             self.shot(f"settings-remove-password-{tag}.png")
             self.type(f"wrong-{self.token[:6]}")
             view = self.says(lambda v: v["message"] == "Wrong password", f"remove.{tag}: 'Wrong password'")
