@@ -6,7 +6,7 @@ The recorded test environment is an Apple Silicon Mac running UTM 5.0.8, QEMU AR
 
 | ID | Status | Evidence and remaining acceptance gap |
 |---|---|---|
-| F-001 Native session | Partial | Niri, Quickshell, real apps and login were exercised; Plasma remains installed as a fallback. A warm reboot once hung in UTM; three on 2026-11-25 (F-003's trial and test runs) each came back to automatic login. Fallback login was not newly verified. |
+| F-001 Native session | Partial | Niri, Quickshell, real apps and login were exercised; Plasma remains installed as a fallback. A warm reboot once hung in UTM; three on 2026-11-25 (F-003's trial and test runs) each came back to automatic login. Fallback login was not newly verified. Since 2026-12-05 the desktop is kept out of swap and ahead of apps for CPU, and systemd-oomd closes apps (never the desktop) when memory runs out, with a notice naming the app (ADR-0019, see *Memory pressure*); checked in the guest only. |
 | F-002 Three real apps | Partial | Files, terminal, editors and browser ran in the guest. A single-workspace Niri IPC check focused running Firefox, Kate and Files in turn, then moved right and left between Files and Firefox and returned to Files. The complete navigation journey, including touch, remains to be checked. |
 | F-003 Pinned positions | Pass | Every check in *F-003 acceptance* passed in the guest on 2026-11-26 with automatic recovery as shipped, on by default: after a real reboot and then a log out and back in with the two pins swapped first, on the installed code of this change (`69mlhhgr…`, built from commit f132fae, the last to change code). Each restart started from a settings file without the setting, holding only the old `autoRecovery=false`. Mail (Thunderbird 159) pinned at Main/1 and the Group *Studio + Notes* (two stand-in apps) pinned at Main/2 were reopened at login by automatic recovery with no input: in columns 1 and 2 in pin order, also when that differed from the saved order, the Group still one Group, one column in member order, its ID and name kept. Both pins and the Group were bound to the new windows. Files and a stand-in followed in saved order, and a new window opened beside Mail ended up after the pins. The commands Super+1 and Super+2 run reached Mail and the Group's last focused member. The state files were whole. With the default switched back to off, check 2 fails: nothing reopens, and a closed pinned Group cannot be opened from its pin. Spec §9.1's launch-on-login policy for each pin is not stored: automatic recovery reopens the whole session. Out of scope: other displays' pins after a restart (F-011), the shortcut typed on a real keyboard (F-004), slow apps, and real hardware. Several windows of one app, one of them in a Group and one pinned, came back across a new login on 2026-12-03 ([*Several windows of one app*](#several-windows-of-one-app-2026-12-03)), with nothing open before recovery; with a window of such an app already open, its other saved windows are not reopened (out of scope). |
 | F-004 Shortcut accuracy | Partial | Displays have user-stable numbers: Main and External 1, 2, …, kept while a display is disconnected; the user can make another display Main. Super+number focuses Main's pins from any display, and holding Super+Alt, then pressing a display digit and a space digit, focuses that external display's pin directly, with an indicator, a timeout and feedback for unknown displays and spaces. Search lists other displays' pins and routes focus to their display first. The sequence was exercised through the shell's IPC on two real Niri outputs in the guest, and the bindings pass `niri validate`; physical key presses, keyboard layouts and remapping are not verified. |
@@ -2155,6 +2155,41 @@ leaves `niri msg outputs` and whether Niri holds a deleted `/dev/dri/card*`, see
 `sudo systemctl restart dlm` brings it back); mixed outputs (the right backend for each, a window moved between them,
 video and the pointer crossing, frame drops noted); suspend and resume on bare metal. Record the dock's name, USB IDs,
 USB speed and the monitor's make, model and mode. F-019 passes only for docks tested by name.
+
+### Memory pressure (2026-12-05)
+
+The desktop stays responsive when memory runs out, and an app closed for it is named.
+[ADR-0019](engineering/ADR-0019-memory-pressure.md) records the design and its measurements.
+
+**What is built.**
+- Flow's shell (with its controller and helpers), `flow-api` and the screenshot portal run in the user manager's
+  `session.slice`, beside Niri, D-Bus and PipeWire; on main they were in `app.slice` with the apps. `session.slice` has
+  `MemorySwapMax=0` (the desktop's memory never goes to zram) and `CPUWeight=500`.
+- `app.slice` has systemd-oomd's `ManagedOOMSwap=kill` (memory and swap both past 90%: the app using the most swap
+  goes) and `ManagedOOMMemoryPressure=kill` at 60% for 10 s (an app thrashing). session.slice has no `ManagedOOM`
+  setting; the module warns if `systemd.oomd.enableUserSlices` is on.
+- An app Flow opens from its desktop entry (Search, pins, Groups, recovery, the shell's Files, connection editor and
+  Wi-Fi settings) runs in `app-flow-<desktop id>-<random>.scope`, systemd's desktop convention, so the scope says which
+  app it is.
+- The controller reads oomd's `Killed` signal (`gdbus monitor` on the system bus; restarted with a backoff if it ends),
+  keeps this user's app.slice kills, names the app from the unit (`session/oom_notice.py`: Flow's, Niri's and Flatpak's
+  scopes, D-Bus-started services; the desktop entry's `Name=`), and the shell posts "*App* was closed" ("Floe was running
+  out of memory and closed *App* to keep the desktop responsive. Unsaved work in it may be lost.") at normal urgency: a
+  banner, then the inbox. The controller's stats list the last 100 notices.
+
+**What was checked.** In the guest (4 CPUs, 7.7 GiB, 4 GiB of zram) by `tests/niri_memory_pressure_smoke.py`, with a
+memory hog opened from its desktop entry by Flow's own launch path, the shell under test in session.slice, and a
+sampler timing Niri, the controller and the shell twice a second:
+…CHECKED…
+
+Unit tests: `tests/test_launching.py` (scope names, escaping as `systemd-escape` does), `tests/test_oom_notice.py` (the
+signal's text, units to apps, the controller's watch, restart and backoff, the notice reaching the shell's
+connection). `flake.nix`'s module check asserts the slices and the policy.
+
+**Not covered.** The kernel's own killer, when it acts first, closes an app with no notice (…RACECOVER…). A kill while the
+controller is restarting is not announced. swayidle is spawned by Niri into app.slice and could in principle be chosen
+(its few hundred KiB make it the last candidate). Real hardware, real apps (Firefox, an IDE) filling memory, and the
+1 GiB devices of docs/performance.md were not run.
 
 ## What needs bare metal (2026-11-22)
 

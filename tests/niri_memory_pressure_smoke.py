@@ -76,6 +76,11 @@ NEUTRALISE = {"oomd": [("app.slice", "ManagedOOMMemoryPressure=auto"), ("app.sli
               "swap": [("session.slice", "MemorySwapMax=infinity")],
               "cpu": [("session.slice", "CPUWeight=100")]}
 
+# What modules/flow.nix sets, as the user manager shows it: checked before a run, so that a build without one of them
+# (an older generation installed) stops the run here, rather than failing a later check for the wrong reason.
+POLICY = {("app.slice", "ManagedOOMSwap"): "kill", ("app.slice", "ManagedOOMMemoryPressure"): "kill",
+          ("session.slice", "MemorySwapMax"): "0", ("session.slice", "CPUWeight"): "500"}
+
 
 class Failed(RuntimeError):
     pass
@@ -237,6 +242,15 @@ class Run:
         self.dropins = sorted({p for p in control.rglob("*.conf")} - before) if control.exists() else []
         print(f"set at run time: {settings} ({[str(p) for p in self.dropins]})", flush=True)
 
+    def installed_policy(self):
+        """Stops the run if the installed system lacks a value of ADR-0019 that was not switched off on purpose."""
+        settings = list(NEUTRALISE.get(self.args.neutralise, [])) + [tuple(s.split(":", 1)) for s in self.args.set]
+        changed = {(unit, setting.split("=", 1)[0]) for unit, setting in settings}
+        wrong = {f"{unit} {prop}={show(unit, prop)!r}": want for (unit, prop), want in POLICY.items()
+                 if (unit, prop) not in changed and show(unit, prop) != want}
+        if wrong:
+            raise Failed(f"the installed system lacks ADR-0019's policy (an older generation?): {wrong}, expected as shown")
+
     def wrappers(self):
         """flow-search and flow-controller as installed, but running the given session/ folders."""
         bindir = self.dir / "bin"
@@ -381,6 +395,7 @@ class Run:
         print(f"installed system: {os.path.realpath('/run/current-system')}", flush=True)
         if self.args.neutralise or self.args.set:
             self.neutralise()
+        self.installed_policy()
         if meminfo().get("SwapTotal", 0) == 0:
             raise Failed("no swap: the swap check would mean nothing (the module turns zram on)")
         held = int(read(f"{USER}/session.slice/memory.swap.current", "0") or 0)
@@ -480,6 +495,7 @@ class Run:
         print(f"installed system: {os.path.realpath('/run/current-system')}", flush=True)
         if self.args.neutralise or self.args.set:
             self.neutralise()
+        self.installed_policy()
         bindir = self.wrappers()
         self.desktop_entry()
         self.start_shell(bindir)
