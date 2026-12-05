@@ -31,5 +31,6 @@ mut degraded '!powerProfilesAnswered || !PowerProfiles.hasPerformanceProfile ? "
 mut selected 'selected: PowerProfiles.profile === modelData.profile' 'selected: modelData.profile === PowerProfile.Balanced'
 mut arrows 'Keys.onRightPressed: { const n' 'Keys.onRightPressed: if (false) { const n'
 mut a11y 'Accessible.name: "Power mode: " + modelData.label' 'Accessible.name: modelData.label'
+mut reprobe 'function probePowerProfiles() { if (!powerProfilesProbe.running) powerProfilesProbe.running = true }' 'function probePowerProfiles() { }'
 systemctl --user start flow-shell
 echo done

@@ -4,7 +4,7 @@ r"""Flow's Quick settings Power mode row against a mocked power-profiles-daemon,
 Quick settings' *Power mode* row offers Power saver, Balanced and Performance (Performance only where the daemon lists it),
 marks the current one, and shows a short line when the daemon says performance is degraded. It shows whenever the daemon
 answers, laptop or desktop, and not otherwise. Quickshell 0.3.2's ``PowerProfiles`` has no "the daemon is there" (with none
-it logs a warning and reports Balanced with no Performance), so the shell asks the daemon once at start with ``busctl``.
+it logs a warning and reports Balanced with no Performance), so the shell asks the daemon with ``busctl`` at start and each time Quick settings opens.
 The test starts a private dbus-daemon and python-dbusmock's ``upower_power_profiles_daemon`` template on it (the
 name Quickshell uses is ``org.freedesktop.UPower.PowerProfiles``; the ``power_profiles_daemon`` template is the older
 ``net.hadess`` one, which Quickshell never calls), and the development shell with ``DBUS_SYSTEM_BUS_ADDRESS`` pointing there:
@@ -16,9 +16,11 @@ name Quickshell uses is ``org.freedesktop.UPower.PowerProfiles``; the ``power_pr
 - ``busctl set-property`` in the mock (``balanced``) shows in the row: the mock is the source of truth;
 - from the focused Balanced choice Right moves focus to Performance and Left back, without changing the profile (wtype);
 - a mock whose ``Profiles`` has no performance profile: Performance is not offered (changed live, then re-checked);
+- the daemon leaves the bus: opening Quick settings again hides the row; a new daemon (at power-saver) and another open show it,
+  marking Power saver, and a click reaches it (Quickshell reconnects);
 - ``PerformanceDegraded`` = ``lap-detected`` and ``high-operating-temperature`` show a line each, and empty clears it.
 
-Not checked: a real daemon, real hardware (drivers, which profiles a machine has), holds, or a daemon that starts after the shell.
+Not checked: a real daemon, real hardware (drivers, which profiles a machine has), holds, or a daemon that dies while Quick settings stays open.
 
 Run it with ``tests/run_power_profiles_smoke.sh`` in a Niri session where the installed shell is stopped
 (``systemctl --user stop flow-shell``). ``FLOW_PP_SHOTS`` may name a directory for screenshots (``FLOW_PP_LIGHT=1`` runs in the
@@ -150,8 +152,7 @@ def check(shell, shots, steps, children):
         try:
             # 1. No daemon: the row is hidden.
             shell_process = start_shell()
-            time.sleep(3)  # the one-shot probe has long finished: absence is only shown after waiting
-            none = view()
+            none = wait_for(lambda: (v := view()) and v["probe_done"] and v, "the daemon probe to finish")
             if not none or none["row_visible"] or none["answered"]:
                 raise RuntimeError(f"No daemon, but the Power mode row shows or the daemon 'answered': {none}")
             steps.append("With no daemon on the bus the panel is open (Network row there) and the Power mode row is hidden")
@@ -233,6 +234,33 @@ def check(shell, shots, steps, children):
             set_mock("Profiles", "aa{sv}", *shlex.split(THREE))
             shows("Balanced", ALL, "performance profile back")
             steps.append("With it listed again Performance is back")
+
+            # 8. The daemon goes away and comes back (a switch restarts it): the row follows when Quick settings opens again.
+            stop(mock)
+            wait_for(lambda: subprocess.run(["busctl", "--address", address, "status", NAME], stdout=subprocess.DEVNULL,
+                                            stderr=subprocess.DEVNULL).returncode != 0, "the mock to leave the bus")
+
+            def reopen():
+                ipc("quick")
+                time.sleep(0.5)
+                ipc("quick_open")
+                time.sleep(1)
+            reopen()
+            gone = wait_for(lambda: (v := view()) and v["probe_done"] and not v["answered"] and v, lambda: f"the row to hide with the daemon gone ({view()})")
+            if gone["row_visible"]:
+                raise RuntimeError(f"The daemon is gone but the row shows: {gone}")
+            steps.append("With the daemon gone, opening Quick settings again hides the row")
+            mock = subprocess.Popen([os.environ["FLOW_DBUSMOCK_PYTHON"], "-m", "dbusmock", "-t", "upower_power_profiles_daemon"], env=mock_env,
+                                    stdin=subprocess.DEVNULL, stdout=open(Path(tmp) / "mock2.log", "w"), stderr=subprocess.STDOUT)
+            children.append(mock)
+            wait_for(lambda: active() == "balanced", "the second mock to answer")
+            set_mock("ActiveProfile", "s", "power-saver")
+            reopen()
+            shows("Power saver", ALL, "the daemon back at power-saver")
+            steps.append("With the daemon back (a new one, at power-saver) and Quick settings opened again, the row shows and marks Power saver: Quickshell reconnected")
+            pointer.click(pointer.hover(target("balanced"), "the Balanced choice"))
+            wait_for(lambda: active() == "balanced", lambda: f"a click to reach the restarted daemon ({active()}, {view()})")
+            steps.append("A click on Balanced reached the restarted daemon (ActiveProfile balanced)")
         finally:
             stop(shell_process)
 

@@ -1763,16 +1763,21 @@ among the choices, Tab as everywhere; each has the accessible name "Power mode: 
 performance is degraded, a short line under the choices says "Performance is reduced: the computer is on a lap" (`lap-detected`) or
 "…is hot" (`high-operating-temperature`). The row shows whenever the daemon answers, laptop or desktop. `modules/flow.nix` enables
 `services.power-profiles-daemon` as `lib.mkDefault`; the pinned nixpkgs asserts it against `services.tlp` and
-`services.auto-cpufreq`, so a machine with either sets it to false (then the row is hidden). A read-only `power_profile_view()`
+`services.auto-cpufreq` (read in the module source on the guest; the module was not evaluated with TLP on), so a machine with either sets it to false. A read-only `power_profile_view()`
 IPC function serves the smoke.
 
 Quickshell 0.3.2 (API read from the guest's `quickshell-service-upower.qmltypes`: `PowerProfiles.profile` (writable),
 `hasPerformanceProfile`, `degradationReason` (None, LapDetected, HighTemperature), `holds`; enums `PowerProfile`
 and `PerformanceDegradationReason`) has **no "daemon is there"**. With no daemon on the bus it logs "Could not start
 PowerProfilesDaemon" and reports `Balanced`, no performance profile and reason 0, the same as a daemon with two profiles at
-Balanced (probed on the guest). So the shell asks once at start with `busctl get-property … ActiveProfile` (busctl also activates
-the daemon, as Quickshell does) and shows the row only when that succeeds. Quickshell does not reconnect: a daemon that first
-appears after the shell started shows after a shell restart. Quickshell talks to `org.freedesktop.UPower.PowerProfiles`
+Balanced (probed on the guest with a throwaway QML printing the properties, with and without the mock). So the shell asks with
+`busctl get-property … ActiveProfile` (busctl also activates the daemon, as Quickshell does) at start and each time Quick settings
+opens, and shows the row only when that succeeds. Quickshell reconnects by itself: in the smoke the daemon left the bus, the row
+hid on the next open, a new daemon appeared and the row marked its profile and a click reached it. A daemon that dies while
+Quick settings stays open leaves the row up until the next open, and a click then does nothing. The row always lists Power saver and
+Balanced (power-profiles-daemon always has both), and Performance when the daemon lists it; a rejected write leaves the mark where it
+was, because the daemon is the source of truth.
+Quickshell talks to `org.freedesktop.UPower.PowerProfiles`
 (power-profiles-daemon 0.20 and later), not the older `net.hadess.PowerProfiles`: the smoke uses python-dbusmock's
 `upower_power_profiles_daemon` template (the `power_profiles_daemon` template is the old name and Quickshell never calls it).
 Quickshell logs a signature warning on the mock's `ActiveProfileHolds` (the template declares `a(aa{sv})`); holds are not used here.
@@ -1782,10 +1787,11 @@ The smoke (`tests/niri_power_profiles_smoke.py`, `tests/run_power_profiles_smoke
 marked, accessible names; a real pointer click on Power saver and on Performance sets the mock's `ActiveProfile`; `busctl
 set-property` in the mock moves the mark; Right and Left move focus without changing the profile and Return sets it; a
 degraded reason shows (both reasons) and clears; Performance is hidden when the mock's `Profiles` has no performance profile
-and returns when it does. Seven behaviours were undone in copies and each failed a check (`neutralised.log`).
+and returns when it does. Eight behaviours were undone in copies and each failed a check (`neutralised.log`).
 
 Not checked: a real power-profiles-daemon on real hardware (which profiles a machine offers, drivers, whether the
-daemon accepts the write), holds, a daemon that starts or dies while the shell runs, and a machine with TLP.
+daemon accepts the write), holds, a daemon that dies while Quick settings stays open, `modules/flow.nix` evaluated or built (the
+guest runs main's build; the line is not built here), and a machine with TLP.
 
 ## What needs bare metal (2026-11-22)
 

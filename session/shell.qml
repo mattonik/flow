@@ -96,8 +96,11 @@ ShellRoot {
                   "org.freedesktop.UPower.PowerProfiles", "ActiveProfile"]
         running: true
         stderr: SplitParser { onRead: line => console.warn("power-profiles: " + line) }
-        onExited: code => root.powerProfilesAnswered = code === 0
+        onExited: code => { root.powerProfilesAnswered = code === 0; root.powerProbeDone = true }
     }
+    property bool powerProbeDone: false
+    // Asked again each time Quick settings opens, so a daemon that went away (a switch restarts it) hides the row.
+    function probePowerProfiles() { if (!powerProfilesProbe.running) powerProfilesProbe.running = true }
     readonly property var powerProfileChoices: [{ profile: PowerProfile.PowerSaver, name: "power-saver", label: "Power saver" },
                                                 { profile: PowerProfile.Balanced, name: "balanced", label: "Balanced" }]
         .concat(PowerProfiles.hasPerformanceProfile ? [{ profile: PowerProfile.Performance, name: "performance", label: "Performance" }] : [])
@@ -147,7 +150,7 @@ ShellRoot {
     property string networkStatus: "Checking network…"
     // Quick settings' page: "" (its rows) or "wifi" (the Wi-Fi picker).
     property string quickPage: ""
-    onQuickSettingsOpenChanged: if (!quickSettingsOpen) { quickPage = ""; wifiClose() }
+    onQuickSettingsOpenChanged: { if (quickSettingsOpen) probePowerProfiles(); else { quickPage = ""; wifiClose() } }
     // The Wi-Fi picker, on Quickshell's NetworkManager client. It gives NetworkManager a network's password itself
     // (connectWithPsk). It is no secret agent: when NetworkManager needs a password for a join asked for elsewhere,
     // only an agent (nm-applet, run with GNOME's panels: modules/flow.nix) can ask for it.
@@ -2620,7 +2623,7 @@ ShellRoot {
         }
         // Read-only, for tests/niri_power_profiles_smoke.py: the Power mode row as the shell holds it.
         function power_profile_view(): string {
-            return JSON.stringify({ row_visible: powerRow.visible, answered: root.powerProfilesAnswered, profile: PowerProfile.toString(PowerProfiles.profile),
+            return JSON.stringify({ row_visible: powerRow.visible, answered: root.powerProfilesAnswered, probe_done: root.powerProbeDone, profile: PowerProfile.toString(PowerProfiles.profile),
                                     choices: root.powerProfileChoices.map(c => c.label),
                                     selected: Array.from({ length: powerChoices.count }, (_, i) => powerChoices.itemAt(i)).filter(b => b.selected).map(b => b.text),
                                     accessible: Array.from({ length: powerChoices.count }, (_, i) => powerChoices.itemAt(i).Accessible.name),
