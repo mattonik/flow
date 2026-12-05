@@ -38,10 +38,11 @@ import signal
 import stat
 import subprocess
 import sys
+import tempfile
 import time
 
 sys.path.insert(0, str(Path(__file__).parent))
-from pointer import Pointer  # noqa: E402
+from pointer import Pointer, center  # noqa: E402
 
 SERVICE = "flow-lock-test-settings"
 PIN_SERVICE = "flow-lock-test-settings-pin"
@@ -86,6 +87,7 @@ class Smoke:
         self.steps = []
         self.env = None
         self.pointer = None
+        self.runtime = None
 
     def step(self, name, detail):
         self.steps.append(f"{name}: {detail}")
@@ -146,7 +148,8 @@ exec {shutil.which('python3')} -S -P -m lock_pin --state {self.state} check
         home = self.work / f"shell-{tag}"
         shutil.rmtree(home, ignore_errors=True)
         (home / "config").mkdir(parents=True)
-        (home / "runtime").mkdir(mode=0o700)
+        # The runtime folder holds Quickshell's IPC socket, whose path must fit a socket address (108 bytes): a short one.
+        self.runtime = Path(tempfile.mkdtemp(prefix="flow-pin-"))
         (home / "bin").mkdir()
         (home / "config" / "flow-settings.ini").write_text("[General]\nsessionRecovery=false\n")
         (home / "config" / "floe-appearance.ini").write_text(f"[General]\nlightMode={'true' if light else 'false'}\n")
@@ -155,7 +158,7 @@ exec {shutil.which('python3')} -S -P -m lock_pin --state {self.state} check
         wrapper.chmod(0o755)
         wayland = os.environ.get("WAYLAND_DISPLAY", "wayland-1")
         self.env = dict(os.environ, XDG_STATE_HOME=str(home), XDG_CONFIG_HOME=str(home / "config"),
-                        XDG_RUNTIME_DIR=str(home / "runtime"),
+                        XDG_RUNTIME_DIR=str(self.runtime),
                         WAYLAND_DISPLAY=wayland if wayland.startswith("/") else str(real_runtime / wayland),
                         DBUS_SESSION_BUS_ADDRESS=os.environ.get("DBUS_SESSION_BUS_ADDRESS", f"unix:path={real_runtime}/bus"),
                         PATH=f"{home / 'bin'}:{os.environ['PATH']}", FLOW_LOCK_TEST_PAM_SERVICE=SERVICE,
@@ -177,6 +180,9 @@ exec {shutil.which('python3')} -S -P -m lock_pin --state {self.state} check
             except subprocess.TimeoutExpired:
                 process.kill()
                 process.wait(timeout=10)
+        if self.runtime:
+            shutil.rmtree(self.runtime, ignore_errors=True)
+            self.runtime = None
 
     def ipc(self, *call):
         try:
@@ -199,11 +205,18 @@ exec {shutil.which('python3')} -S -P -m lock_pin --state {self.state} check
         return wait_for(check, lambda: f"{label} ({last.get('view')})", timeout=timeout)
 
     def click(self, name, label):
+        """Clicks a pointer_target once it is wholly on screen (each step scrolls the section's buttons into view, 50 ms after)."""
         def read():
             try:
-                return json.loads(self.ipc("pointer_target", name) or "null")
+                found = json.loads(self.ipc("pointer_target", name) or "null")
             except ValueError:
                 return None
+            if not found:
+                return None
+            x, y = center(found)
+            p = self.pointer
+            return found if p.left <= x < p.left + p.width and p.top <= y < p.top + p.height else None
+        wait_for(read, f"{label}: {name} on screen", timeout=5)
         self.pointer.click(self.pointer.hover(read, f"{label}: {name}"))
 
     def type(self, text):

@@ -1,6 +1,7 @@
 """flow-lock-pin (session/lock_pin.py; docs/engineering/ADR-0017-lock-pin.md): the PIN's hash, its file, the count of wrong PINs
 and the check pam_exec runs. Every PIN here is a test value."""
 
+import base64
 import json
 import os
 from pathlib import Path
@@ -129,6 +130,20 @@ class PinTest(unittest.TestCase):
         self.assertEqual(process.wait(timeout=30), 1)
         self.assertEqual(self.count(), 1)
 
+    def test_a_count_being_written_is_never_empty(self):
+        """The count's file holds the new count before its end is cut: a write cut short never leaves it empty (read as 0)."""
+        lock_pin.set_pin(self.state, "2580")
+        with lock_pin.Failures(self.state) as failures:
+            failures.set(4)
+            with mock.patch.object(lock_pin.os, "ftruncate", side_effect=OSError("killed here")):
+                with self.assertRaises(OSError):
+                    failures.set(3)
+        self.assertEqual(lock_pin.failures_now(self.state), 3)
+        with lock_pin.Failures(self.state) as failures:
+            failures.set(10)
+            failures.set(4)
+        self.assertEqual((self.state / lock_pin.FAILURES_FILE).read_text(), "4\n")
+
     def test_a_count_that_cannot_be_read_refuses(self):
         lock_pin.set_pin(self.state, "2580")
         (self.state / lock_pin.FAILURES_FILE).write_text("garbage\n")
@@ -150,15 +165,37 @@ class PinTest(unittest.TestCase):
         path.unlink()
         target.rename(path)
         self.assertFalse(lock_pin.check(self.state, self.uid + 1, "2580"))
+        # Not a regular file: a FIFO (refused at once, not waited on) or a folder.
+        path.rename(target)
+        os.mkfifo(path, 0o600)
+        done = subprocess.run([sys.executable, "-S", "-P", "-m", "lock_pin", "--state", str(self.state), "status"],
+                              env=dict(os.environ, PYTHONPATH=str(SESSION)), capture_output=True, text=True, timeout=10)
+        self.assertFalse(json.loads(done.stdout)["set"])
+        self.assertFalse(lock_pin.check(self.state, self.uid, "2580"))
+        path.unlink()
+        path.mkdir(mode=0o700)
+        self.assertFalse(lock_pin.check(self.state, self.uid, "2580"))
 
     def test_a_stored_hash_out_of_bounds_or_malformed_never_matches(self):
         good = lock_pin.encode("2580")
         self.assertTrue(lock_pin.matches("2580", good))
         kind, log_n, r, p, salt, key = good.strip().split(":")
-        for bad in (f"bcrypt:{log_n}:{r}:{p}:{salt}:{key}", f"scrypt:21:{r}:{p}:{salt}:{key}", f"scrypt:13:{r}:{p}:{salt}:{key}",
-                    f"scrypt:{log_n}:{r}:5:{salt}:{key}", f"scrypt:{log_n}:{r}:{p}:QUJD:{key}", f"scrypt:{log_n}:{r}:{p}:{salt}:!!",
-                    f"scrypt:{log_n}:{r}:{p}:{salt}", "", "scrypt:x:8:1:a:b"):
+        for bad in (f"bcrypt:{log_n}:{r}:{p}:{salt}:{key}", f"scrypt:{log_n}:{r}:{p}:{salt}:!!", f"scrypt:{log_n}:{r}:{p}:{salt}",
+                    "", "scrypt:x:8:1:a:b"):
             self.assertFalse(lock_pin.matches("2580", bad), bad)
+        # The bounds themselves: derive answers the stored key whatever it is asked, so only a bound can refuse (and an
+        # out-of-bounds cost is never derived at all, so it can't take the time or memory it names).
+        b64 = lambda data: base64.b64encode(data).decode()
+        stored = base64.b64decode(key)
+        with mock.patch.object(lock_pin, "derive", return_value=stored) as derive:
+            self.assertTrue(lock_pin.matches("2580", good))
+            derive.reset_mock()
+            for bad in (f"scrypt:21:{r}:{p}:{salt}:{key}", f"scrypt:13:{r}:{p}:{salt}:{key}", f"scrypt:{log_n}:7:{p}:{salt}:{key}",
+                        f"scrypt:{log_n}:17:{p}:{salt}:{key}", f"scrypt:{log_n}:{r}:5:{salt}:{key}",
+                        f"scrypt:{log_n}:{r}:1000000:{salt}:{key}", f"scrypt:{log_n}:{r}:{p}:{b64(b'abc')}:{key}",
+                        f"scrypt:{log_n}:{r}:{p}:{salt}:{b64(stored[:16])}"):
+                self.assertFalse(lock_pin.matches("2580", bad), bad)
+            derive.assert_not_called()
 
     def test_status_says_what_the_lock_and_settings_need(self):
         with tempfile.TemporaryDirectory() as folder:

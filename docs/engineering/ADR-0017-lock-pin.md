@@ -39,10 +39,12 @@ else. Otherwise there is no PIN, and the lock asks for the password.
 ### The hash
 
 The hash is scrypt (`hashlib.scrypt`) with N = 2^15, r = 8 and p = 1, which needs 32 MiB per check. One check takes about 45 ms on
-the Mac this was written on (Apple silicon, measured over 10 checks). In the test guest it runs inside the lock's PIN check, which
-is limited by the service's 1 s delay, not by scrypt. A stored hash may use other costs, but only within bounds: log2 N from 14 to
-20, r from 8 to 16 and p from 1 to 4, with `maxmem` at 300 MiB. A planted line with a huge cost therefore can't make the check
-hang or take the machine's memory. A malformed line, or one out of bounds, never matches. Keys are compared with
+the Mac this was written on (Apple silicon, measured over 10 checks). At the lock, the service's delay on a refusal (about a
+second, below) limits the pace of guessing more than scrypt does. A stored hash may use other costs, but only within bounds: log2
+N from 14 to 20, r from 8 to 16 and p from 1 to 4, with `maxmem` at 300 MiB. A line out of bounds is refused before anything is
+derived, so a planted line with a huge cost can't make the check hang or take the machine's memory (a unit test checks each bound
+with the derivation replaced, so that only the bound can refuse). A malformed line never matches. The file is opened without
+blocking, so a FIFO planted in its place is refused at once instead of holding the check. Keys are compared with
 `hmac.compare_digest`.
 
 ### Checked by its own PAM service
@@ -66,8 +68,9 @@ both). pam_exec writes the typed PIN to its standard input, ending in a NUL. `ch
 - the PIN is wrong;
 - or the PIN is turned off (below).
 
-pam_exec's own failure is a system error, so `pam_deny` turns every non-success into an ordinary refusal. pam_faildelay makes
-every refusal take a second. The `account` line is never run by the lock (Quickshell runs only `pam_authenticate`). It is there
+pam_exec's own failure is a system error, so `pam_deny` turns every non-success into an ordinary refusal. pam_faildelay delays
+every refusal by about a second: libpam randomises the delay it asks for by up to half either way (`pam_fail_delay(3)`), so 0.5 to
+1.5 s. The `account` line is never run by the lock (Quickshell runs only `pam_authenticate`). It is there
 so that anything else using this service checks the account as for a password.
 
 **The PIN opens the lock screen only.** No other service includes `flow-lock-pin`: login, greetd, sudo, polkit and the keyring
@@ -78,7 +81,7 @@ prompt, or swaylock. The swaylock fallback is password-only.
 
 After LIMIT = 5 wrong PINs in a row, `check` refuses every PIN, the right one included, until one of these:
 
-- a password unlock: the lock runs `flow-lock-pin reset` and only then unlocks, waiting 1 s at most;
+- a password unlock while a PIN is set: the lock runs `flow-lock-pin reset` and only then unlocks, waiting 1 s at most;
 - a new PIN set in Settings;
 - or the PIN removed.
 
@@ -102,7 +105,10 @@ PIN that every check would refuse is not offered. In every other case the lock a
 
 In PIN mode the lock shows the following:
 
-- **The field, PIN-only.** It is labelled "PIN" and takes digits only (a validator, and the digits-only input hint).
+- **The field, PIN-only.** It is labelled "PIN" and takes digits only (a validator, and the digits-only input hint). A letter
+  typed there is a password typed from habit: it switches the field to the password and keeps what was typed, so the digits of a
+  password never reach the PIN's check as a wrong PIN. Typing that began before `status` answered stays the password. Fewer than
+  4 digits are refused by the lock itself ("A PIN has 4 to 12 digits") and count no try.
 - **A number pad.** Keys 1 to 9, ⌫, 0 and OK, each at least 48 px, on every output.
 - **"Use password instead".** It is always there, and it switches the field to the password, with "Use PIN" to come back.
 
@@ -158,3 +164,8 @@ deletes the files it made.
 - After 5 wrong PINs on a tablet with no keyboard, only the password works, and the lock has no on-screen keyboard. That is a
   follow-up: a keyboard the lock draws itself, as it draws the number pad.
 - The swaylock fallback asks for the password only.
+- Touch itself is not checked: the guest smokes press the number pad with a virtual pointer (`tests/pointer.py`), not a touch
+  device, so Niri's touch events on a lock surface and Qt's touch-to-mouse in the keys' `MouseArea`s are unverified.
+- Five wrong PINs turn the PIN off, as the user chose, rather than slowing further tries down (as phones do). The nemesis review
+  pointed out that on a tablet without a keyboard this leaves only the password, which the lock can't take without a keyboard
+  (above).

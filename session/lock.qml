@@ -107,6 +107,8 @@ ShellRoot {
         stdout: StdioCollector { onStreamFinished: {
             let found = null
             try { found = JSON.parse(this.text) } catch (error) { found = null }
+            // Typing began before the first answer: that is the password, and it stays the password.
+            if (root.pinStatus === null && found && root.password !== "") root.usePassword = true
             root.pinStatus = found
             if (!root.pinWrongPending) return
             root.pinWrongPending = false
@@ -167,7 +169,7 @@ ShellRoot {
             root.pending = null
             root.prompt = ""
             if (result === PamResult.Success) {
-                if (!root.attemptWasPin && root.pinStatus && root.pinStatus.set && root.pinStatus.failures > 0) {
+                if (!root.attemptWasPin && root.pinStatus && root.pinStatus.set) {
                     root.unlocking = true
                     pinResetProcess.running = true
                     pinResetLimit.start()
@@ -176,7 +178,6 @@ ShellRoot {
                 }
                 return
             }
-            root.failures += 1
             root.messageIsError = true
             if (root.attemptWasPin) {
                 // The count decides what to say: tries left, or the PIN turned off.
@@ -186,6 +187,7 @@ ShellRoot {
                 root.shakes += 1
                 return
             }
+            root.failures += 1  // password attempts only: the PIN's are counted by flow-lock-pin
             const said = result === PamResult.MaxTries ? "Too many attempts"
                 : result === PamResult.Error ? "Couldn’t check the password" : (root.pamSaid || "Wrong password")
             root.message = said + (root.failures > 1 ? " (" + root.failures + " attempts)" : "")
@@ -199,7 +201,7 @@ ShellRoot {
             root.pending = null
             root.prompt = ""
             root.messageIsError = true
-            root.message = "Couldn’t check the password"
+            root.message = root.attemptWasPin ? "Couldn’t check the PIN" : "Couldn’t check the password"
         }
     }
 
@@ -329,6 +331,15 @@ ShellRoot {
                                     event.accepted = true
                                 } else if (event.key === Qt.Key_Escape) {
                                     root.password = ""
+                                    event.accepted = true
+                                } else if (root.pinMode && event.text.length === 1 && event.text.charCodeAt(0) >= 32
+                                           && !(event.text >= "0" && event.text <= "9")) {
+                                    // A letter in PIN mode is a password typed from habit: it switches to the password and
+                                    // keeps what was typed, so no digits of it go to the PIN's check as a wrong PIN.
+                                    const typed = root.password + event.text
+                                    root.noteKey(event)
+                                    root.choosePassword(true)
+                                    root.password = typed
                                     event.accepted = true
                                 } else {
                                     root.noteKey(event)

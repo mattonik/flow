@@ -51,7 +51,8 @@ Groups (``--only`` picks some; each is a full lock and unlock):
   back to 0. Then, in each appearance, five wrong PINs typed: the lock turns the PIN off ("PIN turned off after 5 wrong
   tries..."), asks for the password with no pad and no "Use PIN", and the right PIN is refused by the checker; the password token
   unlocks and the count is back to 0. "Use password instead" shows the password field and "Use PIN"; "Use PIN" brings the pad
-  back; in password mode the PIN is a wrong password; the token unlocks. A PIN set whose service is missing from /etc/pam.d (a
+  back; in password mode the PIN is a wrong password; the token unlocks. Three digits and OK say "A PIN has 4 to 12 digits" and
+  count no try; four digits then letters typed in PIN mode (a password from habit) go to the password check, not the PIN's. A PIN set whose service is missing from /etc/pam.d (a
   rollback): the password, with no pad and no "Use PIN". A test PIN service that does not start with
   flow-lock-test (``login``) is ignored, and so is the test state folder with it: the lock asks flow-lock-pin about the user's
   own state, which holds no PIN.
@@ -1046,7 +1047,8 @@ exec {python} -S -P -m lock_pin --state {self.pin_state} check
         return json.loads(out) if out.startswith("[") else None
 
     def click(self, pid, name, label):
-        """Clicks the lock's item `name` (lock.qml's target) with the pointer, as a finger would tap it."""
+        """Clicks the lock's item `name` (lock.qml's target) with the virtual pointer (tests/pointer.py; touch itself is not
+        checked)."""
         if self.pointer is None:
             from pointer import Pointer
             # The installed shell runs under the lock, which covers every output: the pointer can reach only the lock.
@@ -1143,6 +1145,25 @@ exec {python} -S -P -m lock_pin --state {self.pin_state} check
                 self.fail(f"pin.off-{tag}.password", f"the count is {self.pin_status()['failures']} after the password unlock")
             self.step(f"pin.off-{tag}.password", "the password token unlocks, and the count is back to 0 (the PIN works again)")
 
+        process, pid, state = self.pin_lock("pin.typing", **pin)
+        self.press(pid, self.wrong_pin[:3], "pin.short")
+        state = wait_for(lambda: (s := self.state(pid)) and s["message"] == "A PIN has 4 to 12 digits" and s, "pin.short: the message")
+        if self.pin_status()["failures"] != 0 or not state["pin"]["mode"]:
+            self.fail("pin.short", f"three digits and OK: count {self.pin_status()['failures']}, {state['pin']}")
+        self.step("pin.short", "three digits and OK: 'A PIN has 4 to 12 digits', no try counted")
+        run("wtype", "-k", "Escape")
+        habit = self.wrong_pin[:4] + "Summer"
+        self.type_token(habit)
+        state = wait_for(lambda: (s := self.state(pid)) and s["failures"] == 1 and not s["checking"] and s,
+                         "pin.habit: the lock to answer a password typed in PIN mode")
+        if (not state["message"].startswith("Wrong password") or state["pin"]["mode"] or self.pin_status()["failures"] != 0
+                or not self.locked_hint()):
+            self.fail("pin.habit", f"digits and letters typed in PIN mode: {state['message']!r}, {state['pin']}, "
+                                   f"count {self.pin_status()['failures']}")
+        self.step("pin.habit", "four digits then letters typed in PIN mode (a password from habit): the letter switches to the "
+                               "password, keeping the digits; 'Wrong password', no PIN try counted")
+        self.unlock(process, process.pid, "pin.typing")
+
         process, pid, state = self.pin_lock("pin.instead", **pin)
         self.click(pid, "switch", "pin.instead")
         state = wait_for(lambda: (s := self.state(pid)) and not s["pin"]["mode"] and s, "pin.instead: the password field")
@@ -1200,7 +1221,8 @@ exec {python} -S -P -m lock_pin --state {self.pin_state} check
         self.type_token(self.wrong_pin)
         state = self.wrong_pin_said(pid, "pin-installed.wrong", "Wrong PIN · 4 tries left")
         took = time.monotonic() - started
-        if took < 0.9:
+        # pam_faildelay's 1 s is randomised by libpam to 0.5-1.5 s (pam_fail_delay(3)).
+        if took < 0.45:
             self.fail("pin-installed.wrong", f"the wrong PIN was refused after {took:.2f} s, without the service's delay")
         self.step("pin-installed.wrong", f"the shipped flow-lock-pin service: a wrong PIN refused after {took:.1f} s, "
                                          f"{state['message']!r}")

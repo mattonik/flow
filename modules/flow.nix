@@ -338,7 +338,8 @@ in {
     security.pam.services.swaylock = {};
     # The lock screen's PIN (ADR-0017): a service of its own that only Flow's lock uses, so a PIN opens nothing else. pam_exec
     # gives the PIN to flow-lock-pin check, which counts the try and compares it with the hash in the user's state folder;
-    # every other answer is a refusal, delayed a second. The account is checked as for the password.
+    # every other answer is a refusal, delayed about a second (libpam randomises it to 0.5-1.5 s). The account is checked as for
+    # the password.
     security.pam.services.flow-lock-pin.text = ''
       auth optional ${pkgs.pam}/lib/security/pam_faildelay.so delay=1000000
       auth [success=done default=ignore] ${pkgs.pam}/lib/security/pam_exec.so expose_authtok quiet ${lockPinCheck}

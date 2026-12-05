@@ -73,7 +73,8 @@ def main():
         results.append((name, ok, failure))
         print(f"==== {name}: {'FAILED THE SMOKE AS EXPECTED' if ok else 'NOT CAUGHT AS EXPECTED'} (exit {done.returncode}): "
               f"{failure or 'no failure line'}", flush=True)
-        shutil.rmtree(folder, ignore_errors=True)
+        if ok:
+            shutil.rmtree(folder, ignore_errors=True)  # a missed mutant's copy and logs stay, to be read
     print("\n==== summary")
     for name, ok, failure in results:
         print(f"{'caught' if ok else 'MISSED'}  {name}: {failure}")

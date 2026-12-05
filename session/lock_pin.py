@@ -34,7 +34,7 @@ import sys
 LIMIT = 5  # wrong PINs in a row before the PIN is refused until a password unlock
 PIN = re.compile(r"[0-9]{4,12}")
 SERVICE = re.compile(r"[a-z0-9-]+")
-# scrypt: N = 2^15, r = 8, p = 1 needs 32 MiB and about 0.1 s per check. A stored hash may use other costs within these bounds.
+# scrypt: N = 2^15, r = 8, p = 1 needs 32 MiB and about 45 ms per check on Apple silicon. A stored hash may use other costs within these bounds.
 COST = (15, 8, 1)
 BOUNDS = ((14, 20), (8, 16), (1, 4))
 SALT_BYTES = 16
@@ -82,24 +82,36 @@ def write_private(path, text):
     temporary = path.with_name(f".{path.name}.{os.getpid()}")
     fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     try:
-        os.write(fd, text.encode())
-        os.fsync(fd)
+        try:
+            os.write(fd, text.encode())
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        os.replace(temporary, path)
+    except BaseException:
+        temporary.unlink(missing_ok=True)
+        raise
+    folder = os.open(path.parent, os.O_RDONLY)
+    try:
+        os.fsync(folder)
     finally:
-        os.close(fd)
-    os.replace(temporary, path)
+        os.close(folder)
 
 
 def read_owned(path, uid):
-    """path's text, if it is a regular file of uid that no one else may write; else None."""
+    """path's text, if it is a regular file of uid that no one else may write; else None. O_NONBLOCK: a FIFO planted there
+    opens at once (and is refused) instead of holding the check."""
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     except OSError:
         return None
-    with os.fdopen(fd) as file:
-        info = os.fstat(file.fileno())
+    try:
+        info = os.fstat(fd)
         if not stat.S_ISREG(info.st_mode) or info.st_uid != uid or info.st_mode & 0o022:
             return None
-        return file.read(4096)
+        return os.read(fd, 4096).decode(errors="replace")
+    finally:
+        os.close(fd)
 
 
 class Failures:
@@ -123,9 +135,10 @@ class Failures:
         return int(text) if text.isdigit() else (0 if text == "" else LIMIT)
 
     def set(self, count):
-        os.lseek(self.fd, 0, os.SEEK_SET)
-        os.ftruncate(self.fd, 0)
-        os.write(self.fd, f"{count}\n".encode())
+        # The new count first, then the end cut: a check killed in between leaves a count, never an empty file (which reads 0).
+        data = f"{count}\n".encode()
+        os.pwrite(self.fd, data, 0)
+        os.ftruncate(self.fd, len(data))
         os.fsync(self.fd)
 
 

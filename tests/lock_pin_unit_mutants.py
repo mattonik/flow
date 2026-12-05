@@ -22,7 +22,7 @@ M = [
     ("any-pin", 'PIN = re.compile(r"[0-9]{4,12}")', 'PIN = re.compile(r".+")'),
     ("readable-file", "os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)", "os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)"),
     ("no-owner-check", " or info.st_uid != uid or info.st_mode & 0o022:", ":"),
-    ("follows-links", "        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)\n", "        fd = os.open(path, os.O_RDONLY)\n"),
+    ("follows-links", "os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)", "os.O_RDONLY | os.O_NONBLOCK)"),
     ("any-user", "    if user.pw_uid != os.getuid():\n        return 1\n", ""),
     ("any-pam-type", 'if os.environ.get("PAM_TYPE", "auth") != "auth":', 'if os.environ.get("PAM_TYPE", "auth") == "never":'),
     ("no-bounds", "    if any(not low <= value <= high for value, (low, high) in zip(cost, BOUNDS)):\n        return False\n", ""),
@@ -40,6 +40,17 @@ M = [
      "    write_private(state / PIN_FILE, encode(pin))\n"),
     ("status-never-locked-out", '"locked_out": count >= LIMIT}', '"locked_out": False}'),
     ("service-any-path", "bool(SERVICE.fullmatch(service)) and ", ""),
+    # From the nemesis review: each bound on its own, a file that is not regular, a FIFO waited on, and the count's write order.
+    ("log-n-low-unbounded", "BOUNDS = ((14, 20), (8, 16), (1, 4))", "BOUNDS = ((1, 20), (8, 16), (1, 4))"),
+    ("r-unbounded", "BOUNDS = ((14, 20), (8, 16), (1, 4))", "BOUNDS = ((14, 20), (1, 10**6), (1, 4))"),
+    ("p-unbounded", "BOUNDS = ((14, 20), (8, 16), (1, 4))", "BOUNDS = ((14, 20), (8, 16), (1, 10**6))"),
+    ("salt-length-unchecked", "len(salt) < SALT_BYTES or ", ""),
+    ("key-length-unchecked", " or len(key) != KEY_BYTES", ""),
+    ("not-regular-ok", "if not stat.S_ISREG(info.st_mode) or info.st_uid", "if info.st_uid"),
+    ("fifo-blocks", "os.O_NOFOLLOW | os.O_NONBLOCK)", "os.O_NOFOLLOW)"),
+    ("count-cut-first", "        os.pwrite(self.fd, data, 0)\n        os.ftruncate(self.fd, len(data))\n",
+     "        os.ftruncate(self.fd, 0)\n        os.pwrite(self.fd, data, 0)\n"),
+    ("count-not-cut", "        os.ftruncate(self.fd, len(data))\n", ""),
 ]
 only = sys.argv[1].split(",") if len(sys.argv) > 1 else None
 bad = []
