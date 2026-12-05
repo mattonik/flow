@@ -1,0 +1,17 @@
+system: /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0
+=== visible
+Power profiles test failed: RuntimeError: No daemon, but the Power mode row shows or the daemon 'answered': {'row_visible': True, 'answered': False, 'profile': 'Balanced', 'choices': ['Power saver', 'Balanced'], 'selected': ['Balanced'], 'accessible': ['Power mode: Power saver', 'Power mode: Balanced'], 'focused': [], 'has_performance': False, 'degraded': ''}
+=== click
+Power profiles test failed: RuntimeError: Timed out waiting for the mock's ActiveProfile to be power-saver (balanced, {'row_visible': True, 'answered': True, 'profile': 'Balanced', 'choices': ['Power saver', 'Balanced', 'Performance'], 'selected': ['Balanced'], 'accessible': ['Power mode: Power saver', 'Power mode: Balanced', 'Power mode: Performance'], 'focused': ['Power saver'], 'has_performance
+=== performance
+Power profiles test failed: RuntimeError: Timed out waiting for the row to show 'Balanced' of ['Power saver', 'Balanced'] degraded '' (no performance profile; view {'row_visible': True, 'answered': True, 'profile': 'Balanced', 'choices': ['Power saver', 'Balanced', 'Performance'], 'selected': ['Balanced'], 'accessible': ['Power mode: Power saver', 'Power mode: Balanced', 'Power mode: Performance']
+=== degraded
+Power profiles test failed: RuntimeError: Timed out waiting for the row to show 'Balanced' of ['Power saver', 'Balanced', 'Performance'] degraded 'Performance is reduced: the computer is on a lap' (lap detected; view {'row_visible': True, 'answered': True, 'profile': 'Balanced', 'choices': ['Power saver', 'Balanced', 'Performance'], 'selected': ['Balanced'], 'accessible': ['Power mode: Power saver
+=== selected
+ "result": "pass",
+=== arrows
+Power profiles test failed: RuntimeError: Timed out waiting for Right to focus Performance ({'row_visible': True, 'answered': True, 'profile': 'Balanced', 'choices': ['Power saver', 'Balanced', 'Performance'], 'selected': ['Balanced'], 'accessible': ['Power mode: Power saver', 'Power mode: Balanced', 'Power mode: Performance'], 'focused': ['Balanced'], 'has_performance': True, 'degraded': ''})
+=== a11y
+Power profiles test failed: RuntimeError: Unexpected accessible names or flags: {'row_visible': True, 'answered': True, 'profile': 'Balanced', 'choices': ['Power saver', 'Balanced', 'Performance'], 'selected': ['Balanced'], 'accessible': ['Power saver', 'Balanced', 'Performance'], 'focused': [], 'has_performance': True, 'degraded': ''}
+done
+finished
