@@ -20,7 +20,8 @@ Groups (``--only`` picks some; each is a full lock and unlock):
   sample until the supervisor's new lock (a new PID) is secure again; the right token unlocks: the supervisor exits 0 and Niri
   reports the session unlocked.
 - ``crash``: SIGSEGV to a fresh lock: as above, the session stays locked and the supervisor's new lock is secure (a fresh
-  supervisor, since three exits within a minute hand over to swaylock); no core of the crashed lock is kept; the token unlocks.
+  supervisor, since three exits within a minute hand over to swaylock); no core of the crashed lock is kept; Quickshell's crash
+  handler left no report and no word in the lock's log; the token unlocks.
 - ``false-exit``: a lock.qml that exits 0 after the right token without asking Niri to unlock: the supervisor sees logind still
   reporting the session locked and starts a new lock, which is secure; the session stays locked. Escape route.
 - ``pam-missing``: the lock's PAM service missing from /etc/pam.d (a test name with no file): swaylock within 3 s. Escape route.
@@ -69,6 +70,7 @@ SERVICE = "flow-lock-test"
 LOCK_BOUND = 3.0
 PAM_FILE = Path("/etc/pam.d") / SERVICE
 FLOW_LOCK_PAM = Path("/etc/pam.d/flow-lock")
+CRASH_REPORTS = Path.home() / ".cache/quickshell/crashes"
 UPOWER = "org.freedesktop.UPower"
 DISPLAY = "/org/freedesktop/UPower/devices/DisplayDevice"
 STATES = {"charging": 1, "discharging": 2}
@@ -173,6 +175,7 @@ class Smoke:
         self.leds = {}  # capslock LEDs the test set, with their values before
         self.stand_in_pam = False  # pam-name wrote a stand-in /etc/pam.d/flow-lock (a build without one)
         self.pam_config = ""
+        self.reports_before = None  # Quickshell's crash reports before the crash group (a mutant with its handler on adds one)
         self.crashed = []  # locks this test crashed: systemd-coredump keeps their cores, which the test removes
 
     # ---- reporting ------------------------------------------------------------------------------------------------------
@@ -399,7 +402,7 @@ typed=$({tools['head']} -c 512 | {tools['tr']} -d '\\000\\n')
     def stop_leftovers(self):
         """Nothing of this run may outlive it: a lock, a supervisor, or a child of either (Quickshell's crash reporter, in a
         mutant with the crash handler on, lives on after its lock)."""
-        left = self.tagged()
+        left = {pid: cmdline(pid).strip()[:120] for pid in self.tagged()}
         for pid in left:
             kill(pid, signal.SIGKILL)
         if left:
@@ -421,6 +424,9 @@ typed=$({tools['head']} -c 512 | {tools['tr']} -d '\\000\\n')
         """A core of a lock this test crashed (only if core dumps were not off, as in a mutant) is the test's: removed."""
         for pid in self.crashed:
             run("sudo", "-n", "find", "/var/lib/systemd/coredump", "-name", f"core.*.{pid}.*", "-delete", check=False)
+        if self.reports_before is not None and CRASH_REPORTS.is_dir():
+            for report in set(CRASH_REPORTS.glob("*")) - self.reports_before:
+                shutil.rmtree(report, ignore_errors=True)
 
     # ---- what a lock shows ----------------------------------------------------------------------------------------------
     def expected_network(self):
@@ -617,6 +623,9 @@ typed=$({tools['head']} -c 512 | {tools['tr']} -d '\\000\\n')
         # Quickshell 0.3.2's crash handler gives up on a crash within 10 s of launch (it exits 255, as a lock without it would),
         # and relaunches after that: so the lock crashes only after it has run for 12 s.
         started = time.monotonic()
+        reports = set(CRASH_REPORTS.glob("*")) if CRASH_REPORTS.is_dir() else set()
+        self.reports_before = reports  # cleanup removes any report made after this, whichever check failed
+        log_from = (self.work / "lock.log").stat().st_size if (self.work / "lock.log").exists() else 0
         process = self.start(light=True)
         pid, state = self.secure_lock(process.pid, "crash")
         if not state["light"]:
@@ -630,6 +639,15 @@ typed=$({tools['head']} -c 512 | {tools['tr']} -d '\\000\\n')
         if self.cores(pid):
             self.fail("crash.cores", f"systemd-coredump kept a core of the crashed lock {pid}")
         self.step("crash.cores", f"no core of the crashed lock {pid} in /var/lib/systemd/coredump")
+        # Whether the crash handler's relaunch then holds or fails (seen both: it once relaunched with no config and exited
+        # 255, so the supervisor recovered anyway), the handler must not have run at all: no crash report, no word from it.
+        new_reports = (set(CRASH_REPORTS.glob("*")) if CRASH_REPORTS.is_dir() else set()) - reports
+        with open(self.work / "lock.log", errors="replace") as log:
+            log.seek(log_from)
+            handler = [line.strip() for line in log if "Quickshell has crashed" in line or "Quickshell has been restarted" in line]
+        if new_reports or handler:
+            self.fail("crash.handler", f"Quickshell's crash handler ran for the lock: {handler[:2]} {sorted(map(str, new_reports))}")
+        self.step("crash.handler", f"Quickshell's crash handler did not run: no report in {CRASH_REPORTS}, no word in the lock's log")
         self.unlock(process, process.pid, "crash.unlock")
         self.step("crash.unlock", "the right token unlocks the restarted lock")
 

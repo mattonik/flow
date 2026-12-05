@@ -28,7 +28,9 @@ MUTANTS = [
     ("crash-handler-on", "flow_lock.py",
      'env = dict(self.env, FLOW_LOCK_READY=self.ready_file, QS_DISABLE_CRASH_HANDLER="1",',
      'env = dict(self.env, FLOW_LOCK_READY=self.ready_file,',
-     "crash", "crash.segv: no new secure lock"),
+     # Quickshell's relaunch after the crash either holds (no new lock) or fails and exits 255 (seen both); the handler's own
+     # trace is checked in either case.
+     "crash", ("crash.segv: no new secure lock", "crash.handler: Quickshell's crash handler ran")),
     ("cores-on", "flow_lock.py",
      '    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))',
      '    pass',
@@ -189,7 +191,7 @@ def main():
         done = subprocess.CompletedProcess(smoke.args, smoke.returncode, output)
         print(done.stdout, flush=True)
         failure = next((line for line in done.stdout.splitlines() if line.startswith("Flow lock test failed:")), "")
-        ok = done.returncode != 0 and expected in failure
+        ok = done.returncode != 0 and any(e in failure for e in ((expected,) if isinstance(expected, str) else expected))
         results.append((name, ok, failure))
         if not ok:
             survived.append(name)
