@@ -390,7 +390,6 @@ class Run:
         self.stop_hog()
         kill = next((k for k in self.kills if k[2] == self.hog_cgroup), None)
         killed_at, killed_wall = (kill[0], kill[1]) if kill else (None, None)
-        time.sleep(BANNER_WAIT if killed_at else 1)
         banner_seen = None
         if killed_at:
             # The banner, looked for from the kill on (it shows for 5 s).
