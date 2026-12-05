@@ -1101,11 +1101,12 @@ ShellRoot {
             pending = ""
             if (root.lockPinStep !== "password") return
             if (result === PamResult.Success) { root.lockPinSay("", false); root.lockPinStep = "pin" }
-            else root.lockPinSay("Wrong password", true)
+            else { lockPinField.clear(); root.lockPinSay("Wrong password", true) }
         }
         onError: error => {
             pending = ""
             if (active) abort()
+            lockPinField.clear()
             root.lockPinSay("Couldn’t check the password", true)
         }
     }
@@ -1144,6 +1145,10 @@ ShellRoot {
         lockPinReveal.restart()
     }
     Timer { id: lockPinReveal; interval: 250; onTriggered: { root.reveal(lockPinFoot); root.reveal(lockPinHeading) } }
+    // Each step and each message moves the buttons down: they are kept on screen (once laid out).
+    Timer { id: lockPinFootReveal; interval: 50; onTriggered: root.reveal(lockPinFoot) }
+    onLockPinStepChanged: if (lockPinPageShown) lockPinFootReveal.restart()
+    onLockPinMessageChanged: if (lockPinPageShown) lockPinFootReveal.restart()
     readonly property bool lockPinPageShown: deskOpen && settingsOpen
     onLockPinPageShownChanged: if (lockPinPageShown) readLockPin(); else lockPinCancel()
 
@@ -2880,7 +2885,8 @@ ShellRoot {
         // wholly in view), banner, banner_dismiss, quick_network (Quick settings' Network row), quick_mic_mute and quick_mic_slider (the microphone's button and slider), quick_bluetooth_toggle (the Bluetooth button), displays_refresh (Displays & Docks' Refresh), app_button (the App
         // button), app_item:N (the open app menu's row N, only while wholly in view; "hovered": its hover state),
         // quick_row:TEXT (a row of Quick settings by its label: a Wi-Fi network's is its name) and quick_button:TEXT
-        // (an enabled button there by its label).
+        // (an enabled button there by its label), and lockpin_field, lockpin_setup, lockpin_remove, lockpin_continue and
+        // lockpin_cancel (Settings' Lock screen).
         function pointer_target(name: string): string {
             let row = name.startsWith("search_row:") ? searchView.itemAtIndex(Number(name.slice(11))) : null
             if (row) {
@@ -2926,6 +2932,7 @@ ShellRoot {
                 lockpin_setup: () => [deskWindow, lockPinSetUp, lockPinSetUp.hovered],
                 lockpin_remove: () => [deskWindow, lockPinRemove, lockPinRemove.hovered],
                 lockpin_continue: () => [deskWindow, lockPinContinue, lockPinContinue.hovered],
+                lockpin_cancel: () => [deskWindow, lockPinCancelButton, lockPinCancelButton.hovered],
                 app_button: () => [appMenuTrigger, appMenuButton, appMenuButton.hovered]
             })[name]
             const [window, item, hovered] = found ? found() : row ? [searchPanel, row, row.tinted]

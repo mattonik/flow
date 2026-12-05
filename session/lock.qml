@@ -422,6 +422,7 @@ ShellRoot {
                     // The other way in: always the password; the PIN while it is set and not turned off.
                     Text {
                         id: switchWay
+                        objectName: "switch"
                         anchors.horizontalCenter: parent.horizontalCenter
                         visible: root.pinMode || root.pinAvailable
                         textFormat: Text.PlainText
@@ -574,6 +575,22 @@ ShellRoot {
     }
     IpcHandler {
         target: "lock"
+        // Read-only, for tests/niri_flow_lock_smoke.py, which presses the number pad with a pointer: where an item of the first
+        // surface is in Niri's layout, [x, y, width, height], by its objectName ("key:0" to "key:9", "key:⌫", "key:OK", or
+        // "switch", the link between PIN and password); "" while it is hidden.
+        function target(name: string): string {
+            const surface = root.surfaces[0]
+            const find = item => {
+                if (!item || !item.visible) return null
+                if (item.objectName === name) return item
+                for (let i = 0; i < item.children.length; i++) { const hit = find(item.children[i]); if (hit) return hit }
+                return null
+            }
+            const item = surface && surface.screen ? find(surface.view) : null
+            if (!item) return ""
+            const at = item.mapToItem(surface.view, 0, 0)
+            return JSON.stringify([surface.screen.x + at.x, surface.screen.y + at.y, item.width, item.height])
+        }
         function state(): string {
             return JSON.stringify({
                 locked: lock.locked, secure: lock.secure, pam_service: root.pamService, failures: root.failures,

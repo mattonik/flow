@@ -6,8 +6,8 @@
 #
 # WORK is a folder of the run's own (it is created; delete it afterwards). Without --installed (or --lock), the lock is this
 # checkout's: a wrapper in WORK runs session/flow_lock.py and a copy of session/lock.qml and FloeTheme.qml with the guest's
-# Quickshell and swaylock, as the installed one does with the store's. With --installed, the installed flow-lock (and Search's
-# Lock and loginctl lock-session) are tested. python-dbusmock (the battery group) is built from the nixpkgs of the flake in
+# Quickshell and swaylock, as the installed one does with the store's, and this checkout's flow-lock-pin on its PATH. With
+# --installed, the installed flow-lock (and Search's Lock, loginctl lock-session and the shipped PIN service) are tested. python-dbusmock (the battery group) is built from the nixpkgs of the flake in
 # FLOW_GUEST_FLAKE (default /etc/floe-test) unless FLOW_DBUSMOCK names its store path; FLOW_NIX (default "sudo -n nix") and
 # FLOW_NIX_ARGS (for the UTM guest: "--option ssl-cert-file /etc/floe-test/host-trust.pem") apply as in run_microphone_smoke.sh.
 # Holds /tmp/floe-screen.lock unless FLOW_SCREEN_LOCK_HELD is set.
@@ -28,10 +28,18 @@ lock=
 case " $* " in
     *" --installed "*|*" --lock "*) ;;
     *)
-        mkdir -p "$work/lock"
+        mkdir -p "$work/lock" "$work/bin"
         cp "$checkout/session/lock.qml" "$checkout/session/FloeTheme.qml" "$work/lock/"
+        # The lock asks flow-lock-pin (on its PATH, as the installed wrapper has it) whether a PIN is set: this checkout's.
+        cat > "$work/bin/flow-lock-pin" <<PIN
+#!/bin/sh
+export PYTHONPATH="$checkout/session"
+exec $(command -v python3) -S -P -m lock_pin "\$@"
+PIN
+        chmod +x "$work/bin/flow-lock-pin"
         cat > "$work/flow-lock" <<WRAPPER
 #!/bin/sh
+export PATH="$work/bin:\$PATH"
 export PYTHONPATH="$checkout/session"
 exec $(command -v python3) -S -P -m flow_lock --quickshell $(command -v quickshell) --qml $work/lock/lock.qml \\
   --swaylock $(command -v swaylock) --themes $checkout/design/generated -- "\$@"
