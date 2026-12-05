@@ -1,0 +1,14 @@
+# 2026-12-05, guest, before the first lock: does a lock survive its client dying, and can a new client take over and unlock?
+# Script: probe/run1.sh (a throwaway WlSessionLock client, then kill -9, then tests/flow_lock_escape.qml's first version). Held /tmp/floe-screen.lock.
+system: /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0
+before: LockedHint=no
+probe pid=792562 secure after 561 ms; LockedHint=yes
+LockedHint after 0.5 s=yes
+grim while locked: ok
+after kill -9: LockedHint=yes
+grim after death: ok
+escape 1: exit 0; LockedHint=no
+  INFO qml: ESCAPE secure, unlocking
+  INFO qml: PROBE locked=true
+  INFO qml: PROBE secure=true
+  WARN qt.qpa.wayland.textinput: virtual void QtWaylandClient::QWaylandTextInputv3::disableSurface(wl_surface*) Trying to disable 0xef23aca26fc0 but 0x0 is focused
