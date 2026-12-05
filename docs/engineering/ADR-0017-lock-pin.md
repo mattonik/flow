@@ -124,8 +124,10 @@ on its standard input, never in its arguments, because `/proc/<pid>/cmdline` can
 **Change PIN** (the same steps) and **Remove PIN**. The field is emptied at each step and after a wrong password, and each step
 keeps the buttons on screen.
 
-The password step stops a person at an unlocked session from setting a PIN in passing. It is not a boundary against code running
-as the user, which can run `flow-lock-pin set` itself (below).
+The password step guards only the Settings path. It does not stop a person at an unlocked session from setting a PIN.
+`flow-lock-pin` is in `environment.systemPackages`, so anyone at an unlocked session can open a terminal and run
+`echo 1234 | flow-lock-pin set` (or `flow-lock-pin reset`) with no password, and later unlock the lock with that PIN (see
+*Consequences*).
 
 ### Test hooks
 
@@ -160,6 +162,11 @@ deletes the files it made.
   says that the lock defends the session against people at the keyboard, not against code running as the user: such code can
   already end any Wayland lock, or read what the user types. The user accepted this when choosing the state folder. A root-owned
   hash would need a setuid helper or a system service, which would be a later decision.
+- **One moment at an unlocked session becomes a lasting way past the lock.** Whoever finds the session unlocked can set a PIN
+  from a terminal with no password (`echo 1234 | flow-lock-pin set`), or clear the count of wrong tries with `flow-lock-pin
+  reset`, and unlock with that PIN on any later lock, until the user changes or removes it. Settings' password step does not
+  prevent this: it guards only Settings. The fix is a root-owned store, behind a setuid helper or a system service, that asks
+  for the password before it changes the PIN. That is left for later.
 - The lock and Settings run `flow-lock-pin`, a short-lived Python process, at the lock's start and after each wrong PIN.
 - After 5 wrong PINs on a tablet with no keyboard, only the password works, and the lock has no on-screen keyboard. That is a
   follow-up: a keyboard the lock draws itself, as it draws the number pad.
