@@ -101,6 +101,7 @@ ShellRoot {
     property bool powerProbeDone: false
     // Asked again each time Quick settings opens, so a daemon that went away (a switch restarts it) hides the row.
     function probePowerProfiles() { if (!powerProfilesProbe.running) powerProfilesProbe.running = true }
+    Connections { target: root; function onQuickSettingsOpenChanged() { if (root.quickSettingsOpen) root.probePowerProfiles() } }
     readonly property var powerProfileChoices: [{ profile: PowerProfile.PowerSaver, name: "power-saver", label: "Power saver" },
                                                 { profile: PowerProfile.Balanced, name: "balanced", label: "Balanced" }]
         .concat(PowerProfiles.hasPerformanceProfile ? [{ profile: PowerProfile.Performance, name: "performance", label: "Performance" }] : [])
@@ -150,7 +151,7 @@ ShellRoot {
     property string networkStatus: "Checking network…"
     // Quick settings' page: "" (its rows) or "wifi" (the Wi-Fi picker).
     property string quickPage: ""
-    onQuickSettingsOpenChanged: { if (quickSettingsOpen) probePowerProfiles(); else { quickPage = ""; wifiClose() } }
+    onQuickSettingsOpenChanged: if (!quickSettingsOpen) { quickPage = ""; wifiClose() }
     // The Wi-Fi picker, on Quickshell's NetworkManager client. It gives NetworkManager a network's password itself
     // (connectWithPsk). It is no secret agent: when NetworkManager needs a password for a join asked for elsewhere,
     // only an agent (nm-applet, run with GNOME's panels: modules/flow.nix) can ask for it.
