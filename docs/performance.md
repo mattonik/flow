@@ -534,5 +534,6 @@ At four tabs Firefox ran 12 processes, against 15 in the four runs with twice th
 **Not measured.**
 - Qt's depth and stencil buffers (`QSG_NO_DEPTH_BUFFER`, `QSG_NO_STENCIL_BUFFER`): under virgl, the GPU's memory is the Mac's.
 - The kernel's multi-generational LRU: only its base is on (`/sys/kernel/mm/lru_gen/enabled` is `0x0001`, and `min_ttl_ms` is 0).
-- systemd-oomd watching the user's slice.
+
+systemd-oomd watching the user's apps, and the desktop kept out of swap, were measured on their own: [ADR-0019](engineering/ADR-0019-memory-pressure.md#measurements).
 

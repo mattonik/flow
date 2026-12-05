@@ -269,6 +269,9 @@ class Run:
         if self.args.group == "pressure":
             return 1024
         info = meminfo()
+        if self.args.group == "hold":
+            # A GiB past the memory: swap about three quarters full, below oomd's 90%, so nothing closes it.
+            return info["MemTotal"] // 1024 + 1024
         # Past the memory and the swap together, so that it can only end by a kill or its deadline.
         return (info["MemTotal"] + info.get("SwapTotal", 0)) // 1024 + 1024
 
@@ -440,11 +443,17 @@ class Run:
         self.report(rows, window)
         if self.args.group == "swap":
             self.check(peak_swap > 0.85 * swap_total, "memory ran out: swap filled past 85% of its size", f"{peak_swap} of {swap_total} MiB at most")
+        elif self.args.group == "hold":
+            self.check(peak_swap > 0.5 * swap_total, "memory stayed full: swap held past half its size", f"{peak_swap} of {swap_total} MiB at most")
         else:
             self.check(peak_app > 60, "memory pressure on app.slice rose past oomd's 60%", f"peak full avg10 {peak_app}%")
-        reason = {"swap": "memory-used", "pressure": "memory-pressure"}[self.args.group]
-        self.check(kill is not None and kill[3] == reason, f"systemd-oomd killed the hog, for {reason}",
-                   f"{killed_at - self.launched:.1f} s after launch, for {kill[3]}" if kill else f"kills seen: {self.kills}")
+        if self.args.group == "hold":
+            self.check(any(r[0] == "deadline" for r in hog_log) and not kill, "nothing closed the hog: it ran to its deadline",
+                       f"gone {gone_after:.1f} s after launch; kills seen: {self.kills}")
+        else:
+            reason = {"swap": "memory-used", "pressure": "memory-pressure"}[self.args.group]
+            self.check(kill is not None and kill[3] == reason, f"systemd-oomd killed the hog, for {reason}",
+                       f"{killed_at - self.launched:.1f} s after launch, for {kill[3]}" if kill else f"kills seen: {self.kills}")
         others = [k[2:] for k in self.kills if k[2] != self.hog_cgroup]
         self.check(not others, "systemd-oomd killed nothing else", str(others))
         self.check(int(show("niri.service", "MainPID")) == niri_pid, "Niri is the same process")
@@ -456,8 +465,10 @@ class Run:
         self.check(session_swap == 0, "session.slice held no swap at any sample", f"{session_swap // 1024} KiB at most")
         swapped = {"niri": vm_swap_kib(niri_pid), "shell": vm_swap_kib(self.shell_pid)}
         self.check(swapped == {"niri": 0, "shell": 0}, "Niri and the shell hold no swap at the end", f"{swapped} KiB")
-        if not self.args.measure and self.args.group == "swap":
+        if not self.args.measure and self.args.group in ("swap", "hold"):
             self.limits(window)
+        if self.args.group == "hold":
+            return
         self.check(banner_seen is not None, f'the shell showed "{APP_NAME} was closed" within {BANNER_WAIT:.0f} s of the kill',
                    f"{banner_seen:.1f} s" if banner_seen is not None else f"banner: {self.ipc('banner')!r}")
         self.check(f"{APP_NAME} was closed" in json.loads(self.ipc("inbox") or "[]"), "the notice stays in the shell's inbox")
@@ -574,7 +585,7 @@ def main():
     parser.add_argument("--shell", default=None)
     parser.add_argument("--search-session", default=None)
     parser.add_argument("--controller-session", default=None)
-    parser.add_argument("--group", choices=("swap", "pressure", "cpu"), default="swap")
+    parser.add_argument("--group", choices=("swap", "hold", "pressure", "cpu"), default="swap")
     parser.add_argument("--appearance", choices=("dark", "light"), default="dark")
     parser.add_argument("--shots")
     parser.add_argument("--shell-slice", help="the shell under test's slice (default: the installed flow-shell unit's)")

@@ -62,13 +62,14 @@ flock -w "${FLOW_LOCK_WAIT:-1800}" 9 || { echo "screen lock busy" >&2; exit 1; }
 echo "installed system: $(readlink /run/current-system)"
 
 expect unchanged "" --group swap
+expect unchanged-hold "" --group hold
 expect unchanged-pressure "" --group pressure
 expect unchanged-cpu "" --group cpu
 # oomd's policy on app.slice, by its value: ManagedOOMSwap and ManagedOOMMemoryPressure back to auto.
 expect oomd-swap "systemd-oomd killed the hog, for memory-used" --group swap --neutralise oomd
 expect oomd-pressure "systemd-oomd killed the hog, for memory-pressure" --group pressure --neutralise oomd
 # The desktop's swap setting, by its value: session.slice's MemorySwapMax back to infinity.
-expect session-swap "session.slice held no swap at any sample" --group swap --neutralise swap
+expect session-swap "session.slice held no swap at any sample" --group hold --neutralise swap
 clear_session_swap
 # The desktop's CPU weight, by its value: session.slice's CPUWeight back to 100, an app's.
 expect cpu-weight "a burst of work in session.slice took under" --group cpu --neutralise cpu
