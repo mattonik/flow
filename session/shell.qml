@@ -996,7 +996,7 @@ ShellRoot {
         displaysRevealPending = true
         if (deskDrawn) Qt.callLater(revealDisplaysPage)
     }
-    onDeskDrawnChanged: if (deskDrawn && displaysRevealPending) Qt.callLater(revealDisplaysPage)
+    // deskDrawn's handler, with the overview's, is by deskDrawn's declaration.
     function revealDisplaysPage() {
         displaysRevealPending = false
         // The section's foot, then its heading: as much of it as fits, from the top.
@@ -1367,7 +1367,10 @@ ShellRoot {
     property bool deskHeld: false
     property bool overviewHeld: false
     readonly property bool workCovered: (deskOpen && deskDrawn) || (spacesOverviewOpen && overviewDrawn) || deskHeld || overviewHeld
-    onDeskDrawnChanged: if (deskDrawn) overviewHeld = false
+    onDeskDrawnChanged: {
+        if (deskDrawn) overviewHeld = false
+        if (deskDrawn && displaysRevealPending) Qt.callLater(revealDisplaysPage)
+    }
     onOverviewDrawnChanged: if (overviewDrawn) deskHeld = false
     onDeskOpenChanged: if (!deskOpen) overviewHeld = false
     onSpacesOverviewOpenChanged: if (!spacesOverviewOpen && !overviewPending) deskHeld = false

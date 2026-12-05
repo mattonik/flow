@@ -12,7 +12,7 @@ trap '[ "$was" = active ] && systemctl --user start flow-shell; echo "evdi devic
 # mut NAME CHECK FILE OLD NEW EXPECTED
 mut() {
   rm -rf $W/m-$1; cp -r $W/flow $W/m-$1; find $W/m-$1 -name __pycache__ -exec rm -rf {} + 2>/dev/null
-  python3 - "$W/m-$1/session/$3" "$4" "$5" <<'PY'
+  python3 - "$W/m-$1/session/$3" "$4" "$5" <<'PY' || { echo "NO MATCH       $1: the text to change is not in $3 once"; return; }
 import sys
 p, old, new = sys.argv[1:]
 s = open(p).read(); assert s.count(old) == 1, (s.count(old), old); open(p, "w").write(s.replace(old, new))
@@ -30,7 +30,7 @@ mut row-count row shell.qml 'filter(o => o.enabled).length : Quickshell.screens.
 mut row-click row shell.qml 'onClicked: root.openDisplaysPage()' 'onClicked: { }' 'after a click on the Displays row'
 mut backend page displays.py 'return "virtual" if driver in VIRTUAL_DRIVERS else "native"' 'return "native"' 'page: no row for'
 mut evdi-version page displays.py 'version = _read(sysfs / "devices" / "evdi" / "version") or ' 'version = ' 'page: the DisplayLink facts'
-mut udev-trigger evdi shell.qml 'if (line.startsWith("UDEV")) displaysSettle.restart()' 'if (false) displaysSettle.restart()' 'EVDI cards: card'
+mut udev-trigger evdi shell.qml 'if (line.startsWith("UDEV  [")) displaysSettle.restart()' 'if (false) displaysSettle.restart()' 'EVDI cards: card'
 mut evdi-driver evdi displays.py 'if driver == "evdi":' 'if driver == "evdi-x":' 'EVDI cards: card'
 mut diagnose dock-off displays.py '        return "driver-off"' '        return ""' 'a problem with the fake dock'
 mut fix-command dock-off shell.qml '\nnix-prefetch-url file://$PWD/displaylink-630.zip"' '"' 'dock-off: the fix lacks'
@@ -39,7 +39,7 @@ mut once dock-off shell.qml 'const fresh = plugs.filter(plug => !displaysWarnedP
 mut plug dock-off displays.py '"plug": f"{busnum}:{devnum}" if' '"plug": entry.name if' 'a second warning for the second plug-in'
 mut take-back dock-off shell.qml 'if (n.appName === displaysWarningApp) n.dismiss()' 'if (false) n.dismiss()' 'the warnings taken back'
 mut service service displays.py 'if dock_list and service_state["installed"] and not service_state["active"]:' 'if dock_list and service_state["installed"] and False:' 'a problem with the fake dock and the real service'
-mut reveal row shell.qml 'onDeskDrawnChanged: if (deskDrawn && displaysRevealPending) Qt.callLater(revealDisplaysPage)' 'onDeskDrawnChanged: if (false) Qt.callLater(revealDisplaysPage)' 'on screen after a click on the Displays row'
+mut reveal row shell.qml 'if (deskDrawn && displaysRevealPending) Qt.callLater(revealDisplaysPage)' 'if (false) Qt.callLater(revealDisplaysPage)' 'on screen after a click on the Displays row'
 mut quick-read reads shell.qml 'function onQuickSettingsOpenChanged() { if (root.quickSettingsOpen) root.readDisplays() }' 'function onQuickSettingsOpenChanged() { if (false) root.readDisplays() }' 'Quick settings opening to read scale'
 mut page-read reads shell.qml 'onDisplaysPageShownChanged: if (displaysPageShown) readDisplays()' 'onDisplaysPageShownChanged: if (false) readDisplays()' 'the page opening to read scale'
 mut restart dock-off shell.qml 'if (Array.isArray(saved)) displaysWarnedPlugs =' 'if (false) displaysWarnedPlugs =' 'warned again for the same plug-in'
