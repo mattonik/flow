@@ -35,7 +35,7 @@ MUTANTS = [
     ("field-outlives-step", "function onLockPinStepChanged() { lockPinField.clear(); if",
      "function onLockPinStepChanged() { if", "password.dark: the PIN step"),
     ("remove-does-nothing", "onClicked: lockPinClearProcess.running = true", "onClicked: {}", "remove.dark"),
-    ("no-foot-reveal", "onTriggered: root.reveal(lockPinFoot) }", "onTriggered: {} }", "is outside every output"),
+    ("no-foot-reveal", "onTriggered: root.reveal(lockPinFoot) }", "onTriggered: {} }", "lockpin_continue on screen"),
     ("any-pin-name", "readonly property bool lockPinTest: /^flow-lock-test[a-z0-9-]*$/.test(lockPinTestService)",
      'readonly property bool lockPinTest: lockPinTestService !== ""', "names: FLOW_LOCK_TEST_PAM_SERVICE"),
     ("any-password-name", "/^flow-lock-test[a-z0-9-]*$/.test(lockPasswordTestService) ? lockPasswordTestService",

@@ -533,8 +533,12 @@ typed=$({tools['head']} -c 512 | {tools['tr']} -d '\\000\\n')
             self.fail("main.locks", f"the lock uses PAM service {state['pam_service']!r}, not the test's")
         screens = self.check_surfaces("main.surfaces", state)
         self.step("main.surfaces", f"a lock surface on each output: {screens}")
-        if not state["network"].startswith(expected_network):
-            self.fail("main.shows", f"network {state['network']!r}, NetworkManager says {expected_network}")
+        # Quickshell's NetworkManager client answers a moment after the lock starts: it can still read Offline at first.
+        try:
+            state = wait_for(lambda: (s := self.state(pid)) and s["network"].startswith(expected_network) and s,
+                             "the network", timeout=5, pause=0.2)
+        except Failed:
+            self.fail("main.shows", f"network {(self.state(pid) or {}).get('network')!r}, NetworkManager says {expected_network}")
         self.check_texts("main.shows", state)
         self.step("main.shows", f"time, date, {self.user_name()!r}, 'Keyboard: {self.layout()}', network {state['network']!r}; "
                                 f"battery {state['battery'] or 'hidden (no laptop battery)'}; no other text")
