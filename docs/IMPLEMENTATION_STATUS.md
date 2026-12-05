@@ -1675,6 +1675,20 @@ percentage, at the percentage options: on such a machine its warnings do not fol
 at 40% here whatever `timeLow` says). The nixpkgs option text says UPower falls back to its defaults for all of low, critical and
 action when they are not in descending order (not checked in UPower's source); the shell checks only critical against low, so a
 `percentageAction` not below `percentageCritical` leaves the shell on the machine's pair while UPower may use 20, 5 and 2. A level needs `battery.ready` and the *Discharging* state.
+
+**Thresholds checked (2026-12-05).** On the guest (main 5d75fbc's build installed; a development shell on the branch, no system
+switch), `tests/run_battery_smoke.sh` passes all six scenarios (`defaults`, `custom` 30/10, `invalid` 30/40, `text` `0x1e`,
+`range` 101, `half`). `custom`: no warning at 35% and 31%, one *Battery low* at 30% with the Island in the warning colour, still
+only Low at 11%, *Battery critically low* at 10% in the danger colour. Each rejected value logs exactly one warning. The flake's
+module check greps the launcher of the default configuration (20, 5) and of one with `percentageLow = 30` and
+`percentageCritical = 10`, one grep per line (an `a && b` first version could not fail on `a`). Neutralised one at a time
+(`docs/screenshots/2026-12-05-battery-thresholds/neutralise.sh`, complete log `neutralised.log`, run on the final tree), each
+fails with its own check's message: both thresholds ignored, Low ignored, Critical ignored, a wrong default, an invalid pair
+accepted, an invalid pair not logged, a half pair accepted, a value above 100 accepted, `0x1e` accepted, no validation at all, the
+launcher exporting a hard-coded Low and the launcher exporting no Critical (the last two through the real `nix build` of the module
+check, failing in its own greps). Not checked: that the warning is logged once and never per frame beyond the binding having no
+inputs (the smoke waits one second and counts lines); a real battery and a real `upowerd`. CI runs the unit tests and the module
+build, not the smoke, so the shell's side of the mapping (which variable is Low) is guarded by the smoke alone.
 There is no shell-side way to make a `Notification` (Quickshell creates them only from the D-Bus server), so the warning
 is the smallest addition to the existing path: `busctl --user call … Notify` to the shell's own `NotificationServer`, which
 makes it a banner and an inbox row like any app's (Low is a normal notification, with a 5 s banner; Critical has critical
