@@ -284,7 +284,7 @@ class Run:
             time.sleep(0.2)
         self.controller_pid = json.loads(ask_socket(controller_socket(self.state_home), b'{"get": "stats"}\n', '"reply"')[1])["reply"]["pid"]
         # The shell owns the session's notification server: a quiet probe (low urgency: no banner) reaches its inbox.
-        run("busctl", "--user", "call", "org.freedesktop.Notifications", "/org/freedesktop/Notifications",
+        run("busctl", "--user", "--", "call", "org.freedesktop.Notifications", "/org/freedesktop/Notifications",
             "org.freedesktop.Notifications", "Notify", "susssasa{sv}i", "flow-test", "0", "", f"probe {self.tag}", "", "0",
             "1", "urgency", "y", "0", "-1")
         end = time.monotonic() + 5
