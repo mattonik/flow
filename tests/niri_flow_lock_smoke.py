@@ -30,7 +30,8 @@ Groups (``--only`` picks some; each is a full lock and unlock):
 - ``lock-session``: the session's swayidle swapped (through Niri) for the system's swayidle command running the flow-lock under
   test with the test's variable; ``loginctl lock-session`` locks with Flow's lock; the original swayidle is started again.
 - ``pam-name``: a test variable that does not start with flow-lock-test (``login``) is ignored: the lock uses ``flow-lock``. That
-  lock needs the real password, so it ends by the escape route.
+  lock needs the real password, so it ends by the escape route. On a build without ``/etc/pam.d/flow-lock`` (a checkout run on
+  main's build) the test's service stands in for it during the group, so the lock's own rule is checked there too.
 - ``battery``: the lock against a mocked UPower on a private bus (``DBUS_SYSTEM_BUS_ADDRESS``; NetworkManager is not on that bus,
   so the network is not shown in this group): discharging at 15% reads "Battery 15% · low" in the theme's warning colour, 4%
   "Battery 4% · critically low" in its danger colour, charging at 50% "Battery 50% · charging" in neither; screenshots at Low in
@@ -66,6 +67,7 @@ SERVICE = "flow-lock-test"
 # in Flow, 5 s by default); the guest takes well under a second.
 LOCK_BOUND = 3.0
 PAM_FILE = Path("/etc/pam.d") / SERVICE
+FLOW_LOCK_PAM = Path("/etc/pam.d/flow-lock")
 UPOWER = "org.freedesktop.UPower"
 DISPLAY = "/org/freedesktop/UPower/devices/DisplayDevice"
 STATES = {"charging": 1, "discharging": 2}
@@ -168,6 +170,8 @@ class Smoke:
         self.bus = self.mock = None
         self.restore_idle = None
         self.leds = {}  # capslock LEDs the test set, with their values before
+        self.stand_in_pam = False  # pam-name wrote a stand-in /etc/pam.d/flow-lock (a build without one)
+        self.pam_config = ""
         self.crashed = []  # locks this test crashed: systemd-coredump keeps their cores, which the test removes
 
     # ---- reporting ------------------------------------------------------------------------------------------------------
@@ -254,10 +258,15 @@ typed=$({tools['head']} -c 512 | {tools['tr']} -d '\\000\\n')
                   f"auth required {lib}/pam_deny.so\n"
                   f"account required {lib}/pam_permit.so\n")
         run("sudo", "-n", "tee", str(PAM_FILE), input=config)
+        self.pam_config = config
         self.step("pam", f"{PAM_FILE} installed, token in {token}")
 
     def remove_pam(self):
         run("sudo", "-n", "rm", "-f", str(PAM_FILE), check=False)
+        if self.stand_in_pam:
+            # Only the stand-in this run wrote (pam-name, a build without Flow's lock); a shipped one is never touched.
+            run("sudo", "-n", "rm", "-f", str(FLOW_LOCK_PAM), check=False)
+            self.stand_in_pam = False
         shutil.rmtree(self.work / "pam", ignore_errors=True)
 
     # ---- running a lock -------------------------------------------------------------------------------------------------
@@ -733,20 +742,23 @@ typed=$({tools['head']} -c 512 | {tools['tr']} -d '\\000\\n')
             run("sudo", "-n", "tee", str(led / "brightness"), input=f"{value}\n", check=False)
 
     def group_pam_name(self):
+        where = "the system's"
+        if not FLOW_LOCK_PAM.exists():
+            # A build without Flow's lock installed (a checkout run on main's build): without a flow-lock service the
+            # supervisor would go to swaylock and the lock's own rule would go untested, so the test's service stands in for it
+            # (the same token check), written only if absent and deleted by remove_pam.
+            self.stand_in_pam = True
+            run("sudo", "-n", "tee", str(FLOW_LOCK_PAM), input=self.pam_config.replace("Test-only", "Test-only stand-in"))
+            where = "a test stand-in for the build's missing"
         process = self.start(test_service="login")
-        if not Path("/etc/pam.d/flow-lock").exists():
-            # A build without Flow's lock installed (a checkout run on main's build): the supervisor finds no flow-lock
-            # service and goes to swaylock, which shows 'login' was not taken; the check of the lock itself needs --installed.
-            swaylock, _ = self.expect_swaylock(process, "pam-name", 3)
-            self.step("pam-name", f"FLOW_LOCK_TEST_PAM_SERVICE=login is ignored: no /etc/pam.d/flow-lock on this build, so "
-                                  f"swaylock {swaylock}, not a lock with 'login'")
-            self.escape("pam-name")
-            return
         pid, state = self.secure_lock(process.pid, "pam-name")
         if state["pam_service"] != "flow-lock":
             self.fail("pam-name", f"FLOW_LOCK_TEST_PAM_SERVICE=login made the lock use {state['pam_service']!r}")
-        self.step("pam-name", "FLOW_LOCK_TEST_PAM_SERVICE=login is ignored: the lock uses flow-lock")
+        self.step("pam-name", f"FLOW_LOCK_TEST_PAM_SERVICE=login is ignored: the lock uses flow-lock ({where} /etc/pam.d/flow-lock)")
         self.escape("pam-name")
+        if self.stand_in_pam:
+            run("sudo", "-n", "rm", "-f", str(FLOW_LOCK_PAM))
+            self.stand_in_pam = False
 
     def group_battery(self):
         python = os.environ.get("FLOW_DBUSMOCK_PYTHON")
