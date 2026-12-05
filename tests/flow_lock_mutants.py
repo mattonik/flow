@@ -42,8 +42,8 @@ MUTANTS = [
      'if False:',
      "pam-missing", "pam-missing: swaylock under the supervisor"),
     ("no-fallback", "flow_lock.py",
-     '            return 0 if self.run_swaylock() else 1',
-     '            return 1',
+     '        if self.run_swaylock():\n            return 0\n',
+     '        if False:\n            return 0\n',
      "fallback", "fallback.syntax: swaylock under the supervisor"),
     ("no-ready-wait", "flow_lock.py",
      '        while not os.path.exists(self.ready_file):',
@@ -129,6 +129,11 @@ def main():
     python = re.search(r'export PYTHONPATH="([^"]+)"', wrapper).group(1)
     qml = re.search(r"--qml (\S+)", wrapper).group(1)
     chosen = args.only.split(",") if args.only else [m[0] for m in MUTANTS]
+    # Every chosen mutant's line must be there once before any runs, so a stale one stops the run at its start.
+    for name, file, old, *_ in MUTANTS:
+        if name in chosen:
+            source = Path(python if file.endswith(".py") else Path(qml).parent) / file
+            replace_once(source.read_text(), old, old, name)
     results, survived = [], []
     for name, file, old, new, group, expected in MUTANTS:
         if name not in chosen:

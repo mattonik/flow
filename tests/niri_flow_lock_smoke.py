@@ -166,6 +166,7 @@ class Smoke:
         self.second_was = None
         self.bus = self.mock = None
         self.restore_idle = None
+        self.leds = {}  # capslock LEDs the test set, with their values before
         self.crashed = []  # locks this test crashed: systemd-coredump keeps their cores, which the test removes
 
     # ---- reporting ------------------------------------------------------------------------------------------------------
@@ -515,21 +516,29 @@ typed=$({tools['head']} -c 512 | {tools['tr']} -d '\\000\\n')
         self.step("main.wrong", f"a wrong token: {state['message']!r} on the lock, still locked")
         self.save_shot("dark-wrong.png")
 
-        # Caps Lock. wtype's virtual keyboard has no Caps Lock state of its own in Niri (no LED changes), so a capital typed
-        # without Shift is what the lock's fallback reads as Caps Lock on. Only where the guest has no capslock LED.
-        run("wtype", "A")
-        caps = wait_for(lambda: (s := self.state(pid)) and s["caps_lock"] and s, "main.caps: 'Caps Lock is on'", timeout=3) \
-            if not list(Path("/sys/class/leds").glob("*::capslock")) else None
-        if caps:
+        # Caps Lock. wtype's virtual keyboard can't turn Niri's Caps Lock on, so the test sets what the lock reads: with a
+        # capslock LED (which Niri sets from its Caps Lock), the LED, put back afterwards; without one, a capital typed without
+        # Shift (the lock's fallback).
+        leds = sorted(Path("/sys/class/leds").glob("*::capslock"))
+        if leds:
+            self.leds = {led: (led / "brightness").read_text().strip() for led in leds}
+            for led in leds:
+                run("sudo", "-n", "tee", str(led / "brightness"), input="1\n")
+            run("wtype", "a")
+            how = f"the capslock LED set to 1 ({', '.join(led.name for led in leds)}) and a key typed"
+        else:
+            run("wtype", "A")
+            how = "a capital typed without Shift (no capslock LED)"
+        try:
+            caps = wait_for(lambda: (s := self.state(pid)) and s["caps_lock"] and s, "main.caps: 'Caps Lock is on'", timeout=3)
             hint = [t for surface in caps["surfaces"] for t in surface["texts"] if t["text"] == "Caps Lock is on"]
             if not hint or any(hex_rgb(t["color"]) != hex_rgb(caps["colors"]["warning"]) for t in hint):
                 self.fail("main.caps", f"no 'Caps Lock is on' in the warning colour: {hint}")
             self.save_shot("dark-caps-lock.png")
-            self.step("main.caps", "a capital typed without Shift: 'Caps Lock is on' in the warning colour")
-        else:
-            print("note: main.caps: the guest has a capslock LED, so the hint follows Niri's Caps Lock, which wtype can't set",
-                  flush=True)
+        finally:
+            self.put_back_leds()
         run("wtype", "-k", "Escape")
+        self.step("main.caps", f"{how}: 'Caps Lock is on' in the warning colour")
 
         # The lock killed, gracefully and not. Quickshell 0.3.2 has no SIGTERM handler, so SIGTERM ends it without running QML,
         # as SIGKILL does; a later Quickshell might. (A third exit within a minute would hand over to swaylock: the crash has its
@@ -670,8 +679,21 @@ typed=$({tools['head']} -c 512 | {tools['tr']} -d '\\000\\n')
             raise Failed(f"swayidle runs {args}, not the original {original}")
         self.step("lock-session.restored", f"the session's swayidle runs again through Niri ({pid}), as before")
 
+    def put_back_leds(self):
+        leds, self.leds = self.leds, {}
+        for led, value in leds.items():
+            run("sudo", "-n", "tee", str(led / "brightness"), input=f"{value}\n", check=False)
+
     def group_pam_name(self):
         process = self.start(test_service="login")
+        if not Path("/etc/pam.d/flow-lock").exists():
+            # A build without Flow's lock installed (a checkout run on main's build): the supervisor finds no flow-lock
+            # service and goes to swaylock, which shows 'login' was not taken; the check of the lock itself needs --installed.
+            swaylock, _ = self.expect_swaylock(process, "pam-name", 3)
+            self.step("pam-name", f"FLOW_LOCK_TEST_PAM_SERVICE=login is ignored: no /etc/pam.d/flow-lock on this build, so "
+                                  f"swaylock {swaylock}, not a lock with 'login'")
+            self.escape("pam-name")
+            return
         pid, state = self.secure_lock(process.pid, "pam-name")
         if state["pam_service"] != "flow-lock":
             self.fail("pam-name", f"FLOW_LOCK_TEST_PAM_SERVICE=login made the lock use {state['pam_service']!r}")
@@ -854,6 +876,7 @@ typed=$({tools['head']} -c 512 | {tools['tr']} -d '\\000\\n')
                         error = Failed(f"cleanup: processes of this run outlived it: {left}")
             finally:
                 self.remove_pam()
+                self.put_back_leds()
                 self.put_back_idle()
                 self.remove_cores()
                 for child in (self.mock, self.bus):
