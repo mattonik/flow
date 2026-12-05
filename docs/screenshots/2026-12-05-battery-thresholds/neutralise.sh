@@ -110,8 +110,8 @@ module() {  # module <name> <description> <old> <new> <expected build message>
     out=$(cd "$work/$1" && sudo -n nix --extra-experimental-features "nix-command flakes" build -L --no-link \
         --option ssl-cert-file /etc/floe-test/host-trust.pem path:.#checks.aarch64-linux.module 2>&1); rc=$?
     echo "$out" | grep -v "^warning" | tail -6
-    # Killed only by the check's own grep: a build that failed to download something proves nothing.
-    if [ $rc -ne 0 ] && echo "$out" | grep -q "flow-module-check.drv' failed" && ! echo "$out" | grep -q "unable to download"; then
+    # Killed only by the check's own greps (they run after Niri's validation, which logs config is valid): a build that failed to download something proves nothing.
+    if [ $rc -ne 0 ] && echo "$out" | grep -q "Reason: builder failed with exit code 1" && echo "$out" | grep -q "niri: config is valid" && ! echo "$out" | grep -q "unable to download"; then
         echo "module check: FAIL in flow-module-check itself (killed)"
     else echo "module check: NOT KILLED by the check (exit $rc)"; failed=1; fi
 }
