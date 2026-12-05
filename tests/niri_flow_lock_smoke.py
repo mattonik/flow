@@ -1,0 +1,766 @@
+#!/usr/bin/env python3
+r"""Flow's lock screen (session/lock.qml, supervised by flow-lock, session/flow_lock.py; ADR-0015) in the test guest's Niri.
+
+It locks the real session, so it never types a real password: it installs a PAM service of its own,
+``/etc/pam.d/flow-lock-test`` (``sudo -n``, guest only), whose ``pam_exec`` script accepts one token the test generates into its
+work folder, and starts every lock with ``FLOW_LOCK_TEST_PAM_SERVICE=flow-lock-test``. The service, the script and the token are
+deleted at the end. Whatever happens, it ends with the session unlocked: it stops the supervisors and locks it started (by their
+exact PIDs), and if Niri still reports the session locked, it runs ``tests/flow_lock_escape.qml``, a client that takes the dead lock
+over and unlocks it (no password). If even that fails, it says so loudly.
+
+Groups (``--only`` picks some; each is a full lock and unlock):
+
+- ``main``: ``flow-lock``; Niri reports the session locked (logind's LockedHint, which Niri sets) and the lock says it is secure,
+  with the test's PAM service; a lock surface on every enabled output, by name; each shows the time, the date, the user's name,
+  the keyboard layout (Niri's) and the network as NetworkManager sees the real wired link, and nothing else (every text on every
+  surface is accounted for, so no window title, app name or notification can be there); a second output switched on while
+  locked gets a surface with the time, and its screen shows the lock's colour, not Niri's red of a dead lock; a notification
+  (taken by the session's notification server) shows nowhere: not on any surface and not in the screen's top band; a wrong
+  token says "Wrong password" and stays locked; SIGTERM to the lock, then SIGKILL: Niri reports the session locked at every
+  sample until the supervisor's new lock (a new PID) is secure again; the right token unlocks: the supervisor exits 0 and Niri
+  reports the session unlocked.
+- ``daemon``: ``flow-lock -f`` returns 0, and at that moment Niri already reports the session locked; a second ``flow-lock`` and
+  a second ``flow-lock -f`` return 0 and start no lock; the token unlocks and the background supervisor ends.
+- ``search`` (``--installed``): Search's *Lock screen* (``flow-search --open command lock``) returns once locked, with Flow's lock.
+- ``lock-session`` (``--installed``; swayidle must run the installed flow-lock with the test's variable, as the runner arranges):
+  ``loginctl lock-session`` locks with Flow's lock.
+- ``pam-name``: a test variable that does not start with flow-lock-test (``login``) is ignored: the lock uses ``flow-lock``. That
+  lock needs the real password, so it ends by the escape route.
+- ``battery``: the lock against a mocked UPower on a private bus (``DBUS_SYSTEM_BUS_ADDRESS``; NetworkManager is not on that bus,
+  so the network is not shown in this group): discharging at 15% reads "Battery 15% · low" in the theme's warning colour, 4%
+  "Battery 4% · critically low" in its danger colour, charging at 50% "Battery 50% · charging" in neither; screenshots at Low in
+  the dark and the light appearance (``floe-appearance.ini`` in a test config folder).
+- ``fallback``: lock.qml with a syntax error, with a missing module (both: swaylock within 3 s, "at once"), and one that never
+  locks (swaylock after the 5 s limit): each time Niri reports the session locked and the supervisor's child is swaylock, not
+  Quickshell. It ends by the escape route: stop the supervisor, kill swaylock (both by PID), take the dead lock over.
+- ``storm``: the lock killed three times within a minute: swaylock takes over. Escape route as above.
+
+Arguments: ``--lock PATH`` the flow-lock wrapper to test (default: the one on PATH, the installed one), ``--work DIR`` (a folder of
+the test's own), ``--shots DIR``, ``--only GROUPS``, ``--installed``. The battery group needs ``FLOW_DBUSMOCK_PYTHON`` and
+``FLOW_DBUSMOCK_PYTHONPATH`` (tests/run_flow_lock_smoke.sh sets them). Run it with the screen lock held.
+"""
+
+import argparse
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import shutil
+import signal
+import subprocess
+import sys
+import time
+
+HERE = Path(__file__).resolve().parent
+ESCAPE = HERE / "flow_lock_escape.qml"
+SERVICE = "flow-lock-test"
+PAM_FILE = Path("/etc/pam.d") / SERVICE
+UPOWER = "org.freedesktop.UPower"
+DISPLAY = "/org/freedesktop/UPower/devices/DisplayDevice"
+STATES = {"charging": 1, "discharging": 2}
+SECOND = "/sys/class/drm/card1-Virtual-2"
+
+
+class Failed(RuntimeError):
+    pass
+
+
+def run(*args, check=True, timeout=20, env=None, input=None):
+    done = subprocess.run(args, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout, env=env, input=input)
+    if check and done.returncode:
+        raise Failed(f"{' '.join(args)} exited {done.returncode}: {done.stderr.strip()[-500:]}")
+    return done
+
+
+def wait_for(test, label, timeout=15, pause=0.1):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        value = test()
+        if value:
+            return value
+        time.sleep(pause)
+    raise Failed(f"Timed out waiting for {label() if callable(label) else label}")
+
+
+def cmdline(pid):
+    try:
+        return Path(f"/proc/{pid}/cmdline").read_bytes().replace(b"\0", b" ").decode(errors="replace")
+    except OSError:
+        return ""
+
+
+def kind(pid):
+    """What a process runs, by its argv[0] ("quickshell", "swaylock", ...): Nix's wrappers keep argv[0] as the program's
+    name, while /proc's comm names the wrapped binary."""
+    argv0 = cmdline(pid).split(" ", 1)[0]
+    return os.path.basename(argv0).lstrip(".").removesuffix("-wrapped")
+
+
+def kill(pid, sig):
+    try:
+        os.kill(pid, sig)
+    except ProcessLookupError:
+        pass
+
+
+def children(pid):
+    out = run("pgrep", "-P", str(pid), check=False).stdout
+    return [int(p) for p in out.split()]
+
+
+def ppm_pixels(data):
+    """(width, height, rgb bytes) of a binary PPM (grim -t ppm)."""
+    fields, pos = [], 0
+    while len(fields) < 4:
+        while data[pos:pos + 1].isspace():
+            pos += 1
+        if data[pos:pos + 1] == b"#":
+            pos = data.index(b"\n", pos) + 1
+            continue
+        end = pos
+        while not data[end:end + 1].isspace():
+            end += 1
+        fields.append(data[pos:end])
+        pos = end
+    if fields[0] != b"P6" or fields[3] != b"255":
+        raise Failed(f"grim's PPM is not 8-bit P6: {fields}")
+    return int(fields[1]), int(fields[2]), data[pos + 1:]
+
+
+def hex_rgb(color):
+    color = color.lstrip("#")[-6:]
+    return tuple(int(color[i:i + 2], 16) for i in (0, 2, 4))
+
+
+class Smoke:
+    def __init__(self, args):
+        self.args = args
+        self.work = Path(args.work).resolve()
+        self.shots = Path(args.shots).resolve() if args.shots else None
+        self.lock = shutil.which(args.lock) if "/" not in args.lock else str(Path(args.lock).resolve())
+        if not self.lock:
+            raise Failed(f"no flow-lock at {args.lock}")
+        wrapper = Path(self.lock).read_text()
+        qml = re.search(r"--qml (\S+)", wrapper)
+        if not qml:
+            raise Failed(f"{self.lock} names no --qml: not a flow-lock wrapper")
+        self.qml = qml.group(1)
+        self.wrapper = wrapper
+        self.runtime = Path(os.environ["XDG_RUNTIME_DIR"])
+        self.session = run("loginctl", "show-user", os.environ.get("USER", "floe"), "-p", "Display", "--value").stdout.strip()
+        self.steps = []
+        self.supervisors = set()  # every flow-lock supervisor this test started or saw
+        self.locks = set()  # every lock process (quickshell, swaylock) seen under them
+        self.token = secrets.token_hex(12)
+        self.nonce = secrets.token_hex(4)
+        self.second_was = None
+        self.bus = self.mock = None
+        self.restore_idle = None
+
+    # ---- reporting ------------------------------------------------------------------------------------------------------
+    def step(self, name, detail=""):
+        self.steps.append(f"{name}: {detail}" if detail else name)
+        print(f"ok {name}{': ' + detail if detail else ''}", flush=True)
+
+    def fail(self, name, detail):
+        raise Failed(f"{name}: {detail}")
+
+    # ---- the session ----------------------------------------------------------------------------------------------------
+    def locked_hint(self):
+        return run("loginctl", "show-session", self.session, "-p", "LockedHint", "--value").stdout.strip() == "yes"
+
+    def niri_events(self, since, expect=None):
+        """Niri's own log of the session lock since `since` (an epoch time): "lock", "replace" (a dead lock taken over),
+        "unlock" and "refuse", in order. The journal lags Niri by up to a second or so: with `expect`, it waits up to 5 s for
+        that event, then 1 s more for anything after it."""
+        if expect:
+            wait_for(lambda: expect in self.read_niri_events(since), f"Niri to log {expect!r}", timeout=5, pause=0.2)
+            time.sleep(1)
+        return self.read_niri_events(since)
+
+    def read_niri_events(self, since):
+        out = run("journalctl", "--user", "-u", "niri.service", "--since", f"@{since:.6f}", "-o", "cat", "--no-pager").stdout
+        names = {"locking session (replacing existing dead lock)": "replace", "locking session": "lock",
+                 "unlocking session": "unlock", "refusing lock": "refuse"}
+        events = []
+        for line in re.sub(r"\x1b\[[0-9;]*m", "", out).splitlines():  # Niri colours its log, also in the journal
+            found = re.search(r"niri::niri: (locking session \(replacing existing dead lock\)|locking session|unlocking session|refusing lock)", line)
+            if found:
+                events.append(names[found.group(1)])
+        return events
+
+    def outputs(self):
+        outputs = json.loads(run("niri", "msg", "-j", "outputs").stdout)
+        return sorted(name for name, output in outputs.items() if output.get("logical"))
+
+    def second(self, on):
+        status = Path(SECOND) / "status"
+        if not status.exists():
+            raise Failed(f"no {status}: the guest's second output is needed")
+        run("sudo", "-n", "tee", str(status), input="on" if on else "off")
+        run("sudo", "-n", "udevadm", "trigger", "--action=change", "/sys/class/drm/card1")
+        wait_for(lambda: ("Virtual-2" in self.outputs()) == on, f"Virtual-2 to be {'on' if on else 'off'}")
+
+    def shot(self, output=None):
+        args = ["grim", "-t", "ppm", *(["-o", output] if output else []), "-"]
+        return ppm_pixels(subprocess.run(args, stdout=subprocess.PIPE, timeout=20, check=True).stdout)
+
+    def save_shot(self, name):
+        if self.shots:
+            self.shots.mkdir(parents=True, exist_ok=True)
+            run("grim", str(self.shots / name))
+
+    # ---- the test PAM service -------------------------------------------------------------------------------------------
+    def install_pam(self):
+        if PAM_FILE.exists():
+            raise Failed(f"{PAM_FILE} exists already: another run's? Not touching it")
+        modules = re.search(r"(/nix/store/[^ ]+/lib/security)/pam_unix\.so", Path("/etc/pam.d/login").read_text())
+        if not modules:
+            raise Failed("cannot find Linux-PAM's modules in /etc/pam.d/login")
+        pam = self.work / "pam"
+        pam.mkdir(mode=0o700, exist_ok=True)
+        token = pam / "token"
+        token.write_text(self.token)
+        token.chmod(0o600)
+        tools = {name: shutil.which(name) for name in ("cat", "head", "tr")}
+        script = pam / "check-token"
+        # pam_exec runs it with an empty environment, so every program by its path.
+        script.write_text(f"""#!/bin/sh
+# Test-only (tests/niri_flow_lock_smoke.py): accepts exactly the token in {token}, nothing else.
+expected=$({tools['cat']} {token}) || exit 1
+[ -n "$expected" ] || exit 1
+typed=$({tools['head']} -c 512 | {tools['tr']} -d '\\000\\n')
+[ "$typed" = "$expected" ]
+""")
+        script.chmod(0o700)
+        # pam_exec returns a system error, not an authentication failure, when the script fails: pam_deny then makes a wrong
+        # token an ordinary failure ("Wrong password").
+        lib = modules.group(1)
+        config = (f"# Test-only, from tests/niri_flow_lock_smoke.py in {self.work}; deleted when it ends.\n"
+                  f"auth [success=done default=ignore] {lib}/pam_exec.so expose_authtok quiet {script}\n"
+                  f"auth required {lib}/pam_deny.so\n"
+                  f"account required {lib}/pam_permit.so\n")
+        run("sudo", "-n", "tee", str(PAM_FILE), input=config)
+        self.step("pam", f"{PAM_FILE} installed, token in {token}")
+
+    def remove_pam(self):
+        run("sudo", "-n", "rm", "-f", str(PAM_FILE), check=False)
+        shutil.rmtree(self.work / "pam", ignore_errors=True)
+
+    # ---- running a lock -------------------------------------------------------------------------------------------------
+    def env(self, light=False, test_service=SERVICE, system_bus=None):
+        config = self.work / ("config-light" if light else "config-dark")
+        config.mkdir(exist_ok=True)
+        (config / "floe-appearance.ini").write_text(f"[General]\nlightMode={'true' if light else 'false'}\nreduceMotion=false\n")
+        env = dict(os.environ, XDG_CONFIG_HOME=str(config), FLOW_LOCK_TEST_PAM_SERVICE=test_service)
+        if system_bus:
+            env["DBUS_SYSTEM_BUS_ADDRESS"] = system_bus
+        return env
+
+    def start(self, *args, lock=None, **env):
+        log = open(self.work / "lock.log", "a")
+        log.write(f"\n==== {' '.join([lock or self.lock, *args])} at {time.strftime('%H:%M:%S')}\n")
+        log.flush()
+        process = subprocess.Popen([lock or self.lock, *args], env=self.env(**env), stdin=subprocess.DEVNULL, stdout=log,
+                                   stderr=subprocess.STDOUT)
+        self.supervisors.add(process.pid)
+        return process
+
+    def marker_supervisor(self):
+        try:
+            pid = int((self.runtime / "flow-lock.locked").read_text().split()[0])
+        except (OSError, ValueError, IndexError):
+            return None
+        self.supervisors.add(pid)
+        return pid
+
+    def lock_child(self, supervisor, name="quickshell"):
+        found = None
+        for pid in children(supervisor):
+            if kind(pid) in ("quickshell", "swaylock"):
+                self.locks.add(pid)
+                if kind(pid) == name:
+                    found = pid
+        return found
+
+    def state(self, pid):
+        try:
+            out = run("quickshell", "ipc", "--pid", str(pid), "call", "lock", "state", check=False, timeout=10).stdout
+            return json.loads(out) if out.strip().startswith("{") else None
+        except (subprocess.SubprocessError, ValueError):
+            return None
+
+    def secure_lock(self, supervisor, label, old=None):
+        """The supervisor's lock (not `old`), once it reports secure and Niri reports the session locked: (pid, state)."""
+        def ready():
+            pid = self.lock_child(supervisor)
+            if not pid or pid == old:
+                return None
+            state = self.state(pid)
+            return (pid, state) if state and state["secure"] and state["locked"] and self.locked_hint() else None
+        return wait_for(ready, f"{label}: a secure Flow lock under supervisor {supervisor}", timeout=20)
+
+    def type_token(self, token):
+        run("wtype", token)
+        time.sleep(0.2)
+        run("wtype", "-k", "Return")
+
+    def unlock(self, process, supervisor, label):
+        self.type_token(self.token)
+        def ended():
+            return process.poll() is not None if process is not None else "flow_lock" not in cmdline(supervisor)
+        wait_for(ended, f"{label}: the supervisor to end after the right token", timeout=15)
+        if process is not None and process.returncode != 0:
+            self.fail(label, f"the supervisor exited {process.returncode} after the right token")
+        wait_for(lambda: not self.locked_hint(), f"{label}: Niri to report the session unlocked", timeout=5)
+
+    # ---- the way out ----------------------------------------------------------------------------------------------------
+    def stop_everything(self):
+        for pid in sorted(self.supervisors):
+            if "flow_lock" in cmdline(pid):
+                self.locks.update(child for child in children(pid) if kind(child) in ("quickshell", "swaylock"))
+                kill(pid, signal.SIGTERM)
+        time.sleep(0.2)
+        for pid in sorted(self.locks):
+            if kind(pid) in ("quickshell", "swaylock"):
+                kill(pid, signal.SIGKILL)
+        time.sleep(0.5)
+
+    def escape(self, label):
+        """Stops this test's supervisors and locks, then takes the dead lock over and unlocks it: no password."""
+        self.stop_everything()
+        if not self.locked_hint():
+            return
+        for attempt in range(3):
+            code = subprocess.run(["quickshell", "-p", str(ESCAPE)], env=dict(os.environ, QS_DISABLE_CRASH_HANDLER="1"),
+                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30).returncode
+            time.sleep(0.5)
+            if not self.locked_hint():
+                self.step(f"{label}.escape", f"the dead lock was taken over and unlocked (attempt {attempt + 1}, exit {code})")
+                return
+        raise Failed("THE GUEST IS STILL LOCKED after three escapes: unlock it by hand (tests/flow_lock_escape.qml)")
+
+    # ---- what a lock shows ----------------------------------------------------------------------------------------------
+    def expected_network(self):
+        devices = run("nmcli", "-t", "-f", "TYPE,STATE", "device", check=False).stdout.splitlines()
+        if any(line.startswith("ethernet:connected") for line in devices):
+            return "Ethernet"
+        if any(line.startswith("wifi:connected") for line in devices):
+            return "Wi-Fi"
+        return "Offline"
+
+    def user_name(self):
+        login = os.environ.get("USER", "floe")
+        full = run("getent", "passwd", login).stdout.split(":")[4].split(",")[0].strip()
+        return full or login
+
+    def layout(self):
+        layouts = json.loads(run("niri", "msg", "-j", "keyboard-layouts").stdout)
+        return layouts["names"][layouts["current_idx"]]
+
+    def check_texts(self, label, state, allowed_extra=()):
+        """Every text on every surface is one the lock is meant to show."""
+        name, layout, network = self.user_name(), self.layout(), state["network"]
+        for surface in state["surfaces"]:
+            texts = [t["text"] for t in surface["texts"]]
+            if not any(re.fullmatch(r"\d{1,2}:\d{2}(\s?[AP]M)?", t) for t in texts):
+                self.fail(label, f"{surface['screen']} shows no time: {texts}")
+            if not any(re.match(r"(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday) \d{1,2} \w+$", t) for t in texts):
+                self.fail(label, f"{surface['screen']} shows no date: {texts}")
+            for expected in (name, f"Keyboard: {layout}", "Password"):
+                if expected not in texts:
+                    self.fail(label, f"{surface['screen']} does not show {expected!r}: {texts}")
+            if network and network not in texts:
+                self.fail(label, f"{surface['screen']} does not show the network {network!r}: {texts}")
+            if state["battery"] and state["battery"] not in texts:
+                self.fail(label, f"{surface['screen']} does not show the battery {state['battery']!r}: {texts}")
+            known = {name, f"Keyboard: {layout}", "Password", "Checking…", network, state["battery"], state["message"],
+                     "Caps Lock is on", *allowed_extra}
+            others = [t for t in texts if t not in known and not re.fullmatch(r"\d{1,2}:\d{2}(\s?[AP]M)?", t)
+                      and not re.match(r"(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday) \d{1,2} \w+$", t)]
+            if others:
+                self.fail(label, f"{surface['screen']} shows text the lock should not: {others}")
+
+    def check_surfaces(self, label, state):
+        screens = sorted(s["screen"] for s in state["surfaces"])
+        outputs = self.outputs()
+        if screens != outputs:
+            self.fail(label, f"lock surfaces on {screens}, outputs {outputs}")
+        return screens
+
+    # ---- groups ---------------------------------------------------------------------------------------------------------
+    def group_main(self):
+        expected_network = self.expected_network()
+        started = time.monotonic()
+        process = self.start()
+        pid, state = self.secure_lock(process.pid, "main")
+        self.step("main.locks", f"Niri reports the session locked {time.monotonic() - started:.1f} s after flow-lock started; "
+                                f"lock {pid} secure, PAM service {state['pam_service']}")
+        if state["pam_service"] != SERVICE:
+            self.fail("main.locks", f"the lock uses PAM service {state['pam_service']!r}, not the test's")
+        screens = self.check_surfaces("main.surfaces", state)
+        self.step("main.surfaces", f"a lock surface on each output: {screens}")
+        if not state["network"].startswith(expected_network):
+            self.fail("main.shows", f"network {state['network']!r}, NetworkManager says {expected_network}")
+        self.check_texts("main.shows", state)
+        self.step("main.shows", f"time, date, {self.user_name()!r}, 'Keyboard: {self.layout()}', network {state['network']!r}; "
+                                f"battery {state['battery'] or 'hidden (no laptop battery)'}; no other text")
+        self.save_shot("dark.png")
+
+        # A second output while locked.
+        self.second_was = "Virtual-2" in self.outputs()
+        if not self.second_was:
+            self.second(True)
+        state = wait_for(lambda: (s := self.state(pid)) and len(s["surfaces"]) == len(self.outputs()) and s,
+                         "a lock surface on the new output")
+        self.check_surfaces("main.hotplug", state)
+        self.check_texts("main.hotplug", state)
+        time.sleep(0.5)
+        width, height, pixels = self.shot("Virtual-2")
+        corner = tuple(pixels[(10 * width + 10) * 3:(10 * width + 10) * 3 + 3])
+        if corner != hex_rgb(state["colors"]["canvas"]):
+            self.fail("main.hotplug", f"Virtual-2's corner is {corner}, not the lock's canvas {state['colors']['canvas']}")
+        self.step("main.hotplug", f"Virtual-2 switched on while locked: surfaces {sorted(s['screen'] for s in state['surfaces'])}, "
+                                  f"each with the time; Virtual-2 shows the lock's canvas")
+        self.save_shot("dark-two-outputs.png")
+
+        # A notification while locked.
+        summary, body = f"FLOWLOCK-SUMMARY-{self.nonce}", f"FLOWLOCK-BODY-{self.nonce} quarterly-report.odt"
+        reply = run("busctl", "--user", "call", "org.freedesktop.Notifications", "/org/freedesktop/Notifications",
+                    "org.freedesktop.Notifications", "Notify", "susssasa{sv}i", "flow-lock-smoke", "0", "", summary, body,
+                    "0", "0", "8000").stdout.strip()
+        if not reply.startswith("u "):
+            self.fail("main.notification", f"no notification server took it: {reply!r}")
+        time.sleep(2)
+        state = self.state(pid)
+        everything = json.dumps(state)
+        if summary in everything or self.nonce in everything:
+            self.fail("main.notification", "the notification's text is on the lock")
+        self.check_texts("main.notification", state)
+        width, height, pixels = self.shot(state["surfaces"][0]["screen"])
+        canvas = hex_rgb(state["colors"]["canvas"])
+        band = max(1, height // 6)
+        odd = sum(1 for i in range(0, width * band * 3, 3) if tuple(pixels[i:i + 3]) != canvas)
+        if odd:
+            self.fail("main.notification", f"{odd} pixels in the top sixth of {state['surfaces'][0]['screen']} are not the canvas")
+        if not self.locked_hint():
+            self.fail("main.notification", "the session is no longer locked")
+        self.step("main.notification", f"notification {reply.split()[1]} taken by the session's server; its text is on no surface "
+                                       f"and the screen's top band is plain canvas")
+
+        if not self.second_was:
+            self.second(False)
+            state = wait_for(lambda: (s := self.state(pid)) and len(s["surfaces"]) == 1 and s, "the lock surface to go with Virtual-2")
+            self.step("main.unplug", f"Virtual-2 off again: surfaces {[s['screen'] for s in state['surfaces']]}")
+
+        # A wrong token.
+        self.type_token(f"wrong-{self.nonce}")
+        state = wait_for(lambda: (s := self.state(pid)) and s["failures"] == 1 and not s["checking"] and s,
+                         "the lock to count a failed attempt")
+        if not state["message"].startswith("Wrong password") or not self.locked_hint() or process.poll() is not None:
+            self.fail("main.wrong", f"after a wrong token: message {state['message']!r}, locked {self.locked_hint()}, "
+                                    f"supervisor {process.poll()}")
+        self.check_texts("main.wrong", state)
+        self.step("main.wrong", f"a wrong token: {state['message']!r} on the lock, still locked")
+        self.save_shot("dark-wrong.png")
+
+        # The lock killed, gracefully and not.
+        for sig, label in ((signal.SIGTERM, "main.term"), (signal.SIGKILL, "main.kill")):
+            old = pid
+            since = time.time()
+            kill(old, sig)
+            samples, unlocked = 0, 0
+            deadline = time.monotonic() + 20
+            new = None
+            while time.monotonic() < deadline:
+                samples += 1
+                if not self.locked_hint():
+                    unlocked += 1
+                candidate = self.lock_child(process.pid)
+                if candidate and candidate != old and (s := self.state(candidate)) and s["secure"]:
+                    new = candidate
+                    break
+                time.sleep(0.05)
+            if unlocked:
+                self.fail(label, f"Niri reported the session unlocked in {unlocked} of {samples} samples after {sig.name}")
+            if not new:
+                self.fail(label, f"no new secure lock within 20 s after {sig.name} (supervisor {process.poll()})")
+            events = self.niri_events(since, expect="replace")
+            if events != ["replace"]:
+                self.fail(label, f"Niri's log after {sig.name}: {events}, not one dead lock taken over and no unlock")
+            pid = new
+            self.step(label, f"{sig.name} to lock {old}: Niri logged only 'replacing existing dead lock' (no unlock) and reported "
+                             f"the session locked at all {samples} samples; the supervisor's new lock {new} is secure")
+
+        self.unlock(process, process.pid, "main.unlock")
+        self.step("main.unlock", "the right token: the supervisor exited 0 and Niri reports the session unlocked")
+
+    def group_daemon(self):
+        started = time.monotonic()
+        code = subprocess.run([self.lock, "-f"], env=self.env(), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL, timeout=30).returncode
+        hint = self.locked_hint()
+        supervisor = self.marker_supervisor()
+        if code != 0 or not hint or not supervisor:
+            self.fail("daemon.returns", f"flow-lock -f exited {code}; locked when it returned: {hint}; supervisor {supervisor}")
+        pid, state = self.secure_lock(supervisor, "daemon")
+        self.step("daemon.returns", f"flow-lock -f returned 0 after {time.monotonic() - started:.1f} s, with Niri already reporting "
+                                    f"the session locked; supervisor {supervisor} goes on, lock {pid}")
+        for args in ((), ("-f",)):
+            code = subprocess.run([self.lock, *args], env=self.env(), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                  stderr=subprocess.DEVNULL, timeout=30).returncode
+            locks = [p for p in children(supervisor) if p != pid]
+            if code != 0 or locks or self.lock_child(supervisor) != pid:
+                self.fail("daemon.second", f"a second flow-lock {' '.join(args)} exited {code}; other locks {locks}")
+        self.step("daemon.second", "a second flow-lock and flow-lock -f returned 0 and started no lock")
+        self.unlock(None, supervisor, "daemon.unlock")
+        if "flow_lock" in cmdline(supervisor):
+            self.fail("daemon.unlock", f"supervisor {supervisor} still runs")
+        self.step("daemon.unlock", "the token unlocked; the background supervisor ended")
+
+    def group_search(self):
+        code = subprocess.run(["flow-search", "--open", "command", "lock"], env=self.env(), stdin=subprocess.DEVNULL,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30).returncode
+        hint = self.locked_hint()
+        supervisor = self.marker_supervisor()
+        if code != 0 or not hint or not supervisor:
+            self.fail("search.lock", f"flow-search --open command lock exited {code}; locked: {hint}; supervisor {supervisor}")
+        pid, state = self.secure_lock(supervisor, "search")
+        self.step("search.lock", f"Search's Lock screen returned 0 with the session locked by Flow's lock {pid}")
+        self.unlock(None, supervisor, "search.unlock")
+        self.step("search.unlock", "unlocked with the token")
+
+    def swayidle(self):
+        idle = [int(p) for p in run("pgrep", "-x", "swayidle", check=False).stdout.split()]
+        if len(idle) != 1:
+            raise Failed(f"expected one swayidle, found {idle}")
+        return idle[0], Path(f"/proc/{idle[0]}/cmdline").read_bytes().split(b"\0")[:-1]
+
+    def group_lock_session(self):
+        """swayidle runs flow-lock -f on logind's Lock. The running one was started by Niri at login with the flow-lock of that
+        time, so it is swapped, through Niri, for one with this system's flow-lock (from /etc/niri/config.kdl) and the test's
+        PAM variable; the original command is started again through Niri afterwards."""
+        original_pid, original = self.swayidle()
+        line = next(l for l in Path("/etc/niri/config.kdl").read_text().splitlines() if "swayidle" in l and "spawn-at-startup" in l)
+        command = re.findall(r'"([^"]*)"', line)
+        kill(original_pid, signal.SIGTERM)
+        wait_for(lambda: "swayidle" not in cmdline(original_pid), "the session's swayidle to stop")
+        self.restore_idle = original
+        run("niri", "msg", "action", "spawn", "--", "env", f"FLOW_LOCK_TEST_PAM_SERVICE={SERVICE}", *command)
+        test_pid = wait_for(lambda: (idle := self.swayidle()) and idle[0], "the test's swayidle")
+        self.step("lock-session.swayidle", f"swayidle {original_pid} swapped through Niri for {test_pid}: {' '.join(command)}")
+        run("loginctl", "lock-session", self.session)
+        supervisor = wait_for(self.marker_supervisor, "a flow-lock supervisor after loginctl lock-session")
+        pid, state = self.secure_lock(supervisor, "lock-session")
+        self.step("lock-session.lock", f"loginctl lock-session: swayidle ran flow-lock -f, Flow's lock {pid} is secure")
+        self.unlock(None, supervisor, "lock-session.unlock")
+        self.step("lock-session.unlock", "unlocked with the token")
+        self.put_back_idle()
+
+    def put_back_idle(self):
+        original, self.restore_idle = self.restore_idle, None
+        if original is None:
+            return
+        for pid in [int(p) for p in run("pgrep", "-x", "swayidle", check=False).stdout.split()]:
+            kill(pid, signal.SIGTERM)
+        wait_for(lambda: not run("pgrep", "-x", "swayidle", check=False).stdout.strip(), "the test's swayidle to stop")
+        run("niri", "msg", "action", "spawn", "--", *(arg.decode() for arg in original))
+        pid, args = wait_for(self.swayidle, "the session's swayidle to start again")
+        if args != original:
+            raise Failed(f"swayidle runs {args}, not the original {original}")
+        self.step("lock-session.restored", f"the session's swayidle runs again through Niri ({pid}), as before")
+
+    def group_pam_name(self):
+        process = self.start(test_service="login")
+        pid, state = self.secure_lock(process.pid, "pam-name")
+        if state["pam_service"] != "flow-lock":
+            self.fail("pam-name", f"FLOW_LOCK_TEST_PAM_SERVICE=login made the lock use {state['pam_service']!r}")
+        self.step("pam-name", "FLOW_LOCK_TEST_PAM_SERVICE=login is ignored: the lock uses flow-lock")
+        self.escape("pam-name")
+
+    def group_battery(self):
+        python = os.environ.get("FLOW_DBUSMOCK_PYTHON")
+        if not python:
+            raise Failed("the battery group needs FLOW_DBUSMOCK_PYTHON (tests/run_flow_lock_smoke.sh)")
+        self.bus = subprocess.Popen(["dbus-daemon", "--session", "--nofork", "--print-address=1"], stdout=subprocess.PIPE,
+                                    text=True)
+        address = self.bus.stdout.readline().strip()
+        if not address.startswith("unix:"):
+            raise Failed(f"the private bus did not start ({address!r})")
+        mock_env = dict(os.environ, DBUS_SYSTEM_BUS_ADDRESS=address, PYTHONPATH=os.environ.get("FLOW_DBUSMOCK_PYTHONPATH", ""))
+        self.mock = subprocess.Popen([python, "-m", "dbusmock", "-t", "upower"], env=mock_env, stdin=subprocess.DEVNULL,
+                                     stdout=open(self.work / "mock.log", "w"), stderr=subprocess.STDOUT)
+        wait_for(lambda: run("busctl", "--address", address, "status", UPOWER, check=False).returncode == 0,
+                 "the mock to own org.freedesktop.UPower")
+
+        def call(path, iface, method, *args):
+            run("busctl", "--address", address, "call", UPOWER, path, iface, method, *args)
+
+        def display(**props):
+            sigs = {"Type": "u", "State": "u", "PowerSupply": "b", "IsPresent": "b", "Percentage": "d", "TimeToEmpty": "x"}
+            args = []
+            for key, value in props.items():
+                args += [key, sigs[key], str(value).lower() if sigs[key] == "b" else str(value)]
+            call(DISPLAY, "org.freedesktop.DBus.Mock", "SetDeviceProperties", "oa{sv}", DISPLAY, str(len(props)), *args)
+
+        call("/org/freedesktop/UPower", "org.freedesktop.DBus.Mock", "AddDischargingBattery", "ssdx", "BAT0", "Test battery", "15", "3600")
+        # The mock's display device has no PowerSupply, which makes a battery a laptop's: added first, as the battery smoke does.
+        call(DISPLAY, "org.freedesktop.DBus.Mock", "AddProperty", "ssv", "org.freedesktop.UPower.Device", "PowerSupply", "b", "true")
+        display(Type=2, IsPresent=True, PowerSupply=True, Percentage=15, TimeToEmpty=3600, State=STATES["discharging"])
+
+        def shows(pid, text, role, label):
+            def got():
+                state = self.state(pid)
+                if not state or state["battery"] != text:
+                    return None
+                colors = [t["color"] for s in state["surfaces"] for t in s["texts"] if t["text"] == text]
+                return state if colors and all(c == state["colors"][role] if role else
+                                               c not in (state["colors"]["warning"], state["colors"]["danger"]) for c in colors) else None
+            return wait_for(got, lambda: f"{label}: the lock to show {text!r} in {role or 'neither warning nor danger'} "
+                                         f"({self.state(pid)})")
+
+        for light in (False, True):
+            look = "light" if light else "dark"
+            display(Percentage=15, State=STATES["discharging"])
+            process = self.start(light=light, system_bus=address)
+            pid, state = self.secure_lock(process.pid, f"battery.{look}")
+            if state["light"] != light:
+                self.fail(f"battery.{look}", f"the lock's appearance is {'light' if state['light'] else 'dark'}")
+            state = shows(pid, "Battery 15% · low", "warning", f"battery.{look}")
+            self.check_texts(f"battery.{look}", state)
+            self.save_shot(f"{look}-low-battery.png")
+            self.step(f"battery.{look}.low", f"15% discharging: 'Battery 15% · low' in the warning colour {state['colors']['warning']}")
+            if not light:
+                display(Percentage=4)
+                state = shows(pid, "Battery 4% · critically low", "danger", "battery.critical")
+                self.save_shot("dark-critical-battery.png")
+                self.step("battery.critical", f"4%: 'Battery 4% · critically low' in the danger colour {state['colors']['danger']}")
+                display(Percentage=50, State=STATES["charging"])
+                shows(pid, "Battery 50% · charging", None, "battery.charging")
+                self.step("battery.charging", "50% charging: 'Battery 50% · charging', neither warning nor danger")
+            self.unlock(process, process.pid, f"battery.{look}.unlock")
+        for child in (self.mock, self.bus):
+            child.terminate()
+            child.wait(timeout=10)
+        self.mock = self.bus = None
+
+    def broken_wrapper(self, name, change):
+        folder = self.work / f"broken-{name}"
+        folder.mkdir(exist_ok=True)
+        source = Path(self.qml).parent
+        qml = (source / "lock.qml").read_text()
+        changed = change(qml)
+        if changed == qml:
+            raise Failed(f"the {name} change did not apply")
+        (folder / "lock.qml").write_text(changed)
+        shutil.copy(source / "FloeTheme.qml", folder / "FloeTheme.qml")
+        wrapper = self.work / f"flow-lock-{name}"
+        wrapper.write_text(self.wrapper.replace(f"--qml {self.qml}", f"--qml {folder / 'lock.qml'}"))
+        wrapper.chmod(0o755)
+        return str(wrapper)
+
+    def expect_swaylock(self, process, label, within):
+        started = time.monotonic()
+        swaylock = wait_for(lambda: self.lock_child(process.pid, "swaylock"), f"{label}: swaylock under the supervisor",
+                            timeout=within + 5)
+        took = time.monotonic() - started
+        wait_for(self.locked_hint, f"{label}: Niri to report the session locked", timeout=5)
+        others = [p for p in children(process.pid) if p != swaylock]
+        if took > within or others:
+            self.fail(label, f"swaylock after {took:.1f} s (limit {within} s); other children {others}")
+        return swaylock, took
+
+    def group_fallback(self):
+        variants = (("syntax", lambda q: q.replace("ShellRoot {", "ShellRoot {{", 1), 3),
+                    ("module", lambda q: q.replace("import Quickshell.Wayland", "import Quickshell.Wayland\nimport Quickshell.NoSuchModule", 1), 3),
+                    ("never", lambda q: q.replace("        locked: true\n", "        locked: false\n", 1), 5 + 3))
+        for name, change, within in variants:
+            process = self.start(lock=self.broken_wrapper(name, change))
+            swaylock, took = self.expect_swaylock(process, f"fallback.{name}", within)
+            self.step(f"fallback.{name}", f"lock.qml with {'a syntax error' if name == 'syntax' else 'a missing module' if name == 'module' else 'no lock'}: "
+                                          f"swaylock {swaylock} took over after {took:.1f} s; Niri reports the session locked")
+            if name == "syntax":
+                self.save_shot("fallback-swaylock.png")
+            self.escape(f"fallback.{name}")
+
+    def group_storm(self):
+        process = self.start()
+        pid, _ = self.secure_lock(process.pid, "storm")
+        for n in range(3):
+            kill(pid, signal.SIGKILL)
+            if n < 2:
+                pid, _ = self.secure_lock(process.pid, f"storm kill {n + 1}", old=pid)
+        swaylock, took = self.expect_swaylock(process, "storm", 5)
+        self.step("storm", f"the lock killed three times within a minute: swaylock {swaylock} took over; Niri reports the session locked")
+        self.escape("storm")
+
+    # ---- the run --------------------------------------------------------------------------------------------------------
+    def preflight(self):
+        if self.locked_hint():
+            raise Failed("the session is locked already")
+        with open(self.runtime / "flow-lock.lock", "a") as file:
+            try:
+                fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                fcntl.flock(file, fcntl.LOCK_UN)
+            except BlockingIOError:
+                raise Failed("a flow-lock supervisor runs already") from None
+        for config in (Path.home() / ".swaylock" / "config",):
+            if config.exists():
+                raise Failed(f"{config} exists: flow-lock would run swaylock with it")
+        self.step("preflight", f"system {os.readlink('/run/current-system')}; lock {self.lock} (qml {self.qml}); session {self.session}")
+
+    def run(self, groups):
+        self.work.mkdir(parents=True, exist_ok=True)
+        self.preflight()
+        self.install_pam()
+        error = None
+        try:
+            for group in groups:
+                getattr(self, "group_" + group.replace("-", "_"))()
+        except BaseException as exc:  # anything: the session must end unlocked
+            error = exc
+        finally:
+            try:
+                self.escape("cleanup")
+            finally:
+                self.remove_pam()
+                self.put_back_idle()
+                for child in (self.mock, self.bus):
+                    if child and child.poll() is None:
+                        child.terminate()
+                if self.second_was is False and "Virtual-2" in self.outputs():
+                    self.second(False)
+        if error:
+            raise error
+        print(json.dumps({"result": "pass", "steps": self.steps}, indent=1, ensure_ascii=False))
+
+
+GROUPS = ["main", "daemon", "pam-name", "battery", "fallback", "storm"]
+INSTALLED = ["search", "lock-session"]
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--lock", default="flow-lock")
+    parser.add_argument("--work", required=True)
+    parser.add_argument("--shots")
+    parser.add_argument("--only")
+    parser.add_argument("--installed", action="store_true")
+    args = parser.parse_args()
+    groups = args.only.split(",") if args.only else GROUPS + (INSTALLED if args.installed else [])
+    unknown = set(groups) - set(GROUPS + INSTALLED)
+    if unknown:
+        raise Failed(f"no such group: {', '.join(sorted(unknown))}")
+    for sig in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+        signal.signal(sig, lambda number, frame: sys.exit(f"Stopped by signal {number}"))
+    Smoke(args).run(groups)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, RuntimeError, subprocess.SubprocessError, ValueError, KeyError) as exc:
+        print(f"Flow lock test failed: {type(exc).__name__}: {exc}", file=sys.stderr)
+        sys.exit(1)
