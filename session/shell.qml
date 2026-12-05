@@ -95,7 +95,7 @@ ShellRoot {
         command: ["busctl", "--system", "--timeout=5", "get-property", "org.freedesktop.UPower.PowerProfiles", "/org/freedesktop/UPower/PowerProfiles",
                   "org.freedesktop.UPower.PowerProfiles", "ActiveProfile"]
         running: true
-        stderr: SplitParser { onRead: line => console.warn("power profiles: " + line) }
+        stderr: SplitParser { onRead: line => console.warn("power-profiles: " + line) }
         onExited: code => root.powerProfilesAnswered = code === 0
     }
     readonly property var powerProfileChoices: [{ profile: PowerProfile.PowerSaver, name: "power-saver", label: "Power saver" },
