@@ -64,6 +64,9 @@
       pkgs.runCommand "flow-module-check" { } ''
       # The test-only PAM variable is never set by the shipped flow-lock.
       if grep -q FLOW_LOCK_TEST ${flowLock}/bin/flow-lock; then echo "flow-lock sets a test variable" >&2; exit 1; fi
+      # The lock warns at UPower's thresholds, as the shell does.
+      grep -qxF 'export FLOW_BATTERY_LOW=${toString config.services.upower.percentageLow}' ${flowLock}/bin/flow-lock
+      grep -qxF 'export FLOW_BATTERY_CRITICAL=${toString config.services.upower.percentageCritical}' ${flowLock}/bin/flow-lock
       ${lib.getExe pkgs.jq} -e '."context.properties"."module.x11.bell" == false' \
         ${config.environment.etc.pipewire.source}/pipewire.conf.d/90-flow-no-x11-bell.conf
       # PipeWire must still load the bell module only on that setting, or the drop-in above turns nothing off.

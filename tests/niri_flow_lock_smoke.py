@@ -27,14 +27,15 @@ Groups (``--only`` picks some; each is a full lock and unlock):
 - ``daemon``: ``flow-lock -f`` returns 0, and at that moment Niri already reports the session locked; a second ``flow-lock`` and
   a second ``flow-lock -f`` return 0 and start no lock; the token unlocks and the background supervisor ends.
 - ``search`` (``--installed``): Search's *Lock screen* (``flow-search --open command lock``) returns once locked, with Flow's lock.
-- ``lock-session`` (``--installed``; swayidle must run the installed flow-lock with the test's variable, as the runner arranges):
-  ``loginctl lock-session`` locks with Flow's lock.
+- ``lock-session``: the session's swayidle swapped (through Niri) for the system's swayidle command running the flow-lock under
+  test with the test's variable; ``loginctl lock-session`` locks with Flow's lock; the original swayidle is started again.
 - ``pam-name``: a test variable that does not start with flow-lock-test (``login``) is ignored: the lock uses ``flow-lock``. That
   lock needs the real password, so it ends by the escape route.
 - ``battery``: the lock against a mocked UPower on a private bus (``DBUS_SYSTEM_BUS_ADDRESS``; NetworkManager is not on that bus,
   so the network is not shown in this group): discharging at 15% reads "Battery 15% · low" in the theme's warning colour, 4%
   "Battery 4% · critically low" in its danger colour, charging at 50% "Battery 50% · charging" in neither; screenshots at Low in
-  the dark and the light appearance (``floe-appearance.ini`` in a test config folder).
+  the dark and the light appearance (``floe-appearance.ini`` in a test config folder); with FLOW_BATTERY_LOW=30 and
+  FLOW_BATTERY_CRITICAL=10 (a machine's own UPower thresholds, as the wrapper exports them), 25% low and 10% critically low.
 - ``fallback``: lock.qml with a syntax error, with a missing module (both: swaylock within 3 s, "at once"), and one that never
   locks (swaylock after the 5 s limit): each time Niri reports the session locked and the supervisor's child is swaylock, not
   Quickshell. It ends by the escape route: stop the supervisor, kill swaylock (both by PID), take the dead lock over.
@@ -381,6 +382,24 @@ typed=$({tools['head']} -c 512 | {tools['tr']} -d '\\000\\n')
                 return
         raise Failed("THE GUEST IS STILL LOCKED after three escapes: unlock it by hand (tests/flow_lock_escape.qml)")
 
+    def stop_leftovers(self):
+        """Nothing of this run may outlive it: a lock, a supervisor, or a child of either (Quickshell's crash reporter, in a
+        mutant with the crash handler on, lives on after its lock)."""
+        left = self.tagged()
+        for pid in left:
+            kill(pid, signal.SIGKILL)
+        if left:
+            raise Failed(f"processes of this run outlived it (stopped now): {left}")
+
+    def stop_mock(self):
+        for child in (self.mock, self.bus):
+            if child and child.poll() is None:
+                child.terminate()
+
+    def second_off(self):
+        if self.second_was is False and "Virtual-2" in self.outputs():
+            self.second(False)
+
     def cores(self, pid):
         return run("sudo", "-n", "find", "/var/lib/systemd/coredump", "-name", f"core.*.{pid}.*", check=False).stdout.split()
 
@@ -642,18 +661,27 @@ typed=$({tools['head']} -c 512 | {tools['tr']} -d '\\000\\n')
         self.step("search.unlock", "unlocked with the token")
 
     def swayidle(self):
+        """(pid, argv) of the session's one swayidle, or None while there isn't exactly one."""
         idle = [int(p) for p in run("pgrep", "-x", "swayidle", check=False).stdout.split()]
         if len(idle) != 1:
-            raise Failed(f"expected one swayidle, found {idle}")
-        return idle[0], Path(f"/proc/{idle[0]}/cmdline").read_bytes().split(b"\0")[:-1]
+            return None
+        try:
+            return idle[0], Path(f"/proc/{idle[0]}/cmdline").read_bytes().split(b"\0")[:-1]
+        except OSError:
+            return None
 
     def group_lock_session(self):
         """swayidle runs flow-lock -f on logind's Lock. The running one was started by Niri at login with the flow-lock of that
-        time, so it is swapped, through Niri, for one with this system's flow-lock (from /etc/niri/config.kdl) and the test's
-        PAM variable; the original command is started again through Niri afterwards."""
-        original_pid, original = self.swayidle()
+        time, so it is swapped, through Niri, for this system's swayidle command (from /etc/niri/config.kdl) running the
+        flow-lock under test, with the test's PAM variable; the original command is started again through Niri afterwards."""
+        idle = self.swayidle()
+        if not idle:
+            raise Failed("lock-session: the session runs no swayidle, or more than one")
+        original_pid, original = idle
         line = next(l for l in Path("/etc/niri/config.kdl").read_text().splitlines() if "swayidle" in l and "spawn-at-startup" in l)
-        command = re.findall(r'"([^"]*)"', line)
+        command = [self.lock if arg.endswith("/bin/flow-lock") else arg for arg in re.findall(r'"([^"]*)"', line)]
+        if self.lock not in command:
+            raise Failed(f"lock-session: no flow-lock in Niri's swayidle command: {command}")
         kill(original_pid, signal.SIGTERM)
         wait_for(lambda: "swayidle" not in cmdline(original_pid), "the session's swayidle to stop")
         self.restore_idle = original
@@ -764,10 +792,29 @@ typed=$({tools['head']} -c 512 | {tools['tr']} -d '\\000\\n')
                 shows(pid, "Battery 50% · charging", None, "battery.charging")
                 self.step("battery.charging", "50% charging: 'Battery 50% · charging', neither warning nor danger")
             self.unlock(process, process.pid, f"battery.{look}.unlock")
+        # A machine's own UPower thresholds (services.upower.percentageLow and percentageCritical, which the installed wrapper
+        # exports as FLOW_BATTERY_LOW and FLOW_BATTERY_CRITICAL): a wrapper with 30 and 10.
+        display(Percentage=25, State=STATES["discharging"])
+        process = self.start(lock=self.threshold_wrapper(30, 10), system_bus=address)
+        pid, _ = self.secure_lock(process.pid, "battery.thresholds")
+        shows(pid, "Battery 25% · low", "warning", "battery.thresholds")
+        display(Percentage=10)
+        shows(pid, "Battery 10% · critically low", "danger", "battery.thresholds")
+        self.step("battery.thresholds", "with FLOW_BATTERY_LOW=30 and FLOW_BATTERY_CRITICAL=10: 25% reads low (warning), 10% "
+                                        "critically low (danger)")
+        self.unlock(process, process.pid, "battery.thresholds.unlock")
         for child in (self.mock, self.bus):
             child.terminate()
             child.wait(timeout=10)
         self.mock = self.bus = None
+
+    def threshold_wrapper(self, low, critical):
+        lines = [line for line in self.wrapper.splitlines() if not line.startswith("export FLOW_BATTERY_")]
+        wrapper = self.work / f"flow-lock-thresholds-{low}-{critical}"
+        wrapper.write_text("\n".join([lines[0], f"export FLOW_BATTERY_LOW={low}", f"export FLOW_BATTERY_CRITICAL={critical}",
+                                      *lines[1:]]) + "\n")
+        wrapper.chmod(0o755)
+        return str(wrapper)
 
     def broken_wrapper(self, name, change):
         folder = self.work / f"broken-{name}"
@@ -866,34 +913,24 @@ typed=$({tools['head']} -c 512 | {tools['tr']} -d '\\000\\n')
         except BaseException as exc:  # anything: the session must end unlocked
             error = exc
         finally:
-            try:
-                self.escape("cleanup")
-                # Nothing of this run may outlive it: a lock, a supervisor, or a child of either (Quickshell's crash reporter,
-                # in a mutant with the crash handler on, lives on after its lock).
-                left = self.tagged()
-                for pid in left:
-                    kill(pid, signal.SIGKILL)
-                if left:
-                    print(f"note: stopped {len(left)} leftover process(es) of this run: {left}", flush=True)
-                    if error is None:
-                        error = Failed(f"cleanup: processes of this run outlived it: {left}")
-            finally:
-                self.remove_pam()
-                self.put_back_leds()
-                self.put_back_idle()
-                self.remove_cores()
-                for child in (self.mock, self.bus):
-                    if child and child.poll() is None:
-                        child.terminate()
-                if self.second_was is False and "Virtual-2" in self.outputs():
-                    self.second(False)
+            # Every step runs whatever the others do, and none hides the group's own failure (it is printed instead); only
+            # a guest left locked outranks it.
+            for name, step in (("escape", lambda: self.escape("cleanup")), ("swayidle", self.put_back_idle),
+                               ("leftovers", self.stop_leftovers), ("pam", self.remove_pam), ("leds", self.put_back_leds),
+                               ("cores", self.remove_cores), ("mock", self.stop_mock), ("second output", self.second_off)):
+                try:
+                    step()
+                except BaseException as exc:
+                    print(f"cleanup: {name}: {type(exc).__name__}: {exc}", flush=True)
+                    if error is None or name == "escape":
+                        error = exc
         if error:
             raise error
         print(json.dumps({"result": "pass", "steps": self.steps}, indent=1, ensure_ascii=False))
 
 
-GROUPS = ["main", "crash", "false-exit", "pam-missing", "daemon", "pam-name", "battery", "fallback", "storm"]
-INSTALLED = ["search", "lock-session"]
+GROUPS = ["main", "crash", "false-exit", "pam-missing", "daemon", "lock-session", "pam-name", "battery", "fallback", "storm"]
+INSTALLED = ["search"]
 
 
 def main():

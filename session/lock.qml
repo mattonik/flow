@@ -335,12 +335,29 @@ ShellRoot {
         stdout: StdioCollector { onStreamFinished: root.fullName = (this.text.split(":")[4] || "").split(",")[0].trim() }
     }
 
-    // The battery as the shell's Battery row reads it: UPower's display device, shown only when it is a laptop battery; Low at
-    // 20 % and Critical at 5 % while discharging (NixOS's defaults; Quickshell 0.3.2 does not expose UPower's WarningLevel).
+    // The battery as the shell's Battery row reads it: UPower's display device, shown only when it is a laptop battery; Low and
+    // Critical while discharging at UPower's own thresholds, which flow-lock's wrapper exports from services.upower.percentageLow
+    // and percentageCritical as FLOW_BATTERY_LOW and FLOW_BATTERY_CRITICAL, read by the same rule as the shell's (NixOS's 20 and
+    // 5 when missing or invalid; Quickshell 0.3.2 does not expose UPower's WarningLevel).
+    readonly property var batteryThresholds: {
+        const defaults = { low: 20, critical: 5 }
+        const read = name => {
+            const text = Quickshell.env(name)
+            if (text === undefined || text === null || text === "") return null
+            return /^[0-9]+(\.[0-9]+)?$/.test(text) && Number(text) <= 100 ? Number(text) : NaN
+        }
+        const low = read("FLOW_BATTERY_LOW"), critical = read("FLOW_BATTERY_CRITICAL")
+        if (low === null || critical === null || isNaN(low) || isNaN(critical) || critical >= low) {
+            if (low !== null || critical !== null)
+                console.warn("flow-lock: FLOW_BATTERY_LOW and FLOW_BATTERY_CRITICAL are not a valid pair; using 20 and 5")
+            return defaults
+        }
+        return { low: low, critical: critical }
+    }
     readonly property var battery: UPower.displayDevice
     readonly property bool batteryShown: !!battery && battery.isLaptopBattery
     readonly property int batteryLevel: !batteryShown || !battery.ready || battery.state !== UPowerDeviceState.Discharging ? 0
-        : battery.percentage * 100 <= 5 ? 2 : battery.percentage * 100 <= 20 ? 1 : 0
+        : battery.percentage * 100 <= batteryThresholds.critical ? 2 : battery.percentage * 100 <= batteryThresholds.low ? 1 : 0
     readonly property string batteryText: !batteryShown ? "" : "Battery " + Math.round(battery.percentage * 100) + "%"
         + (battery.state === UPowerDeviceState.Charging ? " · charging" : battery.state === UPowerDeviceState.FullyCharged ? " · full"
         : batteryLevel === 2 ? " · critically low" : batteryLevel === 1 ? " · low" : "")

@@ -87,6 +87,9 @@ let
   flowLock = pkgs.writeShellScriptBin "flow-lock" ''
     export PATH="${lib.makeBinPath [ config.programs.niri.package config.systemd.package pkgs.getent pkgs.coreutils pkgs.bash ]}:$PATH"
     export PYTHONPATH="${sessionPython}"
+    # The lock's battery warns at UPower's own thresholds, as the shell does (shellLauncher).
+    export FLOW_BATTERY_LOW=${toString config.services.upower.percentageLow}
+    export FLOW_BATTERY_CRITICAL=${toString config.services.upower.percentageCritical}
     exec ${pkgs.python3}/bin/python3 -S -P -m flow_lock --quickshell ${lib.getExe pkgs.quickshell} --qml ${lockFiles}/lock.qml \
       --swaylock ${lib.getExe pkgs.swaylock} --themes ${../design/generated} -- "$@"
   '';
