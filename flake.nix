@@ -71,8 +71,10 @@
       # before-sleep waits for flow-lock -f (15 s at most): logind must wait longer.
       assert config.services.logind.settings.Login.InhibitDelayMaxSec >= 20;
       assert lib.hasInfix "/pam_exec.so expose_authtok quiet /nix/store/" pinPam && lib.hasInfix "/pam_faildelay.so delay=1000000\n" pinPam;
-      assert lib.hasInfix "auth required ${pkgs.pam}/lib/security/pam_deny.so\n" pinPam && !(lib.hasInfix "pam_permit" pinPam);
-      assert lib.hasInfix "account required ${pkgs.pam}/lib/security/pam_unix.so" pinPam;
+      # (hasInfix matches a regex, which may not name a store path: the context of the PAM modules' path is dropped for it.)
+      assert lib.hasInfix (builtins.unsafeDiscardStringContext "auth required ${pkgs.pam}/lib/security/pam_deny.so\n") pinPam
+        && !(lib.hasInfix "pam_permit" pinPam);
+      assert lib.hasInfix (builtins.unsafeDiscardStringContext "account required ${pkgs.pam}/lib/security/pam_unix.so") pinPam;
       assert builtins.any (p: lib.getName p == "flow-lock-pin") config.environment.systemPackages;
       pkgs.runCommand "flow-module-check" { } ''
       # The test-only PAM variable is never set by the shipped flow-lock.

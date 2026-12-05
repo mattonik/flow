@@ -1112,12 +1112,14 @@ ShellRoot {
     }
     Process {
         id: lockPinStatusProcess
+        stderr: SplitParser { onRead: line => console.warn("flow-lock-pin: " + line) }
         command: root.lockPinCommand(["status", "--service", root.lockPinService])
         stdout: StdioCollector { onStreamFinished: { try { root.lockPinStatus = JSON.parse(this.text) } catch (error) { root.lockPinStatus = null } } }
         onExited: (code, status) => { if (code !== 0) root.lockPinStatus = null }
     }
     Process {
         id: lockPinSetProcess
+        stderr: SplitParser { onRead: line => console.warn("flow-lock-pin: " + line) }
         command: root.lockPinCommand(["set"])
         stdinEnabled: true
         onStarted: { write(root.lockPinFirst + "\n"); root.lockPinFirst = "" }
@@ -1131,6 +1133,7 @@ ShellRoot {
     }
     Process {
         id: lockPinClearProcess
+        stderr: SplitParser { onRead: line => console.warn("flow-lock-pin: " + line) }
         command: root.lockPinCommand(["clear"])
         onExited: (code, status) => {
             root.lockPinSay(code === 0 ? "PIN removed: the lock screen asks for your password." : "Couldn’t remove the PIN", code !== 0)
