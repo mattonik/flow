@@ -1,0 +1,521 @@
+#!/usr/bin/env python3
+r"""Floe under memory pressure (docs/engineering/ADR-0019-memory-pressure.md), in the test guest's Niri session.
+
+A deliberate memory hog (tests/memory_hog.py) is opened as a user opens an app: from its desktop entry, by Flow's own
+launch path (``flow-search --open app``, as Search runs it, from inside the desktop's slice as the shell runs it).
+It grows past the guest's memory and zram and keeps using every page, as an app that has run out of memory does.
+The shell under test runs as a transient unit in the installed flow-shell unit's slice, with its own state, config
+(the appearance) and data folders: the hog's desktop entry is there, so the shell can name it. Run it with the
+installed shell stopped and the guest's screen lock held (tests/run_memory_pressure_smoke.sh does both).
+
+Checked (``memory``):
+
+- the shell under test is in session.slice, and so is Niri;
+- the hog runs in this user's app.slice, in a scope named for its desktop entry
+  (``app-flow-flow\x2dtest\x2dmemory\x2dhog-<random>.scope``, session/launching.py);
+- memory pressure on app.slice rose past systemd-oomd's limit (otherwise nothing below means anything), and the
+  system used swap;
+- systemd-oomd killed the hog (its ``Killed`` signal for the hog's cgroup), and nothing else;
+- Niri, the shell and its controller are the same processes afterwards, and the shell's unit never restarted;
+- session.slice held no swap at any sample, and Niri and the shell none at the end;
+- through the pressure, Niri answered on its socket, the controller on its socket and the shell over its IPC (a new
+  ``quickshell ipc`` client each time) within the limits below, measured from a sampler in session.slice;
+- the shell showed "Memory Hog was closed" as a banner within 5 s of the kill, and kept it in its inbox; with
+  ``--shots`` a screenshot of it.
+
+``--measure`` prints every sample and checks only what the hog did, for choosing values. ``--neutralise`` switches off
+one piece at run time, through a runtime drop-in removed at the end: ``oomd`` (app.slice's ManagedOOMMemoryPressure
+back to auto), ``swap`` (session.slice's MemorySwapMax back to infinity). The other pieces are neutralised by running
+mutant copies: ``--search-session`` (the session/ folder flow-search runs: launching.py), ``--controller-session``
+(the one the shell's controller runs) and ``--shell`` (shell.qml).
+
+Arguments: ``--work DIR`` (a folder of the run's own), ``--checkout DIR`` (default: this file's), ``--appearance
+dark|light``, ``--shots DIR``. Nothing is left running: the shell, the sampler and the launcher are transient units of
+the run's own tag, stopped at the end; the hog is stopped by its pid if it outlives its own deadline.
+"""
+
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import shutil
+import signal
+import socket
+import statistics
+import subprocess
+import sys
+import threading
+import time
+
+HERE = Path(__file__).resolve().parent
+UID = os.getuid()
+USER = f"/sys/fs/cgroup/user.slice/user-{UID}.slice/user@{UID}.service"
+APP_ID = "flow-test-memory-hog"
+APP_NAME = "Memory Hog"
+HOG_DEADLINE = 150.0  # s: the hog exits by itself after this, whatever happens
+WAIT = HOG_DEADLINE + 30  # s the smoke waits for the hog to go before it stops it by pid
+SAMPLE = 0.5  # s between samples
+# Limits through the pressure, at most, for any one answer (the guest's figures are in ADR-0019).
+NIRI_LIMIT_MS = 250
+CONTROLLER_LIMIT_MS = 250
+SHELL_LIMIT_MS = 1500
+BANNER_WAIT = 5.0
+
+
+class Failed(RuntimeError):
+    pass
+
+
+def run(*args, check=True, env=None, timeout=60):
+    result = subprocess.run(args, capture_output=True, text=True, env=env, timeout=timeout)
+    if check and result.returncode != 0:
+        raise Failed(f"{' '.join(map(str, args))} exited {result.returncode}: {result.stderr.strip()}")
+    return result.stdout
+
+
+def systemctl(*args, check=True):
+    return run("systemctl", "--user", *args, check=check)
+
+
+def show(unit, prop):
+    return systemctl("show", unit, "-p", prop, "--value").strip()
+
+
+def cgroup_of(pid):
+    try:
+        return Path(f"/proc/{pid}/cgroup").read_text().strip().split("::", 1)[1]
+    except (OSError, IndexError):
+        return None
+
+
+def read(path, default=""):
+    try:
+        return Path(path).read_text()
+    except OSError:
+        return default
+
+
+def full_avg10(path):
+    match = re.search(r"^full avg10=([0-9.]+)", read(path), re.M)
+    return float(match[1]) if match else None
+
+
+def meminfo():
+    return {k: int(v.split()[0]) for k, v in (line.split(":", 1) for line in read("/proc/meminfo").splitlines())}
+
+
+def vm_swap_kib(pid):
+    match = re.search(r"^VmSwap:\s+(\d+)", read(f"/proc/{pid}/status"), re.M)
+    return int(match[1]) if match else None
+
+
+def wrapper_line(path, prefix):
+    """The line of an installed wrapper script that starts with ``prefix``."""
+    for line in Path(path).read_text().splitlines():
+        if line.startswith(prefix):
+            return line
+    raise Failed(f"{path} has no line starting {prefix!r}")
+
+
+def controller_socket(state_home):
+    import hashlib
+    return Path(os.environ["XDG_RUNTIME_DIR"]) / f"flow-controller-{hashlib.md5(state_home.encode()).hexdigest()[:12]}.sock"
+
+
+def ask_socket(path, request, reply_key=None):
+    """One request and its first answer line, in milliseconds."""
+    start = time.monotonic()
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+        s.settimeout(60)
+        s.connect(str(path))
+        s.sendall(request)
+        buffer = b""
+        while True:
+            data = s.recv(1 << 16)
+            if not data:
+                raise ConnectionError("closed")
+            buffer += data
+            while b"\n" in buffer:
+                line, buffer = buffer.split(b"\n", 1)
+                if reply_key is None or reply_key.encode() in line:
+                    return (time.monotonic() - start) * 1000, line
+
+
+# The sampler: runs in session.slice (``sample`` subcommand) -------------------------------------------------------
+
+def sample_main(out, stop, shell, state_home):
+    niri = os.environ["NIRI_SOCKET"]
+    controller = controller_socket(state_home)
+    log = open(out, "a", buffering=1)
+    shell_times = []
+    lock = threading.Lock()
+
+    def shell_loop():
+        while not Path(stop).exists():
+            start = time.monotonic()
+            # No timeout=: subprocess polls in doubling steps and would round every time up.
+            child = subprocess.Popen(["quickshell", "ipc", "-p", shell, "call", "desk", "desk_state"],
+                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            code = child.wait()
+            with lock:
+                shell_times.append([round(time.time(), 3), round((time.monotonic() - start) * 1000, 1), code])
+            time.sleep(SAMPLE)
+
+    threading.Thread(target=shell_loop, daemon=True).start()
+    while not Path(stop).exists():
+        row = {"t": round(time.time(), 3)}
+        try:
+            row["niri_ms"] = round(ask_socket(niri, b'"Version"\n')[0], 1)
+        except OSError as exc:
+            row["niri_err"] = str(exc)
+        try:
+            row["controller_ms"] = round(ask_socket(controller, b'{"get": "stats"}\n', '"reply"')[0], 1)
+        except OSError as exc:
+            row["controller_err"] = str(exc)
+        row["psi_full"] = full_avg10("/proc/pressure/memory")
+        row["app_full"] = full_avg10(f"{USER}/app.slice/memory.pressure")
+        row["session_full"] = full_avg10(f"{USER}/session.slice/memory.pressure")
+        row["session_swap"] = int(read(f"{USER}/session.slice/memory.swap.current", "-1") or -1)
+        stat = dict(line.split() for line in read(f"{USER}/session.slice/memory.stat").splitlines() if line.count(" ") == 1)
+        row["session_pgmajfault"] = int(stat.get("pgmajfault", -1))
+        row["session_file"] = int(stat.get("file", -1))
+        row["session_anon"] = int(stat.get("anon", -1))
+        info = meminfo()
+        row["swap_used_mib"] = (info.get("SwapTotal", 0) - info.get("SwapFree", 0)) // 1024
+        row["available_mib"] = info.get("MemAvailable", 0) // 1024
+        with lock:
+            row["shell"], shell_times[:] = list(shell_times), []
+        log.write(json.dumps(row) + "\n")
+        time.sleep(SAMPLE)
+
+
+# The run ----------------------------------------------------------------------------------------------------------
+
+class Run:
+    def __init__(self, args):
+        self.args = args
+        self.tag = secrets.token_hex(3)
+        self.work = Path(args.work).resolve()
+        self.checkout = Path(args.checkout).resolve()
+        self.dir = self.work / f"run-{self.tag}"
+        self.units = []  # transient units of ours, stopped at the end
+        self.dropins = []  # runtime drop-ins of ours, removed at the end
+        self.children = []
+        self.hog_pid = None
+        self.kills = []  # [monotonic, wall clock, cgroup, reason] from oomd's signal
+        self.results = []
+
+    def check(self, ok, what, detail=""):
+        self.results.append((bool(ok), what))
+        print(f"{'ok  ' if ok else 'FAIL'} {what}{(': ' + detail) if detail else ''}", flush=True)
+        if not ok and not self.args.keep_going:
+            raise Failed(what)
+
+    # Setup ------------------------------------------------------------------------------------------------------
+
+    def neutralise(self):
+        control = Path(os.environ["XDG_RUNTIME_DIR"]) / "systemd/user.control"
+        before = {p for p in control.rglob("*.conf")} if control.exists() else set()
+        if self.args.neutralise == "oomd":
+            systemctl("set-property", "--runtime", "app.slice", "ManagedOOMMemoryPressure=auto")
+        elif self.args.neutralise == "swap":
+            systemctl("set-property", "--runtime", "session.slice", "MemorySwapMax=infinity")
+        self.dropins = sorted({p for p in control.rglob("*.conf")} - before) if control.exists() else []
+        print(f"neutralised {self.args.neutralise}: {[str(p) for p in self.dropins]}", flush=True)
+
+    def wrappers(self):
+        """flow-search and flow-controller as installed, but running the given session/ folders."""
+        bindir = self.dir / "bin"
+        bindir.mkdir(parents=True)
+        installed = {name: Path(shutil.which(name)).resolve() for name in ("flow-search", "flow-controller")}
+        for name, session in (("flow-search", self.args.search_session), ("flow-controller", self.args.controller_session)):
+            text = installed[name].read_text()
+            new = re.sub(r'^export PYTHONPATH=.*$', f'export PYTHONPATH="{Path(session).resolve()}"', text, count=1, flags=re.M)
+            if new == text:
+                raise Failed(f"{installed[name]} sets no PYTHONPATH")
+            (bindir / name).write_text(new)
+            (bindir / name).chmod(0o755)
+        self.gdbus = str(Path(wrapper_line(installed["flow-controller"], "export PATH=").split('"')[1].split(":")[0]) / "gdbus")
+        if not Path(self.gdbus).exists():
+            raise Failed(f"no gdbus at {self.gdbus}")
+        return bindir
+
+    def desktop_entry(self):
+        apps = self.dir / "data/applications"
+        apps.mkdir(parents=True)
+        hog = [sys.executable, str(self.checkout / "tests/memory_hog.py"), "--max", str(self.hog_max_mib()),
+               "--deadline", str(HOG_DEADLINE), "--pidfile", str(self.dir / "hog.pid"), "--log", str(self.dir / "hog.log")]
+        (apps / f"{APP_ID}.desktop").write_text(
+            f"[Desktop Entry]\nType=Application\nName={APP_NAME}\nExec={' '.join(hog)}\nTerminal=false\nNoDisplay=true\n")
+        return apps / f"{APP_ID}.desktop"
+
+    def hog_max_mib(self):
+        info = meminfo()
+        # Past the memory and the swap together, so that it can only end by a kill or its deadline.
+        return (info["MemTotal"] + info.get("SwapTotal", 0)) // 1024 + 1024
+
+    def start_shell(self, bindir):
+        config = self.dir / "config"
+        config.mkdir()
+        (config / "flow-settings.ini").write_text("[General]\nsessionRecovery=false\n")
+        if self.args.appearance == "light":
+            (config / "floe-appearance.ini").write_text("[General]\nlightMode=true\n")
+        self.state_home = str(self.dir / "state")
+        slice_ = show("flow-shell.service", "Slice")
+        unit = f"flow-test-mp-shell-{self.tag}.service"
+        path = os.environ.get("PATH", "")
+        run("systemd-run", "--user", "--quiet", "--collect", f"--unit={unit}", f"--slice={slice_}",
+            "-E", "FLOW_APP_SCOPES=1", "-E", f"PATH={bindir}:{path}", "-E", f"XDG_CONFIG_HOME={config}",
+            "-E", f"XDG_STATE_HOME={self.state_home}", "-E", f"XDG_DATA_HOME={self.dir / 'data'}",
+            "quickshell", "-p", str(self.shell))
+        self.units.append(unit)
+        end = time.monotonic() + 30
+        while time.monotonic() < end:
+            if run("quickshell", "ipc", "-p", str(self.shell), "call", "desk", "desk_state", check=False).strip() in ("open", "closed"):
+                break
+            time.sleep(0.3)
+        else:
+            raise Failed("the shell under test did not answer its IPC within 30 s")
+        self.shell_pid = int(show(unit, "MainPID"))
+        end = time.monotonic() + 15
+        while time.monotonic() < end and not controller_socket(self.state_home).exists():
+            time.sleep(0.2)
+        self.controller_pid = json.loads(ask_socket(controller_socket(self.state_home), b'{"get": "stats"}\n', '"reply"')[1])["reply"]["pid"]
+        # The shell owns the session's notification server: a quiet probe (low urgency: no banner) reaches its inbox.
+        run("busctl", "--user", "call", "org.freedesktop.Notifications", "/org/freedesktop/Notifications",
+            "org.freedesktop.Notifications", "Notify", "susssasa{sv}i", "flow-test", "0", "", f"probe {self.tag}", "", "0",
+            "1", "urgency", "y", "0", "-1")
+        end = time.monotonic() + 5
+        while f"probe {self.tag}" not in self.ipc("inbox"):
+            if time.monotonic() > end:
+                raise Failed("the shell under test does not own the session's notification server (is the installed shell stopped?)")
+            time.sleep(0.2)
+
+    def ipc(self, function):
+        return run("quickshell", "ipc", "-p", str(self.shell), "call", "desk", function, check=False).strip()
+
+    def start_sampler(self):
+        unit = f"flow-test-mp-sampler-{self.tag}.service"
+        self.samples = self.dir / "samples.jsonl"
+        self.stop_file = self.dir / "sampler.stop"
+        run("systemd-run", "--user", "--quiet", "--collect", f"--unit={unit}", "--slice=session.slice", "-p", "RuntimeMaxSec=900",
+            "-E", f"PATH={os.environ.get('PATH', '')}",
+            sys.executable, "-I", str(Path(__file__).resolve()), "sample", str(self.samples), str(self.stop_file),
+            str(self.shell), self.state_home)
+        self.units.append(unit)
+
+    def watch_oomd(self):
+        sys.path.insert(0, str(self.checkout / "session"))
+        import oom_notice
+        child = subprocess.Popen([self.gdbus, *oom_notice.MONITOR[1:]], stdout=subprocess.PIPE, text=True, bufsize=1)
+        self.children.append(child)
+
+        def reader():
+            for line in child.stdout:
+                killed = oom_notice.parse_killed(line)
+                if killed:
+                    self.kills.append([time.monotonic(), time.time(), *killed])
+        threading.Thread(target=reader, daemon=True).start()
+        time.sleep(0.5)
+
+    def launch_hog(self, desktop):
+        unit = f"flow-test-mp-launcher-{self.tag}.scope"
+        self.units.append(unit)
+        self.launched = time.monotonic()
+        # From the desktop's slice, as the shell's own `flow-search --open` runs inside its unit.
+        run("systemd-run", "--user", "--scope", "--quiet", "--collect", f"--unit={unit}", "--slice=session.slice",
+            "--", "env", "FLOW_APP_SCOPES=1", f"XDG_DATA_HOME={self.dir / 'data'}",
+            str(self.dir / "bin/flow-search"), "--open", "app", str(desktop))
+        end = time.monotonic() + 15
+        while not (self.dir / "hog.pid").exists():
+            if time.monotonic() > end:
+                raise Failed("the hog did not start")
+            time.sleep(0.1)
+        self.hog_pid = int((self.dir / "hog.pid").read_text())
+        self.hog_cgroup = cgroup_of(self.hog_pid)
+        print(f"hog pid {self.hog_pid} in {self.hog_cgroup}", flush=True)
+
+    def hog_alive(self):
+        return self.hog_pid is not None and "memory_hog.py" in read(f"/proc/{self.hog_pid}/cmdline").replace("\0", " ")
+
+    def stop_hog(self):
+        if self.hog_alive():
+            os.kill(self.hog_pid, signal.SIGKILL)
+            print(f"stopped the hog (pid {self.hog_pid}) by its pid", flush=True)
+
+    # Checks -----------------------------------------------------------------------------------------------------
+
+    def samples_rows(self):
+        return [json.loads(line) for line in read(self.samples).splitlines() if line.strip()]
+
+    def body(self):
+        self.dir.mkdir(parents=True)
+        self.shell = Path(self.args.shell).resolve()
+        print(f"installed system: {os.path.realpath('/run/current-system')}", flush=True)
+        if self.args.neutralise:
+            self.neutralise()
+        if meminfo().get("SwapTotal", 0) == 0:
+            raise Failed("no swap: the swap check would mean nothing (the module turns zram on)")
+        bindir = self.wrappers()
+        desktop = self.desktop_entry()
+        self.start_shell(bindir)
+        niri_pid = int(show("niri.service", "MainPID"))
+        self.check(cgroup_of(self.shell_pid).startswith(f"/user.slice/user-{UID}.slice/user@{UID}.service/session.slice/"),
+                   "the shell under test runs in session.slice (the installed flow-shell unit's slice)", cgroup_of(self.shell_pid))
+        self.check(cgroup_of(niri_pid) == f"/user.slice/user-{UID}.slice/user@{UID}.service/session.slice/niri.service",
+                   "Niri runs in session.slice", cgroup_of(niri_pid))
+        restarts = show(self.units[0], "NRestarts")
+        self.start_sampler()
+        self.watch_oomd()
+        time.sleep(3)  # a baseline before the hog
+        self.baseline_end = time.time()
+        self.launch_hog(desktop)
+        apps = f"/user.slice/user-{UID}.slice/user@{UID}.service/app.slice/"
+        scope = re.fullmatch(re.escape(apps) + r"app-flow-flow\\x2dtest\\x2dmemory\\x2dhog-[0-9a-f]{8}\.scope", self.hog_cgroup or "")
+        if not scope:
+            self.stop_hog()  # in the desktop's slice it could only end the hard way
+        self.check(scope, "the hog runs in app.slice, in a scope named for its desktop entry", self.hog_cgroup)
+
+        end = self.launched + WAIT
+        while self.hog_alive() and time.monotonic() < end:
+            time.sleep(0.5)
+        gone_after = time.monotonic() - self.launched
+        timed_out = self.hog_alive()
+        self.stop_hog()
+        kill = next((k for k in self.kills if k[2] == self.hog_cgroup), None)
+        killed_at, killed_wall = (kill[0], kill[1]) if kill else (None, None)
+        time.sleep(BANNER_WAIT if killed_at else 1)
+        banner_seen = None
+        if killed_at:
+            # The banner, looked for from the kill on (it shows for 5 s).
+            end = killed_at + BANNER_WAIT
+            while time.monotonic() < end + 0.5:
+                text = self.ipc("banner")
+                if text == f"{APP_NAME} was closed":
+                    banner_seen = time.monotonic() - killed_at
+                    if self.args.shots:
+                        Path(self.args.shots).mkdir(parents=True, exist_ok=True)
+                        run("grim", str(Path(self.args.shots) / f"memory-notice-{self.args.appearance}.png"))
+                    break
+                time.sleep(0.2)
+        Path(self.stop_file).touch()
+        time.sleep(1.5)
+        rows = self.samples_rows()
+        hog_log = [json.loads(line) for line in read(self.dir / "hog.log").splitlines() if line.strip()]
+        grown = max((r[1] for r in hog_log if isinstance(r[0], (int, float))), default=0)
+        print(f"hog: grew to {grown} MiB; gone {gone_after:.1f} s after launch{' (by its pid, at the deadline)' if timed_out else ''}", flush=True)
+        if self.args.measure:
+            for row in rows:
+                print(json.dumps(row), flush=True)
+        window = [r for r in rows if r["t"] > self.baseline_end and (killed_wall is None or r["t"] <= killed_wall + 1)]
+        peak_app = max((r["app_full"] or 0 for r in window), default=0)
+        peak_swap = max((r["swap_used_mib"] for r in window), default=0)
+        self.report(rows, window)
+        self.check(peak_app > 60, "memory pressure on app.slice rose past oomd's 60%", f"peak full avg10 {peak_app}%")
+        self.check(peak_swap > 256, "the system used swap", f"{peak_swap} MiB at most")
+        self.check(killed_at is not None, "systemd-oomd killed the hog",
+                   f"{killed_at - self.launched:.1f} s after launch" if killed_at else f"kills seen: {self.kills}")
+        others = [k[2:] for k in self.kills if k[2] != self.hog_cgroup]
+        self.check(not others, "systemd-oomd killed nothing else", str(others))
+        self.check(int(show("niri.service", "MainPID")) == niri_pid, "Niri is the same process")
+        self.check(show(self.units[0], "ActiveState") == "active" and int(show(self.units[0], "MainPID")) == self.shell_pid
+                   and show(self.units[0], "NRestarts") == restarts, "the shell under test is the same process, never restarted")
+        stats = json.loads(ask_socket(controller_socket(self.state_home), b'{"get": "stats"}\n', '"reply"')[1])["reply"]
+        self.check(stats["pid"] == self.controller_pid, "the shell's controller is the same process")
+        session_swap = max((r["session_swap"] for r in rows), default=-1)
+        self.check(session_swap == 0, "session.slice held no swap at any sample", f"{session_swap // 1024} KiB at most")
+        swapped = {"niri": vm_swap_kib(niri_pid), "shell": vm_swap_kib(self.shell_pid)}
+        self.check(swapped == {"niri": 0, "shell": 0}, "Niri and the shell hold no swap at the end", f"{swapped} KiB")
+        if not self.args.measure:
+            self.limits(window)
+        self.check(banner_seen is not None, f'the shell showed "{APP_NAME} was closed" within {BANNER_WAIT:.0f} s of the kill',
+                   f"{banner_seen:.1f} s" if banner_seen is not None else f"banner: {self.ipc('banner')!r}")
+        self.check(f"{APP_NAME} was closed" in json.loads(self.ipc("inbox") or "[]"), "the notice stays in the shell's inbox")
+
+    def report(self, rows, window):
+        def summary(values):
+            if not values:
+                return "none"
+            values = sorted(values)
+            return f"median {statistics.median(values):.0f} ms, p95 {values[int(len(values) * 0.95) - 1 if len(values) > 1 else 0]:.0f} ms, max {values[-1]:.0f} ms (n={len(values)})"
+        base = [r for r in rows if r["t"] <= self.baseline_end]
+        for label, part in (("baseline", base), ("pressure", window)):
+            print(f"{label}: niri {summary([r['niri_ms'] for r in part if 'niri_ms' in r])}; "
+                  f"controller {summary([r['controller_ms'] for r in part if 'controller_ms' in r])}; "
+                  f"shell ipc {summary([s[1] for r in part for s in r['shell']])}", flush=True)
+        if window:
+            print(f"pressure: peak app.slice full avg10 {max(r['app_full'] or 0 for r in window)}%, system {max(r['psi_full'] or 0 for r in window)}%, "
+                  f"session.slice {max(r['session_full'] or 0 for r in window)}%; session major faults +"
+                  f"{window[-1]['session_pgmajfault'] - window[0]['session_pgmajfault']}; session file pages "
+                  f"{window[0]['session_file'] >> 20}→{min(r['session_file'] for r in window) >> 20} MiB; swap used up to "
+                  f"{max(r['swap_used_mib'] for r in window)} MiB; available down to {min(r['available_mib'] for r in window)} MiB", flush=True)
+
+    def limits(self, window):
+        niri = [r["niri_ms"] for r in window if "niri_ms" in r]
+        controller = [r["controller_ms"] for r in window if "controller_ms" in r]
+        shell = [s[1] for r in window for s in r["shell"] if s[2] == 0]
+        errors = [r for r in window if "niri_err" in r or "controller_err" in r] + [s for r in window for s in r["shell"] if s[2] != 0]
+        self.check(not errors, "every answer came", str(errors[:3]))
+        self.check(niri and max(niri) < NIRI_LIMIT_MS, f"Niri answered within {NIRI_LIMIT_MS} ms throughout", f"max {max(niri, default=-1):.0f} ms")
+        self.check(controller and max(controller) < CONTROLLER_LIMIT_MS, f"the controller answered within {CONTROLLER_LIMIT_MS} ms throughout",
+                   f"max {max(controller, default=-1):.0f} ms")
+        self.check(shell and max(shell) < SHELL_LIMIT_MS, f"the shell answered its IPC within {SHELL_LIMIT_MS} ms throughout",
+                   f"max {max(shell, default=-1):.0f} ms")
+
+    def cleanup(self):
+        if hasattr(self, "stop_file"):
+            Path(self.stop_file).touch()
+        self.stop_hog()
+        for child in self.children:
+            if child.poll() is None:
+                child.terminate()
+                child.wait()
+        for unit in reversed(self.units):
+            systemctl("stop", unit, check=False)
+            systemctl("reset-failed", unit, check=False)
+        for path in self.dropins:
+            path.unlink(missing_ok=True)
+        if self.dropins:
+            systemctl("daemon-reload")
+            print("runtime drop-ins removed", flush=True)
+        left = run("pgrep", "-u", str(UID), "-f", f"memory_hog.py .*{re.escape(str(self.dir))}", check=False).split()
+        if left:
+            print(f"FAIL processes of this run still running: {left}", flush=True)
+
+
+def main():
+    if len(sys.argv) > 1 and sys.argv[1] == "sample":
+        return sample_main(*sys.argv[2:6])
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--work", required=True)
+    parser.add_argument("--checkout", default=str(HERE.parent))
+    parser.add_argument("--shell", default=None)
+    parser.add_argument("--search-session", default=None)
+    parser.add_argument("--controller-session", default=None)
+    parser.add_argument("--appearance", choices=("dark", "light"), default="dark")
+    parser.add_argument("--shots")
+    parser.add_argument("--neutralise", choices=("oomd", "swap"))
+    parser.add_argument("--measure", action="store_true")
+    parser.add_argument("--keep-going", action="store_true")
+    args = parser.parse_args()
+    session = Path(args.checkout) / "session"
+    args.shell = args.shell or str(session / "shell.qml")
+    args.search_session = args.search_session or str(session)
+    args.controller_session = args.controller_session or str(session)
+    r = Run(args)
+    try:
+        r.body()
+    except Failed as exc:
+        print(f"FAILED: {exc}", flush=True)
+        return 1
+    finally:
+        r.cleanup()
+    failed = [what for ok, what in r.results if not ok]
+    print("FAILED: " + "; ".join(failed) if failed else "PASSED", flush=True)
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
