@@ -2622,6 +2622,7 @@ ShellRoot {
             return JSON.stringify({ row_visible: powerRow.visible, answered: root.powerProfilesAnswered, profile: PowerProfile.toString(PowerProfiles.profile),
                                     choices: root.powerProfileChoices.map(c => c.label), selected: root.powerProfileChoices.filter(c => c.profile === PowerProfiles.profile).map(c => c.label),
                                     accessible: Array.from({ length: powerChoices.count }, (_, i) => powerChoices.itemAt(i).Accessible.name),
+                                    focused: Array.from({ length: powerChoices.count }, (_, i) => powerChoices.itemAt(i)).filter(b => b.activeFocus).map(b => b.text),
                                     has_performance: PowerProfiles.hasPerformanceProfile, degraded: root.powerDegradedText })
         }
         // Read-only, for tests/niri_bluetooth_smoke.py: the Bluetooth row as the shell holds it.
