@@ -51,7 +51,7 @@ let
     export PATH="${pkgs.glib}/bin:$PATH"
     exec ${pkgs.python3.withPackages (p: [ p.pygobject3 ])}/bin/python3 -P -m search "$@"
   '';
-  # Displays & Docks' status reader (session/displays.py; ADR-0015): one JSON object per run, read by Settings and Quick
+  # Displays & Docks' status reader (session/displays.py; ADR-0016): one JSON object per run, read by Settings and Quick
   # settings. FLOW_DISPLAYLINK is services.flow.displaylink.enable, which a running shell learns from its next run.
   displaysReader = pkgs.writeShellScriptBin "flow-displays" ''
     export PYTHONPATH="${sessionPython}"

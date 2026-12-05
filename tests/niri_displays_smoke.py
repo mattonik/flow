@@ -102,7 +102,7 @@ def check(shell, shots, steps, children, only):
     real_runtime = Path(os.environ["XDG_RUNTIME_DIR"])
     wayland = os.environ.get("WAYLAND_DISPLAY", "wayland-1")
     session = Path(shell).resolve().parent
-    with tempfile.TemporaryDirectory(prefix="flow-displays-shell-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="flow-dd-shell-") as tmp:
         tmp = Path(tmp)
         runtime = tmp / "runtime"
         runtime.mkdir(mode=0o700)

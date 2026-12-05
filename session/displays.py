@@ -3,7 +3,7 @@
 
 One run prints one JSON object and exits. The shell runs it when Quick settings or the page opens, on the page's Refresh,
 and after a USB or DRM device comes or goes (``udevadm monitor``); never on a timer
-(docs/engineering/ADR-0015-displays-status-reader.md). It changes nothing.
+(docs/engineering/ADR-0016-displays-status-reader.md). It changes nothing.
 
 ``connectors``: each DRM connector in sysfs (``/sys/class/drm/cardN-NAME``): its card, whether a display is connected,
 the kernel driver behind the card (``cardN/device/driver``) and the backend that driver means: ``displaylink`` (EVDI,

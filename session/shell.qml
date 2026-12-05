@@ -903,7 +903,7 @@ ShellRoot {
     Timer { interval: 30000; running: true; repeat: true; triggeredOnStart: true; onTriggered: if (!touchProbe.running) touchProbe.running = true }
     readonly property int screenCount: Quickshell.screens.length
     onScreenCountChanged: if (!touchProbe.running) touchProbe.running = true
-    // Displays & Docks (spec §10.2, F-019; ADR-0015): flow-displays (session/displays.py) prints the DRM connectors, Niri's
+    // Displays & Docks (spec §10.2, F-019; ADR-0016): flow-displays (session/displays.py) prints the DRM connectors, Niri's
     // outputs and DisplayLink's state once per run. It runs when Quick settings or the page opens, on the page's Refresh,
     // and a moment after a USB device or DRM card comes or goes (udevadm monitor, which waits on udev and costs nothing
     // between events); never on a timer.
@@ -962,11 +962,14 @@ ShellRoot {
         return [output.name, mode, output.scale ? "scale " + Math.round(output.scale * 100) / 100 : "", displayBackendLabel(output.backend)]
             .filter(part => part !== "").join("  ·  ")
     }
-    readonly property string displaysProblemText: !displayLink ? "" : ({
-        "driver-off": "A DisplayLink dock is plugged in, but DisplayLink's driver is off.",
-        "evdi-missing": "DisplayLink's driver is on, but its kernel module, EVDI, is not loaded.",
-        "service-stopped": "A DisplayLink dock is plugged in, but DisplayLink's service is not running."
-    })[displayLink.problem] || ""
+    function displaysProblemFor(problem) {
+        return ({
+            "driver-off": "A DisplayLink dock is plugged in, but DisplayLink's driver is off.",
+            "evdi-missing": "DisplayLink's driver is on, but its kernel module, EVDI, is not loaded.",
+            "service-stopped": "A DisplayLink dock is plugged in, but DisplayLink's service is not running."
+        })[problem] || ""
+    }
+    readonly property string displaysProblemText: displayLink ? displaysProblemFor(displayLink.problem) : ""
     // The fix, in steps: words, and commands (command: true) shown in the technical font, to select and copy. The driver's
     // download and the two commands are the ones nixpkgs' displaylink package asks for (its requireFile message).
     readonly property var displaysFixSteps: !displayLink ? [] : ({
@@ -999,11 +1002,14 @@ ShellRoot {
     property var displaysWarnedPlugs: []
     property var displaysSending: []
     onDisplaysStatusChanged: checkDisplaysWarning()
+    // It reads the new status itself: bindings on displaysStatus (displayLink, displaysDockTrouble) may not have caught up
+    // when this handler runs.
     function checkDisplaysWarning() {
-        if (!displayLink) return
-        const plugs = displayLink.docks.map(dock => dock.plug)
+        const dl = displaysStatus ? displaysStatus.displaylink : null
+        if (!dl) return
+        const plugs = dl.docks.map(dock => dock.plug)
         displaysWarnedPlugs = displaysWarnedPlugs.filter(plug => plugs.includes(plug))
-        if (!displaysDockTrouble) {
+        if (!(plugs.length > 0 && dl.problem !== "")) {
             for (const n of [...notificationServer.trackedNotifications.values]) if (n.appName === displaysWarningApp) n.dismiss()
             return
         }
@@ -1011,10 +1017,10 @@ ShellRoot {
         if (!fresh.length || displaysWarnProcess.running) return
         displaysWarnedPlugs = displaysWarnedPlugs.concat(fresh)
         displaysSending = fresh
-        const dock = displayLink.docks.find(d => fresh.includes(d.plug))
+        const dock = dl.docks.find(d => fresh.includes(d.plug))
         displaysWarnProcess.command = ["busctl", "--user", "--", "call", "org.freedesktop.Notifications", "/org/freedesktop/Notifications",
             "org.freedesktop.Notifications", "Notify", "susssasa{sv}i", displaysWarningApp, "0", "", "DisplayLink dock not working",
-            (dock && dock.product ? dock.product + ": " : "") + displaysProblemText + " Settings, Displays & Docks says how to fix it.",
+            (dock && dock.product ? dock.product + ": " : "") + displaysProblemFor(dl.problem) + " Settings, Displays & Docks says how to fix it.",
             "0", "1", "urgency", "y", "1", "-1"]
         displaysWarnProcess.running = true
     }
@@ -3416,7 +3422,7 @@ ShellRoot {
                                 Text {
                                     id: displayInfo
                                     width: parent.width; wrapMode: Text.Wrap; textFormat: Text.PlainText
-                                    text: root.displayDetail(modelData) + (modelData.enabled ? "" : "  ·  off")
+                                    text: root.displayDetail(modelData) + (modelData.enabled || root.displayFlowName(modelData) === "Off" ? "" : "  ·  off")
                                     color: floeTheme.textMuted; font.pixelSize: 12; font.family: floeTheme.interfaceFont; font.features: { "tnum": 1 }
                                 }
                             }
