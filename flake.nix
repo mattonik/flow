@@ -47,6 +47,12 @@
       # state folder (never one named by an argument or a test variable), a second's delay on a refusal, and the account checked.
       pinPam = config.security.pam.services.flow-lock-pin.text;
       pinPamFile = pkgs.writeText "flow-lock-pin-pam" pinPam;
+      # The PIN's root-owned store (ADR-0018): a socket any local user may reach, one root process per connection, its own state
+      # folder (700), no capabilities, the account password checked by a PAM service of its own, and no test option in what ships.
+      pinSocket = config.systemd.sockets.flow-lock-pin;
+      pinStore = config.systemd.services."flow-lock-pin@".serviceConfig;
+      pinStoreExec = pinStore.ExecStart;
+      pinPasswordPam = config.security.pam.services.flow-lock-pin-password.text;
     in assert wrappers != [ ]; assert config.services.gnome.at-spi2-core.enable;
       assert lib.hasInfix "default=gnome;gtk\n" portals && !(lib.hasInfix "FileChooser=" portals);
       assert lib.hasInfix "org.freedesktop.impl.portal.Screenshot=flow\n" portals;
@@ -76,6 +82,17 @@
         && !(lib.hasInfix "pam_permit" pinPam);
       assert lib.hasInfix (builtins.unsafeDiscardStringContext "account required ${pkgs.pam}/lib/security/pam_unix.so") pinPam;
       assert builtins.any (p: lib.getName p == "flow-lock-pin") config.environment.systemPackages;
+      assert pinSocket.socketConfig.ListenStream == "/run/flow-lock-pin.sock" && pinSocket.socketConfig.Accept
+        && pinSocket.socketConfig.SocketMode == "0666" && pinSocket.socketConfig.MaxConnections <= 8
+        && builtins.elem "sockets.target" pinSocket.wantedBy;
+      assert pinStore.StandardInput == "socket" && pinStore.StandardOutput == "socket" && pinStore.StateDirectory == "flow-lock-pin"
+        && pinStore.StateDirectoryMode == "0700" && pinStore.CapabilityBoundingSet == "" && pinStore.NoNewPrivileges
+        && pinStore.PrivateNetwork && pinStore.ProtectSystem == "strict" && pinStore.RuntimeMaxSec <= 30 && !(pinStore ? User);
+      assert lib.hasInfix " -m lock_pin_store --libpam /nix/store/" pinStoreExec
+        && !(lib.hasInfix "--store" pinStoreExec) && !(lib.hasInfix "--password-service" pinStoreExec);
+      assert lib.hasInfix "auth required /nix/store/" pinPasswordPam && lib.hasInfix "account required /nix/store/" pinPasswordPam
+        && lib.hasInfix "/pam_unix.so" pinPasswordPam && !(lib.hasInfix "pam_permit" pinPasswordPam)
+        && !(lib.hasInfix "pam_exec" pinPasswordPam);
       pkgs.runCommand "flow-module-check" { } ''
       # The test-only PAM variable is never set by the shipped flow-lock.
       if grep -q FLOW_LOCK_TEST ${flowLock}/bin/flow-lock; then echo "flow-lock sets a test variable" >&2; exit 1; fi
@@ -87,6 +104,11 @@
       found=
       for dir in $(echo "$lock_path" | tr : ' '); do [ -x "$dir/flow-lock-pin" ] && found=$dir; done
       [ -n "$found" ] || { echo "flow-lock lacks flow-lock-pin on its PATH" >&2; exit 1; }
+      # The store's libpam exists, and its Python finds lock_pin_store (the checker's client, lock_pin, talks to its socket).
+      libpam=$(echo '${pinStoreExec}' | sed -n 's/.*--libpam \([^ ]*\).*/\1/p')
+      [ -e "$libpam" ] || { echo "flow-lock-pin's store names no libpam: $libpam" >&2; exit 1; }
+      PYTHONPATH=${config.systemd.services."flow-lock-pin@".environment.PYTHONPATH} ${lib.getExe pkgs.python3} -S -P -c 'import lock_pin_store, lock_pin; assert lock_pin.SOCKET == "/run/flow-lock-pin.sock" and str(lock_pin_store.STORE) == "/var/lib/flow-lock-pin"' \
+        || { echo "flow-lock-pin's store or client is not in its Python" >&2; exit 1; }
       # The lock warns at UPower's thresholds, as the shell does.
       for line in 'export FLOW_BATTERY_LOW=${toString config.services.upower.percentageLow}' \
                   'export FLOW_BATTERY_CRITICAL=${toString config.services.upower.percentageCritical}'; do

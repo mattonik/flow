@@ -471,6 +471,8 @@ class CommandTest(unittest.TestCase):
         self.assertEqual(self.server.failures(), 1)
         self.assertEqual(self.cli("check", stdin=b"13579\0", env=env).returncode, 0)
         self.assertEqual(self.server.failures(), 0)
+        # No store to answer (a rollback, say): a refusal.
+        self.assertEqual(self.cli("check", stdin=b"13579\0", env=env, socket_path=str(self.folder / "none")).returncode, 1)
 
     def test_check_opens_nothing_for_another_user_or_outside_auth(self):
         self.set_pin()

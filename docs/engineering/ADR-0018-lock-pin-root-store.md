@@ -1,6 +1,6 @@
 # ADR-0018: A root-owned store for the lock screen's PIN
 
-**Status:** Proposed, 5 December 2026. Amends [ADR-0017](ADR-0017-lock-pin.md), whose *Consequences* left this open: the PIN's
+**Status:** Accepted, 5 December 2026: the user chose the system service and the three changes they see (below). Amends [ADR-0017](ADR-0017-lock-pin.md), whose *Consequences* left this open: the PIN's
 hash and its count of wrong tries were files the user owns, so anyone who found the session unlocked could set a PIN or clear the
 count from a terminal, with no password, and use that PIN on every later lock.
 
@@ -68,8 +68,30 @@ an exclusive flock held for the whole check, 5 wrong in a row and every PIN is r
 | `clear` + password | yes | removes the hash and the count |
 | `reset` + password | yes, when the count is above 0 | the count to 0. With the count already 0 it changes nothing, so it answers yes without checking the password |
 
+Each request is one JSON line of 4 KiB at most, which must arrive within 5 s. A longer line, one that is cut short, or one that
+is not a JSON object gets `{"ok": false, "error": "request"}`. The store is trusted only if it is a real folder of root that no one
+else may enter. A hash file is read only if it is a regular file of root that no one else may write (no link, no FIFO). Otherwise
+the answer is `"error": "store"`, or no PIN.
+
 The password is checked by `pam_authenticate` and `pam_acct_mgmt` through libpam (ctypes), as root, with a PAM service of its own,
-`flow-lock-pin-password` (`pam_unix`, and pam_faildelay's second on a refusal). As root, pam_unix reads `/etc/shadow` itself.
+`flow-lock-pin-password` (`pam_unix` for both). As root, pam_unix reads `/etc/shadow` itself. PAM asks once: a second prompt (a new
+password, say) is never answered with the same one, and ends the check.
+
+### The password at the lock's pace
+
+A root process that checks passwords must not become a faster way to guess one than the lock is. At the lock a wrong password
+costs pam_unix's delay, 2 s that libpam randomises to 1 to 3 s, and one try at a time. The store keeps that pace itself, whatever
+its PAM service says:
+
+- **One check at a time for each user.** A check holds an exclusive flock on `<uid>.password` while PAM runs. Eight connections
+  (the socket's limit) still give one check at a time for that user.
+- **A refusal takes 2 s at least** (`PASSWORD_DELAY`), measured from the start of the check, while the turn is still held. A
+  right password doesn't wait.
+- An empty password, one with a NUL, or one that isn't a string is refused (after the same delay) without reaching PAM.
+
+So a user's process can try at most one password every 2 s, through the store, as through the lock. The store adds no count of
+wrong passwords, as the lock has none. Each user's own `unix_chkpwd` (the setuid helper that pam_unix runs for an unprivileged
+caller) is a way to try their own password that Flow does not change.
 
 ### The user side
 
@@ -77,8 +99,9 @@ The password is checked by `pam_authenticate` and `pam_acct_mgmt` through libpam
 input (a line before the PIN), never from their arguments. In a terminal they ask for it. `check` (for pam_exec) still refuses a
 `PAM_USER` that isn't the user running it, and forwards the PIN. The PAM service `flow-lock-pin` is unchanged.
 
-- **The lock**, after a password unlock with a PIN set, sends that password to `flow-lock-pin reset` on its standard input, and
-  unlocks when it answers (2 s at most).
+- **The lock**, after a password unlock while wrong PINs are counted (its last status said so), sends that password to
+  `flow-lock-pin reset` on its standard input, and unlocks when it answers (3 s at most). With no wrong PIN counted, the password
+  goes nowhere else.
 - **Settings** keeps its password step (checked through `flow-lock`, for an answer at once), and holds the password until the PIN is
   confirmed. Then it sends both to `flow-lock-pin set`. **Remove PIN** asks for the password first too.
 
@@ -92,11 +115,13 @@ guessed offline, and the user is likely to set the same PIN again.
 
 ### Test hooks
 
-ADR-0017's FLOW_LOCK_TEST_PIN_STATE becomes FLOW_LOCK_TEST_PIN_SOCKET (`flow-lock-pin --socket PATH`), taken under the same rule
-(only with a `flow-lock-test` service). The smokes start a store of their own as root, with `sudo -n systemd-socket-activate
+FLOW_LOCK_TEST_PIN_SOCKET names a store's socket (`flow-lock-pin --socket PATH`), taken under ADR-0017's rule (only with a
+`flow-lock-test` service), beside FLOW_LOCK_TEST_PIN_STATE, which now names the folder of the old files. The smokes start a store of their own as root, with `sudo -n systemd-socket-activate
 --inetd --accept`, the same per-connection shape as the unit, on a socket and store in their work folder, with
-`--password-service flow-lock-test` (ADR-0015's token service). `lock_pin_store` takes `--store` and `--password-service` only
-for that, and the latter only with a `flow-lock-test` name. The flake's module check fails if the shipped unit passes either.
+ADR-0015's token service as `--password-service`. The code it runs is a root-owned copy, so nothing the user can write runs as
+root. `lock_pin_store` takes `--store` and `--password-service` only for that, and the latter only with a `flow-lock-test` name.
+The flake's module check fails if the shipped unit passes either. The installed run sets its test PIN by writing a hash into the
+shipped store as root (`sudo -n`), since it has no password to give, and deletes only the files it made.
 
 ## Consequences
 
@@ -109,6 +134,8 @@ for that, and the latter only with a `flow-lock-test` name. The flake's module c
   the user later: a key binding in Niri's configuration, an autostart entry, a user unit. Code like that can end a Wayland lock.
   The PIN was the way that needed no code, used a feature Flow ships, and left a credential that the lock itself accepts.
 - Two new units run as root, and a root process parses requests from any local user. Its input is one JSON line of at most 4 KiB.
+- A local user can hold the socket's 8 connections for 5 s at a time, so that other users' PIN checks fail for that long. Their
+  password still works. Flow is a single-user desktop, so this was accepted rather than adding a limit for each user.
 - The password now reaches a root process: at each password unlock while a PIN is set and the count is above 0, and at each set
   or removal. It goes over the socket, never in arguments.
 - A PIN set before this change stops working. The user sets it again in Settings, which says so.

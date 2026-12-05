@@ -620,7 +620,7 @@ ShellRoot {
         function state(): string {
             return JSON.stringify({
                 locked: lock.locked, secure: lock.secure, pam_service: root.pamService, failures: root.failures,
-                pin: { mode: root.pinMode, available: root.pinAvailable, service: root.pinService, socket: root.pinSocket, status: root.pinStatus,
+                pin: { mode: root.pinMode, available: root.pinAvailable, service: root.pinService, socket: root.pinSocket, state: root.pinState, status: root.pinStatus,
                        typed: root.password.length },
                 message: root.message, checking: root.checking, caps_lock: root.capsLock, layout: root.layoutName,
                 light: theme.light, reduce_motion: root.reduceMotion, network: root.networkText, battery: root.batteryText,

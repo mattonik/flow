@@ -3054,7 +3054,7 @@ ShellRoot {
         function lock_pin_view(): string {
             // password_held: whether the account password is held for the store (never the password itself).
             return JSON.stringify({ status: root.lockPinStatus, step: root.lockPinStep, action: root.lockPinAction,
-                                    password_held: root.lockPinPassword !== "", socket: root.lockPinSocket, message: root.lockPinMessage,
+                                    password_held: root.lockPinPassword !== "", socket: root.lockPinSocket, state: root.lockPinState, message: root.lockPinMessage,
                                     error: root.lockPinMessageIsError, summary: root.lockPinSummary, typed: lockPinField.text.length,
                                     field_focused: lockPinField.activeFocus, service: root.lockPinService, password_service: root.lockPasswordService,
                                     in_view: deskWindow.visible && lockPinHeading.visible && lockPinHeading.mapToItem(deskScroller, 0, 0).y >= 0

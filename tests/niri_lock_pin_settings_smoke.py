@@ -1,28 +1,37 @@
 #!/usr/bin/env python3
-r"""Settings' Lock screen section (the lock screen's PIN, docs/engineering/ADR-0017-lock-pin.md), in the test guest.
+r"""Settings' Lock screen section (the lock screen's PIN, docs/engineering/ADR-0017-lock-pin.md and ADR-0018-lock-pin-root-store.md),
+in the test guest.
 
 A development shell (``FLOW_SHELL``, by default this checkout's) runs with ``flow-lock-pin`` first on its PATH: a wrapper around
 the lock_pin next to that shell.qml. It never types a real password: the test installs two PAM services of its own (``sudo -n``,
 guest only), ``/etc/pam.d/flow-lock-test-settings``, whose ``pam_exec`` script accepts one token the test generates into its work
 folder, and ``/etc/pam.d/flow-lock-test-settings-pin`` (the PIN's service: Settings offers a PIN only where it is installed), and
-starts the shell with FLOW_LOCK_TEST_PAM_SERVICE, FLOW_LOCK_TEST_PIN_SERVICE and FLOW_LOCK_TEST_PIN_STATE (a state folder in the
-work folder). Both services, the script and the token are deleted at the end.
+starts a PIN store of its own as root (tests/pin_store.py: the lock_pin_store next to that shell.qml, copied for root, on a socket
+and store in the work folder, with the token's service as its password service). The shell gets FLOW_LOCK_TEST_PAM_SERVICE,
+FLOW_LOCK_TEST_PIN_SERVICE, FLOW_LOCK_TEST_PIN_SOCKET and FLOW_LOCK_TEST_PIN_STATE (ADR-0017's old folder, in the work folder). The
+services, the store, the script and the token are deleted at the end.
 
 In the dark and the light appearance, driven with the pointer (tests/pointer.py) and the keyboard (wtype):
 
-- ``open``: the shell's lock_pin_open shows Settings with the section in view: "No PIN: the lock screen asks for your password.",
-  and only "Set up PIN".
+- ``open``: an old PIN's file (ADR-0017's lock-pin, planted in the old folder) is not imported: the shell's lock_pin_open shows
+  Settings with the section in view, "No PIN: ... A PIN set before ... no longer works: set it up again.", and only "Set up PIN".
 - ``password``: Set up PIN asks for the password first; a wrong token says "Wrong password" and stays at that step; the token
   moves on to the PIN.
 - ``pin``: three digits say "A PIN has 4 to 12 digits"; letters typed into the PIN field are not taken; a confirmation that
   differs says "The two PINs differ..." and asks again; the same PIN twice saves it: "PIN set...", the summary says so, the
-  buttons are Change PIN and Remove PIN; the state folder's lock-pin is mode 600 and holds a scrypt hash, not the PIN; the
-  lock's checker (the same lock_pin, through ``check`` as pam_exec runs it) takes the PIN set and refuses another.
-- ``cancel``: Change PIN, then Cancel: the form closes, the field is empty, the PIN is unchanged.
-- ``remove``: Remove PIN: the file is gone, "PIN removed: ...", and Set up PIN again.
+  buttons are Change PIN and Remove PIN; the store's hash is root's, mode 600, a scrypt hash, not the PIN; the old file is gone;
+  the password was held from its step until the save and not after; the lock's checker (the same lock_pin, through ``check`` as
+  pam_exec runs it) takes the PIN set and refuses another.
+- ``store-refuses`` (dark): the token changed after the password step: the store refuses the save, Settings says "Wrong password",
+  and the PIN is unchanged.
+- ``cancel``: Change PIN, then the token, then Cancel at the PIN step: the form closes, the field is empty, the password is no
+  longer held, the PIN is unchanged.
+- ``remove``: Remove PIN asks for the password first; a wrong token says "Wrong password" and the PIN stays; the token removes it:
+  the hash is gone, "PIN removed: ...", and Set up PIN again.
 - ``names`` (once): test services named ``login`` are ignored: Settings uses flow-lock and flow-lock-pin.
 
-Screenshots (``--shots DIR``): the section with no PIN, the password step, and with a PIN set, in each appearance.
+Screenshots (``--shots DIR``), in each appearance: the section with an old PIN's file, the password step, with a PIN set, Remove
+PIN's password step, and after the removal.
 
 Run it with ``tests/run_lock_pin_settings_smoke.sh WORK`` (it holds the screen lock and stops the installed shell for the run).
 """
@@ -35,7 +44,6 @@ import re
 import secrets
 import shutil
 import signal
-import stat
 import subprocess
 import sys
 import tempfile
@@ -43,11 +51,14 @@ import time
 
 sys.path.insert(0, str(Path(__file__).parent))
 from pointer import Pointer, center  # noqa: E402
+import pin_store  # noqa: E402
 
 SERVICE = "flow-lock-test-settings"
 PIN_SERVICE = "flow-lock-test-settings-pin"
 PAM_FILES = [Path("/etc/pam.d") / SERVICE, Path("/etc/pam.d") / PIN_SERVICE]
 NO_PIN = "No PIN: the lock screen asks for your password."
+LEGACY = ("No PIN: the lock screen asks for your password. A PIN set before Flow kept it safe from other programs no longer works: "
+          "set it up again.")
 PIN_SET = "PIN set: the lock screen asks for it first, with a number pad. Your password still works."
 
 
@@ -82,6 +93,7 @@ class Smoke:
         self.pin = "".join(secrets.choice("0123456789") for _ in range(6))
         self.other = str((int(self.pin) + 1 + secrets.randbelow(999998)) % 1000000).zfill(6)
         self.state = self.work / "pin-state"
+        self.store = None
         self.installed = []
         self.process = None
         self.steps = []
@@ -124,7 +136,7 @@ typed=$({tools['head']} -c 512 | {tools['tr']} -d '\\000\\n')
         checker.write_text(f"""#!/bin/sh
 # Test-only: the PIN checker next to the shell under test, on the test's state folder.
 export PYTHONPATH="{self.session}"
-exec {shutil.which('python3')} -S -P -m lock_pin --state {self.state} check
+exec {shutil.which('python3')} -S -P -m lock_pin --socket {self.work / "pin.sock"} check
 """)
         checker.chmod(0o700)
         head = f"# Test-only, from tests/niri_lock_pin_settings_smoke.py in {self.work}; deleted when it ends.\n"
@@ -134,8 +146,14 @@ exec {shutil.which('python3')} -S -P -m lock_pin --state {self.state} check
                 + f"auth required {lib}/pam_deny.so\naccount required {lib}/pam_permit.so\n")
             self.installed.append(path)
         self.step("pam", f"{', '.join(map(str, PAM_FILES))} installed; token in {token}")
+        self.store = pin_store.TestStore(self.work, self.session, SERVICE)
+        self.store.start()
+        self.step("store", f"the test store on {self.store.socket} (root, pid {self.store.pid}), its password service {SERVICE}")
 
     def remove_pam(self):
+        if self.store is not None:
+            self.store.stop()
+            self.store = None
         for path in self.installed:
             run("sudo", "-n", "rm", "-f", str(path), check=False)
         self.installed = []
@@ -162,7 +180,8 @@ exec {shutil.which('python3')} -S -P -m lock_pin --state {self.state} check
                         WAYLAND_DISPLAY=wayland if wayland.startswith("/") else str(real_runtime / wayland),
                         DBUS_SESSION_BUS_ADDRESS=os.environ.get("DBUS_SESSION_BUS_ADDRESS", f"unix:path={real_runtime}/bus"),
                         PATH=f"{home / 'bin'}:{os.environ['PATH']}", FLOW_LOCK_TEST_PAM_SERVICE=SERVICE,
-                        FLOW_LOCK_TEST_PIN_SERVICE=PIN_SERVICE, FLOW_LOCK_TEST_PIN_STATE=str(self.state))
+                        FLOW_LOCK_TEST_PIN_SERVICE=PIN_SERVICE, FLOW_LOCK_TEST_PIN_STATE=str(self.state),
+                        FLOW_LOCK_TEST_PIN_SOCKET=str(self.store.socket))
         if names:
             self.env.update(FLOW_LOCK_TEST_PAM_SERVICE=names, FLOW_LOCK_TEST_PIN_SERVICE=names)
         self.process = subprocess.Popen(["quickshell", "-p", self.shell], env=self.env, stdin=subprocess.DEVNULL,
@@ -233,23 +252,31 @@ exec {shutil.which('python3')} -S -P -m lock_pin --state {self.state} check
 
     def checker(self, pin):
         """The lock's checker, as pam_exec runs it (the PIN on stdin, ending in a NUL): its exit code."""
-        return run(shutil.which("python3"), "-S", "-P", "-m", "lock_pin", "--state", str(self.state), "check", input=pin + "\0",
+        return run(shutil.which("python3"), "-S", "-P", "-m", "lock_pin", "--socket", str(self.store.socket), "check", input=pin + "\0",
                    env=dict(os.environ, PYTHONPATH=str(self.session), PAM_TYPE="auth"), check=False).returncode
+
+    def hash(self):
+        """(owner, mode, sha256) of the store's hash for this user, or None."""
+        path = self.store.hash_file()
+        return pin_store.root_file(path) if pin_store.root_exists(path) else None
 
     # ---- one appearance -------------------------------------------------------------------------------------------------
     def appearance(self, light):
         tag = "light" if light else "dark"
+        self.state.mkdir(parents=True, exist_ok=True)
+        (self.state / "lock-pin").write_text("scrypt:15:8:1:planted:by-the-test\n")
         self.start_shell(light)
         try:
             self.ipc("lock_pin_open")
             view = self.says(lambda v: v["in_view"] and v["status"] is not None and v["status"].get("service"),
                              f"open.{tag}: the section in view, with the PIN's service")
-            if view["summary"] != NO_PIN or view["buttons"] != ["Set up PIN"] or view["status"]["set"]:
-                self.fail(f"open.{tag}", f"with no PIN: {view}")
+            if view["summary"] != LEGACY or view["buttons"] != ["Set up PIN"] or view["status"]["set"] or not view["status"]["legacy"]:
+                self.fail(f"open.{tag}", f"with no PIN and an old PIN's file: {view}")
             if view["service"] != PIN_SERVICE or view["password_service"] != SERVICE:
                 self.fail(f"open.{tag}", f"the services are {view['service']!r} and {view['password_service']!r}")
-            self.step(f"open.{tag}", f"Settings' Lock screen in view: {view['summary']!r}, buttons {view['buttons']}")
-            self.shot(f"settings-no-pin-{tag}.png")
+            self.step(f"open.{tag}", f"an old PIN's file is not imported; Settings' Lock screen in view: {view['summary']!r}, "
+                                     f"buttons {view['buttons']}")
+            self.shot(f"settings-old-pin-{tag}.png")
 
             self.click("lockpin_setup", f"password.{tag}")
             self.says(lambda v: v["step"] == "password" and v["field_focused"], f"password.{tag}: the password step, focused")
@@ -260,7 +287,9 @@ exec {shutil.which('python3')} -S -P -m lock_pin --state {self.state} check
                 self.fail(f"password.{tag}", f"after a wrong password: {view}")
             self.click("lockpin_field", f"password.{tag}")
             self.type(self.token)
-            self.says(lambda v: v["step"] == "pin" and v["typed"] == 0, f"password.{tag}: the PIN step")
+            view = self.says(lambda v: v["step"] == "pin" and v["typed"] == 0, f"password.{tag}: the PIN step")
+            if not view["password_held"]:
+                self.fail(f"password.{tag}", "the password is not held for the store after its step")
             self.step(f"password.{tag}", "Set up PIN asks for the password: a wrong token says 'Wrong password', the token "
                                          "moves on to the PIN")
 
@@ -280,7 +309,7 @@ exec {shutil.which('python3')} -S -P -m lock_pin --state {self.state} check
             self.says(lambda v: v["step"] == "confirm", f"pin.{tag}: the confirmation")
             self.type(self.other)
             self.says(lambda v: v["step"] == "pin" and v["message"].startswith("The two PINs differ"), f"pin.{tag}: PINs differ")
-            if (self.state / "lock-pin").exists():
+            if self.hash() is not None:
                 self.fail(f"pin.{tag}", "a PIN was saved before it was confirmed")
             self.type(self.pin)
             view = self.says(lambda v: v["step"] == "confirm", f"pin.{tag}: the confirmation again")
@@ -291,41 +320,80 @@ exec {shutil.which('python3')} -S -P -m lock_pin --state {self.state} check
             self.click("lockpin_continue", f"pin.{tag}")  # Save PIN, with the pointer
             view = self.says(lambda v: v["step"] == "" and v["message"].startswith("PIN set.") and v["status"] and v["status"]["set"],
                              f"pin.{tag}: the PIN saved")
-            if view["summary"] != PIN_SET or view["buttons"] != ["Change PIN", "Remove PIN"]:
+            if view["summary"] != PIN_SET or view["buttons"] != ["Change PIN", "Remove PIN"] or view["password_held"]:
                 self.fail(f"pin.{tag}", f"with a PIN: {view}")
-            mode = stat.S_IMODE((self.state / "lock-pin").stat().st_mode)
-            stored = (self.state / "lock-pin").read_text()
-            if mode != 0o600 or not stored.startswith("scrypt:15:8:1:") or self.pin in stored:
-                self.fail(f"pin.{tag}", f"lock-pin is mode {mode:o} and starts {stored[:16]!r}")
+            owner, mode, _ = self.hash()
+            stored = run("sudo", "-n", "cat", str(self.store.hash_file())).stdout
+            if (owner, mode) != ("root", "600") or not stored.startswith("scrypt:15:8:1:") or self.pin in stored:
+                self.fail(f"pin.{tag}", f"the hash is {owner}'s, mode {mode}, and starts {stored[:16]!r}")
+            if (self.state / "lock-pin").exists():
+                self.fail(f"pin.{tag}", "the old PIN's file is still there after a PIN was set")
             wrong, right = self.checker(self.other), self.checker(self.pin)
             if (wrong, right) != (1, 0):
                 self.fail(f"pin.{tag}", f"the checker answers {wrong} to another PIN and {right} to the PIN set (not 1 and 0)")
             self.step(f"pin.{tag}", "3 digits: 'A PIN has 4 to 12 digits'; letters are not taken; a confirmation that differs asks "
-                                    f"again; the same PIN twice: {view['message']!r}, {view['buttons']}; lock-pin mode 600, "
-                                    "scrypt:15:8:1, not the PIN; the checker takes the PIN set (0) and refuses another (1)")
+                                    f"again; the same PIN twice: {view['message']!r}, {view['buttons']}; the hash root's, mode 600, "
+                                    "scrypt:15:8:1, not the PIN; the old file gone; the password held from its step to the save "
+                                    "only; the checker takes the PIN set (0) and refuses another (1)")
             self.shot(f"settings-pin-set-{tag}.png")
 
-            before = (self.state / "lock-pin").read_text()
+            before = self.hash()
+            if not light:
+                # The store checks the password itself: a token changed after Settings' own check is refused at the save.
+                self.click("lockpin_setup", "store-refuses")
+                self.says(lambda v: v["step"] == "password" and v["field_focused"], "store-refuses: the password step")
+                self.type(self.token)
+                self.says(lambda v: v["step"] == "pin", "store-refuses: the PIN step")
+                token = self.work / "pam" / "token"
+                token.write_text(secrets.token_hex(12))
+                try:
+                    self.type(self.other)
+                    self.says(lambda v: v["step"] == "confirm", "store-refuses: the confirmation")
+                    self.type(self.other)
+                    view = self.says(lambda v: v["step"] == "" and v["message"] == "Wrong password", "store-refuses: 'Wrong password'",
+                                     timeout=20)
+                finally:
+                    token.write_text(self.token)
+                if self.hash() != before or self.checker(self.pin) != 0 or view["password_held"]:
+                    self.fail("store-refuses", f"after the store refused: hash changed {self.hash() != before}, {view}")
+                self.step("store-refuses", "the token changed after the password step: the store refuses the save, Settings says "
+                                           "'Wrong password', the PIN is unchanged and the password is dropped")
+
             self.click("lockpin_setup", f"cancel.{tag}")
             self.says(lambda v: v["step"] == "password", f"cancel.{tag}: the password step")
-            run("wtype", "abc")
-            self.says(lambda v: v["typed"] == 3, f"cancel.{tag}: three characters typed")
+            self.type(self.token)
+            view = self.says(lambda v: v["step"] == "pin" and v["password_held"], f"cancel.{tag}: the PIN step, the password held")
+            run("wtype", "123")
+            self.says(lambda v: v["typed"] == 3, f"cancel.{tag}: three digits typed")
             view = self.view()
             if "Cancel" not in view["buttons"]:
                 self.fail(f"cancel.{tag}", f"no Cancel: {view['buttons']}")
             self.click("lockpin_cancel", f"cancel.{tag}")
             view = self.says(lambda v: v["step"] == "", f"cancel.{tag}: the form closed")
-            if view["typed"] != 0 or (self.state / "lock-pin").read_text() != before:
-                self.fail(f"cancel.{tag}", f"after Cancel: field {view['typed']} characters, PIN changed "
-                                           f"{(self.state / 'lock-pin').read_text() != before}")
-            self.step(f"cancel.{tag}", "Change PIN, then Cancel: the form closes, the field is empty, the PIN unchanged")
+            if view["typed"] != 0 or view["password_held"] or self.hash() != before:
+                self.fail(f"cancel.{tag}", f"after Cancel: {view}, PIN changed {self.hash() != before}")
+            self.step(f"cancel.{tag}", "Change PIN, the token, then Cancel at the PIN step: the form closes, the field is empty, "
+                                       "the password is dropped, the PIN unchanged")
 
             self.click("lockpin_remove", f"remove.{tag}")
+            view = self.says(lambda v: v["step"] == "password" and v["action"] == "remove" and v["field_focused"],
+                             f"remove.{tag}: Remove PIN asks for the password")
+            if self.hash() != before:
+                self.fail(f"remove.{tag}", "Remove PIN changed the PIN before the password")
+            self.shot(f"settings-remove-password-{tag}.png")
+            self.type(f"wrong-{self.token[:6]}")
+            view = self.says(lambda v: v["message"] == "Wrong password", f"remove.{tag}: 'Wrong password'")
+            if view["step"] != "password" or self.hash() != before or self.checker(self.pin) != 0:
+                self.fail(f"remove.{tag}", f"after a wrong password: {view}, PIN changed {self.hash() != before}")
+            self.click("lockpin_field", f"remove.{tag}")
+            self.type(self.token)
             view = self.says(lambda v: v["status"] and not v["status"]["set"] and v["message"].startswith("PIN removed"),
                              f"remove.{tag}: the PIN removed")
-            if (self.state / "lock-pin").exists() or view["buttons"] != ["Set up PIN"] or view["summary"] != NO_PIN:
-                self.fail(f"remove.{tag}", f"after Remove PIN: {view}, file {(self.state / 'lock-pin').exists()}")
-            self.step(f"remove.{tag}", f"Remove PIN: the file is gone, {view['message']!r}, {view['buttons']}")
+            if self.hash() is not None or view["buttons"] != ["Set up PIN"] or view["summary"] != NO_PIN or view["password_held"]:
+                self.fail(f"remove.{tag}", f"after Remove PIN: {view}, hash {self.hash()}")
+            self.step(f"remove.{tag}", f"Remove PIN asks for the password; a wrong token: 'Wrong password', the PIN stays; the "
+                                       f"token: the hash is gone, {view['message']!r}, {view['buttons']}")
+            self.shot(f"settings-removed-{tag}.png")
         finally:
             self.stop_shell()
 
@@ -338,7 +406,10 @@ exec {shutil.which('python3')} -S -P -m lock_pin --state {self.state} check
             if (view["service"], view["password_service"]) != ("flow-lock-pin", "flow-lock"):
                 self.fail("names", f"FLOW_LOCK_TEST_PAM_SERVICE and FLOW_LOCK_TEST_PIN_SERVICE=login made Settings use "
                                    f"{view['password_service']!r} and {view['service']!r}")
-            self.step("names", "test services named login are ignored: Settings uses flow-lock for the password and flow-lock-pin")
+            if view["socket"] != "" or view["state"] != "":
+                self.fail("names", f"a test socket or state folder was taken with services named login: {view}")
+            self.step("names", "test services named login are ignored: Settings uses flow-lock for the password, flow-lock-pin, and "
+                               "the shipped store")
         finally:
             self.stop_shell()
 
