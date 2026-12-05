@@ -277,6 +277,9 @@ in {
     hardware.bluetooth.enable = lib.mkDefault true;
     # UPower, for Quick settings' Battery row (shown only on a laptop battery). mkDefault: a machine may say otherwise.
     services.upower.enable = lib.mkDefault true;
+    # power-profiles-daemon, for Quick settings' Power mode row (Power saver, Balanced, Performance where the hardware has one).
+    # The pinned nixpkgs asserts it against services.tlp and services.auto-cpufreq: a machine that uses either sets this to false.
+    services.power-profiles-daemon.enable = lib.mkDefault true;
     fonts.packages = with pkgs; [
       noto-fonts
       noto-fonts-cjk-sans

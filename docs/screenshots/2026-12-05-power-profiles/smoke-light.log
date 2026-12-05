@@ -1,0 +1,20 @@
+{
+ "result": "pass",
+ "steps": [
+  "With no daemon on the bus the panel is open (Network row there) and the Power mode row is hidden",
+  "With the mock at balanced the row shows Power saver, Balanced and Performance, Balanced selected, no degraded line; accessible names 'Power mode: Power saver' etc.",
+  "A click on Power saver set the mock's ActiveProfile to 'power-saver' (busctl), and the row marks Power saver",
+  "A click on Performance set 'performance', and the row marks Performance",
+  "busctl set-property ActiveProfile balanced in the mock: the row moves to Balanced",
+  "From the focused Balanced choice Right focuses Performance, and two Lefts Power saver; the profile stays balanced until Enter or a click",
+  "Return on the focused Power saver set 'power-saver'",
+  "PerformanceDegraded 'lap-detected': the row shows 'Performance is reduced: the computer is on a lap'",
+  "PerformanceDegraded 'high-operating-temperature': 'Performance is reduced: the computer is hot'",
+  "An empty PerformanceDegraded takes the line away",
+  "With the mock's Profiles listing no performance profile (changed live) Performance is not offered: Power saver and Balanced",
+  "With it listed again Performance is back",
+  "With the daemon gone, opening Quick settings again hides the row",
+  "With the daemon back (a new one, at power-saver) and Quick settings opened again, the row shows and marks Power saver: Quickshell reconnected",
+  "A click on Balanced reached the restarted daemon (ActiveProfile balanced)"
+ ]
+}
