@@ -4823,6 +4823,8 @@ ShellRoot {
         }
         Item {
             // The whole surface, from the top edge down: a pointer resting on rows 0 to 5, above the card, is on it.
+            // Only there, though: the card is above this item, not inside it, and its buttons take the hover, so
+            // over a button this handler sees nothing. islandAway counts the card's own handler too.
             anchors.fill: parent
             HoverHandler { id: islandSurfaceHover }
         }
@@ -4976,8 +4978,9 @@ ShellRoot {
         property bool entered: true
         onRunningChanged: away = 0
         onTriggered: {
-            // Opened by Super+B its surface is the whole screen: only the card counts then.
-            const here = (workIsland.modal ? islandHover.hovered : islandSurfaceHover.hovered) || appMenuButton.hovered
+            // Opened by Super+B its surface is the whole screen: only the card counts then. Otherwise the card counts
+            // as well as the surface: over the card's buttons only the card's handler sees the pointer.
+            const here = islandHover.hovered || (!workIsland.modal && islandSurfaceHover.hovered) || appMenuButton.hovered
                 || (!!root.islandScreenName && (root.edgeHoveredScreen === root.islandScreenName || root.pillHoveredScreen === root.islandScreenName))
             if (here) { away = 0; entered = true; return }
             if (!entered) return

@@ -241,11 +241,22 @@ class Smoke(m.Smoke):
         time.sleep(1.5)
         check(island().get("open"), f"With the pointer resting on row 3, above the card, the Island closed: {island()}")
         self.shot("edge")
+        # On its buttons it stays open too: they take the hover from the surface behind the card (2026-12-05).
+        rested = []
+        for name in ("island_overview", "island_desk"):
+            button = wait_for(lambda: target(name), f"the Island's {name} button", timeout=2)
+            self.pointer.move(center(button))
+            time.sleep(1.5)
+            s, button = island(), target(name)
+            check(s.get("open") and button and button["hovered"],
+                  f"With the pointer resting on {name}, the Island closed or the button showed no pointer: {s}, {button}")
+            rested.append(name)
         self.pointer.park()
         wait_for(lambda: not island().get("open"), "the Island to close once the pointer left", timeout=2)
         times.sort()
         self.passed("edge", f"60 and 120 ms rests at the top edge opened nothing; pushed against it, the Island opened after "
-                            f"its rest, stayed open while the pointer rested there, and closed once it left; push to first "
+                            f"its rest, stayed open while the pointer rested there, on row 3 and on {', '.join(rested)} "
+                            f"for 1.5 s each, and closed once it left; push to first "
                             f"frame {times} ms (median {times[len(times) // 2]})")
 
     def shortcut(self):

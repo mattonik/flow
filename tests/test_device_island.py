@@ -82,6 +82,8 @@ class PlainScreenTest(unittest.TestCase):
         away = CODE[CODE.index("id: islandAway"):][:700]
         self.assertIn("running: root.islandOpen && !root.islandHeld", away)
         self.assertIn("if (++away >= 5) root.closeIsland()", away)
+        # The card's own handler counts unless only it should (Super+B): its buttons hide the pointer from the surface's.
+        self.assertIn("const here = islandHover.hovered || (!workIsland.modal && islandSurfaceHover.hovered)", away)
         self.assertIn("onWorkCoveredChanged: if (workCovered) closeIsland()", CODE)
         self.assertIn("onIslandScreenChanged: if (!islandScreen) closeIsland()", CODE)
 
