@@ -92,7 +92,8 @@ class QuickSettingsTest(unittest.TestCase):
     def test_rows_open_what_they_name_and_take_focus(self):
         quick = panel("quickSettingsOpen")
         rows = {re.search(r'text: "([^"]+)"', row).group(1): row for row in objects(quick, "PanelRow")}
-        self.assertEqual(list(rows), ["Network", "Edit connections", "On-screen keyboard", "Other Wi-Fi settings"])
+        self.assertEqual(list(rows), ["Network", "Edit connections", "On-screen keyboard", "Displays", "Other Wi-Fi settings"])
+        self.assertIn("onClicked: root.openDisplaysPage()", rows["Displays"])
         self.assertIn('root.quickPage = "wifi"', rows["Network"])
         self.assertIn('root.quickSettingsOpen = false; root.launchApp(["flow-connection-editor"])', rows["Edit connections"])
         self.assertIn('root.quickSettingsOpen = false; root.launchApp(["flow-wifi-settings"])', rows["Other Wi-Fi settings"])
