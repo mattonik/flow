@@ -1806,8 +1806,10 @@ document). It follows the light or dark appearance and Reduce motion, sizes from
 
 It fails closed: when the lock dies, Niri keeps the session locked (a dark red screen) and the supervisor starts a new lock that
 takes the dead one over; after three exits within a minute, or when the lock can't start (a QML error, a missing module, no lock
-within 5 s), swaylock in Flow's colours takes over. Only exit 0 after the lock was secure counts as unlocked. Core dumps and
-Quickshell's crash handler are off for the locks. swaylock's PAM service stays, for the fallback.
+within 5 s, its PAM service missing), swaylock in Flow's colours takes over. Only exit 0 after the lock was secure, with logind
+then reporting the session unlocked, counts as unlocked; once the session was locked, the supervisor never gives up. Core dumps
+and Quickshell's crash handler are off for the locks. swaylock's PAM service stays, for the fallback. logind's
+`InhibitDelayMaxSec` is 20 s, so before-sleep waits for a lock that needs the fallback.
 
 Tests never type a real password: the lock takes a test-only PAM service name from `FLOW_LOCK_TEST_PAM_SERVICE` only when it
 starts with `flow-lock-test`; the guest smoke installs `/etc/pam.d/flow-lock-test` (a `pam_exec` script that accepts one token
@@ -1815,16 +1817,19 @@ it generates) and deletes it afterwards. Nothing shipped sets the variable (`tes
 test that). The smoke always ends unlocked: it stops every process of its run by exact PID, then a client takes the dead lock over
 and unlocks it (`tests/flow_lock_escape.qml`).
 
-- **`test_flow_lock.py`** (18 tests): the supervisor with stand-in Quickshell and swaylock: unlock, restarts after a kill and a
-  lost lock, three exits to swaylock, the window, a load failure and a hang to swaylock, exit 0 without ready is no unlock,
-  swaylock retries and giving up, the appearance, a user's swaylock configuration, one supervisor, `-f`, core dumps off.
+- **`test_flow_lock.py`** (29 tests): the supervisor with stand-in Quickshell, swaylock and loginctl: unlock, restarts after a
+  kill and a lost lock, three exits to swaylock, the window, a load failure and a hang to swaylock, exit 0 without ready, or with
+  logind still locked, is no unlock, a missing PAM service, swaylock retries, timeouts and giving up (and never after locking),
+  the appearance, a user's swaylock configuration, one supervisor and its takeover, `-f`, signals, core dumps off.
+  `tests/flow_lock_unit_mutants.py`: 15 neutralised copies of the supervisor, each failing a test (`unit-mutants.log`).
 - **`tests/niri_flow_lock_smoke.py`** (guest, `tests/run_flow_lock_smoke.sh`; screenshots and logs in
-  `docs/screenshots/2026-12-05-flow-lock/`): groups main, crash, daemon, pam-name, battery, fallback, storm, and with
-  `--installed` search and lock-session. It checks Niri's `LockedHint` and its log ("replacing existing dead lock", no unlock)
+  `docs/screenshots/2026-12-05-flow-lock/`): groups main, crash, false-exit, pam-missing, daemon, pam-name, battery, fallback,
+  storm, and with `--installed` search and lock-session. The lock must be secure within 3 s. It checks Niri's `LockedHint` and its log ("replacing existing dead lock", no unlock)
   at every kill (SIGTERM, SIGKILL, SIGSEGV), surfaces by output name, every text on every surface, the screen's pixels for a
   notification and for a second output's colour, the battery against a mocked UPower and the network against the real wired link.
-- **`tests/flow_lock_mutants.py`**: 18 neutralised copies of the supervisor and the lock, each failing the smoke at its own check
-  (`mutants-*.log`).
+- **`tests/flow_lock_mutants.py`**: 20 neutralised copies of the supervisor and the lock, each failing the smoke at its own check
+  (`mutants-*.log`). The flake's module check: the lock's PAM service, no test service, no test variable in the wrapper and the
+  inhibit delay, each undone in a copy (`flake-mutants.log`; swaylock's service also comes from Niri's NixOS module).
 
 Not checked: a real battery, real Wi-Fi, `before-sleep` with a real suspend, Super+L itself (wtype's keys don't reach Niri's
 bindings), Niri's Caps Lock LED (the guest's hint came from the lock's case fallback), a large font and the screen reader on the
