@@ -1,0 +1,329 @@
+# Final guest run of claude/lock-pin-root-store-c04e2b, 2026-12-05. The installed build cx84k2cx is 0ce34a0 (session/ and modules/ unchanged since).
+# Hold 1, tests at 0ce34a0: install, unit, pin, pin-installed, settings. pin failed in the test only (env resolved to coreutils multi-call; fixed in bda5b34, 27f36a9); pin-installed and settings passed and were not run again (0ce34a0..27f36a9 changes only pin_real_password's client and TestStore's extra lock_pin.py copy).
+system: /nix/store/5kjc5fzsw1k1wg5zgb0s5my602psnclb-nixos-system-floe-test-26.11.20261107.f4a03c0
+==== install 18:19:22
+Dec 05 18:19:23 floe-test zram-generator[967699]: Caused by:
+Dec 05 18:19:23 floe-test zram-generator[967699]:     Device or resource busy (os error 16)
+Dec 05 18:19:23 floe-test systemd[1]: systemd-zram-setup@zram0.service: Main process exited, code=exited, status=1/FAILURE
+Dec 05 18:19:23 floe-test systemd[1]: systemd-zram-setup@zram0.service: Failed with result 'exit-code'.
+Dec 05 18:19:23 floe-test systemd[1]: Failed to start Create swap on /dev/zram0.
+2026-12-05T18:19:23Z lock PIN root store: claude/lock-pin-root-store-c04e2b@0ce34a0 installed /nix/store/cx84k2cxqnlxxjn229qn806jyybmkab5-nixos-system-floe-test-26.11.20261107.f4a03c0 (switch-to-configuration test, no generation)
+system now: /nix/store/cx84k2cxqnlxxjn229qn806jyybmkab5-nixos-system-floe-test-26.11.20261107.f4a03c0
+==== install exit 0
+==== unit 18:19:23
+----------------------------------------------------------------------
+Ran 73 tests in 15.998s
+
+OK
+==== unit exit 0
+==== pin 18:19:39
+ok preflight: system /nix/store/cx84k2cxqnlxxjn229qn806jyybmkab5-nixos-system-floe-test-26.11.20261107.f4a03c0; lock /home/floe/work-lock-pin-root-20261205/run-pin/flow-lock (qml /home/floe/work-lock-pin-root-20261205/run-pin/lock/lock.qml); session 111
+ok pam: /etc/pam.d/flow-lock-test installed, token in /home/floe/work-lock-pin-root-20261205/run-pin/pam/token
+ok pin.set: the test store on /tmp/flow-pin-store.AQSqHx/pin.sock (root, pid 968360), /etc/pam.d/flow-lock-test-pin installed; a random test PIN of 6 digits set with the token as the password (the hash root's, mode 600, scrypt:15:8:1)
+ok pin.no-password: without the password nothing changes: set, the PIN alone exit 2, set, a wrong password exit 3, set, no password exit 3, clear, a wrong password exit 3, clear, no password exit 3; a wrong password refused after 2.0 s; the hash unchanged (root, mode 600); the user can't list the store, read or write the hash or the count, or make a file there
+Flow lock test failed: Failed: pin.real-password: flowpina63d81's right password: set exit 1, the hash False, status fmx8czin7qvjnl5gqjyid73jd0a28n-coreutils-full-9.12/bin/coreutils: invalid option -- 'S'
+Try '/nix/store/vhfmx8czin7qvjnl5gqjyid73jd0a28n-coreutils-full-9.12/bin/coreutils --help' for more information.
+==== pin exit 1
+==== pin-installed 18:19:50
+ok preflight: system /nix/store/cx84k2cxqnlxxjn229qn806jyybmkab5-nixos-system-floe-test-26.11.20261107.f4a03c0; lock /run/current-system/sw/bin/flow-lock (qml /nix/store/43s7yc38svc7bim129w3fg8swa47c8qm-flow-lock-files/lock.qml); session 111
+ok pam: /etc/pam.d/flow-lock-test installed, token in /home/floe/work-lock-pin-root-20261205/run-pini/pam/token
+ok pin-installed.plant: socket ['root', '666'], store ['root', '700']; a test PIN's hash planted by root in /var/lib/flow-lock-pin/1000 (the test has no password to give)
+ok pin-installed.no-password: without the password nothing changes: set, the PIN alone exit 2, set, a wrong password exit 3, set, no password exit 3, clear, a wrong password exit 3, clear, no password exit 3; a wrong password refused after 2.5 s; the hash unchanged (root, mode 600); the user can't list the store, read or write the hash or the count, or make a file there
+ok pin-installed.real-password: a throwaway account with a random password (pam_unix, /etc/shadow): set exit 0, clear, a wrong password exit 3, clear exit 0, set, the account expired exit 3; the account and its files deleted
+ok pin-installed.wrong: the shipped flow-lock-pin service: a wrong PIN refused after 1.4 s, 'Wrong PIN · 4 tries left'
+ok pin-installed.reset-no-password: reset with a wrong password and with none: exits [3, 3], the count stays 1
+ok pin-installed.right: the right PIN pressed on the pad, through the shipped service and store: unlocked, count 0
+{
+ "result": "pass",
+ "steps": [
+  "preflight: system /nix/store/cx84k2cxqnlxxjn229qn806jyybmkab5-nixos-system-floe-test-26.11.20261107.f4a03c0; lock /run/current-system/sw/bin/flow-lock (qml /nix/store/43s7yc38svc7bim129w3fg8swa47c8qm-flow-lock-files/lock.qml); session 111",
+  "pam: /etc/pam.d/flow-lock-test installed, token in /home/floe/work-lock-pin-root-20261205/run-pini/pam/token",
+  "pin-installed.plant: socket ['root', '666'], store ['root', '700']; a test PIN's hash planted by root in /var/lib/flow-lock-pin/1000 (the test has no password to give)",
+  "pin-installed.no-password: without the password nothing changes: set, the PIN alone exit 2, set, a wrong password exit 3, set, no password exit 3, clear, a wrong password exit 3, clear, no password exit 3; a wrong password refused after 2.5 s; the hash unchanged (root, mode 600); the user can't list the store, read or write the hash or the count, or make a file there",
+  "pin-installed.real-password: a throwaway account with a random password (pam_unix, /etc/shadow): set exit 0, clear, a wrong password exit 3, clear exit 0, set, the account expired exit 3; the account and its files deleted",
+  "pin-installed.wrong: the shipped flow-lock-pin service: a wrong PIN refused after 1.4 s, 'Wrong PIN · 4 tries left'",
+  "pin-installed.reset-no-password: reset with a wrong password and with none: exits [3, 3], the count stays 1",
+  "pin-installed.right: the right PIN pressed on the pad, through the shipped service and store: unlocked, count 0"
+ ]
+}
+==== pin-installed exit 0
+==== settings 18:20:13
+installed system: /nix/store/cx84k2cxqnlxxjn229qn806jyybmkab5-nixos-system-floe-test-26.11.20261107.f4a03c0
+ok preflight: system /nix/store/cx84k2cxqnlxxjn229qn806jyybmkab5-nixos-system-floe-test-26.11.20261107.f4a03c0; shell /home/floe/work-lock-pin-root-20261205/flow/session/shell.qml
+ok pam: /etc/pam.d/flow-lock-test-settings, /etc/pam.d/flow-lock-test-settings-pin installed; token in /home/floe/work-lock-pin-root-20261205/run-set/pam/token
+ok store: the test store on /tmp/flow-pin-store.4k8fbw/pin.sock (root, pid 968962), its password service flow-lock-test-settings
+ok open.dark: an old PIN's file is not imported; Settings' Lock screen in view: 'No PIN: the lock screen asks for your password. A PIN set before Flow kept it safe from other programs no longer works: set it up again.', buttons ['Set up PIN']
+ok password.dark: Set up PIN asks for the password: a wrong token says 'Wrong password', the token moves on to the PIN
+ok pin.dark: 3 digits: 'A PIN has 4 to 12 digits'; letters are not taken; a confirmation that differs asks again; the same PIN twice: 'PIN set. The lock screen asks for it first; your password still works.', ['Change PIN', 'Remove PIN']; the hash root's, mode 600, scrypt:15:8:1, not the PIN; the old file gone; the password held from its step to the save only; the checker takes the PIN set (0) and refuses another (1)
+ok store-refuses: the token changed after the password step: the store refuses the save, Settings says 'Wrong password', the PIN is unchanged and the password is dropped
+ok cancel.dark: Change PIN, the token, then Cancel at the PIN step: the form closes, the field is empty, the password is dropped, the PIN unchanged
+ok remove.dark: Remove PIN asks for the password; a wrong token: 'Wrong password', the PIN stays; the token: the hash is gone, 'PIN removed: the lock screen asks for your password.', ['Set up PIN']
+ok held.close: Desk closed at the PIN step: the form is gone and the password is no longer held
+ok held.minute: left at the PIN step: after 60 s the password is dropped and asked again: 'More than a minute passed: enter your password again.'
+ok open.light: an old PIN's file is not imported; Settings' Lock screen in view: 'No PIN: the lock screen asks for your password. A PIN set before Flow kept it safe from other programs no longer works: set it up again.', buttons ['Set up PIN']
+ok password.light: Set up PIN asks for the password: a wrong token says 'Wrong password', the token moves on to the PIN
+ok pin.light: 3 digits: 'A PIN has 4 to 12 digits'; letters are not taken; a confirmation that differs asks again; the same PIN twice: 'PIN set. The lock screen asks for it first; your password still works.', ['Change PIN', 'Remove PIN']; the hash root's, mode 600, scrypt:15:8:1, not the PIN; the old file gone; the password held from its step to the save only; the checker takes the PIN set (0) and refuses another (1)
+ok cancel.light: Change PIN, the token, then Cancel at the PIN step: the form closes, the field is empty, the password is dropped, the PIN unchanged
+ok remove.light: Remove PIN asks for the password; a wrong token: 'Wrong password', the PIN stays; the token: the hash is gone, 'PIN removed: the lock screen asks for your password.', ['Set up PIN']
+ok names: test services named login are ignored: Settings uses flow-lock for the password, flow-lock-pin, and the shipped store
+{
+ "result": "pass",
+ "steps": [
+  "preflight: system /nix/store/cx84k2cxqnlxxjn229qn806jyybmkab5-nixos-system-floe-test-26.11.20261107.f4a03c0; shell /home/floe/work-lock-pin-root-20261205/flow/session/shell.qml",
+  "pam: /etc/pam.d/flow-lock-test-settings, /etc/pam.d/flow-lock-test-settings-pin installed; token in /home/floe/work-lock-pin-root-20261205/run-set/pam/token",
+  "store: the test store on /tmp/flow-pin-store.4k8fbw/pin.sock (root, pid 968962), its password service flow-lock-test-settings",
+  "open.dark: an old PIN's file is not imported; Settings' Lock screen in view: 'No PIN: the lock screen asks for your password. A PIN set before Flow kept it safe from other programs no longer works: set it up again.', buttons ['Set up PIN']",
+  "password.dark: Set up PIN asks for the password: a wrong token says 'Wrong password', the token moves on to the PIN",
+  "pin.dark: 3 digits: 'A PIN has 4 to 12 digits'; letters are not taken; a confirmation that differs asks again; the same PIN twice: 'PIN set. The lock screen asks for it first; your password still works.', ['Change PIN', 'Remove PIN']; the hash root's, mode 600, scrypt:15:8:1, not the PIN; the old file gone; the password held from its step to the save only; the checker takes the PIN set (0) and refuses another (1)",
+  "store-refuses: the token changed after the password step: the store refuses the save, Settings says 'Wrong password', the PIN is unchanged and the password is dropped",
+  "cancel.dark: Change PIN, the token, then Cancel at the PIN step: the form closes, the field is empty, the password is dropped, the PIN unchanged",
+  "remove.dark: Remove PIN asks for the password; a wrong token: 'Wrong password', the PIN stays; the token: the hash is gone, 'PIN removed: the lock screen asks for your password.', ['Set up PIN']",
+  "held.close: Desk closed at the PIN step: the form is gone and the password is no longer held",
+  "held.minute: left at the PIN step: after 60 s the password is dropped and asked again: 'More than a minute passed: enter your password again.'",
+  "open.light: an old PIN's file is not imported; Settings' Lock screen in view: 'No PIN: the lock screen asks for your password. A PIN set before Flow kept it safe from other programs no longer works: set it up again.', buttons ['Set up PIN']",
+  "password.light: Set up PIN asks for the password: a wrong token says 'Wrong password', the token moves on to the PIN",
+  "pin.light: 3 digits: 'A PIN has 4 to 12 digits'; letters are not taken; a confirmation that differs asks again; the same PIN twice: 'PIN set. The lock screen asks for it first; your password still works.', ['Change PIN', 'Remove PIN']; the hash root's, mode 600, scrypt:15:8:1, not the PIN; the old file gone; the password held from its step to the save only; the checker takes the PIN set (0) and refuses another (1)",
+  "cancel.light: Change PIN, the token, then Cancel at the PIN step: the form closes, the field is empty, the password is dropped, the PIN unchanged",
+  "remove.light: Remove PIN asks for the password; a wrong token: 'Wrong password', the PIN stays; the token: the hash is gone, 'PIN removed: the lock screen asks for your password.', ['Set up PIN']",
+  "names: test services named login are ignored: Settings uses flow-lock for the password, flow-lock-pin, and the shipped store"
+ ]
+}
+==== settings exit 0
+leftover stores: 
+leftover pam: 
+leftover test stores in /tmp: 
+leftover accounts: 
+locked hint: no
+
+# Hold 2 (an attempt with the throwaway account unable to read the client was stopped by PID, all of it cleaned up).
+# Hold 3, tests at 27f36a9: pin, lock-mutants (the 18 PIN rows), unit-mutants, settings-mutants, module, flake-mutants.
+system: /nix/store/cx84k2cxqnlxxjn229qn806jyybmkab5-nixos-system-floe-test-26.11.20261107.f4a03c0
+==== pin 18:23:11
+ok preflight: system /nix/store/cx84k2cxqnlxxjn229qn806jyybmkab5-nixos-system-floe-test-26.11.20261107.f4a03c0; lock /home/floe/work-lock-pin-root-20261205/run-pin/flow-lock (qml /home/floe/work-lock-pin-root-20261205/run-pin/lock/lock.qml); session 111
+ok pam: /etc/pam.d/flow-lock-test installed, token in /home/floe/work-lock-pin-root-20261205/run-pin/pam/token
+ok pin.set: the test store on /tmp/flow-pin-store.v9hQ8X/pin.sock (root, pid 971372), /etc/pam.d/flow-lock-test-pin installed; a random test PIN of 6 digits set with the token as the password (the hash root's, mode 600, scrypt:15:8:1)
+ok pin.no-password: without the password nothing changes: set, the PIN alone exit 2, set, a wrong password exit 3, set, no password exit 3, clear, a wrong password exit 3, clear, no password exit 3; a wrong password refused after 2.0 s; the hash unchanged (root, mode 600); the user can't list the store, read or write the hash or the count, or make a file there
+ok pin.real-password: a throwaway account with a random password (pam_unix, /etc/shadow): set exit 0, clear, a wrong password exit 3, clear exit 0, set, the account expired exit 3; the account and its files deleted
+ok pin.dark.keypad: the lock asks for the PIN: 'PIN', the pad (0-9, ⌫, OK) and 'Use password instead' on ['Virtual-1']
+ok pin.dark.wrong: a wrong PIN pressed on the pad: 'Wrong PIN · 4 tries left', still locked, count 1
+ok pin.reset-no-password: reset with a wrong password and with none: exits [3, 3], the count stays 1
+ok pin.dark.right: the right PIN pressed on the pad (a digit too many taken back with ⌫): unlocked, the supervisor exited 0, count 0
+ok pin.light.keypad: the lock asks for the PIN: 'PIN', the pad (0-9, ⌫, OK) and 'Use password instead' on ['Virtual-1']
+ok pin.light.wrong: a wrong PIN pressed on the pad: 'Wrong PIN · 4 tries left', still locked, count 1
+ok pin.light.right: the right PIN pressed on the pad (a digit too many taken back with ⌫): unlocked, the supervisor exited 0, count 0
+ok pin.off-dark: five wrong PINs typed: 'PIN turned off after 5 wrong tries. Unlock with your password to turn it on again.'; 'Password', no pad, no 'Use PIN'; the checker refuses the right PIN (exit 1)
+ok pin.off-dark.password: the password token unlocks, and the count is back to 0: the lock handed the token to the store, which checked it before forgetting the wrong tries
+ok pin.off-light: five wrong PINs typed: 'PIN turned off after 5 wrong tries. Unlock with your password to turn it on again.'; 'Password', no pad, no 'Use PIN'; the checker refuses the right PIN (exit 1)
+ok pin.off-light.password: the password token unlocks, and the count is back to 0: the lock handed the token to the store, which checked it before forgetting the wrong tries
+ok pin.short: three digits and OK: 'A PIN has 4 to 12 digits', no try counted
+ok pin.habit: four digits then letters typed in PIN mode (a password from habit): the letter switches to the password, keeping the digits; 'Wrong password', no PIN try counted
+ok pin.instead: 'Use password instead': 'Password', no pad, and 'Use PIN'
+ok pin.back: 'Use PIN' brings the pad back; in password mode the PIN is 'Wrong password'
+ok pin.instead.password: the password token unlocks
+ok pin.no-service: a PIN set but no /etc/pam.d/flow-lock-test-pin-missing (a rollback): the lock asks for the password, with no pad and no 'Use PIN'
+ok pin.name: FLOW_LOCK_TEST_PIN_SERVICE=login is ignored with its socket and state folder: the lock asks the shipped store about the user, who has no PIN there
+{
+ "result": "pass",
+ "steps": [
+  "preflight: system /nix/store/cx84k2cxqnlxxjn229qn806jyybmkab5-nixos-system-floe-test-26.11.20261107.f4a03c0; lock /home/floe/work-lock-pin-root-20261205/run-pin/flow-lock (qml /home/floe/work-lock-pin-root-20261205/run-pin/lock/lock.qml); session 111",
+  "pam: /etc/pam.d/flow-lock-test installed, token in /home/floe/work-lock-pin-root-20261205/run-pin/pam/token",
+  "pin.set: the test store on /tmp/flow-pin-store.v9hQ8X/pin.sock (root, pid 971372), /etc/pam.d/flow-lock-test-pin installed; a random test PIN of 6 digits set with the token as the password (the hash root's, mode 600, scrypt:15:8:1)",
+  "pin.no-password: without the password nothing changes: set, the PIN alone exit 2, set, a wrong password exit 3, set, no password exit 3, clear, a wrong password exit 3, clear, no password exit 3; a wrong password refused after 2.0 s; the hash unchanged (root, mode 600); the user can't list the store, read or write the hash or the count, or make a file there",
+  "pin.real-password: a throwaway account with a random password (pam_unix, /etc/shadow): set exit 0, clear, a wrong password exit 3, clear exit 0, set, the account expired exit 3; the account and its files deleted",
+  "pin.dark.keypad: the lock asks for the PIN: 'PIN', the pad (0-9, ⌫, OK) and 'Use password instead' on ['Virtual-1']",
+  "pin.dark.wrong: a wrong PIN pressed on the pad: 'Wrong PIN · 4 tries left', still locked, count 1",
+  "pin.reset-no-password: reset with a wrong password and with none: exits [3, 3], the count stays 1",
+  "pin.dark.right: the right PIN pressed on the pad (a digit too many taken back with ⌫): unlocked, the supervisor exited 0, count 0",
+  "pin.light.keypad: the lock asks for the PIN: 'PIN', the pad (0-9, ⌫, OK) and 'Use password instead' on ['Virtual-1']",
+  "pin.light.wrong: a wrong PIN pressed on the pad: 'Wrong PIN · 4 tries left', still locked, count 1",
+  "pin.light.right: the right PIN pressed on the pad (a digit too many taken back with ⌫): unlocked, the supervisor exited 0, count 0",
+  "pin.off-dark: five wrong PINs typed: 'PIN turned off after 5 wrong tries. Unlock with your password to turn it on again.'; 'Password', no pad, no 'Use PIN'; the checker refuses the right PIN (exit 1)",
+  "pin.off-dark.password: the password token unlocks, and the count is back to 0: the lock handed the token to the store, which checked it before forgetting the wrong tries",
+  "pin.off-light: five wrong PINs typed: 'PIN turned off after 5 wrong tries. Unlock with your password to turn it on again.'; 'Password', no pad, no 'Use PIN'; the checker refuses the right PIN (exit 1)",
+  "pin.off-light.password: the password token unlocks, and the count is back to 0: the lock handed the token to the store, which checked it before forgetting the wrong tries",
+  "pin.short: three digits and OK: 'A PIN has 4 to 12 digits', no try counted",
+  "pin.habit: four digits then letters typed in PIN mode (a password from habit): the letter switches to the password, keeping the digits; 'Wrong password', no PIN try counted",
+  "pin.instead: 'Use password instead': 'Password', no pad, and 'Use PIN'",
+  "pin.back: 'Use PIN' brings the pad back; in password mode the PIN is 'Wrong password'",
+  "pin.instead.password: the password token unlocks",
+  "pin.no-service: a PIN set but no /etc/pam.d/flow-lock-test-pin-missing (a rollback): the lock asks for the password, with no pad and no 'Use PIN'",
+  "pin.name: FLOW_LOCK_TEST_PIN_SERVICE=login is ignored with its socket and state folder: the lock asks the shipped store about the user, who has no PIN there"
+ ]
+}
+==== pin exit 0
+==== lock-mutants 18:23:47
+ok pin.dark.right: the right PIN pressed on the pad (a digit too many taken back with ⌫): unlocked, the supervisor exited 0, count 0
+ok pin.light.keypad: the lock asks for the PIN: 'PIN', the pad (0-9, ⌫, OK) and 'Use password instead' on ['Virtual-1']
+ok pin.light.wrong: a wrong PIN pressed on the pad: 'Wrong PIN · 4 tries left', still locked, count 1
+ok pin.light.right: the right PIN pressed on the pad (a digit too many taken back with ⌫): unlocked, the supervisor exited 0, count 0
+ok pin.off-dark: five wrong PINs typed: 'PIN turned off after 5 wrong tries. Unlock with your password to turn it on again.'; 'Password', no pad, no 'Use PIN'; the checker refuses the right PIN (exit 1)
+ok pin.off-dark.password: the password token unlocks, and the count is back to 0: the lock handed the token to the store, which checked it before forgetting the wrong tries
+ok pin.off-light: five wrong PINs typed: 'PIN turned off after 5 wrong tries. Unlock with your password to turn it on again.'; 'Password', no pad, no 'Use PIN'; the checker refuses the right PIN (exit 1)
+ok pin.off-light.password: the password token unlocks, and the count is back to 0: the lock handed the token to the store, which checked it before forgetting the wrong tries
+ok pin.short: three digits and OK: 'A PIN has 4 to 12 digits', no try counted
+ok pin.habit: four digits then letters typed in PIN mode (a password from habit): the letter switches to the password, keeping the digits; 'Wrong password', no PIN try counted
+ok pin.instead: 'Use password instead': 'Password', no pad, and 'Use PIN'
+ok pin.back: 'Use PIN' brings the pad back; in password mode the PIN is 'Wrong password'
+ok pin.instead.password: the password token unlocks
+ok pin.no-service: a PIN set but no /etc/pam.d/flow-lock-test-pin-missing (a rollback): the lock asks for the password, with no pad and no 'Use PIN'
+ok cleanup.escape: the dead lock was taken over and unlocked (attempt 1, exit 0)
+Flow lock test failed: Failed: pin.name: the lock took the test's socket or state folder with a service named login: {'mode': False, 'available': False, 'service': 'flow-lock-pin', 'socket': '', 'state': '/home/floe/work-lock-pin-root-20261205/mut-lock/pin-state-without-test-name/run/pin-state', 'status': {'set': False, 'failures': 0, 'limit': 5, 'locked_out': False, 'legacy': False, 'service': True}, 'typed': 0}
+
+==== pin-state-without-test-name: FAILED THE SMOKE AS EXPECTED (exit 1): Flow lock test failed: Failed: pin.name: the lock took the test's socket or state folder with a service named login: {'mode': False, 'available': False, 'service': 'flow-lock-pin', 'socket': '', 'state': '/home/floe/work-lock-pin-root-20261205/mut-lock/pin-state-without-test-name/run/pin-state', 'status': {'set': False, 'failures': 0, 'limit': 5, 'locked_out': False, 'legacy': False, 'service': True}, 'typed': 0}
+
+==== summary
+caught  pin-never-asked: Flow lock test failed: Failed: Timed out waiting for pin.dark: the lock to ask for the PIN
+caught  no-keypad: Flow lock test failed: Failed: pin.dark.keypad: Virtual-1 does not show '1': ['6:24\u202fPM', 'Saturday 5 December', 'floe', 'PIN', 'Keyboard: English (US)', 'Use password instead', 'Ethernet']
+caught  keys-type-nothing: Flow lock test failed: Failed: Timed out waiting for pin.dark.wrong: 6 digits in the field
+caught  no-delete-key: Flow lock test failed: Failed: Timed out waiting for pin.dark.right: 6 digits in the field
+caught  no-tries-left: Flow lock test failed: Failed: pin.dark.wrong: after a wrong PIN the lock says 'Wrong PIN', not 'Wrong PIN · 4 tries left'
+caught  pin-to-password-service: Flow lock test failed: Failed: pin.dark.wrong: after a wrong PIN the lock says 'Wrong PIN · 5 tries left', not 'Wrong PIN · 4 tries left'
+caught  lockout-ignored: Flow lock test failed: Failed: Timed out waiting for pin.off-dark: the password field
+caught  no-reset-after-password: Flow lock test failed: Failed: pin.off-dark.password: the count is 5 after the password unlock
+caught  reset-without-password: Flow lock test failed: Failed: pin.off-dark.password: the count is 5 after the password unlock
+caught  reset-password-not-kept: Flow lock test failed: Failed: pin.off-dark.password: the count is 5 after the password unlock
+caught  no-account-check: Flow lock test failed: Failed: pin.real-password: flowpin9788df's right password after the account expired: {'set': 0, 'clear, a wrong password': 3, 'clear': 0, 'set, the account expired': 0}
+caught  pin-socket-without-test-name: Flow lock test failed: Failed: pin.name: FLOW_LOCK_TEST_PIN_SERVICE=login with the test's store and state: {'mode': True, 'available': True, 'service': 'flow-lock-pin', 'socket': '/tmp/flow-pin-store.4CcyjP/pin.sock', 'state': '', 'status': {'set': True, 'failures': 0, 'limit': 5, 'locked_out': False, 'legacy': False, 'service': True}, 'typed': 0}
+caught  no-password-instead: Flow lock test failed: Failed: Timed out waiting for pin.instead: the password field
+caught  pin-without-service: Flow lock test failed: Failed: pin.no-service: a PIN set, its service missing from /etc/pam.d: {'mode': True, 'available': True, 'service': 'flow-lock-test-pin-missing', 'socket': '/tmp/flow-pin-store.Pz5UcC/pin.sock', 'state': '/home/floe/work-lock-pin-root-20261205/mut-lock/pin-without-service/run/pin-state', 'status': {'set': True, 'failures': 0, 'limit': 5, 'locked_out': False, 'legacy': False, 'service': False}, 'typed': 0}
+caught  any-test-pin-name: Flow lock test failed: Failed: pin.name: FLOW_LOCK_TEST_PIN_SERVICE=login with the test's store and state: {'mode': True, 'available': True, 'service': 'login', 'socket': '/tmp/flow-pin-store.omqHhm/pin.sock', 'state': '/home/floe/work-lock-pin-root-20261205/mut-lock/any-test-pin-name/run/pin-state', 'status': {'set': True, 'failures': 0, 'limit': 5, 'locked_out': False, 'legacy': False, 'service': True}, 'typed': 0}
+caught  short-pin-counts: Flow lock test failed: Failed: Timed out waiting for pin.short: the message
+caught  habit-goes-to-pin: Flow lock test failed: Failed: Timed out waiting for pin.habit: the lock to answer a password typed in PIN mode
+caught  pin-state-without-test-name: Flow lock test failed: Failed: pin.name: the lock took the test's socket or state folder with a service named login: {'mode': False, 'available': False, 'service': 'flow-lock-pin', 'socket': '', 'state': '/home/floe/work-lock-pin-root-20261205/mut-lock/pin-state-without-test-name/run/pin-state', 'status': {'set': False, 'failures': 0, 'limit': 5, 'locked_out': False, 'legacy': False, 'service': True}, 'typed': 0}
+
+all 18 mutants caught
+==== lock-mutants exit 0
+==== unit-mutants 18:33:48
+missed: none
+caught  peer-uid-swapped: FAIL: test_the_peer_is_the_kernels_uid (tests.test_lock_pin.SocketTest.test_the_peer_is_the_kernels_uid)
+==== unit-mutants exit 0
+==== settings-mutants 18:49:28
+==== no-password-step: FAILED THE SMOKE AS EXPECTED (exit 1): Lock PIN settings test failed: Failed: Timed out waiting for password.dark: the password step, focused ({'status': {'set': False, 'failures': 0, 'limit': 5, 'locked_out': False, 'legacy': True, 'service': True}, 'step': 'pin', 'action': 'set', 'password_held': False, 'socket': '/tmp/flow-pin-store.XLPluF/pin.sock', 'state': '/home/floe/work-lock-pin-root-20261205/mut-set/no-password-step/run/pin-state', 'message': '', 'error': False, 'summary': 'No PIN: the lock screen asks for your password. A PIN set before Flow kept it safe from other programs no longer works: set it up again.', 'typed': 0, 'field_focused': True, 'service': 'flow-lock-test-settings-pin', 'password_service': 'flow-lock-test-settings', 'in_view': True, 'buttons': ['Cancel', 'Continue']})
+==== wrong-password-accepted: FAILED THE SMOKE AS EXPECTED (exit 1): Lock PIN settings test failed: Failed: Timed out waiting for password.dark: 'Wrong password' ({'status': {'set': False, 'failures': 0, 'limit': 5, 'locked_out': False, 'legacy': True, 'service': True}, 'step': 'pin', 'action': 'set', 'password_held': True, 'socket': '/tmp/flow-pin-store.pSJ0Mb/pin.sock', 'state': '/home/floe/work-lock-pin-root-20261205/mut-set/wrong-password-accepted/run/pin-state', 'message': '', 'error': False, 'summary': 'No PIN: the lock screen asks for your password. A PIN set before Flow kept it safe from other programs no longer works: set it up again.', 'typed': 0, 'field_focused': True, 'service': 'flow-lock-test-settings-pin', 'password_service': 'flow-lock-test-settings', 'in_view': True, 'buttons': ['Cancel', 'Continue']})
+==== no-clear-after-wrong: FAILED THE SMOKE AS EXPECTED (exit 1): Lock PIN settings test failed: Failed: password.dark: after a wrong password: {'status': {'set': False, 'failures': 0, 'limit': 5, 'locked_out': False, 'legacy': True, 'service': True}, 'step': 'password', 'action': 'set', 'password_held': False, 'socket': '/tmp/flow-pin-store.gi22zF/pin.sock', 'state': '/home/floe/work-lock-pin-root-20261205/mut-set/no-clear-after-wrong/run/pin-state', 'message': 'Wrong password', 'error': True, 'summary': 'No PIN: the lock screen asks for your password. A PIN set before Flow kept it safe from other programs no longer works: set it up again.', 'typed': 12, 'field_focused': True, 'service': 'flow-lock-test-settings-pin', 'password_service': 'flow-lock-test-settings', 'in_view': False, 'buttons': ['Cancel', 'Continue']}
+==== short-pin-taken: FAILED THE SMOKE AS EXPECTED (exit 1): Lock PIN settings test failed: Failed: Timed out waiting for pin.dark: too short, the three digits kept ({'status': {'set': False, 'failures': 0, 'limit': 5, 'locked_out': False, 'legacy': True, 'service': True}, 'step': 'confirm', 'action': 'set', 'password_held': True, 'socket': '/tmp/flow-pin-store.RGky1M/pin.sock', 'state': '/home/floe/work-lock-pin-root-20261205/mut-set/short-pin-taken/run/pin-state', 'message': '', 'error': False, 'summary': 'No PIN: the lock screen asks for your password. A PIN set before Flow kept it safe from other programs no longer works: set it up again.', 'typed': 0, 'field_focused': True, 'service': 'flow-lock-test-settings-pin', 'password_service': 'flow-lock-test-settings', 'in_view': True, 'buttons': ['Cancel', 'Save PIN']})
+==== letters-taken: FAILED THE SMOKE AS EXPECTED (exit 1): Lock PIN settings test failed: Failed: pin.dark: 'ab1x' typed after three digits: the field holds 7 characters, not 4
+==== no-confirm-check: FAILED THE SMOKE AS EXPECTED (exit 1): Lock PIN settings test failed: Failed: Timed out waiting for pin.dark: PINs differ ({'status': {'set': True, 'failures': 0, 'limit': 5, 'locked_out': False, 'legacy': False, 'service': True}, 'step': '', 'action': 'set', 'password_held': False, 'socket': '/tmp/flow-pin-store.K4835Q/pin.sock', 'state': '/home/floe/work-lock-pin-root-20261205/mut-set/no-confirm-check/run/pin-state', 'message': 'PIN set. The lock screen asks for it first; your password still works.', 'error': False, 'summary': 'PIN set: the lock screen asks for it first, with a number pad. Your password still works.', 'typed': 0, 'field_focused': True, 'service': 'flow-lock-test-settings-pin', 'password_service': 'flow-lock-test-settings', 'in_view': True, 'buttons': ['Change PIN', 'Remove PIN']})
+==== other-pin-written: FAILED THE SMOKE AS EXPECTED (exit 1): Lock PIN settings test failed: Failed: pin.dark: the checker answers 1 to another PIN and 1 to the PIN set (not 1 and 0)
+==== field-outlives-step: FAILED THE SMOKE AS EXPECTED (exit 1): Lock PIN settings test failed: Failed: Timed out waiting for password.dark: the PIN step ({'status': {'set': False, 'failures': 0, 'limit': 5, 'locked_out': False, 'legacy': True, 'service': True}, 'step': 'pin', 'action': 'set', 'password_held': True, 'socket': '/tmp/flow-pin-store.amE69Y/pin.sock', 'state': '/home/floe/work-lock-pin-root-20261205/mut-set/field-outlives-step/run/pin-state', 'message': '', 'error': False, 'summary': 'No PIN: the lock screen asks for your password. A PIN set before Flow kept it safe from other programs no longer works: set it up again.', 'typed': 12, 'field_focused': True, 'service': 'flow-lock-test-settings-pin', 'password_service': 'flow-lock-test-settings', 'in_view': True, 'buttons': ['Cancel', 'Continue']})
+==== remove-does-nothing: FAILED THE SMOKE AS EXPECTED (exit 1): Lock PIN settings test failed: Failed: Timed out waiting for remove.dark: Remove PIN asks for the password ({'status': {'set': True, 'failures': 0, 'limit': 5, 'locked_out': False, 'legacy': False, 'service': True}, 'step': '', 'action': 'set', 'password_held': False, 'socket': '/tmp/flow-pin-store.fGBs99/pin.sock', 'state': '/home/floe/work-lock-pin-root-20261205/mut-set/remove-does-nothing/run/pin-state', 'message': '', 'error': False, 'summary': 'PIN set: the lock screen asks for it first, with a number pad. Your password still works.', 'typed': 0, 'field_focused': False, 'service': 'flow-lock-test-settings-pin', 'password_service': 'flow-lock-test-settings', 'in_view': True, 'buttons': ['Change PIN', 'Remove PIN']})
+==== no-foot-reveal: FAILED THE SMOKE AS EXPECTED (exit 1): Lock PIN settings test failed: Failed: Timed out waiting for pin.dark: lockpin_continue on screen
+==== any-pin-name: FAILED THE SMOKE AS EXPECTED (exit 1): Lock PIN settings test failed: Failed: names: FLOW_LOCK_TEST_PAM_SERVICE and FLOW_LOCK_TEST_PIN_SERVICE=login made Settings use 'flow-lock' and 'login'
+==== any-password-name: FAILED THE SMOKE AS EXPECTED (exit 1): Lock PIN settings test failed: Failed: names: FLOW_LOCK_TEST_PAM_SERVICE and FLOW_LOCK_TEST_PIN_SERVICE=login made Settings use 'login' and 'flow-lock-pin'
+==== remove-without-password: FAILED THE SMOKE AS EXPECTED (exit 1): Lock PIN settings test failed: Failed: Timed out waiting for remove.dark: Remove PIN asks for the password ({'status': {'set': True, 'failures': 0, 'limit': 5, 'locked_out': False, 'legacy': False, 'service': True}, 'step': '', 'action': 'set', 'password_held': False, 'socket': '/tmp/flow-pin-store.NgmZ5Q/pin.sock', 'state': '/home/floe/work-lock-pin-root-20261205/mut-set/remove-without-password/run/pin-state', 'message': 'Wrong password', 'error': True, 'summary': 'PIN set: the lock screen asks for it first, with a number pad. Your password still works.', 'typed': 0, 'field_focused': False, 'service': 'flow-lock-test-settings-pin', 'password_service': 'flow-lock-test-settings', 'in_view': True, 'buttons': ['Change PIN', 'Remove PIN']})
+==== password-not-sent-on-set: FAILED THE SMOKE AS EXPECTED (exit 1): Lock PIN settings test failed: Failed: Timed out waiting for pin.dark: the PIN saved ({'status': {'set': False, 'failures': 0, 'limit': 5, 'locked_out': False, 'legacy': True, 'service': True}, 'step': '', 'action': 'set', 'password_held': False, 'socket': '/tmp/flow-pin-store.e0EZlx/pin.sock', 'state': '/home/floe/work-lock-pin-root-20261205/mut-set/password-not-sent-on-set/run/pin-state', 'message': 'Wrong password', 'error': True, 'summary': 'No PIN: the lock screen asks for your password. A PIN set before Flow kept it safe from other programs no longer works: set it up again.', 'typed': 0, 'field_focused': False, 'service': 'flow-lock-test-settings-pin', 'password_service': 'flow-lock-test-settings', 'in_view': True, 'buttons': ['Set up PIN']})
+==== password-not-sent-on-remove: FAILED THE SMOKE AS EXPECTED (exit 1): Lock PIN settings test failed: Failed: Timed out waiting for remove.dark: the PIN removed ({'status': {'set': True, 'failures': 0, 'limit': 5, 'locked_out': False, 'legacy': False, 'service': True}, 'step': '', 'action': 'remove', 'password_held': False, 'socket': '/tmp/flow-pin-store.rRKGBD/pin.sock', 'state': '/home/floe/work-lock-pin-root-20261205/mut-set/password-not-sent-on-remove/run/pin-state', 'message': 'Wrong password', 'error': True, 'summary': 'PIN set: the lock screen asks for it first, with a number pad. Your password still works.', 'typed': 0, 'field_focused': True, 'service': 'flow-lock-test-settings-pin', 'password_service': 'flow-lock-test-settings', 'in_view': True, 'buttons': ['Change PIN', 'Remove PIN']})
+==== password-not-held: FAILED THE SMOKE AS EXPECTED (exit 1): Lock PIN settings test failed: Failed: password.dark: the password is not held for the store after its step
+==== password-kept-after-cancel: FAILED THE SMOKE AS EXPECTED (exit 1): Lock PIN settings test failed: Failed: cancel.dark: after Cancel: {'status': {'set': True, 'failures': 0, 'limit': 5, 'locked_out': False, 'legacy': False, 'service': True}, 'step': '', 'action': 'set', 'password_held': True, 'socket': '/tmp/flow-pin-store.YAanOs/pin.sock', 'state': '/home/floe/work-lock-pin-root-20261205/mut-set/password-kept-after-cancel/run/pin-state', 'message': '', 'error': False, 'summary': 'PIN set: the lock screen asks for it first, with a number pad. Your password still works.', 'typed': 0, 'field_focused': False, 'service': 'flow-lock-test-settings-pin', 'password_service': 'flow-lock-test-settings', 'in_view': True, 'buttons': ['Change PIN', 'Remove PIN']}, PIN changed False
+==== old-pin-not-said: FAILED THE SMOKE AS EXPECTED (exit 1): Lock PIN settings test failed: Failed: open.dark: with no PIN and an old PIN's file: {'status': {'set': False, 'failures': 0, 'limit': 5, 'locked_out': False, 'legacy': True, 'service': True}, 'step': '', 'action': 'set', 'password_held': False, 'socket': '/tmp/flow-pin-store.md46AX/pin.sock', 'state': '/home/floe/work-lock-pin-root-20261205/mut-set/old-pin-not-said/run/pin-state', 'message': '', 'error': False, 'summary': 'No PIN: the lock screen asks for your password.', 'typed': 0, 'field_focused': False, 'service': 'flow-lock-test-settings-pin', 'password_service': 'flow-lock-test-settings', 'in_view': True, 'buttons': ['Set up PIN']}
+==== store-refusal-unsaid: FAILED THE SMOKE AS EXPECTED (exit 1): Lock PIN settings test failed: Failed: Timed out waiting for store-refuses: 'Wrong password' ({'status': {'set': True, 'failures': 0, 'limit': 5, 'locked_out': False, 'legacy': False, 'service': True}, 'step': '', 'action': 'set', 'password_held': False, 'socket': '/tmp/flow-pin-store.GhLfKx/pin.sock', 'state': '/home/floe/work-lock-pin-root-20261205/mut-set/store-refusal-unsaid/run/pin-state', 'message': 'Couldn’t save the PIN', 'error': True, 'summary': 'PIN set: the lock screen asks for it first, with a number pad. Your password still works.', 'typed': 0, 'field_focused': True, 'service': 'flow-lock-test-settings-pin', 'password_service': 'flow-lock-test-settings', 'in_view': True, 'buttons': ['Change PIN', 'Remove PIN']})
+==== pin-socket-any-name: FAILED THE SMOKE AS EXPECTED (exit 1): Lock PIN settings test failed: Failed: names: a test socket or state folder was taken with services named login: {'status': {'set': False, 'failures': 0, 'limit': 5, 'locked_out': False, 'legacy': False, 'service': True}, 'step': '', 'action': 'set', 'password_held': False, 'socket': '/tmp/flow-pin-store.smrtG8/pin.sock', 'state': '', 'message': '', 'error': False, 'summary': 'No PIN: the lock screen asks for your password.', 'typed': 0, 'field_focused': False, 'service': 'flow-lock-pin', 'password_service': 'flow-lock', 'in_view': False, 'buttons': ['Set up PIN']}
+==== password-lives-forever: FAILED THE SMOKE AS EXPECTED (exit 1): Lock PIN settings test failed: Failed: Timed out waiting for held.minute: back at the password step ({'status': {'set': False, 'failures': 0, 'limit': 5, 'locked_out': False, 'legacy': False, 'service': True}, 'step': 'pin', 'action': 'set', 'password_held': True, 'socket': '/tmp/flow-pin-store.W7SOUf/pin.sock', 'state': '/home/floe/work-lock-pin-root-20261205/mut-set/password-lives-forever/run/pin-state', 'message': '', 'error': False, 'summary': 'No PIN: the lock screen asks for your password.', 'typed': 0, 'field_focused': True, 'service': 'flow-lock-test-settings-pin', 'password_service': 'flow-lock-test-settings', 'in_view': True, 'buttons': ['Cancel', 'Continue']})
+==== page-close-keeps-password: FAILED THE SMOKE AS EXPECTED (exit 1): Lock PIN settings test failed: Failed: held.close: after the page closed: {'status': {'set': False, 'failures': 0, 'limit': 5, 'locked_out': False, 'legacy': False, 'service': True}, 'step': 'pin', 'action': 'set', 'password_held': True, 'socket': '/tmp/flow-pin-store.FQ5kNG/pin.sock', 'state': '/home/floe/work-lock-pin-root-20261205/mut-set/page-close-keeps-password/run/pin-state', 'message': '', 'error': False, 'summary': 'No PIN: the lock screen asks for your password.', 'typed': 0, 'field_focused': False, 'service': 'flow-lock-test-settings-pin', 'password_service': 'flow-lock-test-settings', 'in_view': True, 'buttons': ['Cancel', 'Continue']}
+==== pin-state-any-name: FAILED THE SMOKE AS EXPECTED (exit 1): Lock PIN settings test failed: Failed: names: a test socket or state folder was taken with services named login: {'status': {'set': False, 'failures': 0, 'limit': 5, 'locked_out': False, 'legacy': False, 'service': True}, 'step': '', 'action': 'set', 'password_held': False, 'socket': '', 'state': '/home/floe/work-lock-pin-root-20261205/mut-set/pin-state-any-name/run/pin-state', 'message': '', 'error': False, 'summary': 'No PIN: the lock screen asks for your password.', 'typed': 0, 'field_focused': False, 'service': 'flow-lock-pin', 'password_service': 'flow-lock', 'in_view': False, 'buttons': ['Set up PIN']}
+caught  no-password-step: Lock PIN settings test failed: Failed: Timed out waiting for password.dark: the password step, focused ({'status': {'set': False, 'failures': 0, 'limit': 5, 'locked_out': False, 'legacy': True, 'service': True}, 'step': 'pin', 'action': 'set', 'password_held': False, 'socket': '/tmp/flow-pin-store.XLPluF/pin.sock', 'state': '/home/floe/work-lock-pin-root-20261205/mut-set/no-password-step/run/pin-state', 'message': '', 'error': False, 'summary': 'No PIN: the lock screen asks for your password. A PIN set before Flow kept it safe from other programs no longer works: set it up again.', 'typed': 0, 'field_focused': True, 'service': 'flow-lock-test-settings-pin', 'password_service': 'flow-lock-test-settings', 'in_view': True, 'buttons': ['Cancel', 'Continue']})
+caught  wrong-password-accepted: Lock PIN settings test failed: Failed: Timed out waiting for password.dark: 'Wrong password' ({'status': {'set': False, 'failures': 0, 'limit': 5, 'locked_out': False, 'legacy': True, 'service': True}, 'step': 'pin', 'action': 'set', 'password_held': True, 'socket': '/tmp/flow-pin-store.pSJ0Mb/pin.sock', 'state': '/home/floe/work-lock-pin-root-20261205/mut-set/wrong-password-accepted/run/pin-state', 'message': '', 'error': False, 'summary': 'No PIN: the lock screen asks for your password. A PIN set before Flow kept it safe from other programs no longer works: set it up again.', 'typed': 0, 'field_focused': True, 'service': 'flow-lock-test-settings-pin', 'password_service': 'flow-lock-test-settings', 'in_view': True, 'buttons': ['Cancel', 'Continue']})
+caught  no-clear-after-wrong: Lock PIN settings test failed: Failed: password.dark: after a wrong password: {'status': {'set': False, 'failures': 0, 'limit': 5, 'locked_out': False, 'legacy': True, 'service': True}, 'step': 'password', 'action': 'set', 'password_held': False, 'socket': '/tmp/flow-pin-store.gi22zF/pin.sock', 'state': '/home/floe/work-lock-pin-root-20261205/mut-set/no-clear-after-wrong/run/pin-state', 'message': 'Wrong password', 'error': True, 'summary': 'No PIN: the lock screen asks for your password. A PIN set before Flow kept it safe from other programs no longer works: set it up again.', 'typed': 12, 'field_focused': True, 'service': 'flow-lock-test-settings-pin', 'password_service': 'flow-lock-test-settings', 'in_view': False, 'buttons': ['Cancel', 'Continue']}
+caught  short-pin-taken: Lock PIN settings test failed: Failed: Timed out waiting for pin.dark: too short, the three digits kept ({'status': {'set': False, 'failures': 0, 'limit': 5, 'locked_out': False, 'legacy': True, 'service': True}, 'step': 'confirm', 'action': 'set', 'password_held': True, 'socket': '/tmp/flow-pin-store.RGky1M/pin.sock', 'state': '/home/floe/work-lock-pin-root-20261205/mut-set/short-pin-taken/run/pin-state', 'message': '', 'error': False, 'summary': 'No PIN: the lock screen asks for your password. A PIN set before Flow kept it safe from other programs no longer works: set it up again.', 'typed': 0, 'field_focused': True, 'service': 'flow-lock-test-settings-pin', 'password_service': 'flow-lock-test-settings', 'in_view': True, 'buttons': ['Cancel', 'Save PIN']})
+caught  letters-taken: Lock PIN settings test failed: Failed: pin.dark: 'ab1x' typed after three digits: the field holds 7 characters, not 4
+caught  no-confirm-check: Lock PIN settings test failed: Failed: Timed out waiting for pin.dark: PINs differ ({'status': {'set': True, 'failures': 0, 'limit': 5, 'locked_out': False, 'legacy': False, 'service': True}, 'step': '', 'action': 'set', 'password_held': False, 'socket': '/tmp/flow-pin-store.K4835Q/pin.sock', 'state': '/home/floe/work-lock-pin-root-20261205/mut-set/no-confirm-check/run/pin-state', 'message': 'PIN set. The lock screen asks for it first; your password still works.', 'error': False, 'summary': 'PIN set: the lock screen asks for it first, with a number pad. Your password still works.', 'typed': 0, 'field_focused': True, 'service': 'flow-lock-test-settings-pin', 'password_service': 'flow-lock-test-settings', 'in_view': True, 'buttons': ['Change PIN', 'Remove PIN']})
+caught  other-pin-written: Lock PIN settings test failed: Failed: pin.dark: the checker answers 1 to another PIN and 1 to the PIN set (not 1 and 0)
+caught  field-outlives-step: Lock PIN settings test failed: Failed: Timed out waiting for password.dark: the PIN step ({'status': {'set': False, 'failures': 0, 'limit': 5, 'locked_out': False, 'legacy': True, 'service': True}, 'step': 'pin', 'action': 'set', 'password_held': True, 'socket': '/tmp/flow-pin-store.amE69Y/pin.sock', 'state': '/home/floe/work-lock-pin-root-20261205/mut-set/field-outlives-step/run/pin-state', 'message': '', 'error': False, 'summary': 'No PIN: the lock screen asks for your password. A PIN set before Flow kept it safe from other programs no longer works: set it up again.', 'typed': 12, 'field_focused': True, 'service': 'flow-lock-test-settings-pin', 'password_service': 'flow-lock-test-settings', 'in_view': True, 'buttons': ['Cancel', 'Continue']})
+caught  remove-does-nothing: Lock PIN settings test failed: Failed: Timed out waiting for remove.dark: Remove PIN asks for the password ({'status': {'set': True, 'failures': 0, 'limit': 5, 'locked_out': False, 'legacy': False, 'service': True}, 'step': '', 'action': 'set', 'password_held': False, 'socket': '/tmp/flow-pin-store.fGBs99/pin.sock', 'state': '/home/floe/work-lock-pin-root-20261205/mut-set/remove-does-nothing/run/pin-state', 'message': '', 'error': False, 'summary': 'PIN set: the lock screen asks for it first, with a number pad. Your password still works.', 'typed': 0, 'field_focused': False, 'service': 'flow-lock-test-settings-pin', 'password_service': 'flow-lock-test-settings', 'in_view': True, 'buttons': ['Change PIN', 'Remove PIN']})
+caught  no-foot-reveal: Lock PIN settings test failed: Failed: Timed out waiting for pin.dark: lockpin_continue on screen
+caught  any-pin-name: Lock PIN settings test failed: Failed: names: FLOW_LOCK_TEST_PAM_SERVICE and FLOW_LOCK_TEST_PIN_SERVICE=login made Settings use 'flow-lock' and 'login'
+caught  any-password-name: Lock PIN settings test failed: Failed: names: FLOW_LOCK_TEST_PAM_SERVICE and FLOW_LOCK_TEST_PIN_SERVICE=login made Settings use 'login' and 'flow-lock-pin'
+caught  remove-without-password: Lock PIN settings test failed: Failed: Timed out waiting for remove.dark: Remove PIN asks for the password ({'status': {'set': True, 'failures': 0, 'limit': 5, 'locked_out': False, 'legacy': False, 'service': True}, 'step': '', 'action': 'set', 'password_held': False, 'socket': '/tmp/flow-pin-store.NgmZ5Q/pin.sock', 'state': '/home/floe/work-lock-pin-root-20261205/mut-set/remove-without-password/run/pin-state', 'message': 'Wrong password', 'error': True, 'summary': 'PIN set: the lock screen asks for it first, with a number pad. Your password still works.', 'typed': 0, 'field_focused': False, 'service': 'flow-lock-test-settings-pin', 'password_service': 'flow-lock-test-settings', 'in_view': True, 'buttons': ['Change PIN', 'Remove PIN']})
+caught  password-not-sent-on-set: Lock PIN settings test failed: Failed: Timed out waiting for pin.dark: the PIN saved ({'status': {'set': False, 'failures': 0, 'limit': 5, 'locked_out': False, 'legacy': True, 'service': True}, 'step': '', 'action': 'set', 'password_held': False, 'socket': '/tmp/flow-pin-store.e0EZlx/pin.sock', 'state': '/home/floe/work-lock-pin-root-20261205/mut-set/password-not-sent-on-set/run/pin-state', 'message': 'Wrong password', 'error': True, 'summary': 'No PIN: the lock screen asks for your password. A PIN set before Flow kept it safe from other programs no longer works: set it up again.', 'typed': 0, 'field_focused': False, 'service': 'flow-lock-test-settings-pin', 'password_service': 'flow-lock-test-settings', 'in_view': True, 'buttons': ['Set up PIN']})
+caught  password-not-sent-on-remove: Lock PIN settings test failed: Failed: Timed out waiting for remove.dark: the PIN removed ({'status': {'set': True, 'failures': 0, 'limit': 5, 'locked_out': False, 'legacy': False, 'service': True}, 'step': '', 'action': 'remove', 'password_held': False, 'socket': '/tmp/flow-pin-store.rRKGBD/pin.sock', 'state': '/home/floe/work-lock-pin-root-20261205/mut-set/password-not-sent-on-remove/run/pin-state', 'message': 'Wrong password', 'error': True, 'summary': 'PIN set: the lock screen asks for it first, with a number pad. Your password still works.', 'typed': 0, 'field_focused': True, 'service': 'flow-lock-test-settings-pin', 'password_service': 'flow-lock-test-settings', 'in_view': True, 'buttons': ['Change PIN', 'Remove PIN']})
+caught  password-not-held: Lock PIN settings test failed: Failed: password.dark: the password is not held for the store after its step
+caught  password-kept-after-cancel: Lock PIN settings test failed: Failed: cancel.dark: after Cancel: {'status': {'set': True, 'failures': 0, 'limit': 5, 'locked_out': False, 'legacy': False, 'service': True}, 'step': '', 'action': 'set', 'password_held': True, 'socket': '/tmp/flow-pin-store.YAanOs/pin.sock', 'state': '/home/floe/work-lock-pin-root-20261205/mut-set/password-kept-after-cancel/run/pin-state', 'message': '', 'error': False, 'summary': 'PIN set: the lock screen asks for it first, with a number pad. Your password still works.', 'typed': 0, 'field_focused': False, 'service': 'flow-lock-test-settings-pin', 'password_service': 'flow-lock-test-settings', 'in_view': True, 'buttons': ['Change PIN', 'Remove PIN']}, PIN changed False
+caught  old-pin-not-said: Lock PIN settings test failed: Failed: open.dark: with no PIN and an old PIN's file: {'status': {'set': False, 'failures': 0, 'limit': 5, 'locked_out': False, 'legacy': True, 'service': True}, 'step': '', 'action': 'set', 'password_held': False, 'socket': '/tmp/flow-pin-store.md46AX/pin.sock', 'state': '/home/floe/work-lock-pin-root-20261205/mut-set/old-pin-not-said/run/pin-state', 'message': '', 'error': False, 'summary': 'No PIN: the lock screen asks for your password.', 'typed': 0, 'field_focused': False, 'service': 'flow-lock-test-settings-pin', 'password_service': 'flow-lock-test-settings', 'in_view': True, 'buttons': ['Set up PIN']}
+caught  store-refusal-unsaid: Lock PIN settings test failed: Failed: Timed out waiting for store-refuses: 'Wrong password' ({'status': {'set': True, 'failures': 0, 'limit': 5, 'locked_out': False, 'legacy': False, 'service': True}, 'step': '', 'action': 'set', 'password_held': False, 'socket': '/tmp/flow-pin-store.GhLfKx/pin.sock', 'state': '/home/floe/work-lock-pin-root-20261205/mut-set/store-refusal-unsaid/run/pin-state', 'message': 'Couldn’t save the PIN', 'error': True, 'summary': 'PIN set: the lock screen asks for it first, with a number pad. Your password still works.', 'typed': 0, 'field_focused': True, 'service': 'flow-lock-test-settings-pin', 'password_service': 'flow-lock-test-settings', 'in_view': True, 'buttons': ['Change PIN', 'Remove PIN']})
+caught  pin-socket-any-name: Lock PIN settings test failed: Failed: names: a test socket or state folder was taken with services named login: {'status': {'set': False, 'failures': 0, 'limit': 5, 'locked_out': False, 'legacy': False, 'service': True}, 'step': '', 'action': 'set', 'password_held': False, 'socket': '/tmp/flow-pin-store.smrtG8/pin.sock', 'state': '', 'message': '', 'error': False, 'summary': 'No PIN: the lock screen asks for your password.', 'typed': 0, 'field_focused': False, 'service': 'flow-lock-pin', 'password_service': 'flow-lock', 'in_view': False, 'buttons': ['Set up PIN']}
+caught  password-lives-forever: Lock PIN settings test failed: Failed: Timed out waiting for held.minute: back at the password step ({'status': {'set': False, 'failures': 0, 'limit': 5, 'locked_out': False, 'legacy': False, 'service': True}, 'step': 'pin', 'action': 'set', 'password_held': True, 'socket': '/tmp/flow-pin-store.W7SOUf/pin.sock', 'state': '/home/floe/work-lock-pin-root-20261205/mut-set/password-lives-forever/run/pin-state', 'message': '', 'error': False, 'summary': 'No PIN: the lock screen asks for your password.', 'typed': 0, 'field_focused': True, 'service': 'flow-lock-test-settings-pin', 'password_service': 'flow-lock-test-settings', 'in_view': True, 'buttons': ['Cancel', 'Continue']})
+caught  page-close-keeps-password: Lock PIN settings test failed: Failed: held.close: after the page closed: {'status': {'set': False, 'failures': 0, 'limit': 5, 'locked_out': False, 'legacy': False, 'service': True}, 'step': 'pin', 'action': 'set', 'password_held': True, 'socket': '/tmp/flow-pin-store.FQ5kNG/pin.sock', 'state': '/home/floe/work-lock-pin-root-20261205/mut-set/page-close-keeps-password/run/pin-state', 'message': '', 'error': False, 'summary': 'No PIN: the lock screen asks for your password.', 'typed': 0, 'field_focused': False, 'service': 'flow-lock-test-settings-pin', 'password_service': 'flow-lock-test-settings', 'in_view': True, 'buttons': ['Cancel', 'Continue']}
+caught  pin-state-any-name: Lock PIN settings test failed: Failed: names: a test socket or state folder was taken with services named login: {'status': {'set': False, 'failures': 0, 'limit': 5, 'locked_out': False, 'legacy': False, 'service': True}, 'step': '', 'action': 'set', 'password_held': False, 'socket': '', 'state': '/home/floe/work-lock-pin-root-20261205/mut-set/pin-state-any-name/run/pin-state', 'message': '', 'error': False, 'summary': 'No PIN: the lock screen asks for your password.', 'typed': 0, 'field_focused': False, 'service': 'flow-lock-pin', 'password_service': 'flow-lock', 'in_view': False, 'buttons': ['Set up PIN']}
+all 23 mutants caught
+==== settings-mutants exit 0
+==== module 19:00:57
+building '/nix/store/1685dwy78jwycar7g920wy270ssqpr5v-niri.kdl.drv'...
+building '/nix/store/jj9li30vj43nhkl2jf5b4rhha9dkmqxn-flow-module-check.drv'...
+/nix/store/dq7wyag9pdhx6sy3x7si6r1hlyrgpc56-flow-module-check
+==== module exit 0
+==== flake-mutants 19:01:01
+flake module check, Flow lock assertions, each undone in a copy of /home/floe/work-lock-pin-root-20261205/flow; 2026-12-05T19:01:01Z
+no-flow-lock-pam: exit 1: error: attribute 'flow-lock' missing
+swaylock-pam-no-unix: exit 1: error: assertion '((lib).hasInfix "pam_unix.so" (config).security.pam.services.swaylock.text)' failed
+test-pam-shipped: exit 1: error: assertion '((! ((builtins).any ((lib).hasPrefix "flow-lock-test") ((builtins).attrNames (config).security.pam.services))) && (! ((builtins).any ((lib).ha
+wrapper-sets-test-var: exit 1:        > flow-lock sets a test variable
+logind-delay-default: exit 1: error: attribute 'InhibitDelayMaxSec' missing
+test-pam-in-etc: exit 1: error: assertion '((! ((builtins).any ((lib).hasPrefix "flow-lock-test") ((builtins).attrNames (config).security.pam.services))) && (! ((builtins).any ((lib).ha
+lock-thresholds-missing: exit 1:        > flow-lock lacks: export FLOW_BATTERY_LOW=20
+lock-thresholds-fixed: exit 1:        > flow-lock with UPower at 30 and 10 lacks: export FLOW_BATTERY_LOW=30
+pin-pam-missing: exit 1: error: attribute 'flow-lock-pin' missing
+pin-no-authtok: exit 1: error: assertion '(((lib).hasInfix "/pam_exec.so expose_authtok quiet /nix/store/" pinPam) && ((lib).hasInfix "/pam_faildelay.so delay=1000000\n" pinPam))' fail
+pin-no-delay: exit 1: error: assertion '(((lib).hasInfix "/pam_exec.so expose_authtok quiet /nix/store/" pinPam) && ((lib).hasInfix "/pam_faildelay.so delay=1000000\n" pinPam))' fail
+pin-permit: exit 1: error: assertion '(((lib).hasInfix ((builtins).unsafeDiscardStringContext ("auth required " + (pkgs).pam + "/lib/security/pam_deny.so\n")) pinPam) && (! ((lib).
+pin-check-state: exit 1:        > flow-lock-pin's PAM service runs no lock_pin check
+pin-not-on-lock-path: exit 1:        > flow-lock lacks flow-lock-pin on its PATH
+pin-not-installed: exit 1: error: assertion '((builtins).any (p: (((lib).getName p) == "flow-lock-pin")) (config).environment.systemPackages)' failed
+store-test-service: exit 1: error: assertion '((((lib).hasInfix " -m lock_pin_store --libpam /nix/store/" pinStoreExec) && (! ((lib).hasInfix "--store" pinStoreExec))) && (! ((lib).hasInfi
+store-test-folder: exit 1: error: assertion '((((lib).hasInfix " -m lock_pin_store --libpam /nix/store/" pinStoreExec) && (! ((lib).hasInfix "--store" pinStoreExec))) && (! ((lib).hasInfi
+store-socket-private: exit 1: error: assertion '(((((((pinSocket).socketConfig.ListenStream == "/run/flow-lock-pin.sock") && (pinSocket).socketConfig.Accept) && ((pinSocket).socketConfig.Soc
+store-no-accept: exit 1: error: assertion '(((((((pinSocket).socketConfig.ListenStream == "/run/flow-lock-pin.sock") && (pinSocket).socketConfig.Accept) && ((pinSocket).socketConfig.Soc
+store-many-connections: exit 1: error: assertion '(((((((pinSocket).socketConfig.ListenStream == "/run/flow-lock-pin.sock") && (pinSocket).socketConfig.Accept) && ((pinSocket).socketConfig.Soc
+store-folder-open: exit 1: error: assertion '(((((((((((((((pinStore).StandardInput == "socket") && ((pinStore).StandardOutput == "socket")) && ((pinStore).StateDirectory == "flow-lock-pi
+store-capabilities: exit 1: error: assertion '(((((((((((((((pinStore).StandardInput == "socket") && ((pinStore).StandardOutput == "socket")) && ((pinStore).StateDirectory == "flow-lock-pi
+store-network: exit 1: error: assertion '(((((((((((((((pinStore).StandardInput == "socket") && ((pinStore).StandardOutput == "socket")) && ((pinStore).StateDirectory == "flow-lock-pi
+store-other-user: exit 1: error: assertion '(((((((((((((((pinStore).StandardInput == "socket") && ((pinStore).StandardOutput == "socket")) && ((pinStore).StateDirectory == "flow-lock-pi
+store-password-permit: exit 1: error: assertion '((((((lib).hasInfix "auth required /nix/store/" pinPasswordPam) && ((lib).hasInfix "account required /nix/store/" pinPasswordPam)) && ((lib).h
+store-no-libpam: exit 1:        > flow-lock-pin's store names no libpam: /nix/store/z4j8flcrz8asydcsqx63jmsqj6m9652h-linux-pam-1.7.2/lib/libpam-missing.so.0
+store-per-source-off: exit 1: error: attribute 'MaxConnectionsPerSource' missing
+store-home-open: exit 1: error: assertion '(((((((((((((((pinStore).StandardInput == "socket") && ((pinStore).StandardOutput == "socket")) && ((pinStore).StateDirectory == "flow-lock-pi
+store-any-family: exit 1: error: assertion '(((((((((((((((pinStore).StandardInput == "socket") && ((pinStore).StandardOutput == "socket")) && ((pinStore).StateDirectory == "flow-lock-pi
+store-no-syscall-filter: exit 1: error: attribute 'SystemCallFilter' missing
+store-umask-open: exit 1: error: assertion '(((((((((((((((pinStore).StandardInput == "socket") && ((pinStore).StandardOutput == "socket")) && ((pinStore).StateDirectory == "flow-lock-pi
+store-whole-session: exit 1:        > flow-lock-pin's store Python holds more than lock_pin_store: __pycache__
+==== flake-mutants exit 0
+leftover stores: 
+leftover pam: 
+leftover test stores in /tmp: 
+leftover accounts: 
+locked hint: no
+
+# After hold 3, on the installed build, as floe: the socket's limits, then 6 connections held open at once.
+$ systemctl show flow-lock-pin.socket -p MaxConnections -p MaxConnectionsPerSource
+MaxConnections=8
+MaxConnectionsPerSource=4
+$ python3 (stdin):
+import socket, time
+conns=[]
+for i in range(6):
+    s=socket.socket(socket.AF_UNIX); s.connect("/run/flow-lock-pin.sock"); conns.append(s)
+time.sleep(0.5)
+res=[]
+for i,s in enumerate(conns):
+    s.settimeout(0.3)
+    try:
+        d=s.recv(100); res.append((i,"closed" if d==b"" else d))
+    except socket.timeout: res.append((i,"open, waiting"))
+    except OSError as e: res.append((i,repr(e)))
+print(res)
+for s in conns: s.close()
+[(0, 'open, waiting'), (1, 'open, waiting'), (2, 'open, waiting'), (3, 'open, waiting'), (4, 'closed'), (5, 'closed')]
+
+# Back to main's build, holding /tmp/floe-screen.lock (zram's failure lines left out of the switch's output):
+before: /nix/store/cx84k2cxqnlxxjn229qn806jyybmkab5-nixos-system-floe-test-26.11.20261107.f4a03c0
+/nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0
+restarting the following units: systemd-udevd.service
+starting the following units: polkit.service
+the following new units were started: NetworkManager-dispatcher.service
+2026-12-05T19:02:15Z lock PIN root store: main@ the system profile re-activated (/nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0), switch-to-configuration test
+after: /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0
+# Left by this branch's install: sudo ls -la /var/lib/flow-lock-pin; ls /run/flow-lock-pin.sock; systemctl is-active flow-lock-pin.socket
+-rw-------  1 root root    0 Dec  5 17:55 1000.password
+/run/flow-lock-pin.sock
+inactive
+# Both deleted; installs.log:
+2026-12-05T19:02:28Z lock PIN root store: (the line above is main@61ea992, lr8kz4q8); removed this branch's leftovers: the stale /run/flow-lock-pin.sock and the empty /var/lib/flow-lock-pin (an empty lock file of its tests)

@@ -12,7 +12,8 @@
 //
 // With a PIN set in Settings (docs/engineering/ADR-0017-lock-pin.md) it asks for the PIN first, with a number pad for touch,
 // through the flow-lock-pin PAM service; "Use password instead" is always there, and after five wrong PINs only the password
-// works until it has unlocked once.
+// works until it has unlocked once. Root keeps the PIN and its count (ADR-0018): forgetting wrong tries needs the password, so a
+// password unlock hands it to flow-lock-pin reset on its standard input.
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -72,6 +73,8 @@ ShellRoot {
             return
         }
         attemptWasPin = pinMode
+        // Only a password unlock that has wrong PINs to forget hands the password on (to flow-lock-pin reset, ADR-0018).
+        resetPassword = !pinMode && pinStatus && pinStatus.set && pinStatus.failures > 0 ? password : ""
         pending = password
         password = ""
         pamSaid = ""
@@ -79,6 +82,7 @@ ShellRoot {
         checking = true
         if (!pam.start()) {
             pending = null
+            resetPassword = ""
             checking = false
             messageIsError = true
             message = attemptWasPin ? "Couldn’t check the PIN" : "Couldn’t check the password"
@@ -87,11 +91,13 @@ ShellRoot {
 
     // ---- The PIN (ADR-0017) ---------------------------------------------------------------------------------------------
     // flow-lock-pin says whether a PIN is set, how many wrong ones came in a row, and whether its PAM service is installed.
-    // Tests name a PIN service and state folder of their own, taken only with a name starting with flow-lock-test.
+    // Tests name a PIN service, a store's socket and a state folder of their own, taken only with a name starting with
+    // flow-lock-test.
     readonly property string testPinService: Quickshell.env("FLOW_LOCK_TEST_PIN_SERVICE") || ""
     readonly property bool testPin: /^flow-lock-test[a-z0-9-]*$/.test(testPinService)
     readonly property string pinService: testPin ? testPinService : "flow-lock-pin"
     readonly property string pinState: testPin ? (Quickshell.env("FLOW_LOCK_TEST_PIN_STATE") || "") : ""
+    readonly property string pinSocket: testPin ? (Quickshell.env("FLOW_LOCK_TEST_PIN_SOCKET") || "") : ""
     property var pinStatus: null
     readonly property bool pinAvailable: !!pinStatus && pinStatus.set === true && pinStatus.service === true
         && pinStatus.locked_out === false
@@ -99,7 +105,10 @@ ShellRoot {
     readonly property bool pinMode: pinAvailable && !usePassword
     property bool attemptWasPin: false
     property bool pinWrongPending: false  // a wrong PIN, whose message waits for the count
-    function pinCommand(args) { return ["flow-lock-pin"].concat(pinState !== "" ? ["--state", pinState] : []).concat(args) }
+    function pinCommand(args) {
+        return ["flow-lock-pin"].concat(pinSocket !== "" ? ["--socket", pinSocket] : []).concat(pinState !== "" ? ["--state", pinState] : [])
+            .concat(args)
+    }
     Process {
         id: pinStatusProcess
         running: true
@@ -130,14 +139,18 @@ ShellRoot {
             }
         }
     }
-    // A password unlock forgets the wrong PINs (and turns a PIN refused after five on again); the unlock waits for it, a
-    // second at most.
+    // A password unlock forgets the wrong PINs (and turns a PIN refused after five on again). Root checks the password again
+    // before it does (ADR-0018), so it goes to flow-lock-pin on its standard input, never in its arguments, and is dropped at
+    // once. The unlock waits for it, 3 seconds at most.
+    property string resetPassword: ""
     Process {
         id: pinResetProcess
         command: root.pinCommand(["reset"])
+        stdinEnabled: true
+        onStarted: { write(root.resetPassword + "\n"); root.resetPassword = "" }
         onExited: root.release()
     }
-    Timer { id: pinResetLimit; interval: 1000; onTriggered: root.release() }
+    Timer { id: pinResetLimit; interval: 3000; onTriggered: root.release() }
     function choosePassword(password) {
         usePassword = password
         root.password = ""
@@ -169,7 +182,7 @@ ShellRoot {
             root.pending = null
             root.prompt = ""
             if (result === PamResult.Success) {
-                if (!root.attemptWasPin && root.pinStatus && root.pinStatus.set) {
+                if (!root.attemptWasPin && root.resetPassword !== "") {
                     root.unlocking = true
                     pinResetProcess.running = true
                     pinResetLimit.start()
@@ -178,6 +191,7 @@ ShellRoot {
                 }
                 return
             }
+            root.resetPassword = ""
             root.messageIsError = true
             if (root.attemptWasPin) {
                 // The count decides what to say: tries left, or the PIN turned off.
@@ -199,6 +213,7 @@ ShellRoot {
             if (active) abort()
             root.checking = false
             root.pending = null
+            root.resetPassword = ""
             root.prompt = ""
             root.messageIsError = true
             root.message = root.attemptWasPin ? "Couldn’t check the PIN" : "Couldn’t check the password"
@@ -605,7 +620,7 @@ ShellRoot {
         function state(): string {
             return JSON.stringify({
                 locked: lock.locked, secure: lock.secure, pam_service: root.pamService, failures: root.failures,
-                pin: { mode: root.pinMode, available: root.pinAvailable, service: root.pinService, status: root.pinStatus,
+                pin: { mode: root.pinMode, available: root.pinAvailable, service: root.pinService, socket: root.pinSocket, state: root.pinState, status: root.pinStatus,
                        typed: root.password.length },
                 message: root.message, checking: root.checking, caps_lock: root.capsLock, layout: root.layoutName,
                 light: theme.light, reduce_motion: root.reduceMotion, network: root.networkText, battery: root.batteryText,

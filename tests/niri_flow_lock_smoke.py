@@ -43,23 +43,38 @@ Groups (``--only`` picks some; each is a full lock and unlock):
   locks (swaylock after the 5 s limit): each time Niri reports the session locked and the supervisor's child is swaylock, not
   Quickshell. It ends by the escape route: stop the supervisor, kill swaylock (both by PID), take the dead lock over.
 - ``storm``: the lock killed three times within a minute: swaylock takes over. Escape route as above.
-- ``pin`` (the lock's PIN, ADR-0017): a PIN service of the test's own, ``/etc/pam.d/flow-lock-test-pin``, whose ``pam_exec`` runs
-  the lock's own checker (``lock_pin``, from the wrapper's PYTHONPATH) on a state folder in the work folder, holding a random test
-  PIN; the lock gets them through FLOW_LOCK_TEST_PIN_SERVICE and FLOW_LOCK_TEST_PIN_STATE. In the dark and the light appearance:
+- ``pin`` (the lock's PIN, ADR-0017, ADR-0018): a PIN store of the test's own (tests/pin_store.py: the wrapper's lock_pin_store,
+  copied for root, run as root by systemd-socket-activate on a socket and store in the work folder, with the token's service as
+  its password service), and a PIN service of the test's own, ``/etc/pam.d/flow-lock-test-pin``, whose ``pam_exec`` runs the
+  lock's own checker (``lock_pin``, from the wrapper's PYTHONPATH) against that store, which holds a random test PIN set with the
+  token as the password; the lock gets them through FLOW_LOCK_TEST_PIN_SERVICE, FLOW_LOCK_TEST_PIN_SOCKET and
+  FLOW_LOCK_TEST_PIN_STATE. The hash is root's, mode 600. Without the password nothing changes (``pin.no-password``): ``set`` with
+  the PIN alone (ADR-0017's one-liner) or a wrong password, ``reset`` and ``clear`` with a wrong or no password all fail and leave
+  the hash and the count as they were; a refused password takes 2 s; the user can't list the store, read or write the hash or the
+  count, or make a file in it. A real password (``pin.real-password``): a throwaway account (``useradd``, a random password by
+  ``chpasswd``, deleted at the end with its files) sets a PIN with its password through a second test store, whose password
+  service is a copy of the shipped flow-lock-pin-password (pam_unix) under a flow-lock-test name; a wrong password changes
+  nothing; it clears the PIN with its password; once the account has expired, its right password is refused. In the dark and
+  the light appearance:
   the lock asks for the PIN, with the number pad and "Use password instead" on every surface; a wrong PIN pressed on the pad
   with the pointer says "Wrong PIN · 4 tries left" and stays locked; the right PIN pressed on the pad unlocks, and the count is
   back to 0. Then, in each appearance, five wrong PINs typed: the lock turns the PIN off ("PIN turned off after 5 wrong
   tries..."), asks for the password with no pad and no "Use PIN", and the right PIN is refused by the checker; the password token
-  unlocks and the count is back to 0. "Use password instead" shows the password field and "Use PIN"; "Use PIN" brings the pad
+  unlocks, handing the token to the store, and the count is back to 0. "Use password instead" shows the password field and "Use PIN"; "Use PIN" brings the pad
   back; in password mode the PIN is a wrong password; the token unlocks. Three digits and OK say "A PIN has 4 to 12 digits" and
   count no try; four digits then letters typed in PIN mode (a password from habit) go to the password check, not the PIN's. A PIN set whose service is missing from /etc/pam.d (a
   rollback): the password, with no pad and no "Use PIN". A test PIN service that does not start with
   flow-lock-test (``login``) is ignored, and so is the test state folder with it: the lock asks flow-lock-pin about the user's
   own state, which holds no PIN.
-- ``pin-installed`` (``--installed``): the shipped flow-lock-pin PAM service and the user's own state folder, with a test PIN set
-  by the installed ``flow-lock-pin set`` (refused if the user has a PIN; the files it made are deleted at the end): the lock asks
-  for the PIN; a wrong one is refused after the service's delay of a second and says 4 tries left; the right one, pressed on the
-  pad, unlocks.
+- ``pin-installed`` (``--installed``): the shipped flow-lock-pin PAM service and the shipped store (/run/flow-lock-pin.sock,
+  /var/lib/flow-lock-pin), with a test PIN's hash planted there by root (``sudo -n``: the test has no password to give; refused if
+  the user has a PIN; the files it made are deleted at the end). The socket is root's, mode 666, the store root's, mode 700, and
+  flow-lock-pin-password is installed. The installed ``flow-lock-pin``: ``set`` with the PIN alone or a wrong password, and
+  ``clear`` with a wrong one, fail, after 2 s for a wrong password, and leave the hash as it was; the user can't list the store or
+  touch its files. The same throwaway-account steps as ``pin.real-password``, with the installed ``flow-lock-pin`` and the shipped
+  store and password service. The lock asks for the PIN; a wrong one is refused after the service's delay of a second and says 4 tries
+  left; ``flow-lock-pin reset`` with a wrong password then fails and the count stays 1; the right PIN, pressed on the pad,
+  unlocks, and the count is 0.
 
 Arguments: ``--lock PATH`` the flow-lock wrapper to test (default: the one on PATH, the installed one), ``--work DIR`` (a folder of
 the test's own), ``--shots DIR``, ``--only GROUPS``, ``--installed``. The battery group needs ``FLOW_DBUSMOCK_PYTHON`` and
@@ -74,7 +89,6 @@ from pathlib import Path
 import re
 import secrets
 import shutil
-import stat
 import signal
 import subprocess
 import sys
@@ -95,7 +109,6 @@ STATES = {"charging": 1, "discharging": 2}
 SECOND = "/sys/class/drm/card1-Virtual-2"
 PIN_SERVICE = "flow-lock-test-pin"
 PIN_PAM_FILE = Path("/etc/pam.d") / PIN_SERVICE
-USER_PIN_STATE = Path.home() / ".local/state/flow"
 KEYPAD = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "⌫", "0", "OK"]
 sys.path.insert(0, str(HERE))
 
@@ -189,11 +202,12 @@ class Smoke:
         python_path = re.search(r'export PYTHONPATH="([^"]+)"', wrapper)
         python = re.search(r"exec (\S+) -S -P -m flow_lock", wrapper)
         self.python = (python.group(1), python_path.group(1)) if python and python_path else None
-        self.pin_state = self.work / "pin-state"
+        self.pin_state = self.work / "pin-state"  # ADR-0017's old folder, which the lock ignores
+        self.pin_store = None  # tests/pin_store.py's TestStore, while pin runs
+        self.planted = []  # files of the shipped store that pin-installed made
         self.right_pin = "".join(secrets.choice("0123456789") for _ in range(6))
         self.wrong_pin = str((int(self.right_pin) + 1 + secrets.randbelow(999998)) % 1000000).zfill(6)
         self.pin_pam = False
-        self.user_pin_made = []  # files of the user's own PIN state that pin-installed made
         self.pointer = None
         self.runtime = Path(os.environ["XDG_RUNTIME_DIR"])
         self.session = run("loginctl", "show-user", os.environ.get("USER", "floe"), "-p", "Display", "--value").stdout.strip()
@@ -303,6 +317,9 @@ typed=$({tools['head']} -c 512 | {tools['tr']} -d '\\000\\n')
         if self.pin_pam:
             run("sudo", "-n", "rm", "-f", str(PIN_PAM_FILE), check=False)
             self.pin_pam = False
+        if self.pin_store is not None:
+            self.pin_store.stop()
+            self.pin_store = None
         if self.stand_in_pam:
             # Only the stand-in this run wrote (pam-name, a build without Flow's lock); a shipped one is never touched.
             run("sudo", "-n", "rm", "-f", str(FLOW_LOCK_PAM), check=False)
@@ -323,6 +340,8 @@ typed=$({tools['head']} -c 512 | {tools['tr']} -d '\\000\\n')
         if pin_service:
             env["FLOW_LOCK_TEST_PIN_SERVICE"] = pin_service
             env["FLOW_LOCK_TEST_PIN_STATE"] = str(pin_state or self.pin_state)
+            if self.pin_store is not None:
+                env["FLOW_LOCK_TEST_PIN_SOCKET"] = str(self.pin_store.socket)
         return env
 
     def start(self, *args, lock=None, **env):
@@ -1004,31 +1023,36 @@ typed=$({tools['head']} -c 512 | {tools['tr']} -d '\\000\\n')
 
     # ---- the PIN (ADR-0017) ---------------------------------------------------------------------------------------------
     def pin_cli(self, *args, state=None, input=None, env=None, check=True):
-        """The lock's own lock_pin (the wrapper's Python and PYTHONPATH) on the test's state folder."""
+        """The lock's own lock_pin (the wrapper's Python and PYTHONPATH) on the test's store and old state folder."""
         if not self.python:
             raise Failed(f"{self.lock} names no Python and PYTHONPATH for flow_lock")
         python, path = self.python
-        return run(python, "-S", "-P", "-m", "lock_pin", "--state", str(state or self.pin_state), *args, input=input,
-                   env=dict(os.environ, PYTHONPATH=path, **(env or {})), check=check)
+        return run(python, "-S", "-P", "-m", "lock_pin", "--socket", str(self.pin_store.socket), "--state",
+                   str(state or self.pin_state), *args, input=input, env=dict(os.environ, PYTHONPATH=path, **(env or {})),
+                   check=check, timeout=60)
 
     def pin_status(self, state=None):
         return json.loads(self.pin_cli("status", state=state).stdout)
 
     def install_pin(self):
-        """The test's PIN service (the lock's checker on the test's state folder) and a test PIN in that folder."""
+        """The test's store (root, tests/pin_store.py), the test's PIN service (the lock's checker against it), and a test PIN
+        set with the token as the password."""
+        import pin_store
         if PIN_PAM_FILE.exists():
             raise Failed(f"{PIN_PAM_FILE} exists already: another run's? Not touching it")
         modules = re.search(r"(/nix/store/[^ ]+/lib/security)/pam_unix\.so", Path("/etc/pam.d/login").read_text())
         python, path = self.python or (None, None)
         if not python:
             raise Failed(f"{self.lock} names no Python and PYTHONPATH for flow_lock")
+        self.pin_store = pin_store.TestStore(self.work, path, SERVICE, python=python)
+        self.pin_store.start()
         pam = self.work / "pam"
         pam.mkdir(mode=0o700, exist_ok=True)
         script = pam / "check-pin"
         script.write_text(f"""#!/bin/sh
-# Test-only (tests/niri_flow_lock_smoke.py): the lock's own PIN checker, on the test's state folder {self.pin_state}.
+# Test-only (tests/niri_flow_lock_smoke.py): the lock's own PIN checker, against the test's store {self.pin_store.socket}.
 export PYTHONPATH="{path}"
-exec {python} -S -P -m lock_pin --state {self.pin_state} check
+exec {python} -S -P -m lock_pin --socket {self.pin_store.socket} check
 """)
         script.chmod(0o700)
         lib = modules.group(1)
@@ -1038,13 +1062,88 @@ exec {python} -S -P -m lock_pin --state {self.pin_state} check
                   f"account required {lib}/pam_permit.so\n")
         run("sudo", "-n", "tee", str(PIN_PAM_FILE), input=config)
         self.pin_pam = True
-        self.pin_cli("set", input=self.right_pin + "\n")
-        mode = stat.S_IMODE((self.pin_state / "lock-pin").stat().st_mode)
-        stored = (self.pin_state / "lock-pin").read_text()
-        if mode != 0o600 or not stored.startswith("scrypt:15:8:1:") or self.right_pin in stored:
-            self.fail("pin.set", f"the PIN file is mode {mode:o} and holds {stored[:20]!r}...")
-        self.step("pin.set", f"{PIN_PAM_FILE} installed; a random test PIN of {len(self.right_pin)} digits set in {self.pin_state} "
-                             f"(lock-pin mode 600, scrypt:15:8:1)")
+        self.pin_cli("set", input=f"{self.token}\n{self.right_pin}\n")
+        owner, mode, _ = pin_store.root_file(self.pin_store.hash_file())
+        stored = run("sudo", "-n", "cat", str(self.pin_store.hash_file())).stdout
+        if (owner, mode) != ("root", "600") or not stored.startswith("scrypt:15:8:1:") or self.right_pin in stored:
+            self.fail("pin.set", f"the hash is {owner}'s, mode {mode}, and holds {stored[:20]!r}...")
+        self.step("pin.set", f"the test store on {self.pin_store.socket} (root, pid {self.pin_store.pid}), {PIN_PAM_FILE} installed; "
+                             f"a random test PIN of {len(self.right_pin)} digits set with the token as the password (the hash "
+                             f"root's, mode 600, scrypt:15:8:1)")
+
+    def no_password(self, label, cli, store, uid, password_service_delay=2.0):
+        """Without the password nothing changes: set (the PIN alone, or a wrong password), clear and reset; and the user can't
+        reach the store's files. cli(*args, input=) runs a flow-lock-pin; store is the store's folder."""
+        import pin_store
+        before = pin_store.root_file(Path(store) / str(uid))
+        wrong = "wrong-" + secrets.token_hex(4)
+        results = {}
+        for name, args, given in (("set, the PIN alone", ["set"], "1234\n"),
+                                  ("set, a wrong password", ["set"], f"{wrong}\n1234\n"),
+                                  ("set, no password", ["set"], "\n1234\n"),
+                                  ("clear, a wrong password", ["clear"], f"{wrong}\n"),
+                                  ("clear, no password", ["clear"], "\n")):
+            started = time.monotonic()
+            done = cli(*args, input=given)
+            results[name] = (done.returncode, time.monotonic() - started)
+        refused = {name: code for name, (code, _) in results.items() if code == 0}
+        if refused:
+            self.fail(label, f"accepted without the password: {refused}")
+        if results["set, a wrong password"][0] != 3 or results["clear, a wrong password"][0] != 3:
+            self.fail(label, f"a wrong password did not exit 3: {results}")
+        slow = results["set, a wrong password"][1]
+        if slow < password_service_delay - 0.1:
+            self.fail(label, f"a wrong password was refused after {slow:.2f} s, under the store's {password_service_delay} s")
+        after = pin_store.root_file(Path(store) / str(uid))
+        if after != before:
+            self.fail(label, f"the hash changed: {before} -> {after}")
+        problems = pin_store.user_cannot_touch(store, uid)
+        if problems:
+            self.fail(label, f"the user reaches the store: {problems}")
+        self.step(label, "without the password nothing changes: " + ", ".join(f"{n} exit {c}" for n, (c, _) in results.items())
+                  + f"; a wrong password refused after {slow:.1f} s; the hash unchanged ({after[0]}, mode {after[1]}); the user "
+                  "can't list the store, read or write the hash or the count, or make a file there")
+
+    def real_password(self, label, client, stores):
+        """A real account's real password, checked by pam_unix: a throwaway account (tests/pin_store.py) sets a PIN with its
+        password and clears it; a wrong password changes nothing; once the account has expired, its right password changes
+        nothing either (pam_acct_mgmt). client is the command that runs flow-lock-pin, as that account."""
+        import pin_store
+        pin = "".join(secrets.choice("0123456789") for _ in range(6))
+        with pin_store.ThrowawayUser(stores) as user:
+            hash_file = Path(stores[0]) / str(user.uid)
+            codes = {}
+            codes["set"] = user.run(*client, "set", input=f"{user.password}\n{pin}\n").returncode
+            status = user.run(*client, "status")
+            stored = pin_store.root_exists(hash_file) and pin_store.root_file(hash_file)
+            if codes["set"] != 0 or not stored or stored[:2] != ("root", "600") or '"set": true' not in status.stdout:
+                self.fail(label, f"{user.name}'s right password: set exit {codes['set']}, the hash {stored}, status "
+                                 f"{status.stdout.strip() or status.stderr.strip()[-200:]}")
+            codes["clear, a wrong password"] = user.run(*client, "clear", input="wrong-" + secrets.token_hex(4) + "\n").returncode
+            if codes["clear, a wrong password"] != 3 or pin_store.root_file(hash_file) != stored:
+                self.fail(label, f"a wrong password for {user.name}: {codes}")
+            codes["clear"] = user.run(*client, "clear", input=f"{user.password}\n").returncode
+            if codes["clear"] != 0 or pin_store.root_exists(hash_file):
+                self.fail(label, f"{user.name}'s right password, clear: {codes}")
+            user.expire()
+            codes["set, the account expired"] = user.run(*client, "set", input=f"{user.password}\n{pin}\n").returncode
+            if codes["set, the account expired"] != 3 or pin_store.root_exists(hash_file):
+                self.fail(label, f"{user.name}'s right password after the account expired: {codes}")
+            name = user.name
+        if subprocess.run(["id", name], capture_output=True).returncode == 0:
+            self.fail(label, f"{name} is still there")
+        self.step(label, "a throwaway account with a random password (pam_unix, /etc/shadow): "
+                  + ", ".join(f"{n} exit {c}" for n, c in codes.items()) + "; the account and its files deleted")
+
+    def reset_needs_password(self, label, cli, status):
+        """With a wrong try counted, reset with a wrong or no password fails and the count stays."""
+        count = status()["failures"]
+        if count < 1:
+            self.fail(label, f"needs a wrong try counted, the count is {count}")
+        codes = [cli("reset", input=given).returncode for given in ("wrong-" + secrets.token_hex(4) + "\n", "\n")]
+        if codes != [3, 3] or status()["failures"] != count:
+            self.fail(label, f"reset without the password: exits {codes}, count {status()['failures']} (was {count})")
+        self.step(label, f"reset with a wrong password and with none: exits {codes}, the count stays {count}")
 
     def target(self, pid, name):
         out = run("quickshell", "ipc", "--pid", str(pid), "call", "lock", "target", name, check=False, timeout=10).stdout.strip()
@@ -1096,9 +1195,14 @@ exec {python} -S -P -m lock_pin --state {self.pin_state} check
         wait_for(lambda: not self.locked_hint(), f"{label}: Niri to report the session unlocked", timeout=5)
 
     def group_pin(self):
-        if (USER_PIN_STATE / "lock-pin").exists():
-            raise Failed(f"{USER_PIN_STATE / 'lock-pin'} exists: the user has a PIN, and the pin-name check needs none")
+        # pin.name falls back to the shipped store: the user must have no PIN there (and a build with one installed).
+        shipped = run("flow-lock-pin", "status", check=False)
+        if shipped.returncode or json.loads(shipped.stdout)["set"]:
+            raise Failed(f"the shipped store has a PIN for the user, or did not answer: {shipped.stdout or shipped.stderr}")
         self.install_pin()
+        uid = os.getuid()
+        self.no_password("pin.no-password", lambda *a, input: self.pin_cli(*a, input=input, check=False), self.pin_store.store, uid)
+        self.pin_real_password()
         pin = {"pin_service": PIN_SERVICE}
         for light in (False, True):
             tag = "light" if light else "dark"
@@ -1116,6 +1220,9 @@ exec {python} -S -P -m lock_pin --state {self.pin_state} check
                 self.fail(f"pin.{tag}.wrong", f"count {self.pin_status()['failures']}, supervisor {process.poll()}")
             self.step(f"pin.{tag}.wrong", f"a wrong PIN pressed on the pad: {state['message']!r}, still locked, count 1")
             self.save_shot(f"pin-wrong-{tag}.png")
+            if not light:
+                self.reset_needs_password("pin.reset-no-password", lambda *a, input: self.pin_cli(*a, input=input, check=False),
+                                          self.pin_status)
             # ⌫ takes a digit back: one too many, then deleted.
             self.press(pid, [*self.right_pin, "1", "⌫"], f"pin.{tag}.right")
             self.pin_unlocked(process, f"pin.{tag}.right")
@@ -1147,7 +1254,8 @@ exec {python} -S -P -m lock_pin --state {self.pin_state} check
             self.unlock(process, process.pid, f"pin.off-{tag}.password")
             if self.pin_status()["failures"] != 0:
                 self.fail(f"pin.off-{tag}.password", f"the count is {self.pin_status()['failures']} after the password unlock")
-            self.step(f"pin.off-{tag}.password", "the password token unlocks, and the count is back to 0 (the PIN works again)")
+            self.step(f"pin.off-{tag}.password", "the password token unlocks, and the count is back to 0: the lock handed the token "
+                                                 "to the store, which checked it before forgetting the wrong tries")
 
         process, pid, state = self.pin_lock("pin.typing", **pin)
         self.press(pid, self.wrong_pin[:3], "pin.short")
@@ -1205,19 +1313,37 @@ exec {python} -S -P -m lock_pin --state {self.pin_state} check
         pid, state = self.secure_lock(process.pid, "pin.name")
         state = wait_for(lambda: (s := self.state(pid)) and s["pin"]["status"] is not None and s, "pin.name: the PIN status", timeout=5)
         if state["pin"]["service"] != "flow-lock-pin" or state["pin"]["mode"] or (state["pin"]["status"] or {}).get("set"):
-            self.fail("pin.name", f"FLOW_LOCK_TEST_PIN_SERVICE=login with the test's state: {state['pin']}")
-        self.step("pin.name", "FLOW_LOCK_TEST_PIN_SERVICE=login is ignored with its state folder: the lock asks flow-lock-pin about "
-                              "the user's own state, which has no PIN")
+            self.fail("pin.name", f"FLOW_LOCK_TEST_PIN_SERVICE=login with the test's store and state: {state['pin']}")
+        if state["pin"]["socket"] != "" or state["pin"]["state"] != "":
+            self.fail("pin.name", f"the lock took the test's socket or state folder with a service named login: {state['pin']}")
+        self.step("pin.name", "FLOW_LOCK_TEST_PIN_SERVICE=login is ignored with its socket and state folder: the lock asks the "
+                              "shipped store about the user, who has no PIN there")
         self.unlock(process, process.pid, "pin.name")
 
     def group_pin_installed(self):
-        made = [USER_PIN_STATE / name for name in ("lock-pin", "lock-pin-failures") if not (USER_PIN_STATE / name).exists()]
-        if USER_PIN_STATE / "lock-pin" not in made:
-            raise Failed(f"{USER_PIN_STATE / 'lock-pin'} exists: the user has a PIN; not touching it")
-        if not Path("/etc/pam.d/flow-lock-pin").exists():
-            raise Failed("no /etc/pam.d/flow-lock-pin: not a build with the lock's PIN")
-        self.user_pin_made = made + ([USER_PIN_STATE] if not USER_PIN_STATE.exists() else [])
-        run("flow-lock-pin", "set", input=self.right_pin + "\n")
+        import pin_store
+        uid = os.getuid()
+        for path in ("/etc/pam.d/flow-lock-pin", "/etc/pam.d/flow-lock-pin-password", pin_store.SHIPPED_SOCKET):
+            if not os.path.exists(path):
+                raise Failed(f"no {path}: not a build with the lock's root-owned PIN store")
+        socket_owner = run("stat", "-c", "%U %a", str(pin_store.SHIPPED_SOCKET)).stdout.split()
+        store_owner = run("sudo", "-n", "stat", "-c", "%U %a", str(pin_store.SHIPPED_STORE)).stdout.split()
+        if socket_owner != ["root", "666"] or store_owner != ["root", "700"]:
+            self.fail("pin-installed", f"the socket is {socket_owner}, the store {store_owner}")
+        found = json.loads(run("flow-lock-pin", "status").stdout)
+        if found["set"]:
+            raise Failed("the user has a PIN in the shipped store; not touching it")
+        names = [str(uid), f"{uid}.failures", f"{uid}.password"]
+        self.planted = [pin_store.SHIPPED_STORE / n for n in names if not pin_store.root_exists(pin_store.SHIPPED_STORE / n)]
+        sys.path.insert(0, self.python[1])
+        import lock_pin_store
+        pin_store.plant(pin_store.SHIPPED_STORE, uid, lock_pin_store.encode(self.right_pin))
+        self.step("pin-installed.plant", f"socket {socket_owner}, store {store_owner}; a test PIN's hash planted by root in "
+                                         f"{pin_store.SHIPPED_STORE}/{uid} (the test has no password to give)")
+        installed = lambda *a, input: run("flow-lock-pin", *a, input=input, check=False, timeout=60)
+        self.no_password("pin-installed.no-password", installed, pin_store.SHIPPED_STORE, uid)
+        self.real_password("pin-installed.real-password", [os.path.realpath(shutil.which("flow-lock-pin"))],
+                           [pin_store.SHIPPED_STORE])
         process, pid, state = self.pin_lock("pin-installed")
         if state["pin"]["service"] != "flow-lock-pin" or not state["pin"]["status"]["service"]:
             self.fail("pin-installed", f"the lock's PIN: {state['pin']}")
@@ -1230,18 +1356,44 @@ exec {python} -S -P -m lock_pin --state {self.pin_state} check
             self.fail("pin-installed.wrong", f"the wrong PIN was refused after {took:.2f} s, without the service's delay")
         self.step("pin-installed.wrong", f"the shipped flow-lock-pin service: a wrong PIN refused after {took:.1f} s, "
                                          f"{state['message']!r}")
+        self.reset_needs_password("pin-installed.reset-no-password", installed,
+                                  lambda: json.loads(run("flow-lock-pin", "status").stdout))
+        self.save_shot("pin-installed-wrong.png")
         self.press(pid, self.right_pin, "pin-installed.right")
         self.pin_unlocked(process, "pin-installed.right")
-        self.step("pin-installed.right", "the right PIN pressed on the pad, through the shipped service: unlocked")
+        if json.loads(run("flow-lock-pin", "status").stdout)["failures"] != 0:
+            self.fail("pin-installed.right", "the count is not 0 after the right PIN")
+        self.step("pin-installed.right", "the right PIN pressed on the pad, through the shipped service and store: unlocked, count 0")
+
+    def pin_real_password(self):
+        """pin.real-password: the test's store with a copy of the shipped password service (pam_unix), under a flow-lock-test
+        name, so that this run's lock_pin_store, and its mutants, check a real password."""
+        import pin_store
+        shipped = Path("/etc/pam.d/flow-lock-pin-password")
+        if not shipped.exists():
+            raise Failed(f"no {shipped}: not a build with the lock's root-owned PIN store")
+        service = f"flow-lock-test-unix-{self.nonce}"
+        copy = Path("/etc/pam.d") / service
+        if copy.exists():
+            raise Failed(f"{copy} exists already")
+        python, path = self.python
+        run("sudo", "-n", "tee", str(copy), input=shipped.read_text())
+        store = pin_store.TestStore(self.work, path, service, python=python)
+        try:
+            store.start()
+            # The client from the store's root-owned copy: the account can't read the test's work folder.
+            client = ["/usr/bin/env", f"PYTHONPATH={store.code}", os.path.realpath(python), "-S", "-P", "-m",
+                      "lock_pin", "--socket", str(store.socket), "--state", "/var/empty"]
+            self.real_password("pin.real-password", client, [store.store])
+        finally:
+            store.stop()
+            run("sudo", "-n", "rm", "-f", str(copy), check=False)
 
     def remove_user_pin(self):
-        """Only the files of the user's PIN state that pin-installed made."""
-        made, self.user_pin_made = self.user_pin_made, []
+        """Only the files of the shipped store that pin-installed made."""
+        made, self.planted = self.planted, []
         for path in made:
-            if path.is_dir():
-                shutil.rmtree(path, ignore_errors=True)
-            else:
-                path.unlink(missing_ok=True)
+            run("sudo", "-n", "rm", "-f", str(path), check=False)
 
     # ---- the run --------------------------------------------------------------------------------------------------------
     def preflight(self):

@@ -1,0 +1,100 @@
+# Nemesis round 2 check, 2026-12-05: one hold of the screen lock. The branch build cx84k2cx installed; the Settings smoke (its store started before the PIN checker is written), the module check and the flake mutants (store-per-source-zero new) on the tree with the round-2 fixes; then main's build back.
+system: /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0
+==== install
+   Mem peak: 2.2M
+        CPU: 2ms
+
+2026-12-05T19:15:46Z lock PIN root store (nemesis round 2 check): claude/lock-pin-root-store-c04e2b@0ce34a0 installed /nix/store/cx84k2cxqnlxxjn229qn806jyybmkab5-nixos-system-floe-test-26.11.20261107.f4a03c0 (switch-to-configuration test, no generation)
+system now: /nix/store/cx84k2cxqnlxxjn229qn806jyybmkab5-nixos-system-floe-test-26.11.20261107.f4a03c0
+==== settings
+installed system: /nix/store/cx84k2cxqnlxxjn229qn806jyybmkab5-nixos-system-floe-test-26.11.20261107.f4a03c0
+ok preflight: system /nix/store/cx84k2cxqnlxxjn229qn806jyybmkab5-nixos-system-floe-test-26.11.20261107.f4a03c0; shell /home/floe/work-lock-pin-root-20261205/flow/session/shell.qml
+ok store: the test store on /tmp/flow-pin-store.I5j9bs/pin.sock (root, pid 999852), its password service flow-lock-test-settings
+ok pam: /etc/pam.d/flow-lock-test-settings, /etc/pam.d/flow-lock-test-settings-pin installed; token in /home/floe/work-lock-pin-root-20261205/run-set/pam/token
+ok open.dark: an old PIN's file is not imported; Settings' Lock screen in view: 'No PIN: the lock screen asks for your password. A PIN set before Flow kept it safe from other programs no longer works: set it up again.', buttons ['Set up PIN']
+ok password.dark: Set up PIN asks for the password: a wrong token says 'Wrong password', the token moves on to the PIN
+ok pin.dark: 3 digits: 'A PIN has 4 to 12 digits'; letters are not taken; a confirmation that differs asks again; the same PIN twice: 'PIN set. The lock screen asks for it first; your password still works.', ['Change PIN', 'Remove PIN']; the hash root's, mode 600, scrypt:15:8:1, not the PIN; the old file gone; the password held from its step to the save only; the checker takes the PIN set (0) and refuses another (1)
+ok store-refuses: the token changed after the password step: the store refuses the save, Settings says 'Wrong password', the PIN is unchanged and the password is dropped
+ok cancel.dark: Change PIN, the token, then Cancel at the PIN step: the form closes, the field is empty, the password is dropped, the PIN unchanged
+ok remove.dark: Remove PIN asks for the password; a wrong token: 'Wrong password', the PIN stays; the token: the hash is gone, 'PIN removed: the lock screen asks for your password.', ['Set up PIN']
+ok held.close: Desk closed at the PIN step: the form is gone and the password is no longer held
+ok held.minute: left at the PIN step: after 60 s the password is dropped and asked again: 'More than a minute passed: enter your password again.'
+ok open.light: an old PIN's file is not imported; Settings' Lock screen in view: 'No PIN: the lock screen asks for your password. A PIN set before Flow kept it safe from other programs no longer works: set it up again.', buttons ['Set up PIN']
+ok password.light: Set up PIN asks for the password: a wrong token says 'Wrong password', the token moves on to the PIN
+ok pin.light: 3 digits: 'A PIN has 4 to 12 digits'; letters are not taken; a confirmation that differs asks again; the same PIN twice: 'PIN set. The lock screen asks for it first; your password still works.', ['Change PIN', 'Remove PIN']; the hash root's, mode 600, scrypt:15:8:1, not the PIN; the old file gone; the password held from its step to the save only; the checker takes the PIN set (0) and refuses another (1)
+ok cancel.light: Change PIN, the token, then Cancel at the PIN step: the form closes, the field is empty, the password is dropped, the PIN unchanged
+ok remove.light: Remove PIN asks for the password; a wrong token: 'Wrong password', the PIN stays; the token: the hash is gone, 'PIN removed: the lock screen asks for your password.', ['Set up PIN']
+ok names: test services named login are ignored: Settings uses flow-lock for the password, flow-lock-pin, and the shipped store
+{
+ "result": "pass",
+ "steps": [
+  "preflight: system /nix/store/cx84k2cxqnlxxjn229qn806jyybmkab5-nixos-system-floe-test-26.11.20261107.f4a03c0; shell /home/floe/work-lock-pin-root-20261205/flow/session/shell.qml",
+  "store: the test store on /tmp/flow-pin-store.I5j9bs/pin.sock (root, pid 999852), its password service flow-lock-test-settings",
+  "pam: /etc/pam.d/flow-lock-test-settings, /etc/pam.d/flow-lock-test-settings-pin installed; token in /home/floe/work-lock-pin-root-20261205/run-set/pam/token",
+  "open.dark: an old PIN's file is not imported; Settings' Lock screen in view: 'No PIN: the lock screen asks for your password. A PIN set before Flow kept it safe from other programs no longer works: set it up again.', buttons ['Set up PIN']",
+  "password.dark: Set up PIN asks for the password: a wrong token says 'Wrong password', the token moves on to the PIN",
+  "pin.dark: 3 digits: 'A PIN has 4 to 12 digits'; letters are not taken; a confirmation that differs asks again; the same PIN twice: 'PIN set. The lock screen asks for it first; your password still works.', ['Change PIN', 'Remove PIN']; the hash root's, mode 600, scrypt:15:8:1, not the PIN; the old file gone; the password held from its step to the save only; the checker takes the PIN set (0) and refuses another (1)",
+  "store-refuses: the token changed after the password step: the store refuses the save, Settings says 'Wrong password', the PIN is unchanged and the password is dropped",
+  "cancel.dark: Change PIN, the token, then Cancel at the PIN step: the form closes, the field is empty, the password is dropped, the PIN unchanged",
+  "remove.dark: Remove PIN asks for the password; a wrong token: 'Wrong password', the PIN stays; the token: the hash is gone, 'PIN removed: the lock screen asks for your password.', ['Set up PIN']",
+  "held.close: Desk closed at the PIN step: the form is gone and the password is no longer held",
+  "held.minute: left at the PIN step: after 60 s the password is dropped and asked again: 'More than a minute passed: enter your password again.'",
+  "open.light: an old PIN's file is not imported; Settings' Lock screen in view: 'No PIN: the lock screen asks for your password. A PIN set before Flow kept it safe from other programs no longer works: set it up again.', buttons ['Set up PIN']",
+  "password.light: Set up PIN asks for the password: a wrong token says 'Wrong password', the token moves on to the PIN",
+  "pin.light: 3 digits: 'A PIN has 4 to 12 digits'; letters are not taken; a confirmation that differs asks again; the same PIN twice: 'PIN set. The lock screen asks for it first; your password still works.', ['Change PIN', 'Remove PIN']; the hash root's, mode 600, scrypt:15:8:1, not the PIN; the old file gone; the password held from its step to the save only; the checker takes the PIN set (0) and refuses another (1)",
+  "cancel.light: Change PIN, the token, then Cancel at the PIN step: the form closes, the field is empty, the password is dropped, the PIN unchanged",
+  "remove.light: Remove PIN asks for the password; a wrong token: 'Wrong password', the PIN stays; the token: the hash is gone, 'PIN removed: the lock screen asks for your password.', ['Set up PIN']",
+  "names: test services named login are ignored: Settings uses flow-lock for the password, flow-lock-pin, and the shipped store"
+ ]
+}
+==== settings exit 0
+==== module
+building '/nix/store/9d38iiysmqswxcmsq01cfk4lh5iayga8-flow-module-check.drv'...
+/nix/store/jdr28hmpdsf70rac9hdb6z9fycyqddgj-flow-module-check
+==== flake-mutants
+flake module check, Flow lock assertions, each undone in a copy of /home/floe/work-lock-pin-root-20261205/flow; 2026-12-05T19:17:19Z
+no-flow-lock-pam: exit 1: error: attribute 'flow-lock' missing
+swaylock-pam-no-unix: exit 1: error: assertion '((lib).hasInfix "pam_unix.so" (config).security.pam.services.swaylock.text)' failed
+test-pam-shipped: exit 1: error: assertion '((! ((builtins).any ((lib).hasPrefix "flow-lock-test") ((builtins).attrNames (config).security.pam.services))) && (! ((builtin
+wrapper-sets-test-var: exit 1:        > flow-lock sets a test variable
+logind-delay-default: exit 1: error: attribute 'InhibitDelayMaxSec' missing
+test-pam-in-etc: exit 1: error: assertion '((! ((builtins).any ((lib).hasPrefix "flow-lock-test") ((builtins).attrNames (config).security.pam.services))) && (! ((builtins
+lock-thresholds-missing: exit 1:        > flow-lock lacks: export FLOW_BATTERY_LOW=20
+lock-thresholds-fixed: exit 1:        > flow-lock with UPower at 30 and 10 lacks: export FLOW_BATTERY_LOW=30
+pin-pam-missing: exit 1: error: attribute 'flow-lock-pin' missing
+pin-no-authtok: exit 1: error: assertion '(((lib).hasInfix "/pam_exec.so expose_authtok quiet /nix/store/" pinPam) && ((lib).hasInfix "/pam_faildelay.so delay=1000000\n" 
+pin-no-delay: exit 1: error: assertion '(((lib).hasInfix "/pam_exec.so expose_authtok quiet /nix/store/" pinPam) && ((lib).hasInfix "/pam_faildelay.so delay=1000000\n" pi
+pin-permit: exit 1: error: assertion '(((lib).hasInfix ((builtins).unsafeDiscardStringContext ("auth required " + (pkgs).pam + "/lib/security/pam_deny.so\n")) pinPam) && 
+pin-check-state: exit 1:        > flow-lock-pin's PAM service runs no lock_pin check
+pin-not-on-lock-path: exit 1:        > flow-lock lacks flow-lock-pin on its PATH
+pin-not-installed: exit 1: error: assertion '((builtins).any (p: (((lib).getName p) == "flow-lock-pin")) (config).environment.systemPackages)' failed
+store-test-service: exit 1: error: assertion '((((lib).hasInfix " -m lock_pin_store --libpam /nix/store/" pinStoreExec) && (! ((lib).hasInfix "--store" pinStoreExec))) &&
+store-test-folder: exit 1: error: assertion '((((lib).hasInfix " -m lock_pin_store --libpam /nix/store/" pinStoreExec) && (! ((lib).hasInfix "--store" pinStoreExec))) && 
+store-socket-private: exit 1: error: assertion '((((((((pinSocket).socketConfig.ListenStream == "/run/flow-lock-pin.sock") && (pinSocket).socketConfig.Accept) && ((pinSoc
+store-no-accept: exit 1: error: assertion '((((((((pinSocket).socketConfig.ListenStream == "/run/flow-lock-pin.sock") && (pinSocket).socketConfig.Accept) && ((pinSocket).
+store-many-connections: exit 1: error: assertion '((((((((pinSocket).socketConfig.ListenStream == "/run/flow-lock-pin.sock") && (pinSocket).socketConfig.Accept) && ((pinS
+store-folder-open: exit 1: error: assertion '(((((((((((((((pinStore).StandardInput == "socket") && ((pinStore).StandardOutput == "socket")) && ((pinStore).StateDirectory
+store-capabilities: exit 1: error: assertion '(((((((((((((((pinStore).StandardInput == "socket") && ((pinStore).StandardOutput == "socket")) && ((pinStore).StateDirector
+store-network: exit 1: error: assertion '(((((((((((((((pinStore).StandardInput == "socket") && ((pinStore).StandardOutput == "socket")) && ((pinStore).StateDirectory == 
+store-other-user: exit 1: error: assertion '(((((((((((((((pinStore).StandardInput == "socket") && ((pinStore).StandardOutput == "socket")) && ((pinStore).StateDirectory 
+store-password-permit: exit 1: error: assertion '((((((lib).hasInfix "auth required /nix/store/" pinPasswordPam) && ((lib).hasInfix "account required /nix/store/" pinPass
+store-no-libpam: exit 1:        > flow-lock-pin's store names no libpam: /nix/store/z4j8flcrz8asydcsqx63jmsqj6m9652h-linux-pam-1.7.2/lib/libpam-missing.so.0
+store-per-source-off: exit 1: error: attribute 'MaxConnectionsPerSource' missing
+store-per-source-zero: exit 1: error: assertion '((((((((pinSocket).socketConfig.ListenStream == "/run/flow-lock-pin.sock") && (pinSocket).socketConfig.Accept) && ((pinSo
+store-home-open: exit 1: error: assertion '(((((((((((((((pinStore).StandardInput == "socket") && ((pinStore).StandardOutput == "socket")) && ((pinStore).StateDirectory =
+store-any-family: exit 1: error: assertion '(((((((((((((((pinStore).StandardInput == "socket") && ((pinStore).StandardOutput == "socket")) && ((pinStore).StateDirectory 
+store-no-syscall-filter: exit 1: error: attribute 'SystemCallFilter' missing
+store-umask-open: exit 1: error: assertion '(((((((((((((((pinStore).StandardInput == "socket") && ((pinStore).StandardOutput == "socket")) && ((pinStore).StateDirectory 
+store-whole-session: exit 1:        > flow-lock-pin's store Python holds more than lock_pin_store: __pycache__
+==== back to main
+restarting the following units: systemd-udevd.service
+starting the following units: polkit.service
+the following new units were started: NetworkManager-dispatcher.service
+2026-12-05T19:17:54Z lock PIN root store (nemesis round 2 check): main@61ea992 the system profile re-activated (/nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0), switch-to-configuration test
+system now: /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0
+left by the install:  socket: /run/flow-lock-pin.sock unit: inactive
+leftover stores: 
+leftover pam: 
+leftover test stores in /tmp: 
+locked hint: no
+# Then, holding the screen lock: the stale socket and the empty store folder deleted (installs.log line above it).

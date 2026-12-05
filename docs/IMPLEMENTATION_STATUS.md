@@ -1879,10 +1879,9 @@ since 2026-12-05 a PIN on the lock's own number pad, see *Lock screen PIN*; a ke
 
 A PIN of 4 to 12 digits unlocks Flow's lock screen, with a number pad the lock draws (ADR-0017). Set it in Settings, *Lock
 screen*: **Set up PIN** asks for the password first (through `flow-lock`'s PAM service), then the PIN twice. **Change PIN** and
-**Remove PIN** are there too. The password step guards only Settings: `flow-lock-pin` is on every user's PATH, so anyone at
-an unlocked session can run `echo 1234 | flow-lock-pin set` (or `reset`) with no password and later unlock with that PIN
-(ADR-0017, *Consequences*; a root-owned store is left for later). `flow-lock-pin` (`session/lock_pin.py`) keeps it in
-`~/.local/state/flow/lock-pin`:
+**Remove PIN** are there too. Since ADR-0018 the PIN lives in a store that root owns, and every change needs the account password
+(*Lock screen PIN: root-owned store*, below). As first merged, `flow-lock-pin` (`session/lock_pin.py`) kept it in
+`~/.local/state/flow/lock-pin`, which let anyone at an unlocked session set one with no password:
 - mode 600;
 - scrypt, N = 2^15, r = 8, p = 1, 32 MiB;
 - a random 16-byte salt and a 32-byte key.
@@ -1947,6 +1946,80 @@ while NetworkManager said Ethernet), so the smoke now waits up to 5 s for it.
 
 Not checked: touch itself (the pad is pressed with a virtual pointer), a large font and the screen reader on the pad, and a
 tablet after 5 wrong PINs (only the password then works, and the lock has no on-screen keyboard yet: a follow-up).
+
+### Lock screen PIN: root-owned store (2026-12-05)
+
+The PIN's hash and its count of wrong tries now live in a store that root owns, and every change needs the account password
+(ADR-0018, which amends ADR-0017). Before, they were the user's own files in `~/.local/state/flow`, so `echo 1234 | flow-lock-pin
+set`, `flow-lock-pin reset` or writing the file worked with no password.
+
+- **The store** (`session/lock_pin_store.py`): `flow-lock-pin.socket` (`/run/flow-lock-pin.sock`, mode 666, `Accept=yes`,
+  8 connections, 4 for each uid) starts one `flow-lock-pin@.service` for each connection. The service runs as root with no
+  capabilities, `ProtectSystem=strict`, `ProtectHome`, no network, `AF_UNIX` only, the `@system-service` system calls, and
+  `/var/lib/flow-lock-pin` (0700) as the only writable place. Its Python path holds `lock_pin_store` alone. Each request is one
+  JSON line, 4 KiB at most, arriving within 5 s. The caller is the uid from `SO_PEERCRED`. `set`, `clear` and `reset` (when the
+  count is above 0) check the password with `pam_authenticate` and `pam_acct_mgmt`, through PAM's own service
+  `flow-lock-pin-password` (pam_unix). Checks run one at a time for each user, and a refusal takes at least 2 s, so the store is no
+  faster a way to guess the password than the lock. The scrypt hash and the count keep ADR-0017's rules. A hash is read only when
+  it is a regular root file that no one else may write, and its scrypt cost must stay within 300 MiB.
+- **The client** (`flow-lock-pin`, `session/lock_pin.py`) sends its commands to the socket. `set`, `clear` and `reset` read the
+  password from standard input, and ask for it in a terminal. Exit 3 means a wrong password, 2 a bad PIN. `check`, for pam_exec, is
+  unchanged for PAM.
+- **What you see:**
+  - **The lock**, after a password unlock while wrong PINs are counted, hands that password to `flow-lock-pin reset`.
+  - **Settings** holds the password from its first step until the PIN is confirmed, and drops it on Cancel, when Settings or Desk
+    closes, and after a minute. **Remove PIN** asks for the password first ("To remove the PIN, first your password").
+  - **An old PIN** is not imported: the lock asks for the password, and Settings says "A PIN set before Flow kept it safe from
+    other programs no longer works: set it up again." The old files are deleted after the next accepted set or removal.
+
+Not closed, as ADR-0018 says: anyone with a moment at an unlocked session can still leave code that runs as the user later (a
+key binding, an autostart entry), and such code can end a Wayland lock.
+
+- **`tests/test_lock_pin.py`** (44 tests; on macOS one is skipped, `SO_PEERCRED`): every request with and without the password,
+  the 2 s pace and one check at a time across connections, a PIN changed while a check waits, ADR-0017's rules root-side, the
+  store's trust checks, the scrypt bounds and memory cap, the PAM conversation (one prompt only, errors as `PAM_CONV_ERR`), bad
+  and slow requests, the caller taken from the peer and never from the request, and the client's exit codes, legacy files and
+  pam_exec checks. `tests/lock_pin_unit_mutants.py`: 62 neutralised copies, each failing a test (`unit-mutants-mac.log`,
+  `unit-mutants-guest.log`; `peer-uid-swapped`, which makes the store trust the uid in the request, can only fail on Linux, and
+  was caught in the guest).
+- **`tests/niri_flow_lock_smoke.py`**, group `pin`, against a store of the test's own: a store run as root by
+  `systemd-socket-activate` from a folder that root makes (`tests/pin_store.py`). Without the password nothing changes
+  (`pin.no-password`): `set` with the PIN alone, or with a wrong or no password, and `clear` all fail. A wrong password takes 2 s,
+  the hash stays, and the user can't list the store or read or write its files. Reset without the password leaves the count.
+  `pin.real-password`: a throwaway account with a random password sets and clears a PIN through the shipped PAM text, a wrong
+  password changes nothing, and once the account has expired its right password is refused. `pin-installed` repeats this on the
+  shipped socket, store and service. `tests/flow_lock_mutants.py` has 18 rows for the PIN, including `no-account-check`.
+- **`tests/niri_lock_pin_settings_smoke.py`**, in both appearances: the old-PIN line; Set up PIN with the password held, the hash
+  root's 600; the store refusing a password changed after the first step; Cancel drops the password; Remove PIN asks for it
+  (wrong, then right); `held.close` and `held.minute` drop it when Desk closes and after 60 s. `tests/lock_pin_settings_mutants.py`:
+  23 copies of the shell.
+- **The flake's module check** adds the socket (path, 666, `Accept`, the limits), the service's sandbox, its `ExecStart` (no
+  `--store` or `--password-service`), the store-only Python path, libpam, and the password service's text (pam_unix only).
+  `tests/flow_lock_flake_mutants.sh` has 18 more copies (33 in all), one of them `MaxConnectionsPerSource = 0` (systemd's
+  "no limit").
+
+**In the guest** (`docs/screenshots/2026-12-05-lock-pin-root-store/guest-run.log`). One switch to the branch's build (`cx84k2cx…`,
+0ce34a0, `switch-to-configuration test`, logged in `installs.log`; systemd's zram swap unit failed to start, Flow's units started),
+then the tests: a first hold at 0ce34a0's tests, a third at 27f36a9's (between them only `pin.real-password`'s client changed).
+Across the holds:
+- `test_lock_pin` and `test_flow_lock` passed (73 tests).
+- The `pin` group passed (both appearances), including `pin.no-password` and `pin.real-password`.
+- `pin-installed` passed: through the shipped socket, store and PAM service, nothing changed without the password (a wrong one
+  refused after 2 s); a throwaway account set and cleared a PIN with its real password, and its expired account was refused; a
+  wrong PIN was refused, and the right one unlocked.
+- The Settings smoke passed in both appearances, `held.close` and `held.minute` included.
+- Mutants: all 18 PIN rows of the lock (`no-account-check` among them), all 62 unit mutants (`unit-mutants-guest.log`;
+  `peer-uid-swapped` caught by `test_the_peer_is_the_kernels_uid`), and all 23 of Settings. The module check passed, and all 32
+  flake mutants failed it.
+- The installed socket kept 4 connections from one uid open and closed the 5th and 6th at once (the probe and its output are
+  at the end of the log, with the switch back).
+- After a second nemesis pass (`guest-run-nemesis-2.log`, the same build): the Settings smoke passed again in both appearances, the
+  module check passed, and all 33 flake mutants failed it, the new `store-per-source-zero` at its assertion.
+- Back: the system profile (main's `lr8kz4q8…`) re-activated and logged; the stale socket file and the empty store folder that
+  this branch's install left deleted; no test store, PAM file, throwaway account or process left; the guest unlocked.
+
+Not checked: a real user's own password (the guest's user has none; a throwaway account stands in), a machine whose `flow-lock`
+PAM service has modules beyond `pam_unix`, and touch on the pad.
 
 ### Displays & Docks (2026-12-05)
 
