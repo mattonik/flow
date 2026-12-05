@@ -349,16 +349,23 @@ in {
     # when memory runs out systemd-oomd closes apps, never the desktop; the shell says which (session/oom_notice.py).
     systemd.oomd.enable = lib.mkDefault true;
     systemd.user.slices.session.sliceConfig = {
-      # The desktop's memory never goes to swap: drawing a frame or answering a key must not wait on zram.
+      # The desktop's memory never goes to swap: a frame or a key never waits for zram. In the guest an app filling memory
+      # put 175 MiB of session.slice in zram without this, none with it. No MemoryLow: 400 MiB on the whole chain kept
+      # neither the desktop's file pages nor its answers any better there (ADR-0019).
       MemorySwapMax = 0;
-      # Five times an app's share of CPU when both want it.
+      # Five times an app's share of CPU when both want it: a burst of desktop work beside twice as many busy apps as CPUs
+      # took 2.15 times as long as alone at the default weight, about 1.5 times at this one.
       CPUWeight = 500;
     };
     systemd.user.slices.app.sliceConfig = {
-      # Memory running out: memory and swap both over systemd-oomd's SwapUsedLimit (90%), the app using the most swap goes,
-      # before the kernel's own killer, which says nothing and may pick any process.
+      # Memory running out: memory and swap both past systemd-oomd's SwapUsedLimit (90%), the app using the most swap
+      # goes. With zram this is what fires: an app thrashing on zram is busy decompressing, which counts little as
+      # pressure, and without it the kernel's own killer acts once swap is full, saying nothing.
       ManagedOOMSwap = "kill";
-      # An app thrashing: app.slice stalled on memory over 60% of the time for 10 s, the app reclaiming the most goes.
+      # An app thrashing: app.slice stalled on memory over 60% of the time (a ten-second average) for 10 s; the app
+      # reclaiming the most goes (not always the app causing it), and again 10 s later while it stays over. 60% is
+      # systemd's default, which no zram run of a real app reached (the 1 GiB runs' worst was 40% for the whole system);
+      # 10 s rather than its default 30 s: a thrashing app is closed after a third as long frozen.
       ManagedOOMMemoryPressure = "kill";
       ManagedOOMMemoryPressureLimit = "60%";
       ManagedOOMMemoryPressureDurationSec = "10s";

@@ -61,10 +61,13 @@ on a small device.
 `session.slice` gets:
 
 - **`MemorySwapMax=0`**: the desktop's memory never goes to zram. Under pressure, a frame or a key never waits for
-  decompression. (Measured below: without it session.slice held … of swap.)
-- **`CPUWeight=500`**: … (measured below).
+  decompression. Without it, an app filling memory put 175 MiB of session.slice in zram (below).
+- **`CPUWeight=500`**: five times an app's share of CPU when both want it, Omarchy's value. A burst of desktop work
+  beside twice as many busy processes as CPUs took 2.15 times as long as alone at the default weight (100), and about
+  1.5 times at 500 (below).
 - No `MemoryMax`, so the desktop never meets a cgroup limit of its own.
-- No `MemoryLow`: … (measured below).
+- No `MemoryLow`, unlike Omarchy: 400 MiB on the whole chain kept neither the desktop's file pages nor its answers any
+  better in the guest (below), and a protection that does nothing measurable is one more value to keep right.
 
 ### systemd-oomd closes apps, only in app.slice
 
@@ -106,7 +109,46 @@ needs the systemd-journal group). The cost: a kill while no controller runs (the
 
 ## Measurements
 
-…
+All in the UTM guest (4 CPUs, 7.7 GiB of memory, 4 GiB of zstd zram), by `tests/niri_memory_pressure_smoke.py`: a
+sampler in session.slice asks Niri (its socket), the controller (its socket) and the shell (a new `quickshell ipc`
+client, so a process start each time) twice a second, and reads PSI, session.slice's swap, major faults and file pages.
+The hog is `tests/memory_hog.py`, opened from its desktop entry by Flow's launch path; its pages compress about four to
+one, as a browser's do.
+
+**Holding memory full.** A hog of 8.8 GiB that keeps every page in use, for 150 s, oomd's policy off (so it is not
+closed), on main's slices and on this change's:
+
+| | session.slice in swap | Major faults in session.slice | Shell answer, p95 / max | Niri answer, max |
+|---|---|---|---|---|
+| Main's slices (the shell in app.slice) | 175 MiB | 5,784 | 105 / 284 ms | 15 ms |
+| `MemorySwapMax=0`, `CPUWeight=500` | 0 | 2,210 | 114 / 253 ms | 4 ms |
+| Both, and `MemoryLow=400M` from user.slice down | 0 | 1,817 | 133 / 277 ms | 14 ms |
+
+The shell's answer at rest is 45–60 ms (most of it `quickshell`'s own start). The system stalled on memory 46% of the
+time (full, ten-second average); app.slice about 6%, session.slice 3–4%. Keeping the desktop out of swap halved its
+major faults and kept Niri's worst answer within a frame; the shell's answers, dominated by a new process each time, did
+not change beyond noise. With `MemoryLow`, the desktop's file pages fell to 109 MiB all the same (from 417): reclaim
+under this pressure does not stop at a soft protection, and the answers were no better. It was left out.
+
+**Memory running out** (the smoke's `swap` group): the hog grows past memory and zram together.
+- Without `ManagedOOMSwap`, the kernel's killer closed the hog at about 28 s, swap 4,092 of 4,096 MiB, and nothing said so.
+- With it, oomd closed the hog at 27.1 s (`memory-used`), and the shell's notice showed 0.3 s later.
+- Throughout, Niri answered within 15 ms and the shell within 310 ms; session.slice held no swap at any sample, and
+  Niri, the shell and its controller were the same processes afterwards.
+- …RACE…
+
+**One app thrashing** (the `pressure` group): the hog's own scope is held to 128 MiB and no swap, so it stalls in
+reclaim while the rest of memory is free. app.slice's pressure rose to 96%; oomd closed the hog for `memory-pressure`
+38.6 s after it started, and the notice showed 0.4 s later. No real app in the zram runs of docs/performance.md came
+near 60%: the worst, for the whole system, was 40%.
+
+**CPU** (the `cpu` group): twice as many busy processes as CPUs in an app scope for 40 s. The shell's and Niri's answers
+were the same at either weight: they need little CPU and the scheduler gives it to them at once. What the weight
+changes is how long the desktop's own bursts of work take: as many processes as CPUs, each about 1.6 s of work alone,
+took 2.15 times as long beside the busy apps at weight 100 and about 1.5 times at 500. The smoke's limit is 1.75.
+
+**Each piece switched off fails the smoke** (`tests/run_memory_pressure_mutants.sh`), with the message of its own
+check: …MUTANTS…
 
 ## Consequences
 

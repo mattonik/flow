@@ -2,36 +2,39 @@
 r"""Floe under memory pressure (docs/engineering/ADR-0019-memory-pressure.md), in the test guest's Niri session.
 
 A deliberate memory hog (tests/memory_hog.py) is opened as a user opens an app: from its desktop entry, by Flow's own
-launch path (``flow-search --open app``, as Search runs it, from inside the desktop's slice as the shell runs it).
-It grows past the guest's memory and zram and keeps using every page, as an app that has run out of memory does.
-The shell under test runs as a transient unit in the installed flow-shell unit's slice, with its own state, config
-(the appearance) and data folders: the hog's desktop entry is there, so the shell can name it. Run it with the
-installed shell stopped and the guest's screen lock held (tests/run_memory_pressure_smoke.sh does both).
+launch path (``flow-search --open app``, as Search runs it, from inside the desktop's slice as the shell runs it). The
+shell under test runs as a transient unit in the installed flow-shell unit's slice, with its own state, config (the
+appearance) and data folders: the hog's desktop entry is there, so the shell can name it. Run it with the installed shell
+stopped and the guest's screen lock held (tests/run_memory_pressure_smoke.sh does both).
 
-Checked (``memory``):
+Groups (``--group``):
 
-- the shell under test is in session.slice, and so is Niri;
-- the hog runs in this user's app.slice, in a scope named for its desktop entry
-  (``app-flow-flow\x2dtest\x2dmemory\x2dhog-<random>.scope``, session/launching.py);
-- memory pressure on app.slice rose past systemd-oomd's limit (otherwise nothing below means anything), and the
-  system used swap;
-- systemd-oomd killed the hog (its ``Killed`` signal for the hog's cgroup), and nothing else;
-- Niri, the shell and its controller are the same processes afterwards, and the shell's unit never restarted;
-- session.slice held no swap at any sample, and Niri and the shell none at the end;
-- through the pressure, Niri answered on its socket, the controller on its socket and the shell over its IPC (a new
-  ``quickshell ipc`` client each time) within the limits below, measured from a sampler in session.slice;
-- the shell showed "Memory Hog was closed" as a banner within 5 s of the kill, and kept it in its inbox; with
-  ``--shots`` a screenshot of it.
+- ``swap`` (memory runs out): the hog grows past the guest's memory and zram, keeping every page in use. Checked: the
+  shell under test and Niri are in session.slice; the hog runs in this user's app.slice, in a scope named for its desktop
+  entry (``app-flow-flow\x2dtest\x2dmemory\x2dhog-<random>.scope``, session/launching.py); swap filled past 85% (else
+  nothing below means anything); systemd-oomd killed the hog, for ``memory-used`` (its ``Killed`` signal for the hog's
+  cgroup), and nothing else; Niri, the shell and its controller are the same processes afterwards and the shell's unit
+  never restarted; session.slice held no swap at any sample, and Niri and the shell none at the end; every answer came,
+  and Niri (its socket), the controller (its socket) and the shell (a new ``quickshell ipc`` client each time) answered
+  within the limits below, from a sampler in session.slice; the shell showed "Memory Hog was closed" as a banner within
+  5 s of the kill and kept it in its inbox.
+- ``pressure`` (one app thrashing): the hog's own scope is held to 128 MiB with no swap, so it stalls in reclaim and only
+  app.slice is under pressure. Checked as above, but pressure on app.slice past 60% in place of the swap, the kill for
+  ``memory-pressure``, and no limits on the answers.
+- ``cpu``: twice as many busy processes as CPUs in an app scope for 40 s. The answers within their limits, and a burst
+  of work in session.slice (as many processes as CPUs) under 1.75 times as long as alone.
 
-``--measure`` prints every sample and checks only what the hog did, for choosing values. ``--neutralise`` switches off
-one piece at run time, through a runtime drop-in removed at the end: ``oomd`` (app.slice's ManagedOOMMemoryPressure
-back to auto), ``swap`` (session.slice's MemorySwapMax back to infinity). The other pieces are neutralised by running
-mutant copies: ``--search-session`` (the session/ folder flow-search runs: launching.py), ``--controller-session``
-(the one the shell's controller runs) and ``--shell`` (shell.qml).
+``--measure`` prints every sample and leaves out the limits, for choosing values. ``--neutralise`` switches one value off
+at run time, through a runtime drop-in removed at the end: ``oomd`` (app.slice's ManagedOOMSwap and
+ManagedOOMMemoryPressure back to auto), ``swap`` (session.slice's MemorySwapMax back to infinity), ``cpu`` (its CPUWeight
+back to 100). Call sites are neutralised by running mutant copies: ``--search-session`` (the session/ folder flow-search
+runs: launching.py), ``--controller-session`` (the one the shell's controller runs) and ``--shell`` (shell.qml);
+``--shell-slice`` moves the shell under test. tests/run_memory_pressure_mutants.sh runs them all.
 
 Arguments: ``--work DIR`` (a folder of the run's own), ``--checkout DIR`` (default: this file's), ``--appearance
-dark|light``, ``--shots DIR``. Nothing is left running: the shell, the sampler and the launcher are transient units of
-the run's own tag, stopped at the end; the hog is stopped by its pid if it outlives its own deadline.
+dark|light``, ``--shots DIR`` (a screenshot of the banner). Nothing is left running: the shell, the sampler, the
+launcher and the bursts are transient units of the run's own tag, stopped at the end; the hog is stopped by its pid if
+it outlives its own deadline.
 """
 
 import argparse
