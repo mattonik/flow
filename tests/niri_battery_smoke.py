@@ -244,6 +244,9 @@ def check(shell, shots, steps, children, scenario="defaults"):
                 raise RuntimeError(f"The low warning is in the inbox but the banner says {ipc('banner')!r}")
             island_says(f"{low}%", "Low", colour="warning")
             steps.append(f"{low + 1}%: none; {low}% (Low): exactly one 'Battery low' (banner and inbox), the Island's '{low}%' in the warning colour")
+            if scenario == "custom" and shots:
+                time.sleep(1)  # the banner's fade in; it stays 5 s
+                screenshot("9-custom-low-banner.png")
             if scenario == "custom":  # the Low-to-Critical edge sits where the machine says, not at 5
                 display(Percentage=critical + 1)
                 settle()
@@ -254,6 +257,16 @@ def check(shell, shots, steps, children, scenario="defaults"):
             wait_for(lambda: warnings() == ["Battery low", "Battery critically low"], lambda: f"one critical warning at {critical}% ({inbox()}, {view()})")
             island_says(f"{critical}%", "Critical", colour="danger")
             steps.append(f"{critical + 1 if scenario == 'custom' else 'Above ' + str(critical)}%: still Low only; {critical}% (Critical): one 'Battery critically low', the Island's '{critical}%' in the danger colour")
+            if scenario == "custom" and shots:  # for the record only: the checks above are done
+                ipc("island")
+                wait_for(lambda: json.loads(ipc("island_state") or "{}").get("open"), "the Island to open")
+                for percent, name, colour in ((critical, "10-custom-critical-island.png", "danger"),
+                                              (low, "11-custom-low-island.png", "warning"),
+                                              (low + 5, "12-custom-normal-island.png", "text_primary")):
+                    display(Percentage=percent)
+                    island_says(f"{percent}%", "for the screenshot", colour=colour)
+                    time.sleep(1)  # the panels' fade
+                    screenshot(name)
 
         shell_process = None
         original = None
