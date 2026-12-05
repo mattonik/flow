@@ -177,7 +177,7 @@ def check(shell, shots, steps, children, only):
 
         def page_says(test, label, timeout=15):
             return wait_for(lambda: (v := view()) and v["page"]["shown"] and test(v) and v,
-                            lambda: f"the page to show {label} ({view()})", timeout=timeout)
+                            lambda: f"the page to show {label() if callable(label) else label} ({view()})", timeout=timeout)
 
         def niri_outputs():
             out = subprocess.run(["niri", "msg", "-j", "outputs"], text=True, stdout=subprocess.PIPE, check=True, timeout=10).stdout
@@ -254,7 +254,8 @@ def check(shell, shots, steps, children, only):
                     mode, scale = f"{m['width']} × {m['height']}", o["logical"]["scale"]
                     backend = expected_backend(name)
                     line = next((r for r in rows if f", {name}  ·  {mode}" in r), None)
-                    if not line or f"scale {scale:g}" not in line or backend not in line:
+                    # Whole fields: "Virtual" is also in "Virtual-1", and "scale 1" in "scale 1.5".
+                    if not line or f"  ·  scale {scale:g}  ·  " not in line or not line.endswith(f"  ·  {backend}"):
                         raise RuntimeError(f"page: no row for {name} with {mode}, scale {scale:g} and {backend}: {rows}")
                 f = facts()
                 evdi_version = Path("/sys/devices/evdi/version").read_text().strip() if Path("/sys/devices/evdi/version").exists() else ""
