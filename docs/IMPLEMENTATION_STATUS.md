@@ -24,7 +24,7 @@ The recorded test environment is an Apple Silicon Mac running UTM 5.0.8, QEMU AR
 | F-016 Touch day | Open | A manually invoked on-screen keyboard entered a letter, Shift and Enter into a guest terminal with a simulated pointer. Real touch, automatic text-field activation, rotation and tablet Group testing remain open. |
 | F-017 API app test | Partial | Version 1.1 of the Flow Platform API (ADR-0009) is a session D-Bus service with a spaces interface scoped to the caller's own app and a control interface for unsandboxed callers (2026-11-21). Two non-Qt clients were used in the guest on a private bus: the Python/Gio `flow` CLI and `busctl`. A command run inside one app listed only its own part of that app's space and focused it while the app had focus. Its attempt to focus another app's space was refused as `NotAuthorized`. The packaged service also started by D-Bus activation. Since 2026-11-21 a real Flatpak app, FlowProbe, built on the freedesktop runtime with only Wayland and `--talk-name`, kept the sandbox promises of version 1.2 in the guest (`niri_flatpak_api_smoke.py`, see *Flow Platform API*). A NEMESIS review of that work found that a sandboxed app owned any window carrying its app ID, including a native app's; ownership now follows the window's sandbox, and the test now covers it. Remaining gaps: the shell does not use the API yet; callers and windows are identified by PID, not pidfd; confinement other than Flatpak is not recognised; and a sideloaded Flatpak can take the app ID of a natively installed app. |
 | F-018 Shell restart | Pass | Every restart in *F-018 acceptance* passed every check in the guest on 2026-11-25, on the installed code of this change (generation built from its tree, the same as the merge's). Graceful and crash restarts of a development shell, on one display and with a second output and its own pin. A restart during a Flow action. SIGKILL of the shell while its controller was mid-refresh (`groups.json`, then `spaces.json`, part-written) and mid-automatic-save. SIGKILL of the controller alone. Five restarts within seconds, and a new shell beside a stopped controller. `systemctl --user restart flow-shell`, a crash of the unit's shell, and a NixOS switch that changed Flow's files, and back. Each time: the same window IDs, columns, widths and focus; whole, unchanged state files (or only the in-flight change); the pin shortcuts reached their pins; the shell showed the same state; one controller. Two bugs the new checks found are fixed: a restart could turn automatic recovery off, and an exiting controller left its listening socket open past its lock. Out of scope: a real reboot (F-003) and real hardware. |
-| F-019 DisplayLink hardware | Open | No named dock or monitor test. |
+| F-019 DisplayLink hardware | Open | No named dock or monitor test. Phase 1 of *Displays & Docks* (2026-12-05) is built: Settings lists each display with its Flow number, model, mode, scale and backend, and DisplayLink's switch, driver, EVDI, service and docks, with a fix in plain words when a dock does not work; Quick settings has a Displays row; a dock that does not work sends one notification per plug-in; `services.flow.displaylink.enable` (off by default) turns on nixpkgs' DisplayLink support. Checked in the guest with a real EVDI device and a fake dock (see *Displays & Docks*); no real dock, no EVDI display, and nothing of phase 2 (resolution, scale, arrangement). |
 | F-020 App menu fallback | Partial | Opt-in (Settings, off by default; Super+M). While it is on, the shell runs one resident reader, `flow-appmenu serve` (`session/appmenu.py`), supervised like the controller and talking JSON lines; nothing starts per focus change. When focus settles, a probe answers for the focused window: its first probe finds the accessible app (by PID, or by `app_id` and title for X11 windows under xwayland-satellite), chooses the window's frame by title and `active` state while the window still has the keyboard, and remembers it and whether it has a showing menu bar with an item; later probes answer from memory after one check that the frame is still `active`. In the guest a window's first probe took 20–40 ms (LibreOffice's 170 ms) and later ones 4–13 ms; the performance smoke's probes of a terminal and of Nautilus had a median of 4 ms (Nautilus's first, as it opened, 348 ms). A probe that finds nothing final is asked again 1.5, 4 and 10 s later while focus stays, and Super+M on a window with no menu known asks afresh before it says so. The App button shows only when that answer is yes; Super+M on a window without one shows "No app menu". An X11 window is matched only among apps that own no Niri window, so never to a Wayland app's frame, and an app on the bus that does not answer is left out rather than failing every probe. Reads and commands go through the remembered frame, so same-process windows work: in the guest smoke, File > New reached only the focused one of two same-titled Kate windows, each way round. A command whose reply does not come within 1 s (a modal dialog) counts as sent: the menu closes with no error. LibreOffice's second, 0-pixel menu bar is left out. Turning the menu on switches accessibility on for the user (persisted by at-spi); turning it off switches it off again only if Flow switched it on and no assistive technology, such as a screen reader, listens on the accessibility bus. at-spi2-core 2.62 has no `ScreenReaderEnabled`, so the release asks at-spi's registry for its event listeners (`GetRegisteredEvents`): in the guest, Orca 51 registered 39 events from its connection, and Flow's reader, Kate and DB Browser none. Declined, Flow keeps its mark. On at-spi2-core 2.62 the launcher itself switches the session's `IsEnabled` off when its last event listener leaves, and each login starts with it off; neither clears the GSettings key (`org.gnome.desktop.interface toolkit-accessibility`) the launcher wrote when Flow switched it on, and Flow does not clear it either. The shell also runs the release at every start with the setting off, so a shell stopped between the setting and its release still switches accessibility off at its next start; with no mark that costs 10–20 ms and no bus. `tests/niri_appmenu_smoke.py` checks both in the guest: under a running Orca the setting goes off and accessibility stays on, with the mark; once Orca quits, the launcher switches it off; a shell killed with the setting on, which then starts with it off, switches accessibility off. The setting's text says so, and that running Qt 5 apps need a restart and a session from before at-spi2-core needs a new login. Readable today: Kate, Mousepad, DB Browser (Qt 5, started after accessibility came on), LibreOffice, VLC (X11). Not readable: GTK 4 / libadwaita, Firefox, Chromium, Electron, terminals ([coverage report](engineering/APPMENU_COVERAGE_2026-11.md), measured 2026-11-22). Checked by `tests/niri_appmenu_smoke.py` (pointer-driven) and `tests/niri_performance_smoke.py`. Coverage does not justify permanent menu chrome (open question 8). Decided on 2026-12-01, for now: the menu stays opt-in and off by default, so Flow switches accessibility (`org.a11y.Status.IsEnabled`) on only when the user turns the menu on. A screen reader or the user's own setting can switch it on too, and the accessibility bus itself always runs (`modules/flow.nix`). No app beyond the five readable today is required. |
 | F-021 Sync conflict | Open | No sync provider or conflict-resolution journey. Step 1 of Flow Sync, a local semantic workspace snapshot with a preview before import (ADR-0012, 2026-11-25), has no transport, devices, encryption or conflicts; see *Flow Sync step 1: a semantic workspace snapshot*. |
 
@@ -1815,6 +1815,80 @@ and returns when it does. Eight behaviours were undone in copies and each failed
 Not checked: a real power-profiles-daemon on real hardware (which profiles a machine offers, drivers, whether the
 daemon accepts the write), holds, a daemon that dies while Quick settings stays open, `modules/flow.nix` evaluated or built (the
 guest runs main's build; the line is not built here), and a machine with TLP.
+
+### Displays & Docks (2026-12-05)
+
+Phase 1 of spec §10.2 (F-019): status and DisplayLink's driver. Phase 2, controls for resolution, refresh rate, scale,
+rotation and arrangement (spec §10.1), is not started; the page says they are set in Niri's configuration for now.
+[ADR-0016](engineering/ADR-0016-displays-status-reader.md) records the design.
+
+**What is built.**
+- `flow-displays` (`session/displays.py`) prints one JSON object: each DRM connector with its card, whether a display is
+  connected, the card's kernel driver and its backend (`displaylink` for EVDI, `virtual` for a virtual machine's GPU,
+  `native` for the machine's own graphics, firmware framebuffers included); Niri's outputs with make, model, mode, scale,
+  whether Niri shows anything on them, and their card; and DisplayLink: Flow's switch, EVDI loaded with its version
+  (`/sys/devices/evdi/version`: EVDI 1.15.1 has none under `/sys/module/evdi`) and device count, `dlm.service` installed
+  and active, docks (USB vendor 17e9) with product name and USB speed, EVDI cards, whether a DisplayLink output is in use,
+  and what stops a dock from working (`driver-off`, `evdi-missing`, `service-stopped`). About 60 ms per run in the guest.
+- Settings, **Displays & Docks** (a section of Desk's Settings, after Session recovery): each display by its Flow name
+  (Main, External N, from the controller's displays; *Off* for an output Niri does not use), make and model, connector,
+  mode and refresh, scale and backend; DisplayLink's switch, driver, EVDI, EVDI cards, service and docks; when a dock
+  does not work, the problem and its fix in steps, with the configuration lines and commands selectable to copy (for
+  the driver: the download page and the `mv` and `nix-prefetch-url` commands from nixpkgs' `displaylink` package);
+  Refresh.
+- Quick settings' **Displays** row: "1 display", "2 displays · DisplayLink" when an output on an EVDI card is in use, or
+  "DisplayLink dock not working" in the warning colour. A click opens the page.
+- A **notification**, "DisplayLink dock not working", once per plug-in of a dock that does not work, through the
+  low-battery warning's path; taken back when the dock works or goes. The plug-ins warned about are kept in
+  `$XDG_RUNTIME_DIR`, so a shell restart does not warn again.
+- `services.flow.displaylink.enable` (off by default) adds `"displaylink"` and `"modesetting"` to
+  `services.xserver.videoDrivers`, which turns on nixpkgs' DisplayLink module (EVDI, `dlm.service`, its udev rule) and no X
+  server. Allowing the unfree package (`allowUnfreePackages`) and downloading the driver are the user's, as the option's
+  description says.
+- The reader runs when Quick settings opens, when Desk opens with Settings shown, on Refresh, at shell start, and 1.2 s after udev
+  reports a USB device or DRM card (`udevadm monitor`, resident in the shell). Never on a timer.
+
+**What was checked.**
+- 20 unit tests on fake sysfs trees (`tests/test_displays.py`): no EVDI; EVDI loaded with no device; EVDI's version
+  where older versions put it; the switch on with EVDI not loaded; the switch on
+  with systemctl not answering; a dock with the switch off; a dock with the service
+  stopped and then running; a driver installed outside Flow; systemctl not answering; an EVDI card with a connected
+  connector; an EVDI card with none; an output Niri turned off on an EVDI card (not in use); a laptop with built-in
+  and HDMI outputs and one Niri output whose connector name is on two EVDI cards; a connector name on two cards; malformed files (no driver link, odd status, no status, garbage numbers and
+  service output, non-object Niri entries); Niri not answering; no DRM or USB at all; the test-only options; `main`.
+- The module, evaluated in the guest from the pinned nixpkgs, both ways: with the switch on, the build graph gains
+  only `displaylink-6.3.0-48`, its zip (`requireFile`), `evdi-1.15.1`, `unit-dlm.service`, the udev rule and
+  `40-displaylink.conf` (a text file for X, which Flow does not run); the X server and xrandr derivations are the same
+  five as with it off. CI now evaluates `nixosConfigurations.test-displaylink` (the unfree driver allowed in that
+  fixture only) and builds `checks.aarch64-linux.displaylink`, which asserts EVDI, `dlm` and the udev rule with the
+  switch on, none of them with it off, no X server either way, and the reader's wrapper passing the switch.
+- The guest smoke (`tests/niri_displays_smoke.py`, `tests/run_displays_smoke.sh`), a development shell of this branch,
+  main's build installed, no system switch. Results and screenshots are in
+  [2026-12-05-displays-docks](screenshots/2026-12-05-displays-docks). EVDI: the guest loads EVDI 1.15.1 at boot
+  (its machine configuration, `/etc/floe-test/displaylink.nix`), so the smoke did not build or insmod it. It added
+  one device through `/sys/devices/evdi/add`, saw the new card on the page through udev with no refresh, and removed
+  the device in a `finally`. Niri kept running with the EVDI card present (its connector stays disconnected: nothing
+  connects one without DisplayLinkManager and a dock). A dock with the switch off and a dock with the service stopped
+  use the reader's test-only options (`--test-usb-root`, a fake USB tree; `--test-no-service`). The smoke also
+  checks: the row's click puts the page's heading on screen; Quick settings opening, and Desk opening at Settings,
+  each read a scale changed through `niri msg` (no udev event); one warning per plug-in, a second for a replug, both
+  taken back on unplug, and none again from a restarted shell while the same dock stays in. Each check was proven
+  able to fail by a mutant of the shell or the reader (`neutralise.sh`, log in the screenshots folder).
+
+**Not checked.** Reaching the fix's commands by keyboard (they take Tab focus and scroll into view, but no smoke
+presses Tab); the notification's text when the problem changes while a dock stays in (it keeps the first text, see
+ADR-0016); a real dock (none has been passed to the guest); an EVDI connector with a display, and Niri showing an
+output on an EVDI card; "EVDI not loaded" in the guest (unit-tested); the installed shell (the smoke runs a development
+shell, and `udevadm monitor` was not checked as the installed unit's child); the module built (it is evaluated; the
+driver needs the downloaded file); x86-64; suspend and resume.
+
+**A hardware test on a real dock** should cover, in [hardware testing](hardware-testing.md#displaylink-dock)'s order:
+the switch off (one notification, the page's fix followed as written makes the dock work); the switch on (EVDI loaded,
+a card, the service running, the display as *External N* with *DisplayLink*, the row's *· DisplayLink*, no
+notification); unplug and plug in again (the same number, no notification); the service stopped (one notification,
+`sudo systemctl restart dlm` brings it back); mixed outputs (the right backend for each, a window moved between them,
+video and the pointer crossing, frame drops noted); suspend and resume on bare metal. Record the dock's name, USB IDs,
+USB speed and the monitor's make, model and mode. F-019 passes only for docks tested by name.
 
 ## What needs bare metal (2026-11-22)
 

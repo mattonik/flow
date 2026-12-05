@@ -1,0 +1,13 @@
+installed system: /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0
+ok   row: Quick settings' Displays row says '1 display' (Niri's enabled outputs: ['Virtual-1']); a click on it closes Quick settings and opens Desk with Displays & Docks' heading on screen
+ok   reads: with Virtual-1's scale set to 1.5 through Niri (no udev event) the shell read nothing; opening Quick settings read 1.5; set back to 1, opening the page from a closed Desk read it, with the section on screen
+ok   page: lists ['Main  ·  Red Hat, Inc. QEMU Monitor, Virtual-1  ·  1280 × 800 · 118 Hz  ·  scale 1  ·  Virtual', 'Off  ·  Unknown display, Unknown-1  ·  Built-in graphics']; DisplayLink facts {"Flow's DisplayLink switch": 'Off', 'Driver': 'Installed', 'EVDI kernel module': 'EVDI loaded · 1.15.1', 'EVDI cards': 'None', 'Service': 'Starts when a dock is plugged in', 'Docks': 'None detected'}; no problem, no fix
+ok   evdi: an EVDI device added through /sys/devices/evdi/add is card13; with no refresh asked for (udevadm monitor), the page shows 'EVDI cards: card13' and the reader lists ['DVI-I-12 False'] with backend displaylink; Niri still answers
+ok   evdi: the device removed (remove_all), the page shows 'EVDI cards: None' again
+ok   dock-off: with a fake dock (test-only USB tree, no service) and the switch off, Refresh (pointer) makes the page say the driver is off, with the configuration lines, the download page and nix-prefetch-url; Docks says 'Flow test dock (USB 3 · 5 Gbit/s)'; exactly one warning in the inbox
+ok   dock-off: the row says 'DisplayLink dock not working' in the warning colour; another read sends no second warning
+ok   dock-off: the dock plugged in again (device number 11, then 12) warns once more
+ok   dock-off: unplugged, both warnings are taken back and the row says '1 display'
+ok   dock-off: plugged in again (9:13) and warned; a restarted shell (same runtime directory) does not warn again
+ok   service: the fake dock with the guest's real dlm.service (installed, stopped) and the switch on: the page says the service is not running and gives 'sudo systemctl restart dlm'
+PASS
