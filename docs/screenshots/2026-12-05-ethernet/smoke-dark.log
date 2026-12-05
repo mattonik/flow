@@ -6,6 +6,7 @@
   "The test links added: rows {'Ethernet · enp0s1': 'Connected', 'Ethernet · eni4242np1': 'Connected', 'Ethernet · eni4243np1': 'Not connected'}; the shell holds eni4242np1 as connected, with a carrier",
   "The carrier dropped (peer down): eni4242np1's row says 'Cable unplugged' (NetworkManager's state is still Connected); the real link's row stays 'Connected'",
   "The carrier returned: the row says Connected again",
+  "eni4243np1 set unmanaged (eni4243np1 gone from the rows, the others as they were) and managed again (its row back)",
   "The test links removed: the rows are what they were before ({'Ethernet · enp0s1': 'Connected'})",
   "The real link enp0s1: addresses and default route unchanged"
  ]

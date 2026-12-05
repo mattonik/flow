@@ -95,7 +95,7 @@ def remove_test_links(force=False):
     for ident in (CARD_ID, PEER_ID):
         if (SIM / "devices" / f"netdevsim{ident}").exists():
             sudo("sh", "-c", f"echo {ident} > {SIM}/del_device", check=False)
-    if LOADED_BY_TEST or force and not list((SIM / "devices").glob("netdevsim*")):
+    if LOADED_BY_TEST or (force and not list((SIM / "devices").glob("netdevsim*"))):
         sudo("rmmod", "netdevsim", check=False)
 
 

@@ -1,0 +1,21 @@
+/nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0
+dbus-daemon[793798]: [session uid=1000 pid=793798 pidfd=4] Successfully activated service 'org.freedesktop.portal.Desktop'
+{
+ "result": "pass",
+ "steps": [
+  "NetworkManager found flow-test-40ff31 (WPA2, signal 100) on the simulated radio wlan0",
+  "Quick settings' Network row shows 'Connected' for NetworkManager's real connectivity 'full'",
+  "The row follows nmcli's answer through limited → 'Limited', portal → 'Sign-in required', @fail → 'Network unavailable', none → 'Offline', bogus → 'Network unavailable', unknown → 'Unknown', full → 'Connected'",
+  "A click on the Network row opened the Wi-Fi page, which lists flow-test-40ff31 (WPA2) and flow-test-40ff31-b, once each, on wlan0",
+  "A wrong password was refused (the access point saw the mismatch); the row said so and asked again, no other window opened, and Cancel removed the profile the join had made (never shown as saved) and not one another program added meanwhile",
+  "A wrong password, then the right one in the same field, connected wlan0 (02:00:00:00:00:00) on the first join's profile: the access point reported it, a ping reached 10.213.77.1 over the radio, the default route stayed, and the row shows Connected. The profile keeps the password for the system (psk-flags 0) in /etc/NetworkManager/system-connections/flow-test-40ff31.nmconnection (600 root)",
+  "Disconnect ended the connection on both sides (the row shows Saved, so the join's profile is the user's now); Forget asked first, then removed the network's profile",
+  "A profile whose password an agent keeps (psk-flags 1): connected, its row offered Disconnect and nothing in its place; disconnected, Wi-Fi settings and no Join; Forget removed it",
+  "While a wrong password was tried on flow-test-40ff31, flow-test-40ff31-b's row opened but offered no Join; the failure left that row as it was, removed its own profile, and Join came back",
+  "A wrong password with Quick settings closed before the answer: the join was given up and its profile removed",
+  "Other Wi-Fi settings closed Quick settings and opened GNOME's Wi-Fi panel, which lists flow-test-40ff31 under wlan0 as a WPA2 network (). One nm-applet ran from the connection editor's start, stayed when the editor closed and when a second panel exited, and ended with the panel",
+  "None of the 6 passwords typed is in the shell's output or its files"
+ ]
+}
+rc=0
+Failed to start app-nm\x2dapplet@autostart.service: Unit app-nm\x2dapplet@autostart.service not found.
