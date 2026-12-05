@@ -48,8 +48,8 @@
         && !(builtins.any (p: lib.getName p == "network-manager-applet") config.environment.systemPackages);
       # Flow's lock (ADR-0015): a PAM service of its own, swaylock's kept for the fallback and a user's own swaylock
       # configuration, and no test-only service (the guest smoke adds one in /etc/pam.d itself, and deletes it).
-      assert lib.hasInfix "pam_unix.so" config.environment.etc."pam.d/flow-lock".text;
-      assert lib.hasInfix "pam_unix.so" config.environment.etc."pam.d/swaylock".text;
+      assert lib.hasInfix "pam_unix.so" config.security.pam.services.flow-lock.text;
+      assert lib.hasInfix "pam_unix.so" config.security.pam.services.swaylock.text;
       assert !(builtins.any (lib.hasPrefix "flow-lock-test") (builtins.attrNames config.security.pam.services));
       pkgs.runCommand "flow-module-check" { } ''
       # The test-only PAM variable is never set by the shipped flow-lock.

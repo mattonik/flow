@@ -1793,6 +1793,45 @@ Not checked: a real power-profiles-daemon on real hardware (which profiles a mac
 daemon accepts the write), holds, a daemon that dies while Quick settings stays open, `modules/flow.nix` evaluated or built (the
 guest runs main's build; the line is not built here), and a machine with TLP.
 
+### Flow lock (2026-12-05)
+
+Flow's lock screen is its own (ADR-0015, which replaces the reuse audit's "keep swaylock"): `session/lock.qml`, a separate
+Quickshell program using `WlSessionLock` and `PamContext` with a PAM service of its own (`flow-lock`), run by the `flow-lock`
+supervisor (`session/flow_lock.py`). Super+L, swayidle's `lock` and `before-sleep` (so `loginctl lock-session`) and Search's
+*Lock screen* run `flow-lock` as before, and a user's own swaylock configuration still gets swaylock. On every output, including
+one plugged in while locked, it shows the time, the date, the user's name, the battery (UPower's display device, Low and Critical
+in the warning and danger colours, as the shell), the network (Ethernet, Wi-Fi and its name, Offline), the password field, a Caps
+Lock hint, the keyboard layout, and failure and PAM messages; nothing of the session (no notification, window title, app or
+document). It follows the light or dark appearance and Reduce motion, sizes from the font, and works from the keyboard alone.
+
+It fails closed: when the lock dies, Niri keeps the session locked (a dark red screen) and the supervisor starts a new lock that
+takes the dead one over; after three exits within a minute, or when the lock can't start (a QML error, a missing module, no lock
+within 5 s), swaylock in Flow's colours takes over. Only exit 0 after the lock was secure counts as unlocked. Core dumps and
+Quickshell's crash handler are off for the locks. swaylock's PAM service stays, for the fallback.
+
+Tests never type a real password: the lock takes a test-only PAM service name from `FLOW_LOCK_TEST_PAM_SERVICE` only when it
+starts with `flow-lock-test`; the guest smoke installs `/etc/pam.d/flow-lock-test` (a `pam_exec` script that accepts one token
+it generates) and deletes it afterwards. Nothing shipped sets the variable (`test_flow_lock.py` and the flake's module check
+test that). The smoke always ends unlocked: it stops every process of its run by exact PID, then a client takes the dead lock over
+and unlocks it (`tests/flow_lock_escape.qml`).
+
+- **`test_flow_lock.py`** (18 tests): the supervisor with stand-in Quickshell and swaylock: unlock, restarts after a kill and a
+  lost lock, three exits to swaylock, the window, a load failure and a hang to swaylock, exit 0 without ready is no unlock,
+  swaylock retries and giving up, the appearance, a user's swaylock configuration, one supervisor, `-f`, core dumps off.
+- **`tests/niri_flow_lock_smoke.py`** (guest, `tests/run_flow_lock_smoke.sh`; screenshots and logs in
+  `docs/screenshots/2026-12-05-flow-lock/`): groups main, crash, daemon, pam-name, battery, fallback, storm, and with
+  `--installed` search and lock-session. It checks Niri's `LockedHint` and its log ("replacing existing dead lock", no unlock)
+  at every kill (SIGTERM, SIGKILL, SIGSEGV), surfaces by output name, every text on every surface, the screen's pixels for a
+  notification and for a second output's colour, the battery against a mocked UPower and the network against the real wired link.
+- **`tests/flow_lock_mutants.py`**: 18 neutralised copies of the supervisor and the lock, each failing the smoke at its own check
+  (`mutants-*.log`).
+
+Not checked: a real battery, real Wi-Fi, `before-sleep` with a real suspend, Super+L itself (wtype's keys don't reach Niri's
+bindings), Niri's Caps Lock LED (the guest's hint came from the lock's case fallback), a large font and the screen reader on the
+lock, a broken surface on a screen plugged in later (Quickshell would unlock; the lock catches it and the supervisor locks again,
+not seen), and touch: a device without a keyboard can't type the password (Flow's on-screen keyboard doesn't show over a lock; a
+PIN and the lock's own keypads are the next step).
+
 ## What needs bare metal (2026-11-22)
 
 The UTM guest can test what reaches it as software or as a USB device: a simulated Wi-Fi network, and USB
