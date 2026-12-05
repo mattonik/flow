@@ -1,0 +1,18 @@
+system: /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0
+=== type
+Ethernet test failed: RuntimeError: Timed out waiting for the rows to be {'Ethernet · enp0s1': 'Connected'} (before the test links; view {'status': 'Connected', 'rows': [], 'wired': []})
+=== managed
+Ethernet test failed: RuntimeError: Timed out waiting for the rows to be {'Ethernet · eni4242np1': 'Connected', 'Ethernet · enp0s1': 'Connected'} (eni4243np1 left alone; view {'status': 'Connected', 'rows': [{'visible': True, 'words': ['Ethernet · enp0s1', 'Connected']}, {'visible': True, 'words': ['Ethernet · eni4242np1', 'Connected']}, {'visible': True, 'words': ['Ethernet · eni4243np1', 'Not connected']}], 'wired'
+=== cable
+Ethernet test failed: RuntimeError: Timed out waiting for the rows to be {'Ethernet · eni4242np1': 'Cable unplugged', 'Ethernet · eni4243np1': 'Cable unplugged', 'Ethernet · enp0s1': 'Connected'} (the carrier dropped; view {'status': 'Connected', 'rows': [{'visible': True, 'words': ['Ethernet · enp0s1', 'Connected']}, {'visible': True, 'words': ['Ethernet · eni4242np1', 'Connected']}, {'visible': True, 'words': ['Eth
+=== connected
+Ethernet test failed: RuntimeError: Timed out waiting for the rows to be {'Ethernet · enp0s1': 'Connected'} (before the test links; view {'status': 'Connected', 'rows': [{'visible': True, 'words': ['Ethernet · enp0s1', 'Not connected']}], 'wired': [{'name': 'enp0s1', 'connected': True, 'hasLink': True, 'state': 'Connected', 'status': 'Not connected'}]})
+=== label
+Ethernet test failed: RuntimeError: Timed out waiting for the rows to be {'Ethernet · enp0s1': 'Connected'} (before the test links; view {'status': 'Connected', 'rows': [{'visible': True, 'words': ['Ethernet', 'Connected']}], 'wired': [{'name': 'enp0s1', 'connected': True, 'hasLink': True, 'state': 'Connected', 'status': 'Connected'}]})
+=== norows
+Ethernet test failed: RuntimeError: Timed out waiting for the rows to be {'Ethernet · enp0s1': 'Connected'} (before the test links; view {'status': 'Connected', 'rows': [], 'wired': [{'name': 'enp0s1', 'connected': True, 'hasLink': True, 'state': 'Connected', 'status': 'Connected'}]})
+=== hidden
+Ethernet test failed: RuntimeError: Timed out waiting for the rows to be {'Ethernet · enp0s1': 'Connected'} (before the test links; view {'status': 'Connected', 'rows': [{'visible': False, 'words': ['Ethernet · enp0s1', 'Connected']}], 'wired': [{'name': 'enp0s1', 'connected': True, 'hasLink': True, 'state': 'Connected', 'status': 'Connected'}]})
+=== ipcstatus
+Ethernet test failed: RuntimeError: Timed out waiting for the rows to be {'Ethernet · eni4242np1': 'Connected', 'Ethernet · eni4243np1': 'Not connected', 'Ethernet · enp0s1': 'Connected'} (the test links added; view {'status': 'Connected', 'rows': [{'visible': True, 'words': ['Ethernet · enp0s1', 'Connected']}, {'visible': True, 'words': ['Ethernet · eni4242np1', 'Connected']}, {'visible': True, 'words': ['Ethernet ·
+done
