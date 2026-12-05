@@ -19,6 +19,14 @@ absent otherwise: "76%", then " · charging", " · full", or " · 2 h 10 min lef
   none again at 3%; charging: both are taken back; unplugged at 18%: exactly one "Battery low" (critical is not repeated);
 - the battery goes: the row is hidden again.
 
+The thresholds are the machine's: the installed launcher exports ``FLOW_BATTERY_LOW`` and ``FLOW_BATTERY_CRITICAL`` from
+``services.upower.percentageLow`` and ``percentageCritical``, and the shell falls back to 20 and 5 without them. The run above is
+the ``defaults`` scenario (neither variable); two more run after it (``FLOW_BATTERY_SCENARIOS=custom`` runs one alone):
+``custom`` runs the shell with low 30 and critical 10 (``battery_view`` reports both; 35% and 31%: no warning; 30%: exactly one
+"Battery low", the Island in the warning colour; 11%: still only Low; 10%: "Battery critically low", the danger colour), and
+``invalid`` with low 30 and critical 40 (``battery_view`` reports 20 and 5, the shell log holds exactly one complaint, and the
+warnings come at 20 and 5). ``text`` (low "0x1e", which JavaScript reads as 30), ``range`` (low 101) and ``half`` (only low set) check the same view and one complaint.
+
 The Island (``SystemIsland``, read through ``battery_view``'s ``island``, from the items themselves) shows the battery next to
 its clock: hidden with no battery; "64%" while discharging at 64%; "+64%" while charging; in the warning colour at Low and the
 danger colour at Critical (tokens of ``FloeTheme``, each different from the normal text colour); an accessible name such as
@@ -69,7 +77,15 @@ def stop(process):
             process.wait(timeout=10)
 
 
-def check(shell, shots, steps, children):
+# The thresholds the shell is run with: none (the installed launcher exports them from services.upower.percentage*; a
+# development shell has neither variable), a machine's own pair, and a pair the shell must refuse (critical not below low).
+# Each other value is (low, critical), None for a variable left unset.
+SCENARIOS = {"defaults": None, "custom": ("30", "10"), "invalid": ("30", "40"), "text": ("0x1e", "5"), "range": ("101", "10"), "half": ("30", None)}
+REJECTED = {"invalid": "critical 40 is not below low 30", "text": "low 0x1e is not a plain decimal number", "range": "low 101 is above 100",
+            "half": "only low is set"}
+
+
+def check(shell, shots, steps, children, scenario="defaults"):
     real_runtime = Path(os.environ["XDG_RUNTIME_DIR"])
     wayland = os.environ.get("WAYLAND_DISPLAY", "wayland-1")
     with tempfile.TemporaryDirectory(prefix="flow-battery-shell-") as tmp:
@@ -111,6 +127,11 @@ def check(shell, shots, steps, children):
                    WAYLAND_DISPLAY=wayland if wayland.startswith("/") else str(real_runtime / wayland),
                    DBUS_SESSION_BUS_ADDRESS=os.environ.get("DBUS_SESSION_BUS_ADDRESS", f"unix:path={real_runtime}/bus"),
                    DBUS_SYSTEM_BUS_ADDRESS=address)
+        env.pop("FLOW_BATTERY_LOW", None)
+        env.pop("FLOW_BATTERY_CRITICAL", None)
+        for name, value in zip(("FLOW_BATTERY_LOW", "FLOW_BATTERY_CRITICAL"), SCENARIOS[scenario] or ()):
+            if value is not None:
+                env[name] = value
 
         def ipc(*call_):
             try:
@@ -185,6 +206,55 @@ def check(shell, shots, steps, children):
             steps.append(steps_label(i))
             return i
 
+        def thresholds_scenario():
+            """The shell run with FLOW_BATTERY_LOW and FLOW_BATTERY_CRITICAL: what it reads, and where it warns."""
+            got = view()
+            low, critical = (30, 10) if scenario == "custom" else (20, 5)
+            if got["low_percent"] != low or got["critical_percent"] != critical:
+                raise RuntimeError(f"With {SCENARIOS[scenario]} the shell uses {got['low_percent']} and {got['critical_percent']}, not {low} and {critical}: {got}")
+            logged = [line for line in (Path(tmp) / "shell.log").read_text().splitlines() if "battery: FLOW_BATTERY" in line]
+            if scenario in REJECTED:
+                time.sleep(1)  # a warning per frame would be many lines by now
+                logged = [line for line in (Path(tmp) / "shell.log").read_text().splitlines() if "battery: FLOW_BATTERY" in line]
+                if len(logged) != 1:
+                    raise RuntimeError(f"With {SCENARIOS[scenario]} ({REJECTED[scenario]}) the shell should log one warning, not {len(logged)}: {logged}")
+                steps.append(f"{SCENARIOS[scenario]} ({REJECTED[scenario]}): the shell uses 20 and 5 (battery_view) and logs one warning ({logged[0].split('battery: ')[-1]!r})")
+                if scenario != "invalid":
+                    return
+            elif logged:
+                raise RuntimeError(f"A valid pair (or none) is logged as a problem: {logged}")
+            else:
+                steps.append(f"{'FLOW_BATTERY_LOW=30 and FLOW_BATTERY_CRITICAL=10' if low == 30 else 'Neither variable set'}: battery_view reports {low} and {critical}, and the shell logs no complaint")
+            call("/org/freedesktop/UPower", "org.freedesktop.DBus.Mock", "AddDischargingBattery", "ssdx", "BAT0", "Test battery", "76", "7800")
+            call(DISPLAY, "org.freedesktop.DBus.Mock", "AddProperty", "ssv", DEVICE_IFACE, "PowerSupply", "b", "true")
+            display(Type=2, IsPresent=True, PowerSupply=True, Percentage=low + 5, TimeToEmpty=5400, TimeToFull=0, State=STATES["discharging"])
+            wait_for(lambda: (v := view()) and v["state"] == "Discharging" and v, f"discharging at {low + 5}%")
+            settle()
+            if warnings() or ipc("banner"):
+                raise RuntimeError(f"Discharging at {low + 5}% (above Low {low}) warns: {inbox()} / {ipc('banner')!r}")
+            island_says(f"{low + 5}%", "above Low")
+            steps.append(f"Discharging at {low + 5}%, five above Low {low}: no warning, the Island in the normal colour")
+            display(Percentage=low + 1)
+            settle()
+            if warnings() or ipc("banner"):
+                raise RuntimeError(f"Discharging at {low + 1}% (above Low {low}) warns: {inbox()} / {ipc('banner')!r}")
+            display(Percentage=low)
+            wait_for(lambda: warnings() == ["Battery low"], lambda: f"exactly one 'Battery low' at {low}% ({inbox()}, {view()})")
+            if ipc("banner") != "Battery low":
+                raise RuntimeError(f"The low warning is in the inbox but the banner says {ipc('banner')!r}")
+            island_says(f"{low}%", "Low", colour="warning")
+            steps.append(f"{low + 1}%: none; {low}% (Low): exactly one 'Battery low' (banner and inbox), the Island's '{low}%' in the warning colour")
+            if scenario == "custom":  # the Low-to-Critical edge sits where the machine says, not at 5
+                display(Percentage=critical + 1)
+                settle()
+                if warnings() != ["Battery low"]:
+                    raise RuntimeError(f"At {critical + 1}% (above Critical {critical}) the inbox is {inbox()}")
+                island_says(f"{critical + 1}%", "still Low", colour="warning")
+            display(Percentage=critical)
+            wait_for(lambda: warnings() == ["Battery low", "Battery critically low"], lambda: f"one critical warning at {critical}% ({inbox()}, {view()})")
+            island_says(f"{critical}%", "Critical", colour="danger")
+            steps.append(f"{critical + 1 if scenario == 'custom' else 'Above ' + str(critical)}%: still Low only; {critical}% (Critical): one 'Battery critically low', the Island's '{critical}%' in the danger colour")
+
         shell_process = None
         original = None
         try:
@@ -193,6 +263,8 @@ def check(shell, shots, steps, children):
                                              stdout=shell_log, stderr=subprocess.STDOUT)
             children.append(shell_process)
             wait_for(lambda: ipc("desk_state") == "closed", "the development shell", timeout=20)
+            if scenario != "defaults":
+                return thresholds_scenario()
             ipc("quick_open")
             wait_for(lambda: json.loads(ipc("pointer_target", "quick_network") or "null"), "the panel to show the Network row")
 
@@ -201,6 +273,9 @@ def check(shell, shots, steps, children):
                             lambda: f"the row to be unavailable with no battery ({view()})")
             if none["row_visible"] or none["status"] != "":
                 raise RuntimeError(f"No battery, but the Battery row shows: {none}")
+            if none["low_percent"] != 20 or none["critical_percent"] != 5:
+                raise RuntimeError(f"With neither FLOW_BATTERY_LOW nor FLOW_BATTERY_CRITICAL the shell uses {none['low_percent']} and {none['critical_percent']}, not 20 and 5: {none}")
+            steps.append("With neither FLOW_BATTERY_LOW nor FLOW_BATTERY_CRITICAL set (a development shell) the thresholds are 20 and 5")
             steps.append("With no battery (the mock's display device is not a battery) the panel is open and the Battery row is hidden")
             if none["island"]["visible"]:
                 raise RuntimeError(f"No battery, but the Island shows one: {none['island']}")
@@ -406,7 +481,12 @@ def main():
         signal.signal(sig, lambda number, frame: sys.exit(f"Stopped by signal {number}"))
     steps, error, children = [], None, []
     try:
-        check(shell, shots, steps, children)
+        for scenario in os.environ.get("FLOW_BATTERY_SCENARIOS", ",".join(SCENARIOS)).split(","):
+            steps.append(f"== {scenario} ==")
+            check(shell, shots, steps, children, scenario)
+            for child in reversed(children):  # each scenario has a bus, a mock and a shell of its own
+                stop(child)
+            children.clear()
     except BaseException as exc:  # anything, so the clean-up below still runs
         error = exc
     finally:
