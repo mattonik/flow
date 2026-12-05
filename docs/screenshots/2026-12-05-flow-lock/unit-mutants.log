@@ -1,4 +1,4 @@
-tests/flow_lock_unit_mutants.py on cfc9554 + working tree, 2026-12-05T09:50:53Z
+tests/flow_lock_unit_mutants.py on 1817713, 2026-12-05T10:22:22Z
 caught  confirm-unlock: FAIL: test_an_exit_zero_that_leaves_the_session_locked_is_no_unlock (tests.test_flow_lock.SupervisorTest.test_an_exit_zero_that_leaves_the_session_locked_is_no_unlock)
 caught  give-up-after-locking: FAIL: test_once_locked_it_never_gives_up (tests.test_flow_lock.SupervisorTest.test_once_locked_it_never_gives_up)
 caught  swaylock-no-timeout: FAIL: test_swaylock_that_never_locks_is_stopped (tests.test_flow_lock.SupervisorTest.test_swaylock_that_never_locks_is_stopped)

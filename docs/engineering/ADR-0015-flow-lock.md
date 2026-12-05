@@ -167,11 +167,14 @@ session stays locked. Niri draws a dark red screen on every output, logind's `Lo
 "replacing existing dead lock" when the next client locks and no unlock in between. A new client (the supervisor's next lock,
 swaylock, or the escape) takes the dead lock over. `loginctl unlock-session` does nothing under Niri.
 
-Every check of the guest smoke and every unit test was shown to fail on a copy of the supervisor or the lock with the behaviour
-under test neutralised and its names kept: 15 unit mutants (`tests/flow_lock_unit_mutants.py`), 21 smoke mutants
-(`tests/flow_lock_mutants.py`, each failing at the check it names), and the flake module check's assertions, each undone in a
-copy. The logs are in `docs/screenshots/2026-12-05-flow-lock/`, and *Flow lock* in the implementation status lists what was not
-checked.
+Each mutant is a copy of the supervisor, the lock or the module with one behaviour neutralised and its names kept, and each
+must fail a named check: 15 unit mutants (`tests/flow_lock_unit_mutants.py`, each failing a named unit test), 24 smoke mutants
+(`tests/flow_lock_mutants.py`, each failing the guest smoke at the check it names) and 8 flake mutants
+(`tests/flow_lock_flake_mutants.sh`, each failing the module check). That covers the fail-closed paths, the unlock, the
+surfaces on a hotplugged output, what the lock shows and hides, and the battery thresholds; it is not every check. No mutant
+targets `lock-session` (its wiring, swayidle's command, is main's and unchanged; the group failed for real when its Lock was
+lost, before the retry), the surface list, the unplug, the charging text, or Search's *Lock screen*. The logs are in
+`docs/screenshots/2026-12-05-flow-lock/`, and *Flow lock* in the implementation status lists what was not checked.
 
 ## Consequences
 

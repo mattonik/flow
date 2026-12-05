@@ -57,7 +57,9 @@
       assert !config.programs.nm-applet.enable
         && !(builtins.any (p: lib.getName p == "network-manager-applet") config.environment.systemPackages);
       # Flow's lock (ADR-0015): a PAM service of its own, swaylock's kept for the fallback and a user's own swaylock
-      # configuration, and no test-only service (the guest smoke adds one in /etc/pam.d itself, and deletes it).
+      # configuration, and no test-only service (the guest smoke adds one in /etc/pam.d itself, and deletes it). swaylock's
+      # is checked as the system has it: Niri's NixOS module defines it too, so this fails only when neither module does, or
+      # its text no longer checks the password.
       assert lib.hasInfix "pam_unix.so" config.security.pam.services.flow-lock.text;
       assert lib.hasInfix "pam_unix.so" config.security.pam.services.swaylock.text;
       assert !(builtins.any (lib.hasPrefix "flow-lock-test") (builtins.attrNames config.security.pam.services))
@@ -68,10 +70,13 @@
       # The test-only PAM variable is never set by the shipped flow-lock.
       if grep -q FLOW_LOCK_TEST ${flowLock}/bin/flow-lock; then echo "flow-lock sets a test variable" >&2; exit 1; fi
       # The lock warns at UPower's thresholds, as the shell does.
-      grep -qxF 'export FLOW_BATTERY_LOW=${toString config.services.upower.percentageLow}' ${flowLock}/bin/flow-lock
-      grep -qxF 'export FLOW_BATTERY_CRITICAL=${toString config.services.upower.percentageCritical}' ${flowLock}/bin/flow-lock
-      grep -qxF 'export FLOW_BATTERY_LOW=30' ${customLock}/bin/flow-lock
-      grep -qxF 'export FLOW_BATTERY_CRITICAL=10' ${customLock}/bin/flow-lock
+      for line in 'export FLOW_BATTERY_LOW=${toString config.services.upower.percentageLow}' \
+                  'export FLOW_BATTERY_CRITICAL=${toString config.services.upower.percentageCritical}'; do
+        grep -qxF "$line" ${flowLock}/bin/flow-lock || { echo "flow-lock lacks: $line" >&2; exit 1; }
+      done
+      for line in 'export FLOW_BATTERY_LOW=30' 'export FLOW_BATTERY_CRITICAL=10'; do
+        grep -qxF "$line" ${customLock}/bin/flow-lock || { echo "flow-lock with UPower at 30 and 10 lacks: $line" >&2; exit 1; }
+      done
       ${lib.getExe pkgs.jq} -e '."context.properties"."module.x11.bell" == false' \
         ${config.environment.etc.pipewire.source}/pipewire.conf.d/90-flow-no-x11-bell.conf
       # PipeWire must still load the bell module only on that setting, or the drop-in above turns nothing off.

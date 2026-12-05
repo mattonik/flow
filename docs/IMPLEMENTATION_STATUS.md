@@ -1823,7 +1823,8 @@ Quickshell program using `WlSessionLock` and `PamContext` with a PAM service of 
 supervisor (`session/flow_lock.py`). Super+L, swayidle's `lock` and `before-sleep` (so `loginctl lock-session`) and Search's
 *Lock screen* run `flow-lock` as before, and a user's own swaylock configuration still gets swaylock. On every output, including
 one plugged in while locked, it shows the time, the date, the user's name, the battery (UPower's display device, Low and Critical
-in the warning and danger colours, as the shell), the network (Ethernet, Wi-Fi and its name, Offline), the password field, a Caps
+in the warning and danger colours at the machine's `services.upower.percentageLow` and `percentageCritical`, which the wrapper
+exports, as the shell's launcher does), the network (Ethernet, Wi-Fi and its name, Offline), the password field, a Caps
 Lock hint, the keyboard layout, and failure and PAM messages; nothing of the session (no notification, window title, app or
 document). It follows the light or dark appearance and Reduce motion, sizes from the font, and works from the keyboard alone.
 
@@ -1851,10 +1852,21 @@ and unlocks it (`tests/flow_lock_escape.qml`).
   `--installed` search. The lock must be secure within 3 s. It checks Niri's `LockedHint` and its log ("replacing existing dead lock", no unlock)
   at every kill (SIGTERM, SIGKILL, SIGSEGV), surfaces by output name, every text on every surface, the screen's pixels for a
   notification and for a second output's colour, the battery against a mocked UPower and the network against the real wired link.
-- **`tests/flow_lock_mutants.py`**: 21 neutralised copies of the supervisor and the lock, each failing the smoke at its own check
-  (`mutants-*.log`). The flake's module check: the lock's PAM service, no test service, no test variable in the wrapper and the
-  inhibit delay and the battery thresholds the wrapper exports, each undone in a copy (`flake-mutants.log`; swaylock's
-  service also comes from Niri's NixOS module).
+- **`tests/flow_lock_mutants.py`**: 24 neutralised copies of the supervisor and the lock, each failing the smoke at its own check
+  (`mutants-*.log`). No mutant targets lock-session, the surface list, the unplug or the charging text.
+- **The flake's module check**: the lock's PAM service, swaylock's (which Niri's NixOS module defines too, so it is checked as the
+  system has it: it must check the password), no test service or test variable, the inhibit delay, and the battery thresholds
+  the wrapper exports, at the defaults and at 30 and 10. `tests/flow_lock_flake_mutants.sh`: 8 copies with one undone each, all
+  failing it (`flake-mutants.log`).
+
+**In the guest.** One switch to the branch's build (64beb5b, `hxc21czl…`, `switch-to-configuration test`, logged in
+`installs.log`) and back to main 61ea992's (`lr8kz4q8…`), in one hold of the screen lock (`installed-run.log`,
+`switch-branch.log`, `switch-main.log`): the installed smoke passed every group but lock-session (a test bug: swayidle's commands
+are shell strings, and the Lock came before swayidle had subscribed; both fixed after), and its 20 mutants then were all caught
+(`smoke-installed.log`, `mutants-installed.log`); the screenshots are from that run. The final tree, as a checkout on main's
+build (no switch), passed every group, lock-session included, and all 24 mutants were caught (`smoke-checkout.log`,
+`mutants-checkout.log`). What changed after 64beb5b was checked from the checkout, the unit tests and the module check only, not
+installed: the lock's battery thresholds from the wrapper, and the smoke's later checks.
 
 Not checked: a real battery, real Wi-Fi, `before-sleep` with a real suspend, Super+L itself (wtype's keys don't reach Niri's
 bindings), the Caps Lock key itself (the smoke sets the keyboard's capslock LED, which the lock reads), a large font and the screen reader on the

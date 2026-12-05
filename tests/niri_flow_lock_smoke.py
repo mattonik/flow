@@ -36,7 +36,8 @@ Groups (``--only`` picks some; each is a full lock and unlock):
   so the network is not shown in this group): discharging at 15% reads "Battery 15% · low" in the theme's warning colour, 4%
   "Battery 4% · critically low" in its danger colour, charging at 50% "Battery 50% · charging" in neither; screenshots at Low in
   the dark and the light appearance (``floe-appearance.ini`` in a test config folder); with FLOW_BATTERY_LOW=30 and
-  FLOW_BATTERY_CRITICAL=10 (a machine's own UPower thresholds, as the wrapper exports them), 25% low and 10% critically low.
+  FLOW_BATTERY_CRITICAL=10 (a machine's own UPower thresholds, as the wrapper exports them), 25% low and 10% critically low;
+  with a pair it must not take (10 and 30, or ``x`` and 5) it falls back to 20 and 5: 15% low.
 - ``fallback``: lock.qml with a syntax error, with a missing module (both: swaylock within 3 s, "at once"), and one that never
   locks (swaylock after the 5 s limit): each time Niri reports the session locked and the supervisor's child is swaylock, not
   Quickshell. It ends by the escape route: stop the supervisor, kill swaylock (both by PID), take the dead lock over.
@@ -293,12 +294,12 @@ typed=$({tools['head']} -c 512 | {tools['tr']} -d '\\000\\n')
 
     def marker_supervisor(self):
         """The supervisor the marker names, if it is a live one: a supervisor stopped by SIGTERM (as the escape does) leaves
-        its marker behind, which the next flow-lock replaces."""
+        its marker behind, which the next flow-lock removes."""
         try:
             pid = int((self.runtime / "flow-lock.locked").read_text().split()[0])
         except (OSError, ValueError, IndexError):
             return None
-        if "flow_lock" not in cmdline(pid):
+        if " -m flow_lock " not in cmdline(pid):
             return None
         self.supervisors.add(pid)
         return pid
@@ -691,32 +692,43 @@ typed=$({tools['head']} -c 512 | {tools['tr']} -d '\\000\\n')
         if not idle:
             raise Failed("lock-session: the session runs no swayidle, or more than one")
         original_pid, original = idle
-        line = next(l for l in Path("/etc/niri/config.kdl").read_text().splitlines() if "swayidle" in l and "spawn-at-startup" in l)
+        line = next((l for l in Path("/etc/niri/config.kdl").read_text().splitlines() if "swayidle" in l and "spawn-at-startup" in l),
+                    None)
+        if line is None:
+            raise Failed("lock-session: no spawn-at-startup swayidle line in /etc/niri/config.kdl")
         # swayidle's commands are shell strings ("<store>/bin/flow-lock -f"): the flow-lock in them becomes the one under test.
         command = [re.sub(r"\S*/bin/flow-lock\b", self.lock, arg) for arg in re.findall(r'"([^"]*)"', line)]
         if not any(arg.startswith(self.lock + " ") for arg in command):
             raise Failed(f"lock-session: no flow-lock in Niri's swayidle command: {command}")
+        self.restore_idle = original  # set first: once the SIGTERM is sent, cleanup must start the original again
         kill(original_pid, signal.SIGTERM)
         wait_for(lambda: "swayidle" not in cmdline(original_pid), "the session's swayidle to stop")
-        self.restore_idle = original
         run("niri", "msg", "action", "spawn", "--", "env", f"FLOW_LOCK_TEST_PAM_SERVICE={SERVICE}",
             f"FLOW_LOCK_TEST_RUN={self.nonce}", *command)
         test_pid = wait_for(lambda: (idle := self.swayidle()) and idle[0], "the test's swayidle")
         self.step("lock-session.swayidle", f"swayidle {original_pid} swapped through Niri for {test_pid}: {' '.join(command)}")
         # swayidle's process exists before it has subscribed to logind's Lock signal, and a Lock sent in between is lost
-        # (seen: no flow-lock at all within 15 s), so lock-session is sent again every 2 s; a second Lock while locked
-        # only starts a flow-lock that finds the session locked and returns.
-        supervisor = None
+        # (seen: no flow-lock at all within 15 s). So the test waits for swayidle on the system bus, then sends Lock, and
+        # sends it again only if no flow-lock of this run started within 2 s; the step names the attempt that started one.
+        wait_for(lambda: str(test_pid) in run("busctl", "--system", "list", "--no-legend", check=False).stdout.split(),
+                 "the test's swayidle on the system bus")
+        started = None
         for attempt in range(1, 6):
+            sent = time.monotonic()
             run("loginctl", "lock-session", self.session)
             try:
-                supervisor = wait_for(self.marker_supervisor, "", timeout=2)
+                started = wait_for(lambda: [p for p in self.tagged() if " -m flow_lock " in cmdline(p)], "", timeout=2)
                 break
             except Failed:
                 continue
-        if supervisor is None:
-            raise Failed("no flow-lock supervisor locked within 10 s of loginctl lock-session, sent 5 times")
-        self.step("lock-session.signal", f"loginctl lock-session (attempt {attempt}) started flow-lock -f: supervisor {supervisor}")
+        if started is None:
+            raise Failed("no flow-lock started within 2 s of any of 5 loginctl lock-session")
+        supervisor = wait_for(self.marker_supervisor, "a flow-lock supervisor after loginctl lock-session")
+        took = time.monotonic() - sent
+        if took > LOCK_BOUND:
+            self.fail("lock-session.signal", f"the session locked {took:.1f} s after Lock (attempt {attempt}), over {LOCK_BOUND} s")
+        self.step("lock-session.signal", f"loginctl lock-session (attempt {attempt}) started flow-lock -f {started}; supervisor "
+                                         f"{supervisor} locked {took:.1f} s after that Lock")
         pid, state = self.secure_lock(supervisor, "lock-session")
         self.step("lock-session.lock", f"loginctl lock-session: swayidle ran flow-lock -f, Flow's lock {pid} is secure")
         self.unlock(None, supervisor, "lock-session.unlock")
@@ -832,6 +844,16 @@ typed=$({tools['head']} -c 512 | {tools['tr']} -d '\\000\\n')
         self.step("battery.thresholds", "with FLOW_BATTERY_LOW=30 and FLOW_BATTERY_CRITICAL=10: 25% reads low (warning), 10% "
                                         "critically low (danger)")
         self.unlock(process, process.pid, "battery.thresholds.unlock")
+        # Pairs the lock must not take (critical not below low; not a number): it falls back to 20 and 5, as the shell does,
+        # so 15% reads low (taken literally, 10 and 30 would make it critically low, and 'x' nothing).
+        display(Percentage=15)
+        for low, critical in ((10, 30), ("x", 5)):
+            process = self.start(lock=self.threshold_wrapper(low, critical), system_bus=address)
+            pid, _ = self.secure_lock(process.pid, "battery.invalid")
+            shows(pid, "Battery 15% · low", "warning", "battery.invalid")
+            self.unlock(process, process.pid, "battery.invalid.unlock")
+        self.step("battery.invalid", "FLOW_BATTERY_LOW=10 with CRITICAL=30, and LOW=x: the lock falls back to 20 and 5, so 15% "
+                                     "reads low (warning)")
         for child in (self.mock, self.bus):
             child.terminate()
             child.wait(timeout=10)
@@ -951,6 +973,8 @@ typed=$({tools['head']} -c 512 | {tools['tr']} -d '\\000\\n')
                     step()
                 except BaseException as exc:
                     print(f"cleanup: {name}: {type(exc).__name__}: {exc}", flush=True)
+                    if error is not None and name == "escape":
+                        print(f"group: {type(error).__name__}: {error}", flush=True)
                     if error is None or name == "escape":
                         error = exc
         if error:
