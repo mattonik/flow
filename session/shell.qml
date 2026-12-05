@@ -164,11 +164,11 @@ ShellRoot {
     // page of its own) is not touched by them. A device NetworkManager leaves alone (a container's veth) is not listed.
     readonly property var wiredDevices: Networking.devices.values.filter(d => d.type === DeviceType.Wired && d.nmManaged)
     // What a wired device's row says: the cable first when there is none (NetworkManager keeps a connection with a
-    // static address up when the carrier drops, so "connected" alone would hide an unplugged cable), then the
-    // connection's name (else the device's) when connected.
+    // static address up when the carrier drops, so "connected" alone would hide an unplugged cable). The row's label
+    // names the device: Quickshell's wired Network is named after the device, not its NetworkManager profile.
     function wiredStatus(d: var): string {
         return !d.hasLink ? "Cable unplugged"
-            : d.connected ? "Connected · " + (d.network && d.network.name ? d.network.name : d.name)
+            : d.connected ? "Connected"
             : d.state === ConnectionState.Connecting ? "Connecting…"
             : d.state === ConnectionState.Disconnecting ? "Disconnecting…"
             : "Not connected"
@@ -2647,7 +2647,7 @@ ShellRoot {
                 if (row) rows.push({ visible: row.visible, words: row.children.filter(c => typeof c.text === "string").map(c => c.text) })
             }
             return JSON.stringify({ status: root.networkStatus, rows: rows,
-                                    wired: root.wiredDevices.map(d => ({ name: d.name, connection: d.network ? d.network.name : "",
+                                    wired: root.wiredDevices.map(d => ({ name: d.name,
                                         connected: d.connected, hasLink: d.hasLink, state: ConnectionState.toString(d.state),
                                         status: root.wiredStatus(d) })) })
         }
@@ -4418,7 +4418,7 @@ ShellRoot {
                 PanelValue {
                     required property var modelData
                     width: parent.width
-                    text: root.wiredDevices.length > 1 ? "Ethernet " + modelData.name : "Ethernet"
+                    text: "Ethernet · " + modelData.name
                     value: root.wiredStatus(modelData)
                 }
             }

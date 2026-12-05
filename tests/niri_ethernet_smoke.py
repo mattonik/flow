@@ -1,33 +1,35 @@
 #!/usr/bin/env python3
-r"""Flow's Quick settings *Ethernet* rows against a test link NetworkManager manages, in the test guest.
+r"""Flow's Quick settings *Ethernet* rows against test links NetworkManager manages, in the test guest.
 
 Quick settings' *Network* row shows NetworkManager's connectivity; under it, each wired device NetworkManager manages has an
-*Ethernet* row (read-only) that says whether its cable is there and what it is connected to. Quickshell 0.3.2's
-``WiredDevice`` gives ``hasLink`` (the carrier), ``connected``, ``state`` and the connection's name. The test makes a link of
-its own, a veth pair (``flowe0``, which NetworkManager manages with a static address in a /24 the guest does not use, and its
-peer ``flowe1``), and reads the development shell's ``network_view`` (read through the items themselves: the rows' visibility
-and the words their labels draw) against what NetworkManager itself says (``nmcli``, the oracle):
+*Ethernet · <device>* row (read-only) that says whether its cable is there and whether it is connected. Quickshell 0.3.2's
+``WiredDevice`` gives ``hasLink`` (the carrier), ``connected`` and ``state``; its Network is named after the device, not
+the NetworkManager profile. It lists only devices NetworkManager types as Ethernet, which a veth pair is not (type Veth, 20:
+Quickshell ignores it), so the test makes a pair of ``netdevsim`` ports (``eni4242np1``, ``eni4243np1``: NetworkManager
+types them Ethernet), linked as peers, so that taking one port down drops the other's carrier. ``eni4242np1`` has a static
+address in a /24 the guest does not use and connects by itself; its peer has a profile that does not autoconnect. The test
+reads the development shell's ``network_view`` (read through the items themselves: the rows' visibility and the words their
+labels draw) against what the kernel and NetworkManager say (``ip link``'s LOWER_UP and ``nmcli``'s device state, the oracle):
 
-- before: the shell lists the wired devices NetworkManager manages, no more (the unmanaged peer is not listed once it exists),
-  one row each, saying "Connected · <connection>" as NetworkManager's own state does;
-- the test link connected: a row for ``flowe0`` that says "Connected · flow-eth-test", beside the real link's (with two wired
-  devices, each row is labelled with its device's name);
-- its carrier dropped (``ip link set flowe1 down``; NetworkManager keeps a static-address connection up, so the state stays
-  Connected): the row says "Cable unplugged"; and back to Connected when the carrier returns;
-- the link removed: the rows are what they were before, word for word;
+- before: the shell lists the wired devices NetworkManager manages, no more, one row each, saying "Connected" as NetworkManager does;
+- the test links added: rows for both ports, ``eni4242np1`` "Connected", its peer "Not connected";
+- the carrier dropped (``ip link set eni4243np1 down``; NetworkManager keeps a static-address connection up, so its state stays
+  Connected): the row says "Cable unplugged"; back to "Connected" when the carrier returns;
+- a port set unmanaged (``nmcli device set … managed no``) leaves the rows, and returns when managed again;
+- the links removed: the rows are what they were before, word for word;
 - each time, the IPC's own status and the words the row labels draw agree.
 
-The guest's real link (the one the ssh session runs on, ``enp0s1`` here) is never touched: the test refuses to run when its
-names are the link the route to the ssh client uses, and compares the real addresses and default route before and after. The
-veth pair and its profile are removed afterwards, also when the test fails; a run killed with SIGKILL leaves them, and
-``niri_ethernet_smoke.py --cleanup`` removes them (it needs no session).
+The guest's real link (the one the ssh session runs on, ``enp0s1`` here) is never touched: the test refuses to run when the
+route to the ssh client uses one of its ports, and compares the real addresses and default route before and after. The ports,
+their profiles and the module (when the test loaded it) are removed afterwards, also when the test fails; a run killed with
+SIGKILL leaves them, and ``niri_ethernet_smoke.py --cleanup`` removes them (it needs no session).
 
 Not checked: a real cable unplugged, a USB Ethernet adapter, DHCP (a DHCP connection drops on its own with the carrier;
-the static one used here does not), and Wi-Fi and Ethernet connected together.
+the static one used here does not), Wi-Fi and Ethernet connected together, and a veth or other device Quickshell does not list.
 
 Run it with ``tests/run_ethernet_smoke.sh`` in a Niri session where the installed shell is stopped
-(``systemctl --user stop flow-shell``); it needs ``grim`` for screenshots and passwordless ``sudo``. ``FLOW_ETH_SHOTS`` may name
-a directory for screenshots (``FLOW_ETH_LIGHT=1`` runs in the light appearance); ``FLOW_SHELL`` names the shell.qml.
+(``systemctl --user stop flow-shell``); it needs ``grim``, ``netdevsim`` in the kernel and passwordless ``sudo``. ``FLOW_ETH_SHOTS`` may
+name a directory for screenshots (``FLOW_ETH_LIGHT=1`` runs in the light appearance); ``FLOW_SHELL`` names the shell.qml.
 """
 
 import json
@@ -40,7 +42,10 @@ import sys
 import tempfile
 import time
 
-CARD, PEER, PROFILE = "flowe0", "flowe1", "flow-eth-test"
+SIM = Path("/sys/bus/netdevsim")
+CARD_ID, PEER_ID = 4242, 4243
+CARD, PEER = f"eni{CARD_ID}np1", f"eni{PEER_ID}np1"
+PROFILE, PEER_PROFILE = "flow-eth-test", "flow-eth-test-peer"
 SUBNET = "10.214.88"
 
 
@@ -76,16 +81,22 @@ def stop(process):
             process.wait(timeout=10)
 
 
-OWNED = False  # set just before the test makes its link: only then is a link of these names the test's to remove
+OWNED = False  # set just before the test makes its links: only then are links of these names the test's to remove
+LOADED_BY_TEST = False
 
 
-def remove_test_link(force=False):
-    """Delete the test profile and veth pair (deleting one end removes both). Only these names, never another link, and
-    never the ssh session's."""
+def remove_test_links(force=False):
+    """Delete the test profiles and netdevsim ports, and the module if the test loaded it. Only these names, never another
+    link, and never the ssh session's."""
     if not (OWNED or force) or ssh_link() in (CARD, PEER):
         return
-    sudo("nmcli", "connection", "delete", PROFILE, check=False)
-    sudo("ip", "link", "delete", CARD, check=False)
+    for profile in (PROFILE, PEER_PROFILE):
+        sudo("nmcli", "connection", "delete", profile, check=False)
+    for ident in (CARD_ID, PEER_ID):
+        if (SIM / "devices" / f"netdevsim{ident}").exists():
+            sudo("sh", "-c", f"echo {ident} > {SIM}/del_device", check=False)
+    if LOADED_BY_TEST or force and not list((SIM / "devices").glob("netdevsim*")):
+        sudo("rmmod", "netdevsim", check=False)
 
 
 def ssh_link():
@@ -96,7 +107,7 @@ def ssh_link():
 
 
 def addresses():
-    """Every address and default route of the links that are not the test link's, for a before and after."""
+    """Every address and default route of the links that are not the test links', for a before and after."""
     links = json.loads(run("ip", "-j", "address").stdout)
     kept = {link["ifname"]: sorted(f'{a["local"]}/{a["prefixlen"]}' for a in link["addr_info"])
             for link in links if link["ifname"] not in (CARD, PEER)}
@@ -115,28 +126,36 @@ def managed_ethernet():
 
 
 def nm_says(device):
-    """What NetworkManager says a wired device's row should: "Cable unplugged" with no carrier, "Connected · <profile>" when
-    connected, else its own state."""
-    out = nmcli("-g", "WIRED-PROPERTIES.CARRIER,GENERAL.STATE,GENERAL.CONNECTION", "device", "show", device).stdout.splitlines()
-    carrier, state, connection = out[0], out[1], out[2]
-    if carrier == "off":
+    """What the kernel and NetworkManager say a wired device's row should: "Cable unplugged" with no carrier (no LOWER_UP),
+    else by NetworkManager's device state."""
+    flags = json.loads(run("ip", "-j", "link", "show", device).stdout)[0]["flags"]
+    if "LOWER_UP" not in flags:
         return "Cable unplugged"
-    return f"Connected · {connection}" if state.startswith("100") else state
+    state = nmcli("-g", "GENERAL.STATE", "device", "show", device).stdout.strip().split()[0]
+    return {"100": "Connected", "30": "Not connected", "110": "Disconnecting…"}.get(state, "Connecting…" if state in
+            ("40", "50", "60", "70", "80", "90") else f"state {state}")
 
 
-def make_test_link():
-    """A veth pair, the card managed by NetworkManager with a static address, up."""
+def make_test_links():
+    """Two linked netdevsim ports, the first with a static address and connecting at once, the second with a profile of its own
+    that does not autoconnect (else NetworkManager makes a DHCP profile for it)."""
+    global OWNED, LOADED_BY_TEST
     taken = [a for addrs in addresses()["addresses"].values() for a in addrs if a.startswith(SUBNET + ".")]
     if taken:
         raise RuntimeError(f"The guest already uses {SUBNET}.0/24: {taken}")
-    global OWNED
     OWNED = True
-    sudo("ip", "link", "add", CARD, "type", "veth", "peer", "name", PEER)
-    sudo("ip", "link", "set", PEER, "up")
-    sudo("ip", "link", "set", CARD, "up")
-    sudo("nmcli", "connection", "add", "type", "ethernet", "ifname", CARD, "con-name", PROFILE,
-         "connection.autoconnect", "no", "ipv4.method", "manual", "ipv4.addresses", f"{SUBNET}.1/24", "ipv6.method", "disabled")
-    sudo("nmcli", "connection", "up", PROFILE)
+    LOADED_BY_TEST = not Path("/sys/module/netdevsim").exists()
+    sudo("modprobe", "netdevsim")
+    for profile, device, host, auto in ((PROFILE, CARD, 1, "yes"), (PEER_PROFILE, PEER, 2, "no")):
+        sudo("nmcli", "connection", "add", "type", "ethernet", "ifname", device, "con-name", profile,
+             "connection.autoconnect", auto, "ipv4.method", "manual", "ipv4.addresses", f"{SUBNET}.{host}/24", "ipv6.method", "disabled")
+    for ident in (CARD_ID, PEER_ID):
+        sudo("sh", "-c", f"echo '{ident} 1' > {SIM}/new_device")
+    for ident, name in ((CARD_ID, CARD), (PEER_ID, PEER)):
+        wait_for(lambda: Path("/sys/class/net", name).exists(), f"{name} (netdevsim {ident}'s port)")
+    # Linked as peers (a netns fd and an ifindex each), taking one port down drops the other's carrier.
+    index = [Path("/sys/class/net", n, "ifindex").read_text().strip() for n in (CARD, PEER)]
+    sudo("sh", "-c", f'exec 3</proc/self/ns/net; echo "3:{index[0]} 3:{index[1]}" > {SIM}/link_device')
 
 
 def check(shell, shots, steps, children):
@@ -182,7 +201,7 @@ def check(shell, shots, steps, children):
 
         def expected(names):
             """What the rows should be for NetworkManager's managed ethernet devices: {label: status}."""
-            return {("Ethernet " + n if len(names) > 1 else "Ethernet"): nm_says(n) for n in names}
+            return {"Ethernet · " + n: nm_says(n) for n in names}
 
         def rows(v):
             """The rows as the shell draws them, {label: status}, with every row on screen; None when a row is not."""
@@ -194,7 +213,7 @@ def check(shell, shots, steps, children):
             """The IPC's own per-device status is the words each row's labels draw."""
             drawn = rows(v)
             return drawn is not None and len(v["rows"]) == len(v["wired"]) and all(
-                drawn.get("Ethernet " + d["name"] if len(v["wired"]) > 1 else "Ethernet") == d["status"] for d in v["wired"])
+                drawn.get("Ethernet · " + d["name"]) == d["status"] for d in v["wired"])
 
         def shows(label_, devices):
             """Wait until the shell's rows are what NetworkManager says they should be for ``devices``, drawn as the IPC says."""
@@ -211,47 +230,56 @@ def check(shell, shots, steps, children):
         ipc("quick_open")
         wait_for(lambda: json.loads(ipc("pointer_target", "quick_network") or "null"), "the panel to show the Network row")
 
-        base = shows("before the test link", real)
+        base = shows("before the test links", real)
         base_rows = rows(base)
-        if not all(s.startswith("Connected · ") for s in base_rows.values()) and link in real:
+        if base_rows["Ethernet · " + link] != "Connected":
             raise RuntimeError(f"The ssh link's row does not say it is connected: {base_rows}")
         steps.append(f"Before: the shell lists NetworkManager's managed ethernet devices {real} and no other, one row each "
                      f"({base_rows}), as nmcli says, and the IPC agrees with the words drawn")
 
-        make_test_link()
-        both = sorted(real + [CARD])
-        wait_for(lambda: nm_says(CARD) == f"Connected · {PROFILE}", "NetworkManager to connect the test link")
-        up = shows("the test link connected", both)
+        make_test_links()
+        both = sorted(real + [CARD, PEER])
+        wait_for(lambda: nm_says(CARD) == "Connected", "NetworkManager to connect the test links")
+        up = shows("the test links added", both)
         card = next(d for d in up["wired"] if d["name"] == CARD)
-        if not (card["connected"] and card["hasLink"] and card["connection"] == PROFILE):
-            raise RuntimeError(f"The shell does not hold {CARD} connected on {PROFILE}: {card}")
-        if PEER in [d["name"] for d in up["wired"]]:
-            raise RuntimeError(f"The unmanaged peer {PEER} is listed: {up['wired']}")
+        if not (card["connected"] and card["hasLink"]):
+            raise RuntimeError(f"The shell does not hold {CARD} connected with a carrier: {card}")
+        if rows(up)["Ethernet · " + CARD] != "Connected" or rows(up)["Ethernet · " + PEER] != "Not connected":
+            raise RuntimeError(f"The rows for the test links are not Connected and Not connected: {rows(up)}")
         screenshot("wired-connected.png")
-        steps.append(f"The test link connected: rows {rows(up)}; the shell holds {CARD} as connected, with a carrier, on "
-                     f"{PROFILE!r}, and does not list the unmanaged {PEER}")
+        steps.append(f"The test links added: rows {rows(up)}; the shell holds {CARD} as connected, with a carrier")
 
         sudo("ip", "link", "set", PEER, "down")
         wait_for(lambda: nm_says(CARD) == "Cable unplugged", "NetworkManager to see the carrier drop")
         down = shows("the carrier dropped", both)
         card = next(d for d in down["wired"] if d["name"] == CARD)
-        if card["hasLink"] or rows(down)["Ethernet " + CARD] != "Cable unplugged":
+        if card["hasLink"] or rows(down)["Ethernet · " + CARD] != "Cable unplugged":
             raise RuntimeError(f"{CARD}'s carrier dropped but the shell says {card}")
         screenshot("wired-unplugged.png")
-        steps.append(f"The carrier dropped (peer down): the row says 'Cable unplugged' (NetworkManager's state is still "
-                     f"{card['state']}); the real link's row stays {rows(down)['Ethernet ' + link]!r}")
+        steps.append(f"The carrier dropped (peer down): {CARD}'s row says 'Cable unplugged' (NetworkManager's state is still "
+                     f"{card['state']}); the real link's row stays {rows(down)['Ethernet · ' + link]!r}")
 
         sudo("ip", "link", "set", PEER, "up")
-        wait_for(lambda: nm_says(CARD) == f"Connected · {PROFILE}", "NetworkManager to see the carrier return")
+        wait_for(lambda: nm_says(CARD) == "Connected", "NetworkManager to see the carrier return")
         shows("the carrier back", both)
         steps.append("The carrier returned: the row says Connected again")
 
-        remove_test_link()
-        wait_for(lambda: not Path("/sys/class/net", CARD).exists(), "the test link to go")
-        gone = shows("the test link removed", real)
+        # A port NetworkManager is told to leave alone is not listed (the shell lists the devices it manages), and is again once managed.
+        sudo("nmcli", "device", "set", PEER, "managed", "no")
+        left = sorted(real + [CARD])
+        wait_for(lambda: managed_ethernet() == left, f"NetworkManager to leave {PEER} alone")
+        shows(f"{PEER} left alone", left)
+        sudo("nmcli", "device", "set", PEER, "managed", "yes")
+        wait_for(lambda: managed_ethernet() == both, f"NetworkManager to manage {PEER} again")
+        shows(f"{PEER} managed again", both)
+        steps.append(f"{PEER} set unmanaged ({PEER} gone from the rows, the others as they were) and managed again (its row back)")
+
+        remove_test_links()
+        wait_for(lambda: not Path("/sys/class/net", CARD).exists(), "the test links to go")
+        gone = shows("the test links removed", real)
         if rows(gone) != base_rows:
-            raise RuntimeError(f"After the test link the rows are {rows(gone)}, before {base_rows}")
-        steps.append(f"The test link removed: the rows are what they were before ({base_rows})")
+            raise RuntimeError(f"After the test links the rows are {rows(gone)}, before {base_rows}")
+        steps.append(f"The test links removed: the rows are what they were before ({base_rows})")
 
         after_net = addresses()
         if after_net != before_net:
@@ -261,8 +289,8 @@ def check(shell, shots, steps, children):
 
 def main():
     if "--cleanup" in sys.argv:
-        remove_test_link(force=True)
-        print(f"Removed {CARD} and {PROFILE} if present")
+        remove_test_links(force=True)
+        print(f"Removed {CARD}, {PEER} and their profiles if present")
         return
     shell = os.environ.get("FLOW_SHELL")
     if not shell:
@@ -286,7 +314,7 @@ def main():
     finally:
         for child in reversed(children):
             stop(child)
-        remove_test_link()
+        remove_test_links()
     if error:
         raise RuntimeError(f"{type(error).__name__}: {error}")
     print(json.dumps({"result": "pass", "steps": steps}, indent=1, ensure_ascii=False))
