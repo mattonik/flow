@@ -9,6 +9,10 @@
 //
 // It shows nothing of the session: no notifications, window titles, app names or documents. It reads no Niri event stream
 // (which carries window titles), only the keyboard layouts.
+//
+// With a PIN set in Settings (docs/engineering/ADR-0017-lock-pin.md) it asks for the PIN first, with a number pad for touch,
+// through the flow-lock-pin PAM service; "Use password instead" is always there, and after five wrong PINs only the password
+// works until it has unlocked once.
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -62,6 +66,12 @@ ShellRoot {
             return
         }
         if (password === "") return
+        if (pinMode && password.length < 4) {
+            messageIsError = true
+            message = "A PIN has 4 to 12 digits"
+            return
+        }
+        attemptWasPin = pinMode
         pending = password
         password = ""
         pamSaid = ""
@@ -71,13 +81,70 @@ ShellRoot {
             pending = null
             checking = false
             messageIsError = true
-            message = "Couldn’t check the password"
+            message = attemptWasPin ? "Couldn’t check the PIN" : "Couldn’t check the password"
         }
+    }
+
+    // ---- The PIN (ADR-0017) ---------------------------------------------------------------------------------------------
+    // flow-lock-pin says whether a PIN is set, how many wrong ones came in a row, and whether its PAM service is installed.
+    // Tests name a PIN service and state folder of their own, taken only with a name starting with flow-lock-test.
+    readonly property string testPinService: Quickshell.env("FLOW_LOCK_TEST_PIN_SERVICE") || ""
+    readonly property bool testPin: /^flow-lock-test[a-z0-9-]*$/.test(testPinService)
+    readonly property string pinService: testPin ? testPinService : "flow-lock-pin"
+    readonly property string pinState: testPin ? (Quickshell.env("FLOW_LOCK_TEST_PIN_STATE") || "") : ""
+    property var pinStatus: null
+    readonly property bool pinAvailable: !!pinStatus && pinStatus.set === true && pinStatus.service === true
+        && pinStatus.locked_out === false
+    property bool usePassword: false  // "Use password instead"
+    readonly property bool pinMode: pinAvailable && !usePassword
+    property bool attemptWasPin: false
+    property bool pinWrongPending: false  // a wrong PIN, whose message waits for the count
+    function pinCommand(args) { return ["flow-lock-pin"].concat(pinState !== "" ? ["--state", pinState] : []).concat(args) }
+    Process {
+        id: pinStatusProcess
+        running: true
+        command: root.pinCommand(["status", "--service", root.pinService])
+        stdout: StdioCollector { onStreamFinished: {
+            let found = null
+            try { found = JSON.parse(this.text) } catch (error) { found = null }
+            root.pinStatus = found
+            if (!root.pinWrongPending) return
+            root.pinWrongPending = false
+            root.messageIsError = true
+            if (!found || found.locked_out)
+                root.message = "PIN turned off after " + (found ? found.limit : 5) + " wrong tries. Unlock with your password to turn it on again."
+            else {
+                const left = found.limit - found.failures
+                root.message = "Wrong PIN · " + left + (left === 1 ? " try left" : " tries left")
+            }
+        } }
+        // An answer that never came (no flow-lock-pin): the password is the way in, and a wrong PIN still says so.
+        onExited: (code, status) => {
+            if (code !== 0) root.pinStatus = null
+            if (code !== 0 && root.pinWrongPending) {
+                root.pinWrongPending = false
+                root.messageIsError = true
+                root.message = "Wrong PIN"
+            }
+        }
+    }
+    // A password unlock forgets the wrong PINs (and turns a PIN refused after five on again); the unlock waits for it, a
+    // second at most.
+    Process {
+        id: pinResetProcess
+        command: root.pinCommand(["reset"])
+        onExited: root.release()
+    }
+    Timer { id: pinResetLimit; interval: 1000; onTriggered: root.release() }
+    function choosePassword(password) {
+        usePassword = password
+        root.password = ""
+        message = ""
     }
 
     PamContext {
         id: pam
-        config: root.pamService
+        config: root.attemptWasPin ? root.pinService : root.pamService
         configDirectory: "/etc/pam.d"
         onPamMessage: {
             if (responseRequired) {
@@ -100,11 +167,25 @@ ShellRoot {
             root.pending = null
             root.prompt = ""
             if (result === PamResult.Success) {
-                root.release()
+                if (!root.attemptWasPin && root.pinStatus && root.pinStatus.set && root.pinStatus.failures > 0) {
+                    root.unlocking = true
+                    pinResetProcess.running = true
+                    pinResetLimit.start()
+                } else {
+                    root.release()
+                }
                 return
             }
             root.failures += 1
             root.messageIsError = true
+            if (root.attemptWasPin) {
+                // The count decides what to say: tries left, or the PIN turned off.
+                root.message = "Checking…"
+                root.pinWrongPending = true
+                pinStatusProcess.running = true
+                root.shakes += 1
+                return
+            }
             const said = result === PamResult.MaxTries ? "Too many attempts"
                 : result === PamResult.Error ? "Couldn’t check the password" : (root.pamSaid || "Wrong password")
             root.message = said + (root.failures > 1 ? " (" + root.failures + " attempts)" : "")
@@ -123,6 +204,7 @@ ShellRoot {
     }
 
     function release() {
+        if (exitTimer.running) return
         unlocking = true
         password = ""
         lock.locked = false
@@ -228,10 +310,13 @@ ShellRoot {
                             // No caret: the field's border shows focus, and a caret would sit in the middle of the placeholder.
                             cursorDelegate: Item {}
                             inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
+                                | (root.pinMode ? Qt.ImhDigitsOnly : 0)
+                            validator: root.pinMode ? pinDigits : null
+                            RegularExpressionValidator { id: pinDigits; regularExpression: /[0-9]{0,12}/ }
                             color: theme.textPrimary
                             selectionColor: theme.surfaceSelected
                             font.family: theme.interfaceFont; font.pixelSize: root.unit * 1.15
-                            Accessible.name: (root.prompt || "Password") + " for " + root.userName
+                            Accessible.name: (root.prompt || (root.pinMode ? "PIN" : "Password")) + " for " + root.userName
                             text: root.password
                             onTextEdited: root.password = text
                             Connections {
@@ -256,7 +341,7 @@ ShellRoot {
                                 visible: field.text === ""
                                 elide: Text.ElideRight
                                 textFormat: Text.PlainText
-                                text: root.checking ? "Checking…" : root.prompt || "Password"
+                                text: root.checking ? "Checking…" : root.prompt || (root.pinMode ? "PIN" : "Password")
                                 color: theme.textMuted
                                 font: field.font
                             }
@@ -292,6 +377,74 @@ ShellRoot {
                         text: root.message
                         color: root.messageIsError ? theme.danger : theme.textSecondary
                         font.family: theme.interfaceFont; font.pixelSize: root.unit * 0.95
+                    }
+                    // The number pad, for touch: each key a target of at least 48 pixels.
+                    Grid {
+                        id: keypad
+                        visible: root.pinMode
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        columns: 3
+                        spacing: root.unit * 0.7
+                        Repeater {
+                            model: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "⌫", "0", "OK"]
+                            Rectangle {
+                                id: key
+                                required property string modelData
+                                objectName: "key:" + modelData
+                                width: Math.max(48, root.unit * 3.4); height: width; radius: width / 2
+                                color: keyArea.pressed ? theme.surfaceSelected : theme.surface
+                                border.width: 1
+                                border.color: modelData === "OK" ? theme.focus : theme.border
+                                Text {
+                                    anchors.centerIn: parent
+                                    textFormat: Text.PlainText
+                                    text: key.modelData
+                                    color: theme.textPrimary
+                                    font.family: theme.interfaceFont
+                                    font.pixelSize: root.unit * (key.modelData === "OK" ? 1.0 : 1.4)
+                                    font.weight: key.modelData === "OK" ? Font.DemiBold : Font.Normal
+                                }
+                                MouseArea {
+                                    id: keyArea
+                                    anchors.fill: parent
+                                    onClicked: {
+                                        if (key.modelData === "⌫") root.password = root.password.slice(0, -1)
+                                        else if (key.modelData === "OK") root.submit()
+                                        else if (root.password.length < 12 && !root.checking) root.password += key.modelData
+                                        field.forceActiveFocus()
+                                    }
+                                }
+                                Accessible.role: Accessible.Button
+                                Accessible.name: modelData === "⌫" ? "Delete a digit" : modelData === "OK" ? "Unlock" : modelData
+                            }
+                        }
+                    }
+                    // The other way in: always the password; the PIN while it is set and not turned off.
+                    Text {
+                        id: switchWay
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        visible: root.pinMode || root.pinAvailable
+                        textFormat: Text.PlainText
+                        text: root.pinMode ? "Use password instead" : "Use PIN"
+                        color: switchArea.containsMouse || switchWay.activeFocus ? theme.textPrimary : theme.textSecondary
+                        font.family: theme.interfaceFont; font.pixelSize: root.unit * 0.95; font.underline: true
+                        topPadding: root.unit * 0.3; bottomPadding: root.unit * 0.3
+                        activeFocusOnTab: true
+                        Keys.onPressed: event => {
+                            if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) {
+                                root.choosePassword(root.pinMode)
+                                field.forceActiveFocus()
+                                event.accepted = true
+                            }
+                        }
+                        MouseArea {
+                            id: switchArea
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            onClicked: { root.choosePassword(root.pinMode); field.forceActiveFocus() }
+                        }
+                        Accessible.role: Accessible.Button
+                        Accessible.name: text
                     }
                 }
 
@@ -424,6 +577,8 @@ ShellRoot {
         function state(): string {
             return JSON.stringify({
                 locked: lock.locked, secure: lock.secure, pam_service: root.pamService, failures: root.failures,
+                pin: { mode: root.pinMode, available: root.pinAvailable, service: root.pinService, status: root.pinStatus,
+                       typed: root.password.length },
                 message: root.message, checking: root.checking, caps_lock: root.capsLock, layout: root.layoutName,
                 light: theme.light, reduce_motion: root.reduceMotion, network: root.networkText, battery: root.batteryText,
                 battery_level: root.batteryLevel,
