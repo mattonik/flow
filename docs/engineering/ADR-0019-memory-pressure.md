@@ -130,12 +130,21 @@ major faults and kept Niri's worst answer within a frame; the shell's answers, d
 not change beyond noise. With `MemoryLow`, the desktop's file pages fell to 109 MiB all the same (from 417): reclaim
 under this pressure does not stop at a soft protection, and the answers were no better. It was left out.
 
-**Memory running out** (the smoke's `swap` group): the hog grows past memory and zram together.
-- Without `ManagedOOMSwap`, the kernel's killer closed the hog at about 28 s, swap 4,092 of 4,096 MiB, and nothing said so.
-- With it, oomd closed the hog at 27.1 s (`memory-used`), and the shell's notice showed 0.3 s later.
+**Memory running out** (the smoke's `swap` group): the hog grows past memory and zram together, about 350 MiB of
+swap a second at the end.
+- Without `ManagedOOMSwap` (main, and an earlier build of this change that lacked it), the kernel's killer closed the
+  hog every time, at 28–30 s, with swap full (4,095 of 4,095 MiB), and nothing said so. Six runs.
+- With it, oomd closed the hog in each of three runs in a row, at 26.5–27.3 s, with swap at 90% (about 3,670 MiB), and
+  the kernel's killer did nothing. oomd's debug log shows it acting at its first check past the limit. …BANNER…
 - Throughout, Niri answered within 15 ms and the shell within 310 ms; session.slice held no swap at any sample, and
   Niri, the shell and its controller were the same processes afterwards.
-- …RACE…
+- The kernel's killer still acts first if memory fills faster than oomd checks (every 150 ms): at this rate, swap goes
+  from 90% to full in about a second, so there is room for several checks, but not for many more.
+
+**Holding memory full** without closing anything (the `hold` group): a hog a GiB past memory, swap about three
+quarters full, below oomd's 90%, for 150 s. Nothing is closed, and session.slice holds no swap at any sample. With
+`MemorySwapMax` back at `infinity`, it did (the session-swap mutant below): the 28 s of the `swap` group are too short to
+push the desktop's pages out.
 
 **One app thrashing** (the `pressure` group): the hog's own scope is held to 128 MiB and no swap, so it stalls in
 reclaim while the rest of memory is free. app.slice's pressure rose to 96%; oomd closed the hog for `memory-pressure`

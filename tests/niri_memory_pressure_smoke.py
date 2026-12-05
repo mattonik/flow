@@ -442,6 +442,7 @@ class Run:
                     banner_seen = time.monotonic() - killed_at
                     if self.args.shots:
                         Path(self.args.shots).mkdir(parents=True, exist_ok=True)
+                        time.sleep(0.6)  # the banner's entrance (opacity and slide) over
                         run("grim", str(Path(self.args.shots) / f"memory-notice-{self.args.group}-{self.args.appearance}.png"))
                     break
                 time.sleep(0.2)
