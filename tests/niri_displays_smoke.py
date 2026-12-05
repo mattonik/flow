@@ -309,6 +309,7 @@ def check(shell, shots, steps, children, only):
                 (tmp / "args").write_text(f"--test-usb-root {usb}")
                 (tmp / "switch").write_text("1")
                 ipc("displays_open")
+                ipc("displays_refresh")  # the page may be open already, and opening it again reads nothing
                 got = page_says(lambda v: v["page"]["problem"] != "", "a problem with the fake dock and the real service")
                 if got["status"]["displaylink"]["service"]["installed"] is not True or got["status"]["displaylink"]["service"]["active"]:
                     raise RuntimeError(f"service: the guest's dlm.service is not installed-and-stopped: {got['status']['displaylink']['service']}")

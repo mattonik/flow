@@ -3,8 +3,7 @@
 # screen lock. The copies keep every symbol: only what the behaviour does is undone. Each must fail at its own check, with a
 # message holding the expected words; "SURVIVED" or "WRONG FAILURE" is a check that proves nothing.
 W=/home/floe/work-displays-docks-20261205
-exec 9>/tmp/floe-screen.lock
-flock -w 3600 9 || exit 3
+if [ -z "${FLOW_SCREEN_LOCK_HELD:-}" ]; then exec 9>/tmp/floe-screen.lock; flock -w 3600 9 || exit 3; fi
 echo "system: $(readlink /run/current-system)"
 eval "$(systemctl --user show-environment | grep -E '^(NIRI_SOCKET|WAYLAND_DISPLAY|XDG_RUNTIME_DIR|DBUS_SESSION_BUS_ADDRESS)=' | sed 's/^/export /')"
 was=$(systemctl --user is-active flow-shell)
