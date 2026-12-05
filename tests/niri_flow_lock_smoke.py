@@ -615,8 +615,11 @@ typed=$({tools['head']} -c 512 | {tools['tr']} -d '\\000\\n')
         self.step("daemon.returns", f"flow-lock -f returned 0 after {time.monotonic() - started:.1f} s, with Niri already reporting "
                                     f"the session locked; supervisor {supervisor} goes on, lock {pid}")
         for args in ((), ("-f",)):
-            code = subprocess.run([self.lock, *args], env=self.env(), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                  stderr=subprocess.DEVNULL, timeout=30).returncode
+            try:
+                code = subprocess.run([self.lock, *args], env=self.env(), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                      stderr=subprocess.DEVNULL, timeout=10).returncode
+            except subprocess.TimeoutExpired:
+                self.fail("daemon.second", f"a second flow-lock {' '.join(args)} did not return within 10 s")
             locks = [p for p in children(supervisor) if p != pid]
             if code != 0 or locks or self.lock_child(supervisor) != pid:
                 self.fail("daemon.second", f"a second flow-lock {' '.join(args)} exited {code}; other locks {locks}")
