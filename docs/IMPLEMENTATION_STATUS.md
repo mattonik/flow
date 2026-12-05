@@ -1670,11 +1670,11 @@ UPower's own thresholds. Since 2026-12-05 these are the machine's, not constants
 variable that is unset, not a number, outside 0 to 100, or a critical not below low sends the shell back to 20 and 5, with one
 logged warning per rejected value (the binding has no inputs, so it is read once). A development shell run without the launcher
 has neither variable and uses 20 and 5. `battery_view()` reports `low_percent` and `critical_percent`. With
-`usePercentageForPolicy = false` UPower decides by time left, which Quickshell does not expose, so the shell uses the
-percentage options anyway (the shell has only the percentage to go by; the options keep their defaults and remain sensible
-numbers). UPower itself also puts all three of low, critical and action back to its defaults when they are not in descending
-order, so a machine whose `percentageAction` is not below `percentageCritical` has UPower on 20, 5 and 2 while the shell uses its
-own pair: the shell checks only critical against low. A level needs `battery.ready` and the *Discharging* state.
+`usePercentageForPolicy = false` UPower decides by time left, which Quickshell does not expose, so the shell still warns by
+percentage, at the percentage options: on such a machine its warnings do not follow UPower's own (a `percentageLow` of 40 warns
+at 40% here whatever `timeLow` says). The nixpkgs option text says UPower falls back to its defaults for all of low, critical and
+action when they are not in descending order (not checked in UPower's source); the shell checks only critical against low, so a
+`percentageAction` not below `percentageCritical` leaves the shell on the machine's pair while UPower may use 20, 5 and 2. A level needs `battery.ready` and the *Discharging* state.
 There is no shell-side way to make a `Notification` (Quickshell creates them only from the D-Bus server), so the warning
 is the smallest addition to the existing path: `busctl --user call … Notify` to the shell's own `NotificationServer`, which
 makes it a banner and an inbox row like any app's (Low is a normal notification, with a 5 s banner; Critical has critical

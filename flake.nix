@@ -58,8 +58,11 @@
       # PipeWire must still load the bell module only on that setting, or the drop-in above turns nothing off.
       grep -qF 'module.x11.bell = !false' ${config.services.pipewire.package}/share/pipewire/pipewire.conf
       ${lib.getExe config.programs.niri.package} validate -c ${niriConfig}
-      grep -qxF 'export FLOW_BATTERY_LOW=20' ${launcher} && grep -qxF 'export FLOW_BATTERY_CRITICAL=5' ${launcher}
-      grep -qxF 'export FLOW_BATTERY_LOW=30' ${customLauncher} && grep -qxF 'export FLOW_BATTERY_CRITICAL=10' ${customLauncher}
+      # One grep per line: in `a && b` a failing `a` does not stop a build that runs under set -e.
+      grep -qxF 'export FLOW_BATTERY_LOW=20' ${launcher}
+      grep -qxF 'export FLOW_BATTERY_CRITICAL=5' ${launcher}
+      grep -qxF 'export FLOW_BATTERY_LOW=30' ${customLauncher}
+      grep -qxF 'export FLOW_BATTERY_CRITICAL=10' ${customLauncher}
       # With Reduce motion the user's include points at niri-still.kdl: Niri must accept it there too, or it would refuse
       # every reload, appearance changes included, while the setting is on.
       mkdir -p $TMPDIR/motion/.config/flow

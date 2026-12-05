@@ -108,9 +108,12 @@ module() {  # module <name> <description> <old> <new> <expected build message>
     (cd "$work/$1" && python3 -B -m unittest tests.test_system_panels >/dev/null 2>&1) \
         && { echo "UNIT TESTS STILL PASS (not killed by them)"; failed=1; } || echo "unit tests: FAIL (killed)"
     out=$(cd "$work/$1" && sudo -n nix --extra-experimental-features "nix-command flakes" build -L --no-link \
-        path:.#checks.aarch64-linux.module 2>&1); rc=$?
-    echo "$out" | tail -6
-    if [ $rc -ne 0 ]; then echo "module check: FAIL (killed)"; else echo "module check: PASSES (not killed)"; failed=1; fi
+        --option ssl-cert-file /etc/floe-test/host-trust.pem path:.#checks.aarch64-linux.module 2>&1); rc=$?
+    echo "$out" | grep -v "^warning" | tail -6
+    # Killed only by the check's own grep: a build that failed to download something proves nothing.
+    if [ $rc -ne 0 ] && echo "$out" | grep -q "flow-module-check.drv' failed" && ! echo "$out" | grep -q "unable to download"; then
+        echo "module check: FAIL in flow-module-check itself (killed)"
+    else echo "module check: NOT KILLED by the check (exit $rc)"; failed=1; fi
 }
 module launcher-hardcoded "the launcher exports 20, whatever the option" \
     'export FLOW_BATTERY_LOW=${toString config.services.upower.percentageLow}' 'export FLOW_BATTERY_LOW=20'
