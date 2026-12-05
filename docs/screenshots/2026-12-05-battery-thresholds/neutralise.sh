@@ -89,7 +89,7 @@ mutant no-complaint-for-pair "a critical not below low is refused but not logged
     invalid "should log one warning, not 0"
 mutant accepts-half-pair "only one variable set is taken as it is" $Q \
     'if (low === null || critical === null) {' 'if (false) {' \
-    half "uses 30 and null, not 20 and 5"
+    half "uses 30 and 0, not 20 and 5"
 mutant accepts-above-100 "a value above 100 is accepted" $Q \
     'Number(text) <= 100' 'Number(text) <= 1000' \
     range "uses 101 and 10, not 20 and 5"
@@ -98,7 +98,7 @@ mutant accepts-hex "any text JavaScript reads as a number is accepted" $Q \
     text "uses 30 and 5, not 20 and 5"
 mutant accepts-garbage "every value is taken as it is (no check at all)" $Q \
     'if (/^[0-9]+(\.[0-9]+)?$/.test(text) && Number(text) <= 100) return Number(text)' 'return Number(text)' \
-    text,range "should log one warning, not 0"
+    text,range "uses 30 and 5, not 20 and 5"
 
 # The launcher, through the flake's module check (the same build CI runs): it greps the launcher of the default
 # configuration (20 and 5) and of one with services.upower.percentageLow = 30 and percentageCritical = 10.

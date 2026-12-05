@@ -219,7 +219,8 @@ class QuickSettingsTest(unittest.TestCase):
         self.assertIn('Quickshell.env(name)', thresholds)
         self.assertIn('read("FLOW_BATTERY_LOW")', thresholds)
         self.assertIn('read("FLOW_BATTERY_CRITICAL")', thresholds)
-        self.assertIn("/^[0-9]+(\\.[0-9]+)?$/.test(text) && Number(text) <= 100", thresholds)  # not a number, or out of 0-100
+        self.assertIn("/^[0-9]+(\\.[0-9]+)?$/.test(text) && Number(text) <= 100) return Number(text)", thresholds)  # not a number, or out of 0-100
+        self.assertIn("if (low === null || critical === null) {", thresholds)  # one set, the other not: the defaults
         self.assertIn("if (critical >= low) {", thresholds)  # critical must be below low
         self.assertIn("if (low === null && critical === null) return defaults", thresholds)  # unset: silently the defaults
         # Every rejection is logged where the value is read, in a binding with no inputs: once, never per frame.
