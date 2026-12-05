@@ -8,12 +8,3 @@ Power profiles test failed: RuntimeError: Timed out waiting for the row to show 
 === degraded
 Power profiles test failed: RuntimeError: Timed out waiting for the row to show 'Balanced' of ['Power saver', 'Balanced', 'Performance'] degraded 'Performance is reduced: the computer is on a lap' (lap detected; view {'row_visible': True, 'answered': True, 'probe_done': True, 'profile': 'Balanced', 'choices': ['Power saver', 'Balanced', 'Performance'], 'selected': ['Balanced'], 'accessible': ['Pow
 === selected
-Power profiles test failed: RuntimeError: Timed out waiting for the row to show 'Power saver' of ['Power saver', 'Balanced', 'Performance'] degraded '' (after the click; view {'row_visible': True, 'answered': True, 'probe_done': True, 'profile': 'PowerSaver', 'choices': ['Power saver', 'Balanced', 'Performance'], 'selected': ['Balanced'], 'accessible': ['Power mode: Power saver', 'Power mode: Bala
-=== arrows
-Power profiles test failed: RuntimeError: Timed out waiting for Right to focus Performance ({'row_visible': True, 'answered': True, 'probe_done': True, 'profile': 'Balanced', 'choices': ['Power saver', 'Balanced', 'Performance'], 'selected': ['Balanced'], 'accessible': ['Power mode: Power saver', 'Power mode: Balanced', 'Power mode: Performance'], 'focused': ['Balanced'], 'has_performance': True, 
-=== a11y
-Power profiles test failed: RuntimeError: Unexpected accessible names or flags: {'row_visible': True, 'answered': True, 'probe_done': True, 'profile': 'Balanced', 'choices': ['Power saver', 'Balanced', 'Performance'], 'selected': ['Balanced'], 'accessible': ['Power saver', 'Balanced', 'Performance'], 'focused': [], 'has_performance': True, 'degraded': ''}
-=== reprobe
-Power profiles test failed: RuntimeError: Timed out waiting for the row to hide with the daemon gone ({'row_visible': True, 'answered': True, 'probe_done': True, 'profile': 'Balanced', 'choices': ['Power saver', 'Balanced', 'Performance'], 'selected': ['Balanced'], 'accessible': ['Power mode: Power saver', 'Power mode: Balanced', 'Power mode: Performance'], 'focused': [], 'has_performance': True, 
-done
-finished

@@ -12,6 +12,9 @@
   "PerformanceDegraded 'high-operating-temperature': 'Performance is reduced: the computer is hot'",
   "An empty PerformanceDegraded takes the line away",
   "With the mock's Profiles listing no performance profile (changed live) Performance is not offered: Power saver and Balanced",
-  "With it listed again Performance is back"
+  "With it listed again Performance is back",
+  "With the daemon gone, opening Quick settings again hides the row",
+  "With the daemon back (a new one, at power-saver) and Quick settings opened again, the row shows and marks Power saver: Quickshell reconnected",
+  "A click on Balanced reached the restarted daemon (ActiveProfile balanced)"
  ]
 }
