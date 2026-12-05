@@ -223,3 +223,30 @@ Flow checks, with the dock's display as a second output:
 - Unplugging the dock keeps its pins as a disconnected display's, and plugging it in again brings them back.
 - The two-display smoke tests (`niri_display_pins_smoke.py`, `niri_move_display_smoke.py`) pass with the
   dock's output as the second display instead of the guest's `Virtual-2`.
+
+Displays & Docks (Settings, and Quick settings' *Displays* row; F-019 phase 1), with the dock, in this order. Record
+the dock's name, `lsusb` line (vendor:product), USB speed (`cat /sys/bus/usb/devices/<path>/speed`), firmware if
+the vendor shows it, and the monitor's make, model and mode, in *Displays & Docks* in
+[IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md):
+1. **Switch off** (on a machine whose configuration has no DisplayLink, not this guest, which has it in
+   `/etc/floe-test/displaylink.nix`): plugging the dock in sends one *DisplayLink dock not working* notification,
+   and no second one while it stays. The row says *DisplayLink dock not working*. The page lists the dock by its
+   product name and speed and says the driver is off, with the configuration lines and the two download commands.
+   Following them as written (switch, unfree package, download, `nix-prefetch-url`, rebuild, restart) makes the dock
+   work. Note any step that differs.
+2. **Switch on, dock plugged in:** within a few seconds, with Quick settings closed, `dlm` is running
+   (`systemctl status dlm`), the page shows *EVDI loaded* with its version, an EVDI card (`cardN`), the service
+   *Running*, and the dock. The dock's display is listed as *External N* with make, model, mode, scale and
+   *DisplayLink*, and the row says *N displays · DisplayLink*. No notification is sent.
+3. **Unplug and plug in again** (in UTM, untick and tick the dock in the USB menu): the display goes and comes
+   back with the same number (*External N*). The card number may change. No notification.
+4. **Service stopped** (`sudo systemctl stop dlm` with the dock in; `Restart=always` restarts it only after a
+   crash, so it stays stopped): stopping a service is no udev event, so open Quick settings or the page to have
+   it read. Then one notification, the row says *DisplayLink dock not working*, the page says the service is not
+   running, and `sudo systemctl restart dlm` (as the page gives it) brings the display back.
+5. **Mixed outputs:** with the machine's own display and the dock's both on, each row names the right backend
+   (*Built-in graphics* or *Virtual* for the machine's own, *DisplayLink* for the dock's). Moving a window
+   between them, video, and the pointer crossing are smooth enough to use. Note frame drops; F-019 records
+   them as known limitations.
+6. **Suspend and resume** (bare metal only, see *What needs bare metal*): the dock's display comes back after
+   resume, and the page still says the service is running.

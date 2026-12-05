@@ -919,6 +919,166 @@ ShellRoot {
     Timer { interval: 30000; running: true; repeat: true; triggeredOnStart: true; onTriggered: if (!touchProbe.running) touchProbe.running = true }
     readonly property int screenCount: Quickshell.screens.length
     onScreenCountChanged: if (!touchProbe.running) touchProbe.running = true
+    // Displays & Docks (spec §10.2, F-019; ADR-0016): flow-displays (session/displays.py) prints the DRM connectors, Niri's
+    // outputs and DisplayLink's state once per run. It runs when Quick settings or the page opens, on the page's Refresh,
+    // and a moment after a USB device or DRM card comes or goes (udevadm monitor, which waits on udev and costs nothing
+    // between events); never on a timer.
+    property var displaysStatus: null
+    property string displaysError: ""
+    property bool displaysAgain: false
+    function readDisplays() { if (displaysProcess.running) displaysAgain = true; else displaysProcess.running = true }
+    Process {
+        id: displaysProcess
+        command: ["flow-displays"]
+        stderr: SplitParser { onRead: line => console.warn("flow-displays: " + line) }
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    const status = JSON.parse(this.text)
+                    if (!status || status.version !== 1 || !status.displaylink) throw new Error(status && status.error || "no status")
+                    root.displaysStatus = status
+                    root.displaysError = ""
+                } catch (e) {
+                    console.warn("flow-displays: " + e)
+                    root.displaysError = "Could not read the displays' status"
+                }
+            }
+        }
+        onExited: if (root.displaysAgain) { root.displaysAgain = false; Qt.callLater(root.readDisplays) }
+    }
+    // A dock brings a burst of events (its hub, audio, network, then EVDI's card): one read once they settle.
+    Timer { id: displaysSettle; interval: 1200; onTriggered: root.readDisplays() }
+    Process {
+        id: displaysMonitor
+        command: ["udevadm", "monitor", "--udev", "--subsystem-match=usb/usb_device", "--subsystem-match=drm"]
+        running: true
+        onStarted: root.readDisplays()
+        stdout: SplitParser { onRead: line => { if (line.startsWith("UDEV  [")) displaysSettle.restart() } }
+        stderr: SplitParser { onRead: line => console.warn("udevadm: " + line) }
+        // Not started again: Quick settings and the page still read on opening, and a monitor that keeps failing would
+        // only fill the log.
+        onExited: code => console.warn("displays: udevadm monitor exited " + code + "; docks are read when Quick settings or the page opens")
+    }
+    readonly property var displaysOutputs: displaysStatus ? displaysStatus.outputs.filter(o => o.enabled).concat(displaysStatus.outputs.filter(o => !o.enabled)) : []
+    readonly property int displaysShown: displaysStatus ? displaysStatus.outputs.filter(o => o.enabled).length : Quickshell.screens.length
+    readonly property var displayLink: displaysStatus ? displaysStatus.displaylink : null
+    // A dock is plugged in and something stops it: what the row, the page and the warning say.
+    readonly property bool displaysDockTrouble: !!displayLink && displayLink.docks.length > 0 && displayLink.problem !== ""
+    readonly property string displaysRowValue: displaysDockTrouble ? "DisplayLink dock not working"
+        : displaysShown + (displaysShown === 1 ? " display" : " displays") + (displayLink && displayLink.in_use ? " · DisplayLink" : "")
+    function displayBackendLabel(backend) {
+        return ({ native: "Built-in graphics", virtual: "Virtual", displaylink: "DisplayLink" })[backend] || "Unknown backend"
+    }
+    function displayFlowName(output) {
+        const display = displays.find(d => d.output === output.name)
+        return display && display.name ? display.name : output.enabled ? "Not numbered yet" : "Off"
+    }
+    function displayDetail(output) {
+        const mode = output.mode ? output.mode.width + " × " + output.mode.height + (output.mode.refresh ? " · " + Math.round(output.mode.refresh) + " Hz" : "") : ""
+        return [output.name, mode, output.scale ? "scale " + Math.round(output.scale * 100) / 100 : "", displayBackendLabel(output.backend)]
+            .filter(part => part !== "").join("  ·  ")
+    }
+    function displaysProblemFor(problem) {
+        return ({
+            "driver-off": "A DisplayLink dock is plugged in, but DisplayLink's driver is off.",
+            "evdi-missing": "DisplayLink's driver is on, but its kernel module, EVDI, is not loaded.",
+            "service-stopped": "A DisplayLink dock is plugged in, but DisplayLink's service is not running."
+        })[problem] || ""
+    }
+    readonly property string displaysProblemText: displayLink ? displaysProblemFor(displayLink.problem) : ""
+    // The fix, in steps: words, and commands (command: true) shown in the technical font, to select and copy. The driver's
+    // download and the two commands are the ones nixpkgs' displaylink package asks for (its requireFile message).
+    readonly property var displaysFixSteps: !displayLink ? [] : ({
+        "driver-off": [
+            { text: "1. Turn it on in your NixOS configuration. DisplayLink's driver is not free software, so your configuration allows it, not Flow:" },
+            { command: true, text: "services.flow.displaylink.enable = true;\nnixpkgs.config.allowUnfreePackages = [ \"displaylink\" ];" },
+            { text: "2. Download the driver once, accepting DisplayLink's licence, from https://www.synaptics.com/products/displaylink-usb-graphics-software-ubuntu-63. Then, in the folder it downloaded to, add it to the Nix store as NixOS asks:" },
+            { command: true, text: "mv \"DisplayLink USB Graphics Software for Ubuntu6.3-EXE.zip\" displaylink-630.zip\nnix-prefetch-url file://$PWD/displaylink-630.zip" },
+            { text: "3. Rebuild your system (sudo nixos-rebuild switch), restart the computer, and plug the dock in again." }],
+        "evdi-missing": [
+            { text: "Restart the computer: EVDI loads at startup, and a system switch alone does not load it. If it is still not loaded after a restart, the kernel's log says why:" },
+            { command: true, text: "journalctl -k -b | grep -i evdi" }],
+        "service-stopped": [
+            { text: "Restart the service, or unplug the dock and plug it in again, which starts it too. If it stops again, its log says why:" },
+            { command: true, text: "sudo systemctl restart dlm\njournalctl -u dlm -b" }]
+    })[displayLink.problem] || []
+    // Opened from Quick settings, Desk is not laid out yet, and a reveal then scrolls nothing: it waits for Desk's first
+    // frame (deskDrawn).
+    property bool displaysRevealPending: false
+    function openDisplaysPage() {
+        quickSettingsOpen = false
+        if (!deskOpen) toggleDesk()
+        settingsOpen = true
+        displaysRevealPending = true
+        if (deskDrawn) Qt.callLater(revealDisplaysPage)
+    }
+    // deskDrawn's handler, with the overview's, is by deskDrawn's declaration.
+    function revealDisplaysPage() {
+        displaysRevealPending = false
+        // The section's foot, then its heading: as much of it as fits, from the top.
+        reveal(displaysRefresh)
+        reveal(displaysHeading)
+    }
+    readonly property bool displaysPageShown: deskOpen && settingsOpen
+    onDisplaysPageShownChanged: if (displaysPageShown) readDisplays()
+    Connections { target: root; function onQuickSettingsOpenChanged() { if (root.quickSettingsOpen) root.readDisplays() } }
+    // The Island's warning: once per plug-in (a dock's bus and device number, new each time it is plugged in), through the
+    // shell's own notification server as the low-battery warning goes. A dock that works again, or goes, takes it back.
+    readonly property string displaysWarningApp: "Flow displays"
+    property var displaysWarnedPlugs: []
+    // Kept in the runtime directory, so a shell restart does not warn again for the same plug-in. It is cleared at reboot,
+    // as USB device numbers are.
+    property bool displaysWarnedLoaded: false
+    FileView {
+        id: displaysWarnedFile
+        path: Quickshell.env("XDG_RUNTIME_DIR") ? Quickshell.env("XDG_RUNTIME_DIR") + "/flow-displays-warned.json" : ""
+        blockLoading: true
+        printErrors: false
+    }
+    onDisplaysWarnedPlugsChanged: if (displaysWarnedLoaded && displaysWarnedFile.path) displaysWarnedFile.setText(JSON.stringify(displaysWarnedPlugs))
+    property var displaysSending: []
+    onDisplaysStatusChanged: checkDisplaysWarning()
+    // It reads the new status itself: bindings on displaysStatus (displayLink, displaysDockTrouble) may not have caught up
+    // when this handler runs.
+    function checkDisplaysWarning() {
+        const dl = displaysStatus ? displaysStatus.displaylink : null
+        if (!dl) return
+        if (!displaysWarnedLoaded) {
+            try {
+                const saved = JSON.parse(displaysWarnedFile.text() || "[]")
+                if (Array.isArray(saved)) displaysWarnedPlugs = saved.filter(plug => typeof plug === "string")
+            } catch (e) {}
+            displaysWarnedLoaded = true
+        }
+        const plugs = dl.docks.map(dock => dock.plug)
+        displaysWarnedPlugs = displaysWarnedPlugs.filter(plug => plugs.includes(plug))
+        if (!(plugs.length > 0 && dl.problem !== "")) {
+            for (const n of [...notificationServer.trackedNotifications.values]) if (n.appName === displaysWarningApp) n.dismiss()
+            return
+        }
+        const fresh = plugs.filter(plug => !displaysWarnedPlugs.includes(plug))
+        if (!fresh.length || displaysWarnProcess.running) return
+        displaysWarnedPlugs = displaysWarnedPlugs.concat(fresh)
+        displaysSending = fresh
+        const dock = dl.docks.find(d => fresh.includes(d.plug))
+        displaysWarnProcess.command = ["busctl", "--user", "--", "call", "org.freedesktop.Notifications", "/org/freedesktop/Notifications",
+            "org.freedesktop.Notifications", "Notify", "susssasa{sv}i", displaysWarningApp, "0", "", "DisplayLink dock not working",
+            (dock && dock.product ? dock.product + ": " : "") + displaysProblemFor(dl.problem) + " Settings, Displays & Docks says how to fix it.",
+            "0", "1", "urgency", "y", "1", "-1"]
+        displaysWarnProcess.running = true
+    }
+    // A call that fails does not use up the plug-in: the next read tries again.
+    Process {
+        id: displaysWarnProcess
+        stderr: SplitParser { onRead: line => console.warn("busctl: " + line) }
+        onExited: code => {
+            if (code !== 0) {
+                console.warn("displays warning: busctl exited " + code)
+                root.displaysWarnedPlugs = root.displaysWarnedPlugs.filter(plug => !root.displaysSending.includes(plug))
+            }
+            root.displaysSending = []
+        }
+    }
     // Moving between spaces on a display: the work indicator shows for a moment, then goes.
     property bool spacesMoving: false
     property string movedFrom: ""
@@ -1223,7 +1383,10 @@ ShellRoot {
     property bool deskHeld: false
     property bool overviewHeld: false
     readonly property bool workCovered: (deskOpen && deskDrawn) || (spacesOverviewOpen && overviewDrawn) || deskHeld || overviewHeld
-    onDeskDrawnChanged: if (deskDrawn) overviewHeld = false
+    onDeskDrawnChanged: {
+        if (deskDrawn) overviewHeld = false
+        if (deskDrawn && displaysRevealPending) Qt.callLater(revealDisplaysPage)
+    }
     onOverviewDrawnChanged: if (overviewDrawn) deskHeld = false
     onDeskOpenChanged: if (!deskOpen) overviewHeld = false
     onSpacesOverviewOpenChanged: if (!spacesOverviewOpen && !overviewPending) deskHeld = false
@@ -2572,7 +2735,7 @@ ShellRoot {
         // the item shows of the pointer: a home indicator lit, a search row tinted, a banner held (its time
         // stopped), the banner's × in its hover state, a panel row its hover tint. Names: home, overview_home
         // and desk_home (the home indicators), overview_row, search_shade, search_row:N (only while the row is
-        // wholly in view), banner, banner_dismiss, quick_network (Quick settings' Network row), quick_mic_mute and quick_mic_slider (the microphone's button and slider), quick_bluetooth_toggle (the Bluetooth button), app_button (the App
+        // wholly in view), banner, banner_dismiss, quick_network (Quick settings' Network row), quick_mic_mute and quick_mic_slider (the microphone's button and slider), quick_bluetooth_toggle (the Bluetooth button), displays_refresh (Displays & Docks' Refresh), app_button (the App
         // button), app_item:N (the open app menu's row N, only while wholly in view; "hovered": its hover state),
         // quick_row:TEXT (a row of Quick settings by its label: a Wi-Fi network's is its name) and quick_button:TEXT
         // (an enabled button there by its label).
@@ -2616,6 +2779,7 @@ ShellRoot {
                 quick_mic_mute: () => [quickSettingsWindow, micMuteButton, micMuteButton.hovered],
                 quick_mic_slider: () => [quickSettingsWindow, micSlider, false],
                 quick_bluetooth_toggle: () => [quickSettingsWindow, bluetoothButton, bluetoothButton.hovered],
+                displays_refresh: () => [deskWindow, displaysRefresh, displaysRefresh.hovered],
                 app_button: () => [appMenuTrigger, appMenuButton, appMenuButton.hovered]
             })[name]
             const [window, item, hovered] = found ? found() : row ? [searchPanel, row, row.tinted]
@@ -2680,6 +2844,27 @@ ShellRoot {
                                     slider_enabled: micSlider.enabled, slider_value: micSlider.value, error: root.quickError })
         }
         function launcher_state(): string { return root.launcherBusy() ? "open" : "closed" }
+        // Read-only, for tests/niri_displays_smoke.py: Displays & Docks as the shell holds it (the reader's last status, the Quick
+        // settings row, and the page's display rows, DisplayLink facts and fix as drawn), and the warning's guard.
+        function displays_view(): string {
+            return JSON.stringify({ status: root.displaysStatus, error: root.displaysError, reading: displaysProcess.running,
+                                    monitor: displaysMonitor.running,
+                                    row: { visible: displaysRow.visible && quickSettingsWindow.visible, value: displaysRow.value,
+                                           warning: String(displaysRow.valueColor) === String(floeTheme.warning) },
+                                    page: { shown: root.displaysPageShown && displaysHeading.visible && deskWindow.visible,
+                                            // The heading on screen inside Desk's scroller, not only visible somewhere below it.
+                                            in_view: deskWindow.visible && displaysHeading.visible
+                                                && displaysHeading.mapToItem(deskScroller, 0, 0).y >= 0
+                                                && displaysHeading.mapToItem(deskScroller, 0, 0).y + displaysHeading.height <= deskScroller.height,
+                                            displays: Array.from(displaysHeading.parent.children).filter(c => c.objectName === "displayRow" && c.visible)
+                                                .map(c => c.Accessible.name),
+                                            facts: Array.from(displayLinkFacts.children).filter(c => c.value !== undefined).map(c => c.text + ": " + c.value),
+                                            problem: displaysFix.visible ? displaysProblem.text : "",
+                                            fix: displaysFix.visible ? root.displaysFixSteps.map(step => step.text) : [] },
+                                    warned: root.displaysWarnedPlugs })
+        }
+        function displays_open(): void { root.openDisplaysPage() }
+        function displays_refresh(): void { root.readDisplays() }
         // The app menu as the shell holds it, for scripted checks: the focused window, its probe, whether the
         // App button shows, the open menu's labels at its current level, and its error.
         function app_menu(): string {
@@ -3278,6 +3463,113 @@ ShellRoot {
                         }
                         Text { id: recoveryLoginNotesText; visible: root.recoveryLoginNotes !== ""; text: "At login: " + root.recoveryLoginNotes + "."; textFormat: Text.PlainText; color: floeTheme.textMuted; width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 14; font.family: floeTheme.interfaceFont }
                         Text { id: recoveryStatus; visible: root.recoveryMessage !== ""; text: root.recoveryMessage; textFormat: Text.PlainText; color: floeTheme.accent; width: parent.width; wrapMode: Text.Wrap }
+                        // Displays & Docks (spec §10.2): what each display is and what drives it, and DisplayLink's driver with
+                        // a fix in plain words when a dock does not work. Status only: resolution, scale and arrangement are
+                        // phase 2 (spec §10.1).
+                        SectionLabel { id: displaysHeading; text: "DISPLAYS & DOCKS"; topPadding: 12 }
+                        Repeater {
+                            model: deskWindow.visible ? root.displaysOutputs : []  // hidden, it rebuilds nothing
+                            Column {
+                                required property var modelData
+                                objectName: "displayRow"
+                                width: parent.width; spacing: 2
+                                Accessible.role: Accessible.StaticText
+                                Accessible.name: displayTitle.text + ", " + displayInfo.text
+                                Text {
+                                    id: displayTitle
+                                    width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText
+                                    text: root.displayFlowName(modelData) + "  ·  " + ([modelData.make, modelData.model].filter(p => p && p !== "Unknown").join(" ") || "Unknown display")
+                                    color: modelData.enabled ? floeTheme.textPrimary : floeTheme.textMuted
+                                    font.pixelSize: 14; font.weight: Font.DemiBold; font.family: floeTheme.interfaceFont
+                                }
+                                Text {
+                                    id: displayInfo
+                                    width: parent.width; wrapMode: Text.Wrap; textFormat: Text.PlainText
+                                    text: root.displayDetail(modelData) + (modelData.enabled || root.displayFlowName(modelData) === "Off" ? "" : "  ·  off")
+                                    color: floeTheme.textMuted; font.pixelSize: 12; font.family: floeTheme.interfaceFont; font.features: { "tnum": 1 }
+                                }
+                            }
+                        }
+                        Text {
+                            visible: !!root.displaysStatus && root.displaysStatus.niri_error !== ""
+                            text: root.displaysStatus ? root.displaysStatus.niri_error : ""; textFormat: Text.PlainText
+                            color: floeTheme.danger; width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 14; font.family: floeTheme.interfaceFont
+                        }
+                        Text {
+                            text: "DisplayLink"; color: floeTheme.textPrimary; font.pixelSize: 16; font.weight: Font.Medium
+                            font.family: floeTheme.interfaceFont; topPadding: 4
+                        }
+                        Column {
+                            id: displayLinkFacts
+                            width: Math.min(parent.width, 560)
+                            readonly property var dl: root.displayLink
+                            PanelValue {
+                                width: parent.width; text: "Flow's DisplayLink switch"
+                                value: !displayLinkFacts.dl ? "…" : displayLinkFacts.dl.switch === true ? "On" : displayLinkFacts.dl.switch === false ? "Off" : "Unknown"
+                            }
+                            PanelValue {
+                                width: parent.width; text: "Driver"
+                                value: !displayLinkFacts.dl ? "…" : !displayLinkFacts.dl.service.known ? "Unknown" : displayLinkFacts.dl.service.installed ? "Installed" : "Not installed"
+                            }
+                            PanelValue {
+                                width: parent.width; text: "EVDI kernel module"
+                                value: !displayLinkFacts.dl ? "…" : displayLinkFacts.dl.evdi.loaded
+                                    ? "EVDI loaded" + (displayLinkFacts.dl.evdi.version ? " · " + displayLinkFacts.dl.evdi.version : "") : "Not loaded"
+                            }
+                            PanelValue {
+                                width: parent.width; text: "EVDI cards"
+                                value: !displayLinkFacts.dl ? "…" : displayLinkFacts.dl.cards.length ? displayLinkFacts.dl.cards.join(", ") : "None"
+                            }
+                            PanelValue {
+                                width: parent.width; text: "Service"
+                                value: !displayLinkFacts.dl ? "…" : !displayLinkFacts.dl.service.installed ? "Not installed"
+                                    : displayLinkFacts.dl.service.active ? "Running" : displayLinkFacts.dl.docks.length ? "Not running" : "Starts when a dock is plugged in"
+                            }
+                            PanelValue {
+                                width: parent.width; text: "Docks"
+                                value: !displayLinkFacts.dl ? "…" : displayLinkFacts.dl.docks.length === 0 ? "None detected"
+                                    : displayLinkFacts.dl.docks.map(d => (d.product || "DisplayLink device " + d.product_id) + (d.speed ? " (" + d.speed + ")" : "")).join(", ")
+                            }
+                        }
+                        // What to do, for the problem the reader found. The commands can be selected and copied.
+                        Column {
+                            id: displaysFix
+                            visible: root.displaysProblemText !== ""
+                            width: parent.width; spacing: 6
+                            Text {
+                                id: displaysProblem
+                                width: parent.width; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: root.displaysProblemText
+                                color: floeTheme.warning; font.pixelSize: 14; font.weight: Font.Medium; font.family: floeTheme.interfaceFont
+                            }
+                            Repeater {
+                                model: root.displaysFixSteps
+                                TextEdit {
+                                    required property var modelData
+                                    width: parent.width; readOnly: true; selectByMouse: true; activeFocusOnTab: !!modelData.command
+                                    onActiveFocusChanged: if (activeFocus) root.reveal(this)
+                                    wrapMode: TextEdit.Wrap; textFormat: TextEdit.PlainText; text: modelData.text
+                                    leftPadding: modelData.command ? 12 : 0
+                                    color: modelData.command ? floeTheme.textPrimary : floeTheme.textSecondary
+                                    selectionColor: Qt.alpha(floeTheme.accent, 0.35); selectedTextColor: floeTheme.textPrimary
+                                    font.pixelSize: modelData.command ? 13 : 14
+                                    font.family: modelData.command ? floeTheme.technicalFont : floeTheme.interfaceFont
+                                }
+                            }
+                        }
+                        Text {
+                            visible: root.displaysError !== ""; text: root.displaysError; textFormat: Text.PlainText
+                            color: floeTheme.danger; width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 14; font.family: floeTheme.interfaceFont
+                        }
+                        Text {
+                            text: "Flow promises DisplayLink only on docks tested by name. Resolution, scale and arrangement are set in Niri's configuration for now."
+                            color: floeTheme.textMuted; width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 14; font.family: floeTheme.interfaceFont
+                        }
+                        FlowButton {
+                            id: displaysRefresh
+                            implicitHeight: 44; variant: "quiet"; text: "Refresh"
+                            Accessible.name: "Refresh displays and docks"
+                            onClicked: root.readDisplays()
+                        }
                     }
                     Item {
                         // The prototype's foot: what is on this display, and the ways on from here, with Niri's
@@ -4429,6 +4721,13 @@ ShellRoot {
             PanelRow {
                 width: parent.width; text: "On-screen keyboard"; value: "Show or hide"; valueColor: floeTheme.accent; chevron: false
                 onClicked: { root.launchApp(["flow-keyboard"]); root.quickSettingsOpen = false }
+            }
+            PanelRow {
+                id: displaysRow
+                width: parent.width; text: "Displays"; value: root.displaysRowValue
+                valueColor: root.displaysDockTrouble ? floeTheme.warning : floeTheme.textMuted
+                Accessible.description: "Open Displays & Docks in Settings"
+                onClicked: root.openDisplaysPage()
             }
             PanelValue { width: parent.width; text: "Sound"; value: root.volumeStatus }
             Row {
