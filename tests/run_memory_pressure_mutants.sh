@@ -29,13 +29,26 @@ PY
     echo "$dir"
 }
 
+# The session-swap mutant leaves the desktop's swapped pages in swap (the limit is back, the pages stay till touched): swap
+# off and on again brings them back, so that the next run's swap check starts clean.
+clear_session_swap() {
+    swap=/sys/fs/cgroup/user.slice/user-$(id -u).slice/user@$(id -u).service/session.slice/memory.swap.current
+    [ "$(cat "$swap")" = 0 ] && return
+    for dev in $(swapon --noheadings --show=NAME); do
+        prio=$(swapon --noheadings --show=NAME,PRIO | awk -v d="$dev" '$1 == d { print $2 }')
+        sudo -n swapoff "$dev" && sudo -n swapon -p "$prio" "$dev"
+    done
+    echo "     (swap off and on again: session.slice held $(cat "$swap") bytes after that)"
+}
+
 expect() {  # NAME MESSAGE ARGS...
     name=$1 message=$2; shift 2
     case "$only" in "  ") ;; *" $name "*) ;; *) return ;; esac
     log="$work/$name.log"
     FLOW_SCREEN_LOCK_HELD=1 "$runner" "$work/run-$name" "$@" > "$log" 2>&1; rc=$?
-    if [ "$name" = unchanged ]; then
-        if [ $rc -eq 0 ]; then echo "ok   unchanged: passes"; pass=$((pass + 1)); else echo "FAIL unchanged: failed (see $log)"; fail=$((fail + 1)); fi
+    case "$name" in unchanged*) unchanged=1 ;; *) unchanged= ;; esac
+    if [ -n "$unchanged" ]; then
+        if [ $rc -eq 0 ]; then echo "ok   $name: passes"; pass=$((pass + 1)); else echo "FAIL $name: failed (see $log)"; grep -E "^(FAIL|FAILED)" "$log" | head -3; fail=$((fail + 1)); fi
     elif [ $rc -ne 0 ] && grep -qF "FAIL $message" "$log"; then
         echo "ok   $name: caught by \"$message\""; pass=$((pass + 1))
     else
@@ -50,11 +63,15 @@ echo "installed system: $(readlink /run/current-system)"
 
 expect unchanged "" --group swap
 expect unchanged-pressure "" --group pressure
+expect unchanged-cpu "" --group cpu
 # oomd's policy on app.slice, by its value: ManagedOOMSwap and ManagedOOMMemoryPressure back to auto.
 expect oomd-swap "systemd-oomd killed the hog, for memory-used" --group swap --neutralise oomd
 expect oomd-pressure "systemd-oomd killed the hog, for memory-pressure" --group pressure --neutralise oomd
 # The desktop's swap setting, by its value: session.slice's MemorySwapMax back to infinity.
 expect session-swap "session.slice held no swap at any sample" --group swap --neutralise swap
+clear_session_swap
+# The desktop's CPU weight, by its value: session.slice's CPUWeight back to 100, an app's.
+expect cpu-weight "a burst of work in session.slice took under" --group cpu --neutralise cpu
 # The scope, by its call site: app_command runs the app in no scope of its own.
 dir=$(mutate scope launching.py '    if os.environ.get("FLOW_APP_SCOPES") != "1":' '    if True:')
 expect scope "the hog runs in app.slice, in a scope named for its desktop entry" --group swap --search-session "$dir"

@@ -64,11 +64,14 @@ SHELL_LIMIT_MS = 1500
 SHELL_CPU_LIMIT_MS = 1500
 BANNER_WAIT = 5.0
 CPU_SECONDS = 40
-BURST_WORK = 30_000_000  # loop steps: about a second of one CPU in the guest
-BURST_LIMIT = 1.5  # an even share against twice as many busy apps as CPUs would take about 2x
+BURST_WORK = 90_000_000  # loop steps: about 1.6 s of one CPU in the guest
+# An even share against twice as many busy apps as CPUs takes about 2x (2.15x measured); session.slice's CPUWeight=500
+# gives it five sixths, about 1.2x in theory (1.46x measured with a third of this burst).
+BURST_LIMIT = 1.75
 # Each piece switched off at run time, by a runtime drop-in the run removes at the end.
 NEUTRALISE = {"oomd": [("app.slice", "ManagedOOMMemoryPressure=auto"), ("app.slice", "ManagedOOMSwap=auto")],
-              "swap": [("session.slice", "MemorySwapMax=infinity")]}
+              "swap": [("session.slice", "MemorySwapMax=infinity")],
+              "cpu": [("session.slice", "CPUWeight=100")]}
 
 
 class Failed(RuntimeError):
@@ -572,7 +575,7 @@ def main():
     parser.add_argument("--appearance", choices=("dark", "light"), default="dark")
     parser.add_argument("--shots")
     parser.add_argument("--shell-slice", help="the shell under test's slice (default: the installed flow-shell unit's)")
-    parser.add_argument("--neutralise", choices=("oomd", "swap"))
+    parser.add_argument("--neutralise", choices=tuple(NEUTRALISE))
     parser.add_argument("--measure", action="store_true")
     parser.add_argument("--set", action="append", default=[], help="UNIT:PROPERTY=VALUE, at run time, for measuring")
     parser.add_argument("--hog-max", type=int, help="MiB the hog grows to and holds (default: past memory and swap)")
