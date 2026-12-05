@@ -2164,13 +2164,15 @@ The desktop stays responsive when memory runs out, and an app closed for it is n
 **What is built.**
 - Flow's shell (with its controller and helpers), `flow-api` and the screenshot portal run in the user manager's
   `session.slice`, beside Niri, D-Bus and PipeWire; on main they were in `app.slice` with the apps. `session.slice` has
-  `MemorySwapMax=0` (the desktop's memory never goes to zram) and `CPUWeight=500`.
+  `MemorySwapMax=0` (the desktop's memory never goes to zram) and `CPUWeight=500`. Flow's lock moves its supervisor
+  (and so its lock) into a scope of its own there before it locks, whoever started it (swayidle, Super+L); the shell
+  starts the on-screen keyboard there.
 - `app.slice` has systemd-oomd's `ManagedOOMSwap=kill` (memory and swap both past 90%: the app using the most swap
   goes) and `ManagedOOMMemoryPressure=kill` at 60% for 10 s (an app thrashing). session.slice has no `ManagedOOM`
   setting; the module warns if `systemd.oomd.enableUserSlices` is on.
 - An app Flow opens from its desktop entry (Search, pins, Groups, recovery, the shell's Files, connection editor and
-  Wi-Fi settings) runs in `app-flow-<desktop id>-<random>.scope`, systemd's desktop convention, so the scope says which
-  app it is.
+  Wi-Fi settings, and flow-api's FocusSpace on a closed pin) runs in `app-flow-<desktop id>-<random>.scope`, systemd's
+  desktop convention, so the scope says which app it is.
 - The controller reads oomd's `Killed` signal (`gdbus monitor` on the system bus; restarted with a backoff if it ends),
   keeps this user's app.slice kills, names the app from the unit (`session/oom_notice.py`: Flow's, Niri's and Flatpak's
   scopes, D-Bus-started services; the desktop entry's `Name=`), and the shell posts "*App* was closed" ("Floe was running
@@ -2183,12 +2185,12 @@ sampler timing Niri, the controller and the shell twice a second:
 …CHECKED…
 
 Unit tests: `tests/test_launching.py` (scope names, escaping as `systemd-escape` does), `tests/test_oom_notice.py` (the
-signal's text, units to apps, the controller's watch, restart and backoff, the notice reaching the shell's
-connection). `flake.nix`'s module check asserts the slices and the policy.
+signal's text, units to apps, the controller's watch, restart and backoff, the notice reaching a client of the
+controller; no unit test runs shell.qml). `flake.nix`'s module check asserts the slices and the policy.
 
 **Not covered.** The kernel's own killer, when it acts first, closes an app with no notice (memory filling faster than oomd's checks, every 150 ms, can do it; no run here did). A kill while the
 controller is restarting is not announced. swayidle is spawned by Niri into app.slice and could in principle be chosen
-(its few hundred KiB make it the last candidate). Real hardware, real apps (Firefox, an IDE) filling memory, and the
+(it is the smallest candidate, so the last); without it the screen no longer locks by itself. Real hardware, real apps (Firefox, an IDE) filling memory, and the
 1 GiB devices of docs/performance.md were not run.
 
 ## What needs bare metal (2026-11-22)

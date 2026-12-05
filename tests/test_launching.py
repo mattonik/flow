@@ -79,6 +79,31 @@ class LaunchingTest(unittest.TestCase):
                 spaces.run([], "open-group-member", "g", ws, windows, "session", [group])
             return run.call_args.args[0], str(desktop)
 
+    def test_a_name_systemd_would_refuse_falls_back_to_an_unnamed_scope(self):
+        with patch.dict(launching.os.environ, {"FLOW_APP_SCOPES": "1"}):
+            long_id = "应用" * 20  # 120 UTF-8 bytes, each \xNN in the name: past systemd's 255 characters
+            args = launching.app_command(["gio", "launch", f"/x/{long_id}.desktop"])
+            self.assertEqual(args, [*SCOPE, "--", "gio", "launch", f"/x/{long_id}.desktop"])
+            fits = launching.app_command(["gio", "launch", "/x/org.example.App.desktop"])
+            self.assertTrue(fits[5].startswith("--unit=app-flow-org.example.App-"))
+
+    def test_the_shells_own_launches_name_their_scopes_as_launching_does(self):
+        """shell.qml passes each desktop id already escaped (no JavaScript copy of the escaping): each must be what
+        launching.unit_escape gives for that id, and launchApp must put it in the scope's name."""
+        qml = (Path(__file__).parents[1] / "session/shell.qml").read_text()
+        calls = re.findall(r'root\.launchApp\(\[("[^"]+")\], "((?:[^"\\]|\\\\)*)"\)', qml)
+        ids = {"nautilus": "org.gnome.Nautilus", "flow-connection-editor": "nm-connection-editor",
+               "flow-wifi-settings": "gnome-wifi-panel"}
+        self.assertEqual({command.strip('"') for command, _ in calls}, set(ids))
+        for command, unit_id in calls:
+            self.assertEqual(unit_id.replace("\\\\", "\\"), launching.unit_escape(ids[command.strip('"')]), command)
+        launch = qml[qml.index("function launchApp("):qml.index("function launchDesktopPart(")]
+        self.assertIn('"--unit=app-flow-" + unitId + "-" + scopeSuffix() + ".scope"', launch)
+        self.assertIn(".concat(scope, [\"--\"], command)", launch)
+        part = qml[qml.index("function launchDesktopPart("):qml.index("// The installed shell does not live-reload")]
+        self.assertIn('"--slice=session.slice"', part)
+        self.assertIn('root.launchDesktopPart(["flow-keyboard"], "keyboard")', qml)
+
     def test_a_group_member_opened_from_the_installed_shell_gets_its_own_scope(self):
         args, desktop = self.open_missing_member({"FLOW_APP_SCOPES": "1"})
         self.assertRegex(args[5], r"^--unit=app-flow-files-[0-9a-f]{8}\.scope$")

@@ -50,6 +50,11 @@ echo "$*" >> "$dir/loginctl.calls"
 exit 1
 """
 
+BUSCTL = r"""#!/bin/sh
+dir=$(dirname "$0")
+echo "$*" >> "$dir/busctl.calls"
+"""
+
 SWAYLOCK = r"""#!/bin/sh
 dir=$(dirname "$0")
 echo "$*" >> "$dir/swaylock.calls"
@@ -74,7 +79,7 @@ class Stage:
         self.tmp = tempfile.TemporaryDirectory()
         self.dir = Path(self.tmp.name)
         for name, body, plan in (("quickshell", QUICKSHELL, quickshell), ("swaylock", SWAYLOCK, swaylock),
-                                 ("loginctl", LOGINCTL, ())):
+                                 ("loginctl", LOGINCTL, ()), ("busctl", BUSCTL, ())):
             path = self.dir / name
             path.write_text(body)
             path.chmod(0o755)
@@ -134,6 +139,23 @@ class SupervisorTest(unittest.TestCase):
 
     def run_main(self, stage, *user):
         return flow_lock.main(stage.argv(*user), stage.env)
+
+    def test_the_supervisor_moves_into_the_desktops_slice_before_it_locks(self):
+        stage = self.stage(quickshell=["ready0"])
+        self.assertEqual(self.run_main(stage), 0)
+        pid = os.getpid()
+        self.assertEqual(stage.calls("busctl"), [
+            f"--user -- call org.freedesktop.systemd1 /org/freedesktop/systemd1 org.freedesktop.systemd1.Manager "
+            f"StartTransientUnit ssa(sv)a(sa(sv)) flow-lock-{pid}.scope fail 3 PIDs au 1 {pid} Slice s session.slice "
+            f"CollectMode s inactive-or-failed 0"])
+        self.assertEqual(len(stage.calls("quickshell")), 1)
+
+    def test_a_user_manager_that_does_not_answer_does_not_stop_the_lock(self):
+        stage = self.stage(quickshell=["ready0"])
+        (stage.dir / "busctl").write_text("#!/bin/sh\nexec sleep 30\n")
+        with patch.object(flow_lock, "SLICE_TIMEOUT", 0.2):
+            self.assertEqual(self.run_main(stage), 0)
+        self.assertEqual(len(stage.calls("quickshell")), 1)
 
     def test_an_unlock_ends_the_supervisor_with_success(self):
         stage = self.stage(quickshell=["ready0"])

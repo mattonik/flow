@@ -2762,23 +2762,21 @@ ShellRoot {
     // (session/launching.py), so restarting the shell never touches them, and only they are in app.slice, which
     // systemd-oomd may empty (ADR-0019). appId, the desktop id, names the scope as launching.py does, so that a notice
     // of its closing can name the app.
-    function unitEscape(text: string): string {
-        // encodeURIComponent gives the UTF-8 bytes: %XX for each byte it escapes, the character itself for the rest.
-        const bytes = []
-        const uri = encodeURIComponent(text)
-        for (let i = 0; i < uri.length; i++) {
-            if (uri[i] === "%") { bytes.push(parseInt(uri.substr(i + 1, 2), 16)); i += 2 }
-            else bytes.push(uri.charCodeAt(i))
-        }
-        return bytes.map((b, i) => {
-            const c = String.fromCharCode(b)
-            return /[A-Za-z0-9:_]/.test(c) || (c === "." && i > 0) ? c : "\\x" + b.toString(16).padStart(2, "0")
-        }).join("")
-    }
-    function launchApp(command, appId) {
-        const unit = appId ? ["--unit=app-flow-" + unitEscape(appId) + "-" + Math.floor(Math.random() * 0x100000000).toString(16).padStart(8, "0") + ".scope"] : []
+    // An app the shell opens runs in app-flow-<desktop id>-<random>.scope, as session/launching.py names Flow's other
+    // launches (ADR-0019), so that the notice can name it if systemd-oomd closes it. `unitId` is the desktop id already
+    // escaped as systemd-escape does ("-" is "\\x2d"): tests/test_launching.py checks each against launching.unit_escape.
+    function scopeSuffix(): string { return Math.floor(Math.random() * 0x100000000).toString(16).padStart(8, "0") }
+    function launchApp(command, unitId) {
+        const scope = unitId ? ["--unit=app-flow-" + unitId + "-" + scopeSuffix() + ".scope"] : []
         Quickshell.execDetached(Quickshell.env("FLOW_APP_SCOPES") === "1"
-            ? ["systemd-run", "--user", "--scope", "--collect", "--quiet"].concat(unit, ["--"], command) : command)
+            ? ["systemd-run", "--user", "--scope", "--collect", "--quiet"].concat(scope, ["--"], command) : command)
+    }
+    // A part of the desktop the shell starts (the on-screen keyboard, which is the input method on a touch-only device):
+    // in session.slice beside the shell, never in swap and never closed by systemd-oomd.
+    function launchDesktopPart(command, name) {
+        Quickshell.execDetached(Quickshell.env("FLOW_APP_SCOPES") === "1"
+            ? ["systemd-run", "--user", "--scope", "--collect", "--quiet", "--slice=session.slice",
+               "--unit=flow-" + name + "-" + scopeSuffix() + ".scope", "--"].concat(command) : command)
     }
     // The installed shell does not live-reload: a NixOS switch restarts its user unit instead.
     // Quickshell cannot reload a configuration that adds an inline component, and its file watching
@@ -5054,11 +5052,11 @@ ShellRoot {
             }
             PanelRow {
                 width: parent.width; text: "Edit connections"
-                onClicked: { root.quickSettingsOpen = false; root.launchApp(["flow-connection-editor"], "nm-connection-editor") }
+                onClicked: { root.quickSettingsOpen = false; root.launchApp(["flow-connection-editor"], "nm\\x2dconnection\\x2deditor") }
             }
             PanelRow {
                 width: parent.width; text: "On-screen keyboard"; value: "Show or hide"; valueColor: floeTheme.accent; chevron: false
-                onClicked: { root.launchApp(["flow-keyboard"]); root.quickSettingsOpen = false }
+                onClicked: { root.launchDesktopPart(["flow-keyboard"], "keyboard"); root.quickSettingsOpen = false }
             }
             PanelRow {
                 id: displaysRow
@@ -5315,7 +5313,7 @@ ShellRoot {
                                 // Not for a connected network: Disconnect takes its place.
                                 visible: !!parent.network && !parent.connected && !root.wifiSupported(parent.network) && root.wifiAsk !== "forget"
                                 width: wifiActions.buttonWidth; implicitHeight: 44; variant: "primary"; text: "Wi-Fi settings"
-                                onClicked: { root.quickSettingsOpen = false; root.launchApp(["flow-wifi-settings"], "gnome-wifi-panel") }
+                                onClicked: { root.quickSettingsOpen = false; root.launchApp(["flow-wifi-settings"], "gnome\\x2dwifi\\x2dpanel") }
                             }
                             FlowButton {
                                 id: wifiForget
@@ -5356,7 +5354,7 @@ ShellRoot {
             PanelRow {
                 // Hidden networks, and work networks that ask for a user name.
                 width: parent.width; text: "Other Wi-Fi settings"; last: true
-                onClicked: { root.quickSettingsOpen = false; root.launchApp(["flow-wifi-settings"], "gnome-wifi-panel") }
+                onClicked: { root.quickSettingsOpen = false; root.launchApp(["flow-wifi-settings"], "gnome\\x2dwifi\\x2dpanel") }
             }
         }
     }

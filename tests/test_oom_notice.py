@@ -1,6 +1,7 @@
 """systemd-oomd's kills, named for the shell (session/oom_notice.py), and the controller that watches them
 (session/flow_controller.py; ADR-0019)."""
 import os
+import subprocess
 from pathlib import Path
 import sys
 import textwrap
@@ -98,7 +99,13 @@ class NameTest(unittest.TestCase):
 FAKE_MONITOR = textwrap.dedent("""\
     import sys, time
     print("Monitoring signals from all objects owned by org.freedesktop.oom1", flush=True)
+    split = sys.argv[3:] == ["split"]  # each line in two writes, apart, as a pipe may deliver it
     for line in open(sys.argv[1]):
+        if split:
+            sys.stdout.write(line[:len(line) // 2])
+            sys.stdout.flush()
+            time.sleep(0.2)
+            line = line[len(line) // 2:]
         sys.stdout.write(line)
     sys.stdout.flush()
     time.sleep(float(sys.argv[2]))
@@ -108,11 +115,11 @@ FAKE_MONITOR = textwrap.dedent("""\
 class WatchTest(ControllerCase):
     """The controller runs the watcher, sends each kill of this user's to watching clients, and restarts the watcher."""
 
-    def monitor(self, lines, linger=30.0):
+    def monitor(self, lines, linger=30.0, split=False):
         script, feed = self.tmp / "fake_monitor.py", self.tmp / "feed.txt"
         script.write_text(FAKE_MONITOR)
         feed.write_text("".join(text + "\n" for text in lines))
-        self.controller.oom_command = [sys.executable, str(script), str(feed), str(linger)]
+        self.controller.oom_command = [sys.executable, str(script), str(feed), str(linger), *(["split"] if split else [])]
         self.addCleanup(lambda: self.controller.oom is not None and self.controller.oom_ended(time.monotonic()))
 
     def test_each_kill_of_this_users_apps_reaches_watchers(self):
@@ -156,6 +163,65 @@ class WatchTest(ControllerCase):
             # Ending again soon after waits twice as long.
             self.wait_until(lambda _: self.controller.oom_ends >= 2 and self.controller.oom is None)
             self.assertAlmostEqual(self.controller.oom_retry - time.monotonic(), 0.6, delta=0.15)
+
+    def test_a_line_that_comes_in_two_reads_is_read_whole(self):
+        uid = os.getuid()
+        self.monitor([line(f"/user.slice/user-{uid}.slice/user@{uid}.service/app.slice/app-flow-hog-0badcafe.scope")], split=True)
+        self.ask({"watch": True})
+        seen = self.wait_until(lambda seen: any("oom_killed" in m for m in seen))
+        self.assertEqual([m["oom_killed"]["unit"] for m in seen if "oom_killed" in m], ["app-flow-hog-0badcafe.scope"])
+
+    def test_the_wait_doubles_up_to_a_minute_and_starts_again_after_a_healthy_run(self):
+        controller, now = self.controller, 1000.0
+        waits = []
+        for _ in range(7):  # the watcher cannot start at all, seven times running
+            controller.oom_ended(now)
+            waits.append(controller.oom_retry - now)
+        self.assertEqual(waits, [5.0, 10.0, 20.0, 40.0, 60.0, 60.0, 60.0])
+        # A watcher that ran for a minute or more before it ended is waited for as the first time.
+        controller.oom_command = [sys.executable, "-c", "import time; time.sleep(30)"]
+        controller.start_oom(now)
+        controller.oom_ended(now + fc.OOM_HEALTHY)
+        self.assertEqual(controller.oom_retry - (now + fc.OOM_HEALTHY), 5.0)
+        # One that ended sooner is not.
+        controller.start_oom(now)
+        controller.oom_ended(now + 1)
+        self.assertEqual(controller.oom_retry - (now + 1), 10.0)
+
+    def test_a_watcher_still_running_is_stopped_when_it_ends(self):
+        self.controller.oom_command = [sys.executable, "-c", "import time; time.sleep(30)"]
+        self.controller.start_oom(time.monotonic())
+        process = self.controller.oom
+        start = time.monotonic()
+        self.controller.oom_ended(start)
+        self.assertLess(time.monotonic() - start, 5)  # killed, not waited for
+        self.assertLess(process.returncode, 0)
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "PR_SET_PDEATHSIG is Linux's")
+    def test_the_watcher_dies_with_a_controller_killed_by_sigkill(self):
+        """A stand-in controller starts its watcher with die_with_parent, as start_oom does, and is killed with SIGKILL."""
+        pidfile = self.tmp / "watcher.pid"
+        parent = subprocess.Popen([sys.executable, "-c", textwrap.dedent(f"""\
+            import subprocess, sys, time
+            sys.path.insert(0, {str(Path(fc.__file__).parent)!r})
+            import flow_controller
+            child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], preexec_fn=flow_controller.die_with_parent)
+            open({str(pidfile)!r}, "w").write(str(child.pid))
+            time.sleep(60)
+            """)])
+        self.addCleanup(lambda: parent.poll() is None and parent.kill())
+        deadline = time.monotonic() + 10
+        while not (pidfile.exists() and pidfile.read_text()) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        watcher = int(pidfile.read_text())
+        self.addCleanup(lambda: Path(f"/proc/{watcher}").exists() and os.kill(watcher, 9))
+        parent.kill()
+        parent.wait()
+        deadline = time.monotonic() + 5
+        while Path(f"/proc/{watcher}").exists() and "sleep" in Path(f"/proc/{watcher}/cmdline").read_text(errors="replace") \
+                and time.monotonic() < deadline:
+            time.sleep(0.05)
+        self.assertFalse(Path(f"/proc/{watcher}").exists() and "sleep" in Path(f"/proc/{watcher}/cmdline").read_text(errors="replace"))
 
     def test_a_missing_gdbus_is_tried_again_and_the_controller_serves_on(self):
         self.controller.oom_command = [str(self.tmp / "no-such-gdbus")]

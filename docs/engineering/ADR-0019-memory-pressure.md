@@ -54,7 +54,22 @@ Quickshell, and the guest says where things actually are.
 ### The desktop in session.slice
 
 `flow-shell.service` (the shell, its controller and the helpers it runs), `flow-api.service` and
-`flow-screenshot-portal.service` get `Slice=session.slice`, beside Niri. GNOME's and GTK's portal backends stay where their
+`flow-screenshot-portal.service` get `Slice=session.slice`, beside Niri. Two parts of the desktop that are started by
+something else go there too:
+
+- **Flow's lock** (ADR-0015). swayidle and Niri's Super+L start it, so it began in their app scopes, where oomd could
+  close it with the session locked: the scope it shared with swayidle held the supervisor and a whole Quickshell while
+  the screen was locked. The supervisor now asks the user manager for a scope of its own in session.slice
+  (`flow-lock-<pid>.scope`, `StartTransientUnit` with its own PID) before it starts a lock, with a 1 s timeout: whatever
+  the answer, it locks.
+- **The on-screen keyboard**, the input method on a touch-only device: the shell starts it in
+  `flow-keyboard-<random>.scope` in session.slice.
+
+An app opened by flow-api (FocusSpace on a closed pin) gets its own scope in app.slice like any of Flow's launches
+(`FLOW_APP_SCOPES=1` in the unit): otherwise, as a child of a unit now in session.slice, it would have the desktop's
+protections and be invisible to oomd.
+
+GNOME's and GTK's portal backends stay where their
 packages put them, in app.slice: the broker starts them again on the next request, and every MiB kept out of swap counts
 on a small device.
 
@@ -62,7 +77,7 @@ on a small device.
 
 - **`MemorySwapMax=0`**: the desktop's memory never goes to zram. Under pressure, a frame or a key never waits for
   decompression. Without it, an app filling memory put 175 MiB of session.slice in zram (below).
-- **`CPUWeight=500`**: five times an app's share of CPU when both want it, Omarchy's value. A burst of desktop work
+- **`CPUWeight=500`**: five times app.slice's share of CPU (all apps together) when both want it, Omarchy's value. A burst of desktop work
   beside twice as many busy processes as CPUs took 2.15 times as long as alone at the default weight (100), and about
   1.5 times at 500 (below).
 - No `MemoryMax`, so the desktop never meets a cgroup limit of its own.
@@ -80,13 +95,15 @@ on a small device.
   the time, as a ten-second average, for ten seconds) is closed, the one reclaiming the most first.
 
 Nothing else is a candidate: session.slice has no `ManagedOOM` setting, and the module warns if
-`systemd.oomd.enableUserSlices` is on (it would make the whole user slice, Niri included, a candidate).
+`systemd.oomd.enableUserSlices` or `enableRootSlice` is on (either would make the desktop, Niri included, a candidate).
 
 ### Apps' scopes are named for them
 
 Flow's launches (`session/launching.py`: Search, pins, Groups, recovery) run an app opened from its desktop entry in
 `app-flow-<desktop id>-<random>.scope`, as systemd's desktop convention names them (the id escaped as `systemd-escape`
-does). The shell's own launches (Files, the connection editor, Wi-Fi settings) pass their desktop id the same way.
+does; a name past systemd's 255 characters falls back to an unnamed scope, so the app still opens). The shell's own
+launches (Files, the connection editor, Wi-Fi settings) pass their desktop id already escaped, checked against
+`launching.unit_escape` by a unit test.
 
 ### The shell says which app was closed
 
@@ -99,7 +116,7 @@ the shell, which posts its own notification through its own server, as the batte
 > **Firefox was closed**
 > Floe was running out of memory and closed Firefox to keep the desktop responsive. Unsaved work in it may be lost.
 
-Normal urgency (a banner for 5 s, then the inbox), one per app closed, "An app was closed" when nothing names it, and no
+Proposed: normal urgency (a banner for 5 s, then the inbox; critical would keep the banner up until dismissed, and is the user's choice to make), one per app closed, "An app was closed" when nothing names it, and no
 button: reopening could fill memory again.
 
 **Why D-Bus and not the journal:** the signal is structured (the cgroup, and a reason that is a word, not a sentence),
@@ -165,10 +182,20 @@ check: …MUTANTS…
   unsaved in it is lost, as it would have been a moment later to the kernel. The notice says so.
 - The desktop's own memory can never go to swap. A shell or Niri that leaks grows in RAM until the kernel's killer acts;
   oomd never closes it, and nothing else takes its memory first. The shell's unit restarts it (F-018 keeps the work).
-- swayidle, which locks the screen when idle and before sleep, is spawned by Niri into app.slice and could be chosen.
-  oomd picks the candidate using the most swap or reclaiming the most, and swayidle's few hundred KiB make it last in
-  either order, but it is not excluded. Moving it into session.slice means starting it as a unit rather than from Niri's
-  `spawn-at-startup`, which the lock's smoke relies on: a follow-up.
+- swayidle itself, which starts the lock when idle and before sleep, stays in app.slice, spawned by Niri. Once the lock
+  moved out, its scope holds only swayidle (244 KiB resident in the guest): oomd picks the candidate using the most swap or reclaiming the
+  most, so it comes last in either order, but it is not excluded, and if closed the screen no longer locks by itself
+  for the rest of the session. Moving it means starting it as a unit rather than from Niri's `spawn-at-startup`, which
+  the lock's smoke relies on: a follow-up.
+- Other helpers stay candidates where their packages put them: the accessibility registry, GNOME's and GTK's portal
+  backends, dconf. Each is started again on its next request. A program a Flatpak app opens through the portal broker's
+  OpenURI most likely runs in the broker's cgroup, in session.slice, as before this change (not checked).
+- **Small devices are not measured.** The swap trigger needs memory and swap both 90% full. With zram twice the memory
+  (the module's setting below 2 GiB), 90% of it is 1.8 times the memory in uncompressed pages; they fit in what the
+  desktop (which no longer swaps) and the kernel leave only if they compress better than about 3 to 1. Firefox's pages
+  compressed 4.7 to 1 in the 1 GiB runs of docs/performance.md, so the trigger should be reached there; an app whose
+  pages compress worse fills memory first, and the kernel's killer acts, with no notice. The guest has 7.7 GiB and zram
+  of half that.
 - The kernel's killer is unchanged: if it acts first (memory filled faster than oomd polls), it chooses by size as before,
   with no notice.
 - A kill while the shell (or its controller) is restarting is not announced.

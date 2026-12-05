@@ -345,7 +345,8 @@ in {
     # Memory pressure (docs/engineering/ADR-0019-memory-pressure.md). The user manager's session.slice holds the
     # desktop itself: Niri (its own unit says so), D-Bus, PipeWire, the portal broker, and Flow's shell, controller and
     # daemons (Slice= below). Apps are in app.slice: Flow's launches, Niri's spawns and D-Bus-started apps each get a
-    # unit of their own there (session/launching.py). Under pressure the kernel takes swap and CPU from apps first, and
+    # unit of their own there (session/launching.py; flow-api's too, below). Flow's lock moves itself here, and the shell
+    # starts the on-screen keyboard here. Under pressure the kernel takes swap and CPU from apps first, and
     # when memory runs out systemd-oomd closes apps, never the desktop; the shell says which (session/oom_notice.py).
     systemd.oomd.enable = lib.mkDefault true;
     systemd.user.slices.session.sliceConfig = {
@@ -353,7 +354,7 @@ in {
       # put 175 MiB of session.slice in zram without this, none with it. No MemoryLow: 400 MiB on the whole chain kept
       # neither the desktop's file pages nor its answers any better there (ADR-0019).
       MemorySwapMax = 0;
-      # Five times an app's share of CPU when both want it: a burst of desktop work beside twice as many busy apps as CPUs
+      # Five times app.slice's share of CPU (all apps together) when both want it: a burst of desktop work beside twice as many busy apps as CPUs
       # took 2.15 times as long as alone at the default weight, about 1.5 times at this one.
       CPUWeight = 500;
     };
@@ -370,9 +371,9 @@ in {
       ManagedOOMMemoryPressureLimit = "60%";
       ManagedOOMMemoryPressureDurationSec = "10s";
     };
-    # oomd watching every user's whole slice would put the desktop among its candidates.
-    warnings = lib.optional config.systemd.oomd.enableUserSlices
-      "systemd.oomd.enableUserSlices lets systemd-oomd close Flow's desktop (Niri, the shell) under memory pressure; Flow's own policy on app.slice closes only apps (ADR-0019).";
+    # oomd watching every user's whole slice, or the root slice, would put the desktop among its candidates.
+    warnings = lib.optional (config.systemd.oomd.enableUserSlices || config.systemd.oomd.enableRootSlice)
+      "systemd.oomd.enableUserSlices and enableRootSlice let systemd-oomd close Flow's desktop (Niri, the shell) under memory pressure; Flow's own policy on app.slice closes only apps (ADR-0019).";
     # PipeWire's X11 bell module connects to the X display when PipeWire starts, so Niri started Xwayland at every
     # login, for no X app. Without it Xwayland starts when the first X app connects.
     services.pipewire.extraConfig.pipewire."90-flow-no-x11-bell"."context.properties"."module.x11.bell" = false;
@@ -495,6 +496,9 @@ in {
         Type = "dbus";
         BusName = "io.github.mattonik.Flow1";
         ExecStart = "${flowApi}/bin/flow-api";
+        # FocusSpace opens a closed pinned app: in an app scope of its own in app.slice, not in this unit, which is in the
+        # desktop's slice (session/launching.py).
+        Environment = "FLOW_APP_SCOPES=1";
         # Also after a crash: the shell must not keep showing activities nobody owns.
         ExecStopPost = "${pkgs.coreutils}/bin/rm -f %t/flow-activities.json";
         Restart = "on-failure";

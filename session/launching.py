@@ -30,6 +30,9 @@ def unit_escape(text):
     return "".join(out)
 
 
+UNIT_NAME_MAX = 255  # systemd's longest unit name
+
+
 def scope_name(app_id):
     """The scope of one launch of ``app_id`` (a desktop file id without ``.desktop``)."""
     return f"app-flow-{unit_escape(app_id)}-{secrets.token_hex(4)}.scope"
@@ -47,4 +50,7 @@ def app_command(args):
     if os.environ.get("FLOW_APP_SCOPES") != "1":
         return list(args)
     app_id = desktop_id(args)
-    return [*SCOPE, *([f"--unit={scope_name(app_id)}"] if app_id else []), "--", *args]
+    unit = scope_name(app_id) if app_id else None
+    if unit and len(unit) > UNIT_NAME_MAX:
+        unit = None  # systemd would refuse the name, and the app would not open: an unnamed scope, as before
+    return [*SCOPE, *([f"--unit={unit}"] if unit else []), "--", *args]

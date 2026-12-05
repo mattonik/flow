@@ -113,6 +113,13 @@ KEYPAD = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "⌫", "0", "OK"]
 sys.path.insert(0, str(HERE))
 
 
+def proc_cgroup(pid):
+    try:
+        return Path(f"/proc/{pid}/cgroup").read_text().strip().split("::", 1)[-1]
+    except OSError:
+        return ""
+
+
 class Failed(RuntimeError):
     pass
 
@@ -389,7 +396,14 @@ typed=$({tools['head']} -c 512 | {tools['tr']} -d '\\000\\n')
                 return None
             state = self.state(pid)
             return (pid, state) if state and state["secure"] and state["locked"] and self.locked_hint() else None
-        return wait_for(ready, f"{label}: a secure Flow lock under supervisor {supervisor}", timeout=20)
+        pid, state = wait_for(ready, f"{label}: a secure Flow lock under supervisor {supervisor}", timeout=20)
+        # In the desktop's slice, where systemd-oomd never closes it (ADR-0019), whoever started it.
+        scope = f"/session.slice/flow-lock-{supervisor}.scope"
+        where = {name: proc_cgroup(p) for name, p in (("supervisor", supervisor), ("lock", pid))}
+        if not all(c.endswith(scope) for c in where.values()):
+            self.fail(f"{label}.slice", f"the supervisor and its lock are not in {scope}: {where}")
+        self.step(f"{label}.slice", f"the supervisor and its lock run in {scope}")
+        return pid, state
 
     def type_token(self, token):
         run("wtype", token)
