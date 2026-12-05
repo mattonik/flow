@@ -74,11 +74,24 @@ let
     export PATH="${lib.makeBinPath [ pkgs.coreutils pkgs.gnugrep pkgs.util-linux ]}:$PATH"
     exec ${pkgs.bash}/bin/sh ${../session/flow-niri-appearance.sh} "$@"
   '';
-  # The lock screen in Floe's theme, following the appearance switch (session/flow-lock.sh).
+  # Flow's lock screen (docs/engineering/ADR-0015-flow-lock.md): lock.qml, a Quickshell program of its own, beside the
+  # design tokens and nothing of the shell. flow-lock (session/flow_lock.py) runs it by this store path, so a switch while
+  # locked never changes the files under a running lock; it starts it again if it exits without unlocking and falls back to
+  # swaylock in Flow's colours (swaylock-*.conf, from the tokens) if it cannot start. The lock asks Niri for the keyboard
+  # layouts, getent for the user's name, and sh and cat for the Caps Lock LED; the supervisor asks loginctl whether an unlock
+  # happened.
+  lockFiles = pkgs.linkFarm "flow-lock-files" [
+    { name = "lock.qml"; path = ../session/lock.qml; }
+    { name = "FloeTheme.qml"; path = ../session/FloeTheme.qml; }
+  ];
   flowLock = pkgs.writeShellScriptBin "flow-lock" ''
-    export FLOW_SWAYLOCK_BIN=${lib.getExe pkgs.swaylock} FLOW_SWAYLOCK_THEMES=${../design/generated}
-    export PATH="${pkgs.gnugrep}/bin:$PATH"
-    exec ${pkgs.bash}/bin/sh ${../session/flow-lock.sh} "$@"
+    export PATH="${lib.makeBinPath [ config.programs.niri.package config.systemd.package pkgs.getent pkgs.coreutils pkgs.bash ]}:$PATH"
+    export PYTHONPATH="${sessionPython}"
+    # The lock's battery warns at UPower's own thresholds, as the shell does (shellLauncher).
+    export FLOW_BATTERY_LOW=${toString config.services.upower.percentageLow}
+    export FLOW_BATTERY_CRITICAL=${toString config.services.upower.percentageCritical}
+    exec ${pkgs.python3}/bin/python3 -S -P -m flow_lock --quickshell ${lib.getExe pkgs.quickshell} --qml ${lockFiles}/lock.qml \
+      --swaylock ${lib.getExe pkgs.swaylock} --themes ${../design/generated} -- "$@"
   '';
   shellLauncher = pkgs.writeShellScriptBin "flow-shell" ''
     # A NixOS unit gets its own PATH; the shell and the apps it opens need the login session's, which
@@ -310,7 +323,12 @@ in {
     # PipeWire's X11 bell module connects to the X display when PipeWire starts, so Niri started Xwayland at every
     # login, for no X app. Without it Xwayland starts when the first X app connects.
     services.pipewire.extraConfig.pipewire."90-flow-no-x11-bell"."context.properties"."module.x11.bell" = false;
+    # Flow's lock authenticates through its own service; swaylock's stays for the fallback and for a user's own swaylock configuration.
+    security.pam.services.flow-lock = {};
     security.pam.services.swaylock = {};
+    # swayidle's before-sleep holds the sleep with a logind delay lock until flow-lock -f returns (locked, or after 15 s);
+    # logind's default 5 s would suspend before a lock that needs its fallback (5 s to give up on Flow's lock, then swaylock).
+    services.logind.settings.Login.InhibitDelayMaxSec = lib.mkDefault 20;
     hardware.graphics.enable = true;
     # BlueZ, for Quick settings' Bluetooth row, which reads and writes its default adapter. mkDefault: a machine may say otherwise.
     hardware.bluetooth.enable = lib.mkDefault true;

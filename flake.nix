@@ -26,6 +26,7 @@
              config.systemd.user.services.flow-api.serviceConfig.ExecStart
              config.systemd.user.services.flow-screenshot-portal.serviceConfig.ExecStart ];
       search = lib.findFirst (p: lib.getName p == "flow-search") (throw "no flow-search") config.environment.systemPackages;
+      flowLock = lib.findFirst (p: lib.getName p == "flow-lock") (throw "no flow-lock") config.environment.systemPackages;
       # The portal backends Flow intends (ADR-0005, F-012), as the broker will read them: GNOME's (Nautilus's file
       # chooser, screen casting through Niri) before GTK's; screen casting needs PipeWire (NixOS's
       # graphical-desktop module, which Niri's session enables, turns it on by default; Quick Settings' volume needs
@@ -35,10 +36,13 @@
       # The shell's battery thresholds are UPower's own: the launcher exports them from services.upower.percentage*, and a
       # machine that changes the options must change what it exports (session/shell.qml reads the two variables).
       launcher = config.systemd.user.services.flow-shell.serviceConfig.ExecStart;
-      customLauncher = (self.nixosConfigurations.test.extendModules { modules = [ {
+      customConfig = (self.nixosConfigurations.test.extendModules { modules = [ {
         services.upower.percentageLow = 30;
         services.upower.percentageCritical = 10;
-      } ]; }).config.systemd.user.services.flow-shell.serviceConfig.ExecStart;
+      } ]; }).config;
+      customLauncher = customConfig.systemd.user.services.flow-shell.serviceConfig.ExecStart;
+      # The lock exports the same thresholds (ADR-0015): checked at the defaults and at the custom ones, so a fixed number fails.
+      customLock = lib.findFirst (p: lib.getName p == "flow-lock") (throw "no flow-lock") customConfig.environment.systemPackages;
     in assert wrappers != [ ]; assert config.services.gnome.at-spi2-core.enable;
       assert lib.hasInfix "default=gnome;gtk\n" portals && !(lib.hasInfix "FileChooser=" portals);
       assert lib.hasInfix "org.freedesktop.impl.portal.Screenshot=flow\n" portals;
@@ -52,7 +56,27 @@
       # run it all session, and it would answer the Wi-Fi picker's wrong passwords with a dialog of its own.
       assert !config.programs.nm-applet.enable
         && !(builtins.any (p: lib.getName p == "network-manager-applet") config.environment.systemPackages);
+      # Flow's lock (ADR-0015): a PAM service of its own, swaylock's kept for the fallback and a user's own swaylock
+      # configuration, and no test-only service (the guest smoke adds one in /etc/pam.d itself, and deletes it). swaylock's
+      # is checked as the system has it: Niri's NixOS module defines it too, so this fails only when neither module does, or
+      # its text no longer checks the password.
+      assert lib.hasInfix "pam_unix.so" config.security.pam.services.flow-lock.text;
+      assert lib.hasInfix "pam_unix.so" config.security.pam.services.swaylock.text;
+      assert !(builtins.any (lib.hasPrefix "flow-lock-test") (builtins.attrNames config.security.pam.services))
+        && !(builtins.any (lib.hasPrefix "pam.d/flow-lock-test") (builtins.attrNames config.environment.etc));
+      # before-sleep waits for flow-lock -f (15 s at most): logind must wait longer.
+      assert config.services.logind.settings.Login.InhibitDelayMaxSec >= 20;
       pkgs.runCommand "flow-module-check" { } ''
+      # The test-only PAM variable is never set by the shipped flow-lock.
+      if grep -q FLOW_LOCK_TEST ${flowLock}/bin/flow-lock; then echo "flow-lock sets a test variable" >&2; exit 1; fi
+      # The lock warns at UPower's thresholds, as the shell does.
+      for line in 'export FLOW_BATTERY_LOW=${toString config.services.upower.percentageLow}' \
+                  'export FLOW_BATTERY_CRITICAL=${toString config.services.upower.percentageCritical}'; do
+        grep -qxF "$line" ${flowLock}/bin/flow-lock || { echo "flow-lock lacks: $line" >&2; exit 1; }
+      done
+      for line in 'export FLOW_BATTERY_LOW=30' 'export FLOW_BATTERY_CRITICAL=10'; do
+        grep -qxF "$line" ${customLock}/bin/flow-lock || { echo "flow-lock with UPower at 30 and 10 lacks: $line" >&2; exit 1; }
+      done
       ${lib.getExe pkgs.jq} -e '."context.properties"."module.x11.bell" == false' \
         ${config.environment.etc.pipewire.source}/pipewire.conf.d/90-flow-no-x11-bell.conf
       # PipeWire must still load the bell module only on that setting, or the drop-in above turns nothing off.

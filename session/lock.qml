@@ -1,0 +1,436 @@
+// Flow's lock screen (docs/engineering/ADR-0015-flow-lock.md): Wayland's session lock and PAM, in Flow's theme, with the time,
+// the battery and the network. A program of its own, run and supervised by flow-lock (session/flow_lock.py), never by the shell;
+// it imports nothing of the shell. Its folder holds only this file and FloeTheme.qml.
+//
+// Exit status, which the supervisor reads: 0 only after PAM accepted the password and the lock was released; 3 when the
+// compositor refused or ended the lock without this program releasing it. Anything else (a crash, a kill, a load error) is a
+// lock that may still be held, and the supervisor starts a lock again. The session stays locked when this process dies: only
+// unlock() releases it.
+//
+// It shows nothing of the session: no notifications, window titles, app names or documents. It reads no Niri event stream
+// (which carries window titles), only the keyboard layouts.
+import QtQuick
+import Quickshell
+import Quickshell.Io
+import Quickshell.Networking
+import Quickshell.Services.Pam
+import Quickshell.Services.UPower
+import Quickshell.Wayland
+
+ShellRoot {
+    id: root
+    // A lock's files are a store path that never changes; and a reload in the middle of a lock is never wanted.
+    Component.onCompleted: Quickshell.watchFiles = false
+
+    FloeTheme { id: theme; light: Quickshell.env("FLOW_LOCK_APPEARANCE") === "light" }
+    readonly property bool reduceMotion: Quickshell.env("FLOW_LOCK_REDUCE_MOTION") === "1"
+    // Every size follows the font's, so a larger font scales the whole layout.
+    FontMetrics { id: fontMetrics; font.family: theme.interfaceFont }
+    readonly property real unit: Math.max(14, fontMetrics.height)
+
+    // ---- Authentication -------------------------------------------------------------------------------------------------
+    // Tests set FLOW_LOCK_TEST_PAM_SERVICE to a service of their own, installed in the test guest only; only a name starting
+    // with flow-lock-test is taken, and only from /etc/pam.d. Nothing Flow ships sets it.
+    readonly property string testService: Quickshell.env("FLOW_LOCK_TEST_PAM_SERVICE") || ""
+    readonly property string pamService: /^flow-lock-test[a-z0-9-]*$/.test(testService) ? testService : "flow-lock"
+    // The typed text, shared by every output's field: keys go to the lock surface under the pointer.
+    property string password: ""
+    // The password of the attempt under way, until PAM asks for it.
+    property var pending: null
+    // A further question from PAM (a one-time code, say), shown in place of "Password".
+    property string prompt: ""
+    // The last message PAM sent in this attempt (a faillock delay, say), and what the lock says under the field.
+    property string pamSaid: ""
+    property string message: ""
+    property bool messageIsError: false
+    property int failures: 0
+    property bool checking: false
+    property bool unlocking: false
+    property int shakes: 0
+
+    function submit() {
+        if (unlocking || checking) return
+        if (pam.active) {
+            // PAM asked a further question: the field answers it.
+            if (pam.responseRequired && password !== "") {
+                const answer = password
+                password = ""
+                prompt = ""
+                checking = true
+                pam.respond(answer)
+            }
+            return
+        }
+        if (password === "") return
+        pending = password
+        password = ""
+        pamSaid = ""
+        message = ""
+        checking = true
+        if (!pam.start()) {
+            pending = null
+            checking = false
+            messageIsError = true
+            message = "Couldn’t check the password"
+        }
+    }
+
+    PamContext {
+        id: pam
+        config: root.pamService
+        configDirectory: "/etc/pam.d"
+        onPamMessage: {
+            if (responseRequired) {
+                if (root.pending !== null) {
+                    const answer = root.pending
+                    root.pending = null
+                    respond(answer)
+                } else {
+                    root.checking = false
+                    root.prompt = message
+                }
+            } else if (message !== "") {
+                root.pamSaid = message
+                root.messageIsError = messageIsError
+                root.message = message
+            }
+        }
+        onCompleted: result => {
+            root.checking = false
+            root.pending = null
+            root.prompt = ""
+            if (result === PamResult.Success) {
+                root.release()
+                return
+            }
+            root.failures += 1
+            root.messageIsError = true
+            const said = result === PamResult.MaxTries ? "Too many attempts"
+                : result === PamResult.Error ? "Couldn’t check the password" : (root.pamSaid || "Wrong password")
+            root.message = said + (root.failures > 1 ? " (" + root.failures + " attempts)" : "")
+            root.shakes += 1
+        }
+        // PAM could not run the check: the field must take a new attempt, whether or not completed follows.
+        onError: error => {
+            console.warn("flow-lock: PAM: " + PamError.toString(error))
+            if (active) abort()
+            root.checking = false
+            root.pending = null
+            root.prompt = ""
+            root.messageIsError = true
+            root.message = "Couldn’t check the password"
+        }
+    }
+
+    function release() {
+        unlocking = true
+        password = ""
+        lock.locked = false
+        // Let the unlock request reach the compositor before the process ends.
+        exitTimer.start()
+    }
+    Timer { id: exitTimer; interval: 300; onTriggered: Qt.exit(0) }
+
+    // ---- The lock -------------------------------------------------------------------------------------------------------
+    // Tells flow-lock that the compositor has locked (secure), through the file it named.
+    FileView { id: readyFile; path: Quickshell.env("FLOW_LOCK_READY") || ""; preload: false; blockWrites: true; printErrors: false }
+    property var surfaces: []
+
+    WlSessionLock {
+        id: lock
+        locked: true
+        onSecureChanged: if (secure && readyFile.path !== "") readyFile.setText("locked\n")
+        // Refused (another client is locking) or ended by the compositor: the supervisor starts a lock again.
+        onLockedChanged: if (!locked && !root.unlocking) {
+            console.error("flow-lock: the compositor refused or ended the lock")
+            Qt.exit(3)
+        }
+
+        WlSessionLockSurface {
+            id: surface
+            color: theme.canvas
+            Component.onCompleted: root.surfaces = root.surfaces.concat([surface])
+            Component.onDestruction: root.surfaces = root.surfaces.filter(s => s !== surface)
+            readonly property alias view: view
+
+            Item {
+                id: view
+                anchors.fill: parent
+
+                MouseArea { anchors.fill: parent; onPressed: field.forceActiveFocus() }
+
+                Column {
+                    id: middle
+                    anchors.centerIn: parent
+                    width: Math.min(parent.width - 2 * root.unit, root.unit * 24)
+                    spacing: root.unit * 0.6
+
+                    Text {
+                        width: parent.width
+                        horizontalAlignment: Text.AlignHCenter
+                        textFormat: Text.PlainText
+                        text: root.now.toLocaleTimeString(Qt.locale(), Locale.ShortFormat)
+                        color: theme.textPrimary
+                        font.family: theme.interfaceFont; font.pixelSize: root.unit * 4.5; font.weight: Font.Light
+                        font.features: { "tnum": 1 }
+                    }
+                    Text {
+                        width: parent.width
+                        horizontalAlignment: Text.AlignHCenter
+                        wrapMode: Text.Wrap
+                        textFormat: Text.PlainText
+                        text: root.now.toLocaleDateString(Qt.locale(), "dddd d MMMM")
+                        color: theme.textSecondary
+                        font.family: theme.interfaceFont; font.pixelSize: root.unit * 1.2
+                    }
+                    Item { width: 1; height: root.unit * 1.6 }
+                    Text {
+                        width: parent.width
+                        horizontalAlignment: Text.AlignHCenter
+                        wrapMode: Text.Wrap
+                        textFormat: Text.PlainText
+                        text: root.userName
+                        color: theme.textPrimary
+                        font.family: theme.interfaceFont; font.pixelSize: root.unit * 1.15; font.weight: Font.DemiBold
+                    }
+                    Rectangle {
+                        id: fieldBox
+                        width: parent.width
+                        height: root.unit * 2.6
+                        radius: height / 2
+                        color: theme.surface
+                        border.width: field.activeFocus ? 2 : 1
+                        border.color: root.messageIsError && root.message !== "" ? theme.danger : field.activeFocus ? theme.focus : theme.border
+                        // The failure shake; none with Reduce motion.
+                        transform: Translate { id: shake }
+                        Connections {
+                            target: root
+                            function onShakesChanged() { if (!root.reduceMotion) shakeAnimation.restart() }
+                        }
+                        SequentialAnimation {
+                            id: shakeAnimation
+                            NumberAnimation { target: shake; property: "x"; to: -root.unit * 0.6; duration: 50 }
+                            NumberAnimation { target: shake; property: "x"; to: root.unit * 0.6; duration: 80 }
+                            NumberAnimation { target: shake; property: "x"; to: -root.unit * 0.3; duration: 70 }
+                            NumberAnimation { target: shake; property: "x"; to: 0; duration: 60 }
+                        }
+                        TextInput {
+                            id: field
+                            anchors.fill: parent
+                            anchors.leftMargin: root.unit; anchors.rightMargin: root.unit
+                            verticalAlignment: TextInput.AlignVCenter
+                            horizontalAlignment: TextInput.AlignHCenter
+                            focus: true
+                            clip: true
+                            echoMode: TextInput.Password
+                            passwordCharacter: "•"
+                            passwordMaskDelay: 0
+                            // No caret: the field's border shows focus, and a caret would sit in the middle of the placeholder.
+                            cursorDelegate: Item {}
+                            inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
+                            color: theme.textPrimary
+                            selectionColor: theme.surfaceSelected
+                            font.family: theme.interfaceFont; font.pixelSize: root.unit * 1.15
+                            Accessible.name: (root.prompt || "Password") + " for " + root.userName
+                            text: root.password
+                            onTextEdited: root.password = text
+                            Connections {
+                                target: root
+                                function onPasswordChanged() { if (field.text !== root.password) field.text = root.password }
+                            }
+                            Keys.onPressed: event => {
+                                if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                                    root.submit()
+                                    event.accepted = true
+                                } else if (event.key === Qt.Key_Escape) {
+                                    root.password = ""
+                                    event.accepted = true
+                                } else {
+                                    root.noteKey(event)
+                                }
+                            }
+                            Text {
+                                anchors.fill: parent
+                                verticalAlignment: Text.AlignVCenter
+                                horizontalAlignment: Text.AlignHCenter
+                                visible: field.text === ""
+                                elide: Text.ElideRight
+                                textFormat: Text.PlainText
+                                text: root.checking ? "Checking…" : root.prompt || "Password"
+                                color: theme.textMuted
+                                font: field.font
+                            }
+                        }
+                    }
+                    // Caps Lock and the keyboard layout.
+                    Text {
+                        width: parent.width
+                        horizontalAlignment: Text.AlignHCenter
+                        wrapMode: Text.Wrap
+                        visible: root.capsLock
+                        textFormat: Text.PlainText
+                        text: "Caps Lock is on"
+                        color: theme.warning
+                        font.family: theme.interfaceFont; font.pixelSize: root.unit * 0.85; font.weight: Font.DemiBold
+                    }
+                    Text {
+                        width: parent.width
+                        horizontalAlignment: Text.AlignHCenter
+                        wrapMode: Text.Wrap
+                        visible: root.layoutName !== ""
+                        textFormat: Text.PlainText
+                        text: "Keyboard: " + root.layoutName
+                        color: theme.textMuted
+                        font.family: theme.interfaceFont; font.pixelSize: root.unit * 0.85
+                    }
+                    Text {
+                        width: parent.width
+                        horizontalAlignment: Text.AlignHCenter
+                        wrapMode: Text.Wrap
+                        visible: root.message !== ""
+                        textFormat: Text.PlainText
+                        text: root.message
+                        color: root.messageIsError ? theme.danger : theme.textSecondary
+                        font.family: theme.interfaceFont; font.pixelSize: root.unit * 0.95
+                    }
+                }
+
+                // The network and the battery, along the bottom.
+                Row {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    anchors.bottom: parent.bottom
+                    anchors.bottomMargin: root.unit * 1.6
+                    spacing: root.unit * 1.5
+                    Text {
+                        visible: root.networkText !== ""
+                        textFormat: Text.PlainText
+                        text: root.networkText
+                        color: theme.textSecondary
+                        font.family: theme.interfaceFont; font.pixelSize: root.unit * 0.9
+                    }
+                    Text {
+                        visible: root.batteryShown
+                        textFormat: Text.PlainText
+                        text: root.batteryText
+                        color: root.batteryLevel === 2 ? theme.danger : root.batteryLevel === 1 ? theme.warning : theme.textSecondary
+                        font.family: theme.interfaceFont; font.pixelSize: root.unit * 0.9
+                        font.weight: root.batteryLevel > 0 ? Font.DemiBold : Font.Normal
+                        font.features: { "tnum": 1 }
+                    }
+                }
+            }
+        }
+    }
+
+    // ---- What it shows --------------------------------------------------------------------------------------------------
+    property date now: new Date()
+    Timer { interval: 1000; running: true; repeat: true; onTriggered: root.now = new Date() }
+
+    readonly property string login: Quickshell.env("USER") || ""
+    property string fullName: ""
+    readonly property string userName: fullName || login
+    Process {
+        running: root.login !== ""
+        command: ["getent", "passwd", root.login]
+        stdout: StdioCollector { onStreamFinished: root.fullName = (this.text.split(":")[4] || "").split(",")[0].trim() }
+    }
+
+    // The battery as the shell's Battery row reads it: UPower's display device, shown only when it is a laptop battery; Low and
+    // Critical while discharging at UPower's own thresholds, which flow-lock's wrapper exports from services.upower.percentageLow
+    // and percentageCritical as FLOW_BATTERY_LOW and FLOW_BATTERY_CRITICAL, read by the same rule as the shell's (NixOS's 20 and
+    // 5 when missing or invalid; Quickshell 0.3.2 does not expose UPower's WarningLevel).
+    readonly property var batteryThresholds: {
+        const defaults = { low: 20, critical: 5 }
+        const read = name => {
+            const text = Quickshell.env(name)
+            if (text === undefined || text === null || text === "") return null
+            return /^[0-9]+(\.[0-9]+)?$/.test(text) && Number(text) <= 100 ? Number(text) : NaN
+        }
+        const low = read("FLOW_BATTERY_LOW"), critical = read("FLOW_BATTERY_CRITICAL")
+        if (low === null || critical === null || isNaN(low) || isNaN(critical) || critical >= low) {
+            if (low !== null || critical !== null)
+                console.warn("flow-lock: FLOW_BATTERY_LOW and FLOW_BATTERY_CRITICAL are not a valid pair; using 20 and 5")
+            return defaults
+        }
+        return { low: low, critical: critical }
+    }
+    readonly property var battery: UPower.displayDevice
+    readonly property bool batteryShown: !!battery && battery.isLaptopBattery
+    readonly property int batteryLevel: !batteryShown || !battery.ready || battery.state !== UPowerDeviceState.Discharging ? 0
+        : battery.percentage * 100 <= batteryThresholds.critical ? 2 : battery.percentage * 100 <= batteryThresholds.low ? 1 : 0
+    readonly property string batteryText: !batteryShown ? "" : "Battery " + Math.round(battery.percentage * 100) + "%"
+        + (battery.state === UPowerDeviceState.Charging ? " · charging" : battery.state === UPowerDeviceState.FullyCharged ? " · full"
+        : batteryLevel === 2 ? " · critically low" : batteryLevel === 1 ? " · low" : "")
+
+    // The network, from Quickshell's NetworkManager client: Ethernet, Wi-Fi and its network's name, or Offline.
+    readonly property var netDevices: Networking.devices.values
+    readonly property var wiredUp: netDevices.find(d => d.type === DeviceType.Wired && d.connected) || null
+    readonly property var wifiUp: netDevices.find(d => d.type === DeviceType.Wifi && d.connected) || null
+    readonly property string wifiName: wifiUp ? ((wifiUp.networks.values.find(n => n.connected) || { name: "" }).name) : ""
+    readonly property string networkReach: Networking.connectivity === NetworkConnectivity.Portal ? " · sign-in needed"
+        : Networking.connectivity === NetworkConnectivity.Limited ? " · limited"
+        : Networking.connectivity === NetworkConnectivity.None ? " · no internet" : ""
+    readonly property string networkText: Networking.backend !== NetworkBackendType.NetworkManager ? ""
+        : wiredUp ? "Ethernet" + networkReach : wifiUp ? (wifiName ? "Wi-Fi · " + wifiName : "Wi-Fi") + networkReach : "Offline"
+
+    // Caps Lock: Niri sets the keyboards' LEDs from its own Caps Lock state, so the LED is read after key presses. With no such
+    // LED, the case of the last letter typed against Shift is the guess.
+    property bool capsLock: false
+    property bool capsFromLed: false
+    function noteKey(event) {
+        const letter = event.text
+        if (!capsFromLed && letter.length === 1 && letter.toUpperCase() !== letter.toLowerCase())
+            capsLock = (letter === letter.toUpperCase()) !== ((event.modifiers & Qt.ShiftModifier) !== 0)
+        keyProbe.restart()
+    }
+    Timer { id: keyProbe; interval: 150; onTriggered: { capsProcess.running = true; layoutProcess.running = true } }
+    Process {
+        id: capsProcess
+        running: true
+        command: ["sh", "-c", "cat /sys/class/leds/*::capslock/brightness 2>/dev/null"]
+        stdout: StdioCollector { onStreamFinished: {
+            const values = this.text.split("\n").filter(line => line.trim() !== "")
+            root.capsFromLed = values.length > 0
+            if (root.capsFromLed) root.capsLock = values.some(value => value.trim() !== "0")
+        } }
+    }
+    // The keyboard layout, from Niri (no window data in this answer).
+    property string layoutName: ""
+    Process {
+        id: layoutProcess
+        running: true
+        command: ["niri", "msg", "-j", "keyboard-layouts"]
+        stdout: StdioCollector { onStreamFinished: {
+            try {
+                const layouts = JSON.parse(this.text)
+                root.layoutName = layouts.names[layouts.current_idx] || ""
+            } catch (error) {
+                root.layoutName = ""
+            }
+        } }
+    }
+
+    // ---- For tests and diagnosis: what the lock shows, read-only (quickshell ipc -p <lock.qml> call lock state) ------------
+    function textsOf(item) {
+        if (!item || !item.visible || item.opacity === 0) return []
+        let found = []
+        if (item.echoMode === undefined && typeof item.text === "string" && item.textFormat !== undefined && item.text !== "")
+            found.push({ text: item.text, color: String(item.color) })
+        for (let i = 0; i < item.children.length; i++) found = found.concat(textsOf(item.children[i]))
+        return found
+    }
+    IpcHandler {
+        target: "lock"
+        function state(): string {
+            return JSON.stringify({
+                locked: lock.locked, secure: lock.secure, pam_service: root.pamService, failures: root.failures,
+                message: root.message, checking: root.checking, caps_lock: root.capsLock, layout: root.layoutName,
+                light: theme.light, reduce_motion: root.reduceMotion, network: root.networkText, battery: root.batteryText,
+                battery_level: root.batteryLevel,
+                colors: { warning: String(theme.warning), danger: String(theme.danger), canvas: String(theme.canvas) },
+                surfaces: root.surfaces.map(s => ({ screen: s.screen ? s.screen.name : "", width: s.width, height: s.height,
+                                                     texts: root.textsOf(s.view) }))
+            })
+        }
+    }
+}

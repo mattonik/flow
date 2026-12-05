@@ -14,7 +14,7 @@ The recorded test environment is an Apple Silicon Mac running UTM 5.0.8, QEMU AR
 | F-006 Layer dismissal | Partial | A Layer is a compact floating window over the current space; floating windows are no longer counted as spaces (2026-11-20). Search can open any app as a Layer, and the switcher can make the focused standalone app one. In the guest, a Layer was opened over a pinned, resized side-by-side Group and closed again. The Group, its pin, every column and width, and the Flow state were unchanged, and focus returned to the same Group app. Portrait outputs get a bottom sheet, open Layers reshape when the output rotates, and a Layer can join the Group beneath it. Touch is not implemented. |
 | F-007 Desk/Overview | Pass | Every check in *F-007 acceptance* passed in the guest on 2026-11-26, on the installed code of this change, `main` merged in (`z3rgf5cz…`, built from 5c5f754, the last to change code): 54 checks in one run. Desk, Flow's Overview and Niri's overview were each revealed and returned from by every route Flow offers. The routes covered real keys (a uinput keyboard Niri reads through libinput, so its bindings ran), the pointer, a uinput touchpad's four-finger swipe and the Platform API. The states covered a pinned app and a pinned stacked Group, a side-by-side Group, a Layer, the workspace below, two displays, a window opening and closing under Desk, toggles mid-transition and Reduce motion. After each return: the same window IDs, workspaces, columns, widths and focus (or focus on the space chosen), a pixel-identical screen between the shell's bands (so the same scroll position), unchanged state files, layer surfaces and `spaces_view`, no error, and pins still reached by Super+1, Super+2 and Super+Alt. The new checks and two NEMESIS reviews found five bugs, now fixed: Overview's Home, End and card click did nothing; a quick second Super+O was lost; Reduce motion did not reach Niri's animations; the work showed without its bands before Desk was drawn, and between Overview and Desk; and Desk on the second display moved the Island there. Each check fails with its fix switched off, but for one: a race across displays could not be reached through keys. A Desk toggle mid-rise was never ignored. Out of scope: physical touch (F-016), a real touchpad, spatial transitions of app textures, real hardware, and Super+1 from another workspace of the same display (F-004). |
 | F-008 Search | Partial | Search covers recent local files within the user’s home folder, files and folders found by name in the XDG user folders while typing (since 2026-11-22, no index; see *Files found by name*), Flow settings, quick settings, installed applications, open windows and saved pins, including closed apps. Since 2026-11-22 it also lists Flow's actions and the system's (lock, suspend, log out, restart, power off; the last three ask first; see *Commands in search*). File contents and the focused app's menu commands are missing (those commands would come from the opt-in app menu, F-020; not built). The settings shell actions were checked through IPC. Until 2026-11-21 the installed search listed nothing and opened nothing (see *Search on the installed system*); since then an app was found and opened from it on the installed configuration. On 2026-11-25 `tests/niri_search_installed_smoke.py` ran every part of the spec's sentence (“Finds installed Linux apps, spaces and settings; can launch/focus correctly”) through the *installed* shell and the *installed* `flow-search`, with no stand-ins, in the guest (see *Search end to end on the installed system*): Foot typed and opened with Return, and Foot clicked with the pointer (the same app both times), each in an app scope of its own; a pinned and an unpinned app focused by name, with focus and layout otherwise unchanged; a closed pinned app launched; Flow Settings and Quick Settings each opening what they name; and a recent file that Mousepad itself recorded, found by name and opened with Return. All passed. Touch, apps whose desktop entry lacks a matching window class, and other keyboard layouts are not covered, and file contents and the focused app's menu commands are missing, so the row stays Partial. KDE apps were checked in the guest on 2026-12-04: Kate and Okular write neither `recently-used.xbel` nor `RecentDocuments`, but each keeps a `[Recent Files]` list, Okular in `okularrc` and Kate in its session files (written only when Kate quits, so not by Flow's own ways of closing a window, SIGTERM and Niri's close-window). `recent_files()` reads both (see *Recent files of KDE apps*), and a file's place among the xbel's is approximate. Neither app is installed on Flow's system, so Search was not run with them; KDE's activity manager, which Flow doesn't run, is not used. |
-| F-009 Island/system | Partial | Island, quick settings, lock, a temporary notification inbox and notification banners exist. Apps can show Activities with progress in the island through the Platform API (ADR-0010, 2026-11-21); they are labelled with their owner and end with the app's connection. Quick Settings opens GNOME's Wi-Fi panel and the connection-profile editor, and controls one unambiguous MPRIS player. The guest showed the no-adapter Wi-Fi state; since 2026-11-22 a simulated WPA2 network (`niri_wifi_hwsim_smoke.py`, see *Simulated Wi-Fi*) was found, joined with the right passphrase and refused with a wrong one, and the Network row opened GNOME's panel listing it. Quick settings has a Bluetooth row (on or off, and what is connected, 2026-12-04, see *Bluetooth row*); pairing, scanning, a device list and connecting are not built. It has a Battery row (UPower's display device, hidden without a laptop battery, 2026-12-04, see *Battery row*), checked on a mock only; it warns when the battery runs low (Low and Critical, once per discharge, as a banner and an inbox row, 2026-12-04, at the machine's own `services.upower.percentage*` thresholds since 2026-12-05, see *Battery row*), on the mock only; the battery level is in the Island next to its clock (2026-12-04, see *Battery row*); Quick settings has a Power mode row (Power saver, Balanced, Performance, and why performance is reduced, 2026-12-05, see *Power profiles*), checked on a mock daemon only; Quick settings has an Ethernet row for each wired device NetworkManager manages (connected, not connected or cable unplugged, 2026-12-05, see *Ethernet*), checked on simulated ports only; the battery on the lock screen is next. Real Wi-Fi hardware, a real cable and USB Ethernet adapter, a real battery, a real Bluetooth adapter and devices, durable notification history and independent availability across all contexts remain unverified. |
+| F-009 Island/system | Partial | Island, quick settings, lock, a temporary notification inbox and notification banners exist. Apps can show Activities with progress in the island through the Platform API (ADR-0010, 2026-11-21); they are labelled with their owner and end with the app's connection. Quick Settings opens GNOME's Wi-Fi panel and the connection-profile editor, and controls one unambiguous MPRIS player. The guest showed the no-adapter Wi-Fi state; since 2026-11-22 a simulated WPA2 network (`niri_wifi_hwsim_smoke.py`, see *Simulated Wi-Fi*) was found, joined with the right passphrase and refused with a wrong one, and the Network row opened GNOME's panel listing it. Quick settings has a Bluetooth row (on or off, and what is connected, 2026-12-04, see *Bluetooth row*); pairing, scanning, a device list and connecting are not built. It has a Battery row (UPower's display device, hidden without a laptop battery, 2026-12-04, see *Battery row*), checked on a mock only; it warns when the battery runs low (Low and Critical, once per discharge, as a banner and an inbox row, 2026-12-04, at the machine's own `services.upower.percentage*` thresholds since 2026-12-05, see *Battery row*), on the mock only; the battery level is in the Island next to its clock (2026-12-04, see *Battery row*); Quick settings has a Power mode row (Power saver, Balanced, Performance, and why performance is reduced, 2026-12-05, see *Power profiles*), checked on a mock daemon only; Quick settings has an Ethernet row for each wired device NetworkManager manages (connected, not connected or cable unplugged, 2026-12-05, see *Ethernet*), checked on simulated ports only; The lock screen is Flow's own (ADR-0015, 2026-12-05, see *Flow lock*): a separate Quickshell program under a supervisor that keeps the session locked when it dies and falls back to swaylock, showing the time, the user, the battery (mock only, at the same thresholds as the shell) and the network, and nothing of the session. Real Wi-Fi hardware, a real cable and USB Ethernet adapter, a real battery, a real Bluetooth adapter and devices, durable notification history and independent availability across all contexts remain unverified. |
 | F-010 Real accounts | Open | Two-user and guest isolation and switching have not been verified. |
 | F-011 Display hotplug | Partial | In the guest, a second virtual output was disconnected and reconnected through its DRM connector (2026-11-20). Its pins stayed with it and nothing on the other display was reordered, then the pins came back in order. A pinned three-app Group and a single app were moved between the two outputs as one destination each. Physical monitors, docks, connector changes and serial-number identity are unit-tested only. A display that comes back without its EDID keeps its record (2026-11-28; see *A display back without its EDID*). |
 | F-012 Portal correctness | Pass | Every portal in the spec's line works in real apps in the guest, by keyboard and by pointer, on the installed code of this change (see *F-012 acceptance*). The shell's own overlap over apps' edges, found here, is fixed by resting chrome by device (ADR-0014): on a plain screen nothing of the shell rests over an app, so Nautilus's Open and Save and every edge button of a full-window page take their clicks with no rest, at 1280×800, 1920×1080 and 800 px wide (`chooser-pointer`, `edges`, and `tests/niri_device_island_smoke.py`). Passed: a sandboxed Flatpak's file chooser (open and save, access to the chosen file only) and Firefox's upload dialog; screenshots with consent, denial remembered, interactive requests (GIMP 3's included, through Flow's own Screenshot backend, as Niri lacks GNOME's `InteractiveScreenshot`) and PickColor; Firefox's screen sharing through PipeWire, refused on cancel and ended by the page or by Niri's `stop-cast`; files and text dragged from Files and Kate into Firefox; text and images copied between Firefox (GTK), Kate and KolourPaint (Qt) and xterm and Firefox on X11; each interface answered by the backend Flow intends. The search smoke (not part of F-012) lost typed keys in about half its runs on this change and 1 in 7 on main until the guest's UTM window was resized. Since then it has passed 28 times out of 28 on this change and 16 out of 16 on main, also with three of the guest's four cores kept busy. The failures stopped after that resize; their cause was not traced (see *The focus walk and the search smoke, run again*). Not covered: GTK's own text widgets (they drop the test's wtype chords), area or window screenshots, window-only sharing, a sandboxed drop target, touch, multiple displays for capture, real hardware, and the notched-MacBook band on a MacBook (simulated only). |
@@ -1201,7 +1201,7 @@ Surface by surface:
     - `flow-niri-appearance` (`session/flow-niri-appearance.sh`) keeps that a symlink to `/etc/flow/niri-<mode>.kdl`. It reads the mode under a lock when it runs.
     - The installed shell runs it at startup and on the Desk switch. A development shell never does.
     - Because it is a link, it follows upgrades and rollbacks: a generation without the target leaves a dangling link, which the optional include treats as missing. Niri reloads when the link changes.
-  - **The lock screen:** `flow-lock` picks the matching swaylock file:
+  - **The lock screen:** `flow-lock` picks the matching swaylock file (since 2026-12-05 for its swaylock fallback; Flow's own lock reads the same setting, see *Flow lock*):
     - the canvas, with a quiet ring
     - the accent while typing and checking, danger for a wrong password, warning for Caps Lock
     - a themed keyboard-layout label
@@ -1213,14 +1213,14 @@ Surface by surface:
     - that every swaylock option exists in swaylock 1.8.6, which stops reading a configuration at an unknown line
     - the include order and path, and that the installed shell syncs at startup and on the switch
     - the sync script run for real in a temporary home, including leftovers and an old copy
-    - the lock wrapper with a stand-in swaylock
+    - the lock wrapper with a stand-in swaylock (since 2026-12-05 `test_flow_lock.py`, see *Flow lock*)
 
     Thirteen mutations of the wiring each fail it.
   - **In the guest (generation 17):**
     - Niri validated the configuration, and the shell set the link at startup.
     - With the appearance file set to light and the shell restarted, the link moved and Niri switched to the light colours. Setting it back to dark did the reverse.
     - The setting was restored byte for byte.
-  - **Not exercised:** the lock screen itself, because unlocking needs a password typed.
+  - **Not exercised:** the lock screen itself, because unlocking needs a password typed (since 2026-12-05 the guest smoke unlocks through a test-only PAM service, see *Flow lock*).
   - **Not yet effective:** swayidle is a Niri startup command, so its new lock command applies from the next sign-in.
   - **Focus ring:** one colour cannot stand out against both light and dark app content.
   - **CI:** it evaluates no Nix, so the module is only checked when the guest builds it.
@@ -1725,7 +1725,7 @@ Critical (`batteryLevel`, so only while discharging; Critical is also bold, beca
 item's width off while it shows (`room - 300 - width`), so a narrow screen compacts the chip to a dot instead of overflowing.
 `battery_view()` gained `island`: the item's visibility, text, colour (and the three tokens to compare it with), accessible
 name, and scene x and width of the item, the chip (with `budget` and `compact`), the clock, the controls and the Island, read from the items.
-The lock screen is swaylock (`session/flow-lock.sh`), which cannot draw this: it shows no battery, and that stays next.
+The lock screen was swaylock, which cannot draw this; since 2026-12-05 Flow's own lock shows the battery with the same thresholds (see *Flow lock*).
 The smoke (`docs/screenshots/2026-12-04-island-battery/`, dark run `smoke-development-shell.log`, light run `smoke-light.log` with `FLOW_BATTERY_LIGHT=1`) reads the **opened Island's** item
 (`workIslandContent`); Desk's and Overview's instances share the component but are not read. It checks: no battery, no item; discharging at 64%,
 "64%" with no mark and the accessible name; charging, "+76%"; full, "+100%"; the item's width the same for all of those; 20% in the warning colour and
@@ -1738,7 +1738,7 @@ of its own except that "no colour" and "no warning colour" stop at the same one.
 mutation reached them; the budget one stops at the 480 px compaction first), and the chip-or-dot flip at the exact edge. Not covered: a real battery,
 and the overlap of the opened Island's card with its work row.
 
-Not built, and next: the battery on the lock screen, power profiles, and per-device batteries (mice, headsets).
+Not built, and next: power profiles (built 2026-12-05, see *Power profiles*) and per-device batteries (mice, headsets). The battery on the lock screen: see *Flow lock*.
 
 `tests/niri_battery_smoke.py` (`tests/run_battery_smoke.sh`, in the guest, installed shell stopped; no system switch) starts
 a private `dbus-daemon`, `python3 -m dbusmock -t upower` on it (python-dbusmock from the guest's nixpkgs) and the
@@ -1815,6 +1815,65 @@ and returns when it does. Eight behaviours were undone in copies and each failed
 Not checked: a real power-profiles-daemon on real hardware (which profiles a machine offers, drivers, whether the
 daemon accepts the write), holds, a daemon that dies while Quick settings stays open, `modules/flow.nix` evaluated or built (the
 guest runs main's build; the line is not built here), and a machine with TLP.
+
+### Flow lock (2026-12-05)
+
+Flow's lock screen is its own (ADR-0015, which replaces the reuse audit's "keep swaylock"): `session/lock.qml`, a separate
+Quickshell program using `WlSessionLock` and `PamContext` with a PAM service of its own (`flow-lock`), run by the `flow-lock`
+supervisor (`session/flow_lock.py`). Super+L, swayidle's `lock` and `before-sleep` (so `loginctl lock-session`) and Search's
+*Lock screen* run `flow-lock` as before, and a user's own swaylock configuration still gets swaylock. On every output, including
+one plugged in while locked, it shows the time, the date, the user's name, the battery (UPower's display device, Low and Critical
+in the warning and danger colours at the machine's `services.upower.percentageLow` and `percentageCritical`, which the wrapper
+exports, as the shell's launcher does), the network (Ethernet, Wi-Fi and its name, Offline), the password field, a Caps
+Lock hint, the keyboard layout, and failure and PAM messages; nothing of the session (no notification, window title, app or
+document). It follows the light or dark appearance and Reduce motion, sizes from the font, and works from the keyboard alone.
+
+It fails closed: when the lock dies, Niri keeps the session locked (a dark red screen) and the supervisor starts a new lock that
+takes the dead one over; after three exits within a minute, or when the lock can't start (a QML error, a missing module, no lock
+within 5 s, its PAM service missing), swaylock in Flow's colours takes over. Only exit 0 after the lock was secure, with logind
+then reporting the session unlocked, counts as unlocked; once the session was locked, the supervisor never gives up. Core dumps
+and Quickshell's crash handler are off for the locks. swaylock's PAM service stays, for the fallback. logind's
+`InhibitDelayMaxSec` is 20 s, so before-sleep waits for a lock that needs the fallback.
+
+Tests never type a real password: the lock takes a test-only PAM service name from `FLOW_LOCK_TEST_PAM_SERVICE` only when it
+starts with `flow-lock-test`; the guest smoke installs `/etc/pam.d/flow-lock-test` (a `pam_exec` script that accepts one token
+it generates) and deletes it afterwards. Nothing shipped sets the variable (`test_flow_lock.py` and the flake's module check
+test that). The smoke always ends unlocked: it stops every process of its run by exact PID, then a client takes the dead lock over
+and unlocks it (`tests/flow_lock_escape.qml`).
+
+- **`test_flow_lock.py`** (29 tests): the supervisor with stand-in Quickshell, swaylock and loginctl: unlock, restarts after a
+  kill and a lost lock, three exits to swaylock, the window, a load failure and a hang to swaylock, exit 0 without ready, or with
+  logind still locked, is no unlock, a missing PAM service, swaylock retries, timeouts and giving up (and never after locking),
+  the appearance, a user's swaylock configuration, one supervisor and its takeover, `-f`, signals, core dumps off.
+  `tests/flow_lock_unit_mutants.py`: 15 neutralised copies of the supervisor, each failing a test (`unit-mutants.log`).
+- **`tests/niri_flow_lock_smoke.py`** (guest, `tests/run_flow_lock_smoke.sh`; screenshots and logs in
+  `docs/screenshots/2026-12-05-flow-lock/`): groups main, crash, false-exit, pam-missing, daemon, lock-session (`loginctl
+  lock-session` through a swayidle running the system's own command), pam-name, battery, fallback, storm, and with
+  `--installed` search. The lock must be secure within 3 s. It checks Niri's `LockedHint` and its log ("replacing existing dead lock", no unlock)
+  at every kill (SIGTERM, SIGKILL, SIGSEGV; after the crash no core and no trace of Quickshell's crash handler), surfaces by output name, every text on every surface, the screen's pixels for a
+  notification and for a second output's colour, the battery against a mocked UPower and the network against the real wired link.
+- **`tests/flow_lock_mutants.py`**: 24 neutralised copies of the supervisor and the lock, each failing the smoke at its own check
+  (`mutants-*.log`). No mutant targets lock-session, the surface list, the unplug or the charging text.
+- **The flake's module check**: the lock's PAM service, swaylock's (which Niri's NixOS module defines too, so it is checked as the
+  system has it: it must check the password), no test service or test variable, the inhibit delay, and the battery thresholds
+  the wrapper exports, at the defaults and at 30 and 10. `tests/flow_lock_flake_mutants.sh`: 8 copies with one undone each, all
+  failing it (`flake-mutants.log`).
+
+**In the guest.** One switch to the branch's build (64beb5b, `hxc21czl…`, `switch-to-configuration test`, logged in
+`installs.log`) and back to main 61ea992's (`lr8kz4q8…`), in one hold of the screen lock (`installed-run.log`,
+`switch-branch.log`, `switch-main.log`): the installed smoke passed every group but lock-session, whose log ends after the swayidle swap
+with the cleanup's own error ("expected one swayidle, found []"), which hid the group's failure; the checkout runs after showed
+the cause, a Lock sent before swayidle had subscribed, and both the smoke's wait and its cleanup were fixed, and its 20 mutants then were all caught
+(`smoke-installed.log`, `mutants-installed.log`); the screenshots are from that run. The final tree, as a checkout on main's
+build (no switch), passed every group, lock-session included, and all 24 mutants were caught (`smoke-checkout.log`,
+`mutants-checkout.log`). What changed after 64beb5b was checked from the checkout, the unit tests and the module check only, not
+installed: the lock's battery thresholds from the wrapper, and the smoke's later checks.
+
+Not checked: a real battery, real Wi-Fi, `before-sleep` with a real suspend, Super+L itself (wtype's keys don't reach Niri's
+bindings), the Caps Lock key itself (the smoke sets the keyboard's capslock LED, which the lock reads), a large font and the screen reader on the
+lock, a broken surface on a screen plugged in later (Quickshell would unlock; the lock catches it and the supervisor locks again,
+not seen), and touch: a device without a keyboard can't type the password (Flow's on-screen keyboard doesn't show over a lock; a
+PIN and the lock's own keypads are the next step).
 
 ### Displays & Docks (2026-12-05)
 
@@ -2013,7 +2072,8 @@ when the carrier drops (seen in the guest with `ignore-carrier` unset), so *Conn
 cable; a DHCP connection is expected to drop with the carrier (not tested). "Cable unplugged" means no carrier, so it also reads that way for a port set administratively down (the test does that to the peer); a disconnected port with a carrier was not tested. The Network row, its
 connectivity labels and the Wi-Fi picker are as they were. Wi-Fi and Ethernet each have their place and neither replaces
 the other: Quickshell 0.3.2 does not expose NetworkManager's primary connection, so there is no "which one is in use" to show; the Island
-and the lock screen show no network state, and Search's *Quick Settings* entry only opens the panel. Devices NetworkManager
+shows no network state (the lock screen shows one line since 2026-12-05: Ethernet if any wired device is connected, else Wi-Fi and its
+name, else Offline; see *Flow lock*), and Search's *Quick Settings* entry only opens the panel. Devices NetworkManager
 leaves alone (`nmManaged` false) are not listed. A read-only `network_view()` IPC function reads the rows from the items
 themselves (visible, the words drawn) with the devices' own state.
 

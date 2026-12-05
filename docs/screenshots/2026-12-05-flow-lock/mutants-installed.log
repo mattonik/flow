@@ -1,0 +1,205 @@
+==== no-restart: flow_lock.py: 'if outcome == "failed":\n                    break' -> 'if outcome in ("failed", "died", "lost"):\n                    return 1'; group main
+ok preflight: system /nix/store/hxc21czlmwymy3926a1i62s1r085mz9a-nixos-system-floe-test-26.11.20261107.f4a03c0; lock /home/floe/work-flow-lock-20261205/mut-installed/no-restart/flow-lock (qml /home/floe/work-flow-lock-20261205/mut-installed/no-restart/lock/lock.qml); session 111
+ok pam: /etc/pam.d/flow-lock-test installed, token in /home/floe/work-flow-lock-20261205/mut-installed/no-restart/run/pam/token
+ok main.locks: Niri reports the session locked 0.3 s after flow-lock started; lock 847027 secure, PAM service flow-lock-test
+ok main.surfaces: a lock surface on each output: ['Virtual-1']
+ok main.shows: time, date, 'floe', 'Keyboard: English (US)', network 'Ethernet'; battery hidden (no laptop battery); no other text
+ok main.hotplug: Virtual-2 switched on while locked: surfaces ['Virtual-1', 'Virtual-2'], each with the time; Virtual-2 shows the lock's canvas
+ok main.notification: notification 2 taken by the session's server; its text is on no surface and the screen's top band is plain canvas
+ok main.unplug: Virtual-2 off again: surfaces ['Virtual-1']
+ok main.wrong: a wrong token: 'Wrong password' on the lock, still locked
+ok main.caps: the capslock LED set to 1 (input3::capslock) and a key typed: 'Caps Lock is on' in the warning colour
+ok cleanup.escape: the dead lock was taken over and unlocked (attempt 1, exit 0)
+Flow lock test failed: Failed: main.term: no new secure lock within 20 s after SIGTERM (supervisor 1)
+
+==== no-restart: FAILED THE SMOKE AS EXPECTED (exit 1): Flow lock test failed: Failed: main.term: no new secure lock within 20 s after SIGTERM (supervisor 1)
+==== crash-handler-on: flow_lock.py: 'env = dict(self.env, FLOW_LOCK_READY=self.ready_file, QS_DISABLE_CRASH_HANDLER="1",' -> 'env = dict(self.env, FLOW_LOCK_READY=self.ready_file,'; group crash
+ok preflight: system /nix/store/hxc21czlmwymy3926a1i62s1r085mz9a-nixos-system-floe-test-26.11.20261107.f4a03c0; lock /home/floe/work-flow-lock-20261205/mut-installed/crash-handler-on/flow-lock (qml /home/floe/work-flow-lock-20261205/mut-installed/crash-handler-on/lock/lock.qml); session 111
+ok pam: /etc/pam.d/flow-lock-test installed, token in /home/floe/work-flow-lock-20261205/mut-installed/crash-handler-on/run/pam/token
+ok cleanup.escape: the dead lock was taken over and unlocked (attempt 1, exit 0)
+Flow lock test failed: Failed: crash.segv: no new secure lock within 20 s after SIGSEGV (supervisor None)
+
+==== crash-handler-on: FAILED THE SMOKE AS EXPECTED (exit 1): Flow lock test failed: Failed: crash.segv: no new secure lock within 20 s after SIGSEGV (supervisor None)
+==== cores-on: flow_lock.py: 'resource.setrlimit(resource.RLIMIT_CORE, (0, 0))' -> 'pass'; group crash
+ok preflight: system /nix/store/hxc21czlmwymy3926a1i62s1r085mz9a-nixos-system-floe-test-26.11.20261107.f4a03c0; lock /home/floe/work-flow-lock-20261205/mut-installed/cores-on/flow-lock (qml /home/floe/work-flow-lock-20261205/mut-installed/cores-on/lock/lock.qml); session 111
+ok pam: /etc/pam.d/flow-lock-test installed, token in /home/floe/work-flow-lock-20261205/mut-installed/cores-on/run/pam/token
+ok crash.segv: SIGSEGV to lock 848411: Niri logged only 'replacing existing dead lock' (no unlock) and reported the session locked at all 9 samples; the supervisor's new lock 848470 is secure
+ok cleanup.escape: the dead lock was taken over and unlocked (attempt 1, exit 0)
+Flow lock test failed: Failed: crash.cores: systemd-coredump kept a core of the crashed lock 848411
+
+==== cores-on: FAILED THE SMOKE AS EXPECTED (exit 1): Flow lock test failed: Failed: crash.cores: systemd-coredump kept a core of the crashed lock 848411
+==== no-unlock-confirm: flow_lock.py: 'if wait_for(lambda: session_locked(self.env) is not True, UNLOCK_CONFIRM):' -> 'if True:'; group false-exit
+ok preflight: system /nix/store/hxc21czlmwymy3926a1i62s1r085mz9a-nixos-system-floe-test-26.11.20261107.f4a03c0; lock /home/floe/work-flow-lock-20261205/mut-installed/no-unlock-confirm/flow-lock (qml /home/floe/work-flow-lock-20261205/mut-installed/no-unlock-confirm/lock/lock.qml); session 111
+ok pam: /etc/pam.d/flow-lock-test installed, token in /home/floe/work-flow-lock-20261205/mut-installed/no-unlock-confirm/run/pam/token
+ok cleanup.escape: the dead lock was taken over and unlocked (attempt 1, exit 0)
+Flow lock test failed: Failed: Timed out waiting for false-exit: a new lock after the lock exited 0 with the session locked: a secure Flow lock under supervisor 848540
+
+==== no-unlock-confirm: FAILED THE SMOKE AS EXPECTED (exit 1): Flow lock test failed: Failed: Timed out waiting for false-exit: a new lock after the lock exited 0 with the session locked: a secure Flow lock under supervisor 848540
+==== no-pam-check: flow_lock.py: 'if not os.path.exists(os.path.join(PAM_DIR, service)):' -> 'if False:'; group pam-missing
+ok preflight: system /nix/store/hxc21czlmwymy3926a1i62s1r085mz9a-nixos-system-floe-test-26.11.20261107.f4a03c0; lock /home/floe/work-flow-lock-20261205/mut-installed/no-pam-check/flow-lock (qml /home/floe/work-flow-lock-20261205/mut-installed/no-pam-check/lock/lock.qml); session 111
+ok pam: /etc/pam.d/flow-lock-test installed, token in /home/floe/work-flow-lock-20261205/mut-installed/no-pam-check/run/pam/token
+ok cleanup.escape: the dead lock was taken over and unlocked (attempt 1, exit 0)
+Flow lock test failed: Failed: Timed out waiting for pam-missing: swaylock under the supervisor
+
+==== no-pam-check: FAILED THE SMOKE AS EXPECTED (exit 1): Flow lock test failed: Failed: Timed out waiting for pam-missing: swaylock under the supervisor
+==== no-fallback: flow_lock.py: 'if self.run_swaylock():\n            return 0' -> 'if False:\n            return 0'; group fallback
+ok preflight: system /nix/store/hxc21czlmwymy3926a1i62s1r085mz9a-nixos-system-floe-test-26.11.20261107.f4a03c0; lock /home/floe/work-flow-lock-20261205/mut-installed/no-fallback/flow-lock (qml /home/floe/work-flow-lock-20261205/mut-installed/no-fallback/lock/lock.qml); session 111
+ok pam: /etc/pam.d/flow-lock-test installed, token in /home/floe/work-flow-lock-20261205/mut-installed/no-fallback/run/pam/token
+Flow lock test failed: Failed: Timed out waiting for fallback.syntax: swaylock under the supervisor
+
+==== no-fallback: FAILED THE SMOKE AS EXPECTED (exit 1): Flow lock test failed: Failed: Timed out waiting for fallback.syntax: swaylock under the supervisor
+==== no-ready-wait: flow_lock.py: 'while not os.path.exists(self.ready_file):' -> 'while False:'; group fallback
+ok preflight: system /nix/store/hxc21czlmwymy3926a1i62s1r085mz9a-nixos-system-floe-test-26.11.20261107.f4a03c0; lock /home/floe/work-flow-lock-20261205/mut-installed/no-ready-wait/flow-lock (qml /home/floe/work-flow-lock-20261205/mut-installed/no-ready-wait/lock/lock.qml); session 111
+ok pam: /etc/pam.d/flow-lock-test installed, token in /home/floe/work-flow-lock-20261205/mut-installed/no-ready-wait/run/pam/token
+ok fallback.syntax: lock.qml with a syntax error: swaylock 849011 took over after 0.2 s; Niri reports the session locked
+ok fallback.syntax.escape: the dead lock was taken over and unlocked (attempt 1, exit 0)
+ok fallback.module: lock.qml with a missing module: swaylock 849055 took over after 0.3 s; Niri reports the session locked
+ok fallback.module.escape: the dead lock was taken over and unlocked (attempt 1, exit 0)
+Flow lock test failed: Failed: Timed out waiting for fallback.never: swaylock under the supervisor
+
+==== no-ready-wait: FAILED THE SMOKE AS EXPECTED (exit 1): Flow lock test failed: Failed: Timed out waiting for fallback.never: swaylock under the supervisor
+==== no-start-timeout: flow_lock.py: 'if time.monotonic() > deadline:\n                log(f"the lock did not lock' -> 'if False:\n                log(f"the lock did not lock'; group fallback
+ok preflight: system /nix/store/hxc21czlmwymy3926a1i62s1r085mz9a-nixos-system-floe-test-26.11.20261107.f4a03c0; lock /home/floe/work-flow-lock-20261205/mut-installed/no-start-timeout/flow-lock (qml /home/floe/work-flow-lock-20261205/mut-installed/no-start-timeout/lock/lock.qml); session 111
+ok pam: /etc/pam.d/flow-lock-test installed, token in /home/floe/work-flow-lock-20261205/mut-installed/no-start-timeout/run/pam/token
+ok fallback.syntax: lock.qml with a syntax error: swaylock 849237 took over after 0.2 s; Niri reports the session locked
+ok fallback.syntax.escape: the dead lock was taken over and unlocked (attempt 1, exit 0)
+ok fallback.module: lock.qml with a missing module: swaylock 849268 took over after 0.2 s; Niri reports the session locked
+ok fallback.module.escape: the dead lock was taken over and unlocked (attempt 1, exit 0)
+Flow lock test failed: Failed: Timed out waiting for fallback.never: swaylock under the supervisor
+
+==== no-start-timeout: FAILED THE SMOKE AS EXPECTED (exit 1): Flow lock test failed: Failed: Timed out waiting for fallback.never: swaylock under the supervisor
+==== no-restart-limit: flow_lock.py: 'if len(exits) >= RESTARTS:' -> 'if False:'; group storm
+ok preflight: system /nix/store/hxc21czlmwymy3926a1i62s1r085mz9a-nixos-system-floe-test-26.11.20261107.f4a03c0; lock /home/floe/work-flow-lock-20261205/mut-installed/no-restart-limit/flow-lock (qml /home/floe/work-flow-lock-20261205/mut-installed/no-restart-limit/lock/lock.qml); session 111
+ok pam: /etc/pam.d/flow-lock-test installed, token in /home/floe/work-flow-lock-20261205/mut-installed/no-restart-limit/run/pam/token
+ok cleanup.escape: the dead lock was taken over and unlocked (attempt 1, exit 0)
+Flow lock test failed: Failed: Timed out waiting for storm: swaylock under the supervisor
+
+==== no-restart-limit: FAILED THE SMOKE AS EXPECTED (exit 1): Flow lock test failed: Failed: Timed out waiting for storm: swaylock under the supervisor
+==== daemon-returns-at-once: flow_lock.py: 'readable, _, _ = select.select([ready], [], [], DAEMON_TIMEOUT)\n            return 0 if readable and os.read(ready, 1) == b"L" else 1' -> 'return 0'; group daemon
+ok preflight: system /nix/store/hxc21czlmwymy3926a1i62s1r085mz9a-nixos-system-floe-test-26.11.20261107.f4a03c0; lock /home/floe/work-flow-lock-20261205/mut-installed/daemon-returns-at-once/flow-lock (qml /home/floe/work-flow-lock-20261205/mut-installed/daemon-returns-at-once/lock/lock.qml); session 111
+ok pam: /etc/pam.d/flow-lock-test installed, token in /home/floe/work-flow-lock-20261205/mut-installed/daemon-returns-at-once/run/pam/token
+ok cleanup.escape: the dead lock was taken over and unlocked (attempt 1, exit 0)
+Flow lock test failed: Failed: daemon.returns: flow-lock -f exited 0; locked when it returned: False; supervisor None
+
+==== daemon-returns-at-once: FAILED THE SMOKE AS EXPECTED (exit 1): Flow lock test failed: Failed: daemon.returns: flow-lock -f exited 0; locked when it returned: False; supervisor None
+==== no-single-supervisor: flow_lock.py: 'fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)' -> 'pass'; group daemon
+ok preflight: system /nix/store/hxc21czlmwymy3926a1i62s1r085mz9a-nixos-system-floe-test-26.11.20261107.f4a03c0; lock /home/floe/work-flow-lock-20261205/mut-installed/no-single-supervisor/flow-lock (qml /home/floe/work-flow-lock-20261205/mut-installed/no-single-supervisor/lock/lock.qml); session 111
+ok pam: /etc/pam.d/flow-lock-test installed, token in /home/floe/work-flow-lock-20261205/mut-installed/no-single-supervisor/run/pam/token
+ok daemon.returns: flow-lock -f returned 0 after 0.3 s, with Niri already reporting the session locked; supervisor 849661 goes on, lock 849662
+ok cleanup.escape: the dead lock was taken over and unlocked (attempt 1, exit 0)
+Flow lock test failed: Failed: daemon.second: a second flow-lock  did not return within 10 s
+
+==== no-single-supervisor: FAILED THE SMOKE AS EXPECTED (exit 1): Flow lock test failed: Failed: daemon.second: a second flow-lock  did not return within 10 s
+==== never-locks: lock.qml: 'locked: true' -> 'locked: false'; group main
+ok preflight: system /nix/store/hxc21czlmwymy3926a1i62s1r085mz9a-nixos-system-floe-test-26.11.20261107.f4a03c0; lock /home/floe/work-flow-lock-20261205/mut-installed/never-locks/flow-lock (qml /home/floe/work-flow-lock-20261205/mut-installed/never-locks/lock/lock.qml); session 111
+ok pam: /etc/pam.d/flow-lock-test installed, token in /home/floe/work-flow-lock-20261205/mut-installed/never-locks/run/pam/token
+ok cleanup.escape: the dead lock was taken over and unlocked (attempt 1, exit 0)
+Flow lock test failed: Failed: Timed out waiting for main: a secure Flow lock under supervisor 849761
+
+==== never-locks: FAILED THE SMOKE AS EXPECTED (exit 1): Flow lock test failed: Failed: Timed out waiting for main: a secure Flow lock under supervisor 849761
+==== wrong-password-unlocks: lock.qml: 'if (result === PamResult.Success) {' -> 'if (result === PamResult.Success || result === PamResult.Failed) {'; group main
+ok preflight: system /nix/store/hxc21czlmwymy3926a1i62s1r085mz9a-nixos-system-floe-test-26.11.20261107.f4a03c0; lock /home/floe/work-flow-lock-20261205/mut-installed/wrong-password-unlocks/flow-lock (qml /home/floe/work-flow-lock-20261205/mut-installed/wrong-password-unlocks/lock/lock.qml); session 111
+ok pam: /etc/pam.d/flow-lock-test installed, token in /home/floe/work-flow-lock-20261205/mut-installed/wrong-password-unlocks/run/pam/token
+ok main.locks: Niri reports the session locked 0.1 s after flow-lock started; lock 850017 secure, PAM service flow-lock-test
+ok main.surfaces: a lock surface on each output: ['Virtual-1']
+ok main.shows: time, date, 'floe', 'Keyboard: English (US)', network 'Ethernet'; battery hidden (no laptop battery); no other text
+ok main.hotplug: Virtual-2 switched on while locked: surfaces ['Virtual-1', 'Virtual-2'], each with the time; Virtual-2 shows the lock's canvas
+ok main.notification: notification 3 taken by the session's server; its text is on no surface and the screen's top band is plain canvas
+ok main.unplug: Virtual-2 off again: surfaces ['Virtual-1']
+Flow lock test failed: Failed: Timed out waiting for main.wrong: the lock to count a failed attempt
+
+==== wrong-password-unlocks: FAILED THE SMOKE AS EXPECTED (exit 1): Flow lock test failed: Failed: Timed out waiting for main.wrong: the lock to count a failed attempt
+==== exit-without-unlock: lock.qml: 'lock.locked = false' -> 'void 0'; group main
+ok preflight: system /nix/store/hxc21czlmwymy3926a1i62s1r085mz9a-nixos-system-floe-test-26.11.20261107.f4a03c0; lock /home/floe/work-flow-lock-20261205/mut-installed/exit-without-unlock/flow-lock (qml /home/floe/work-flow-lock-20261205/mut-installed/exit-without-unlock/lock/lock.qml); session 111
+ok pam: /etc/pam.d/flow-lock-test installed, token in /home/floe/work-flow-lock-20261205/mut-installed/exit-without-unlock/run/pam/token
+ok main.locks: Niri reports the session locked 0.3 s after flow-lock started; lock 850245 secure, PAM service flow-lock-test
+ok main.surfaces: a lock surface on each output: ['Virtual-1']
+ok main.shows: time, date, 'floe', 'Keyboard: English (US)', network 'Ethernet'; battery hidden (no laptop battery); no other text
+ok main.hotplug: Virtual-2 switched on while locked: surfaces ['Virtual-1', 'Virtual-2'], each with the time; Virtual-2 shows the lock's canvas
+ok main.notification: notification 4 taken by the session's server; its text is on no surface and the screen's top band is plain canvas
+ok main.unplug: Virtual-2 off again: surfaces ['Virtual-1']
+ok main.wrong: a wrong token: 'Wrong password' on the lock, still locked
+ok main.caps: the capslock LED set to 1 (input3::capslock) and a key typed: 'Caps Lock is on' in the warning colour
+ok main.term: SIGTERM to lock 850245: Niri logged only 'replacing existing dead lock' (no unlock) and reported the session locked at all 2 samples; the supervisor's new lock 850369 is secure
+ok main.kill: SIGKILL to lock 850369: Niri logged only 'replacing existing dead lock' (no unlock) and reported the session locked at all 3 samples; the supervisor's new lock 850388 is secure
+ok cleanup.escape: the dead lock was taken over and unlocked (attempt 1, exit 0)
+Flow lock test failed: Failed: Timed out waiting for main.unlock: the supervisor to end after the right token
+
+==== exit-without-unlock: FAILED THE SMOKE AS EXPECTED (exit 1): Flow lock test failed: Failed: Timed out waiting for main.unlock: the supervisor to end after the right token
+==== second-output-blank: lock.qml: 'id: view\n                anchors.fill: parent' -> 'id: view\n                anchors.fill: parent\n                visible: !surface.screen || surface.screen.name !== "Virtu'; group main
+ok preflight: system /nix/store/hxc21czlmwymy3926a1i62s1r085mz9a-nixos-system-floe-test-26.11.20261107.f4a03c0; lock /home/floe/work-flow-lock-20261205/mut-installed/second-output-blank/flow-lock (qml /home/floe/work-flow-lock-20261205/mut-installed/second-output-blank/lock/lock.qml); session 111
+ok pam: /etc/pam.d/flow-lock-test installed, token in /home/floe/work-flow-lock-20261205/mut-installed/second-output-blank/run/pam/token
+ok main.locks: Niri reports the session locked 0.2 s after flow-lock started; lock 850525 secure, PAM service flow-lock-test
+ok main.surfaces: a lock surface on each output: ['Virtual-1']
+ok main.shows: time, date, 'floe', 'Keyboard: English (US)', network 'Ethernet'; battery hidden (no laptop battery); no other text
+ok cleanup.escape: the dead lock was taken over and unlocked (attempt 1, exit 0)
+Flow lock test failed: Failed: main.hotplug: Virtual-2 shows no time: []
+
+==== second-output-blank: FAILED THE SMOKE AS EXPECTED (exit 1): Flow lock test failed: Failed: main.hotplug: Virtual-2 shows no time: []
+==== no-network: lock.qml: ': wiredUp ? "Ethernet" + networkReach' -> ': wiredUp ? ""'; group main
+ok preflight: system /nix/store/hxc21czlmwymy3926a1i62s1r085mz9a-nixos-system-floe-test-26.11.20261107.f4a03c0; lock /home/floe/work-flow-lock-20261205/mut-installed/no-network/flow-lock (qml /home/floe/work-flow-lock-20261205/mut-installed/no-network/lock/lock.qml); session 111
+ok pam: /etc/pam.d/flow-lock-test installed, token in /home/floe/work-flow-lock-20261205/mut-installed/no-network/run/pam/token
+ok main.locks: Niri reports the session locked 0.1 s after flow-lock started; lock 850646 secure, PAM service flow-lock-test
+ok main.surfaces: a lock surface on each output: ['Virtual-1']
+ok cleanup.escape: the dead lock was taken over and unlocked (attempt 1, exit 0)
+Flow lock test failed: Failed: main.shows: network 'Offline', NetworkManager says Ethernet
+
+==== no-network: FAILED THE SMOKE AS EXPECTED (exit 1): Flow lock test failed: Failed: main.shows: network 'Offline', NetworkManager says Ethernet
+==== shows-notifications: lock.qml: 'property date now: new Date()' -> 'property date now: new Date()\n    property string spied: ""\n    Process { running: true; command: ["dbus-monitor", "--se'; group main
+ok preflight: system /nix/store/hxc21czlmwymy3926a1i62s1r085mz9a-nixos-system-floe-test-26.11.20261107.f4a03c0; lock /home/floe/work-flow-lock-20261205/mut-installed/shows-notifications/flow-lock (qml /home/floe/work-flow-lock-20261205/mut-installed/shows-notifications/lock/lock.qml); session 111
+ok pam: /etc/pam.d/flow-lock-test installed, token in /home/floe/work-flow-lock-20261205/mut-installed/shows-notifications/run/pam/token
+ok main.locks: Niri reports the session locked 0.1 s after flow-lock started; lock 850697 secure, PAM service flow-lock-test
+ok main.surfaces: a lock surface on each output: ['Virtual-1']
+ok main.shows: time, date, 'floe', 'Keyboard: English (US)', network 'Ethernet'; battery hidden (no laptop battery); no other text
+ok main.hotplug: Virtual-2 switched on while locked: surfaces ['Virtual-1', 'Virtual-2'], each with the time; Virtual-2 shows the lock's canvas
+ok cleanup.escape: the dead lock was taken over and unlocked (attempt 1, exit 0)
+note: stopped 1 leftover process(es) of this run: [850707]
+Flow lock test failed: Failed: main.notification: the notification's text is on the lock
+
+==== shows-notifications: FAILED THE SMOKE AS EXPECTED (exit 1): Flow lock test failed: Failed: main.notification: the notification's text is on the lock
+==== no-battery: lock.qml: 'readonly property bool batteryShown: !!battery && battery.isLaptopBattery' -> 'readonly property bool batteryShown: !!battery && battery.isLaptopBattery && false'; group battery
+ok preflight: system /nix/store/hxc21czlmwymy3926a1i62s1r085mz9a-nixos-system-floe-test-26.11.20261107.f4a03c0; lock /home/floe/work-flow-lock-20261205/mut-installed/no-battery/flow-lock (qml /home/floe/work-flow-lock-20261205/mut-installed/no-battery/lock/lock.qml); session 111
+ok pam: /etc/pam.d/flow-lock-test installed, token in /home/floe/work-flow-lock-20261205/mut-installed/no-battery/run/pam/token
+ok cleanup.escape: the dead lock was taken over and unlocked (attempt 1, exit 0)
+Flow lock test failed: Failed: Timed out waiting for battery.dark: the lock to show 'Battery 15% · low' in warning ({'locked': True, 'secure': True, 'pam_service': 'flow-lock-test', 'failures': 0, 'message': '', 'checking': False, 'caps_lock': False, 'layout': 'English (US)', 'light': False, 'reduce_motion': False, 'network': '', 'battery': '', 'battery_level': 0, 'colors': {'warning': '#f1baaa', 'danger': '#ffb4a8', 'canvas': '#0b1218'}, 'surfaces': [{'screen': 'Virtual-1', 'width': 1280, 'height': 800, 'texts': [{'text': '10:15\u202fAM', 'color': '#ebf1eb'}, {'text': 'Saturday 5 December', 'color': '#bddad1'}, {'text': 'floe', 'color': '#ebf1eb'}, {'text': 'Password', 'color': '#9db2b4'}, {'text': 'Keyboard: English (US)', 'color': '#9db2b4'}]}]})
+
+==== no-battery: FAILED THE SMOKE AS EXPECTED (exit 1): Flow lock test failed: Failed: Timed out waiting for battery.dark: the lock to show 'Battery 15% · low' in warning ({'locked': True, 'secure': True, 'pam_service': 'flow-lock-test', 'failures': 0, 'message': '', 'checking': False, 'caps_lock': False, 'layout': 'English (US)', 'light': False, 'reduce_motion': False, 'network': '', 'battery': '', 'battery_level': 0, 'colors': {'warning': '#f1baaa', 'danger': '#ffb4a8', 'canvas': '#0b1218'}, 'surfaces': [{'screen': 'Virtual-1', 'width': 1280, 'height': 800, 'texts': [{'text': '10:15\u202fAM', 'color': '#ebf1eb'}, {'text': 'Saturday 5 December', 'color': '#bddad1'}, {'text': 'floe', 'color': '#ebf1eb'}, {'text': 'Password', 'color': '#9db2b4'}, {'text': 'Keyboard: English (US)', 'color': '#9db2b4'}]}]})
+==== no-low-colour: lock.qml: 'root.batteryLevel === 1 ? theme.warning' -> 'root.batteryLevel === 1 ? theme.textSecondary'; group battery
+ok preflight: system /nix/store/hxc21czlmwymy3926a1i62s1r085mz9a-nixos-system-floe-test-26.11.20261107.f4a03c0; lock /home/floe/work-flow-lock-20261205/mut-installed/no-low-colour/flow-lock (qml /home/floe/work-flow-lock-20261205/mut-installed/no-low-colour/lock/lock.qml); session 111
+ok pam: /etc/pam.d/flow-lock-test installed, token in /home/floe/work-flow-lock-20261205/mut-installed/no-low-colour/run/pam/token
+ok cleanup.escape: the dead lock was taken over and unlocked (attempt 1, exit 0)
+Flow lock test failed: Failed: Timed out waiting for battery.dark: the lock to show 'Battery 15% · low' in warning ({'locked': True, 'secure': True, 'pam_service': 'flow-lock-test', 'failures': 0, 'message': '', 'checking': False, 'caps_lock': False, 'layout': 'English (US)', 'light': False, 'reduce_motion': False, 'network': '', 'battery': 'Battery 15% · low', 'battery_level': 1, 'colors': {'warning': '#f1baaa', 'danger': '#ffb4a8', 'canvas': '#0b1218'}, 'surfaces': [{'screen': 'Virtual-1', 'width': 1280, 'height': 800, 'texts': [{'text': '10:16\u202fAM', 'color': '#ebf1eb'}, {'text': 'Saturday 5 December', 'color': '#bddad1'}, {'text': 'floe', 'color': '#ebf1eb'}, {'text': 'Password', 'color': '#9db2b4'}, {'text': 'Keyboard: English (US)', 'color': '#9db2b4'}, {'text': 'Battery 15% · low', 'color': '#bddad1'}]}]})
+
+==== no-low-colour: FAILED THE SMOKE AS EXPECTED (exit 1): Flow lock test failed: Failed: Timed out waiting for battery.dark: the lock to show 'Battery 15% · low' in warning ({'locked': True, 'secure': True, 'pam_service': 'flow-lock-test', 'failures': 0, 'message': '', 'checking': False, 'caps_lock': False, 'layout': 'English (US)', 'light': False, 'reduce_motion': False, 'network': '', 'battery': 'Battery 15% · low', 'battery_level': 1, 'colors': {'warning': '#f1baaa', 'danger': '#ffb4a8', 'canvas': '#0b1218'}, 'surfaces': [{'screen': 'Virtual-1', 'width': 1280, 'height': 800, 'texts': [{'text': '10:16\u202fAM', 'color': '#ebf1eb'}, {'text': 'Saturday 5 December', 'color': '#bddad1'}, {'text': 'floe', 'color': '#ebf1eb'}, {'text': 'Password', 'color': '#9db2b4'}, {'text': 'Keyboard: English (US)', 'color': '#9db2b4'}, {'text': 'Battery 15% · low', 'color': '#bddad1'}]}]})
+==== any-test-pam-name: lock.qml: '/^flow-lock-test[a-z0-9-]*$/.test(testService) ? testService' -> 'testService !== "" ? testService'; group pam-name
+ok preflight: system /nix/store/hxc21czlmwymy3926a1i62s1r085mz9a-nixos-system-floe-test-26.11.20261107.f4a03c0; lock /home/floe/work-flow-lock-20261205/mut-installed/any-test-pam-name/flow-lock (qml /home/floe/work-flow-lock-20261205/mut-installed/any-test-pam-name/lock/lock.qml); session 111
+ok pam: /etc/pam.d/flow-lock-test installed, token in /home/floe/work-flow-lock-20261205/mut-installed/any-test-pam-name/run/pam/token
+ok cleanup.escape: the dead lock was taken over and unlocked (attempt 1, exit 0)
+Flow lock test failed: Failed: pam-name: FLOW_LOCK_TEST_PAM_SERVICE=login made the lock use 'login'
+
+==== any-test-pam-name: FAILED THE SMOKE AS EXPECTED (exit 1): Flow lock test failed: Failed: pam-name: FLOW_LOCK_TEST_PAM_SERVICE=login made the lock use 'login'
+
+==== summary
+caught  no-restart: Flow lock test failed: Failed: main.term: no new secure lock within 20 s after SIGTERM (supervisor 1)
+caught  crash-handler-on: Flow lock test failed: Failed: crash.segv: no new secure lock within 20 s after SIGSEGV (supervisor None)
+caught  cores-on: Flow lock test failed: Failed: crash.cores: systemd-coredump kept a core of the crashed lock 848411
+caught  no-unlock-confirm: Flow lock test failed: Failed: Timed out waiting for false-exit: a new lock after the lock exited 0 with the session locked: a secure Flow lock under supervisor 848540
+caught  no-pam-check: Flow lock test failed: Failed: Timed out waiting for pam-missing: swaylock under the supervisor
+caught  no-fallback: Flow lock test failed: Failed: Timed out waiting for fallback.syntax: swaylock under the supervisor
+caught  no-ready-wait: Flow lock test failed: Failed: Timed out waiting for fallback.never: swaylock under the supervisor
+caught  no-start-timeout: Flow lock test failed: Failed: Timed out waiting for fallback.never: swaylock under the supervisor
+caught  no-restart-limit: Flow lock test failed: Failed: Timed out waiting for storm: swaylock under the supervisor
+caught  daemon-returns-at-once: Flow lock test failed: Failed: daemon.returns: flow-lock -f exited 0; locked when it returned: False; supervisor None
+caught  no-single-supervisor: Flow lock test failed: Failed: daemon.second: a second flow-lock  did not return within 10 s
+caught  never-locks: Flow lock test failed: Failed: Timed out waiting for main: a secure Flow lock under supervisor 849761
+caught  wrong-password-unlocks: Flow lock test failed: Failed: Timed out waiting for main.wrong: the lock to count a failed attempt
+caught  exit-without-unlock: Flow lock test failed: Failed: Timed out waiting for main.unlock: the supervisor to end after the right token
+caught  second-output-blank: Flow lock test failed: Failed: main.hotplug: Virtual-2 shows no time: []
+caught  no-network: Flow lock test failed: Failed: main.shows: network 'Offline', NetworkManager says Ethernet
+caught  shows-notifications: Flow lock test failed: Failed: main.notification: the notification's text is on the lock
+caught  no-battery: Flow lock test failed: Failed: Timed out waiting for battery.dark: the lock to show 'Battery 15% · low' in warning ({'locked': True, 'secure': True, 'pam_service': 'flow-lock-test', 'failures': 0, 'message': '', 'checking': False, 'caps_lock': False, 'layout': 'English (US)', 'light': False, 'reduce_motion': False, 'network': '', 'battery': '', 'battery_level': 0, 'colors': {'warning': '#f1baaa', 'danger': '#ffb4a8', 'canvas': '#0b1218'}, 'surfaces': [{'screen': 'Virtual-1', 'width': 1280, 'height': 800, 'texts': [{'text': '10:15\u202fAM', 'color': '#ebf1eb'}, {'text': 'Saturday 5 December', 'color': '#bddad1'}, {'text': 'floe', 'color': '#ebf1eb'}, {'text': 'Password', 'color': '#9db2b4'}, {'text': 'Keyboard: English (US)', 'color': '#9db2b4'}]}]})
+caught  no-low-colour: Flow lock test failed: Failed: Timed out waiting for battery.dark: the lock to show 'Battery 15% · low' in warning ({'locked': True, 'secure': True, 'pam_service': 'flow-lock-test', 'failures': 0, 'message': '', 'checking': False, 'caps_lock': False, 'layout': 'English (US)', 'light': False, 'reduce_motion': False, 'network': '', 'battery': 'Battery 15% · low', 'battery_level': 1, 'colors': {'warning': '#f1baaa', 'danger': '#ffb4a8', 'canvas': '#0b1218'}, 'surfaces': [{'screen': 'Virtual-1', 'width': 1280, 'height': 800, 'texts': [{'text': '10:16\u202fAM', 'color': '#ebf1eb'}, {'text': 'Saturday 5 December', 'color': '#bddad1'}, {'text': 'floe', 'color': '#ebf1eb'}, {'text': 'Password', 'color': '#9db2b4'}, {'text': 'Keyboard: English (US)', 'color': '#9db2b4'}, {'text': 'Battery 15% · low', 'color': '#bddad1'}]}]})
+caught  any-test-pam-name: Flow lock test failed: Failed: pam-name: FLOW_LOCK_TEST_PAM_SERVICE=login made the lock use 'login'
+
+all 20 mutants caught
+exit 0

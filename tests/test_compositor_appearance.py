@@ -3,8 +3,8 @@
 - The generated Niri and swaylock files match the tokens, role by role, and meet the audit's contrast.
 - niri.kdl holds no colour of its own: it includes Polar Night, then the per-user file the installed
   shell writes, at the same path the shell writes it.
-- session/flow-lock.sh runs for real with a stand-in swaylock, and session/flow-niri-appearance.sh
-  for real in a temporary home.
+- session/flow-niri-appearance.sh runs for real in a temporary home. flow-lock (Flow's lock, with swaylock as its
+  fallback in these colours) is tested in test_flow_lock.py.
 """
 import importlib.util
 import json
@@ -158,39 +158,8 @@ class NiriConfigTest(unittest.TestCase):
         self.assertIn('"lock" "@lock@ -f" "before-sleep" "@lock@ -f"', NIRI)
         self.assertIn('{ spawn "@lock@"; }', NIRI)
         self.assertIn("lock = lib.getExe flowLock;", NIX)
-        self.assertIn("export FLOW_SWAYLOCK_BIN=${lib.getExe pkgs.swaylock} FLOW_SWAYLOCK_THEMES=${../design/generated}", NIX)
+        self.assertIn("--swaylock ${lib.getExe pkgs.swaylock} --themes ${../design/generated} -- \"$@\"", NIX)
         self.assertTrue((ROOT / "design/generated/swaylock-dark.conf").exists())
-
-
-class LockWrapperTest(unittest.TestCase):
-    def setUp(self):
-        self.root = Path(tempfile.mkdtemp(prefix="flow-lock-"))
-        self.addCleanup(shutil.rmtree, self.root)
-        self.calls = self.root / "calls"
-        stub = self.root / "swaylock"
-        stub.write_text(f'#!/bin/sh\nprintf "%s\\n" "$@" > {self.calls}\n')
-        stub.chmod(0o755)
-        (self.root / "config").mkdir()
-        self.env = dict(os.environ, FLOW_SWAYLOCK_BIN=str(stub), FLOW_SWAYLOCK_THEMES="/themes",
-                        XDG_CONFIG_HOME=str(self.root / "config"))
-
-    def lock(self, *args):
-        subprocess.run(["sh", str(ROOT / "session/flow-lock.sh"), *args], env=self.env, check=True, timeout=10)
-        return self.calls.read_text().splitlines()
-
-    def test_the_lock_follows_the_appearance_setting(self):
-        self.assertEqual(self.lock("-f"), ["--config", "/themes/swaylock-dark.conf", "-f"])
-        (self.root / "config/floe-appearance.ini").write_text("[General]\nlightMode=true\nreduceMotion=false\n")
-        self.assertEqual(self.lock("-f"), ["--config", "/themes/swaylock-light.conf", "-f"])
-        (self.root / "config/floe-appearance.ini").write_text("[General]\nlightMode=false\n")
-        self.assertEqual(self.lock(), ["--config", "/themes/swaylock-dark.conf"])
-
-
-    def test_a_users_own_swaylock_configuration_wins(self):
-        (self.root / "config/floe-appearance.ini").write_text("[General]\nlightMode=true\n")
-        (self.root / "config/swaylock").mkdir()
-        (self.root / "config/swaylock/config").write_text("color=000000\n")
-        self.assertEqual(self.lock("-f"), ["-f"])
 
 
 class NiriAppearanceSyncTest(unittest.TestCase):
