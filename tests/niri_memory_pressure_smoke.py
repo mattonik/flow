@@ -62,6 +62,9 @@ NIRI_LIMIT_MS = 250
 CONTROLLER_LIMIT_MS = 250
 SHELL_LIMIT_MS = 1500
 BANNER_WAIT = 5.0
+# Each piece switched off at run time, by a runtime drop-in the run removes at the end.
+NEUTRALISE = {"oomd": [("app.slice", "ManagedOOMMemoryPressure=auto"), ("app.slice", "ManagedOOMSwap=auto")],
+              "swap": [("session.slice", "MemorySwapMax=infinity")]}
 
 
 class Failed(RuntimeError):
@@ -218,12 +221,11 @@ class Run:
     def neutralise(self):
         control = Path(os.environ["XDG_RUNTIME_DIR"]) / "systemd/user.control"
         before = {p for p in control.rglob("*.conf")} if control.exists() else set()
-        if self.args.neutralise == "oomd":
-            systemctl("set-property", "--runtime", "app.slice", "ManagedOOMMemoryPressure=auto")
-        elif self.args.neutralise == "swap":
-            systemctl("set-property", "--runtime", "session.slice", "MemorySwapMax=infinity")
+        settings = list(NEUTRALISE.get(self.args.neutralise, [])) + [tuple(s.split(":", 1)) for s in self.args.set]
+        for unit, setting in settings:
+            systemctl("set-property", "--runtime", unit, setting)
         self.dropins = sorted({p for p in control.rglob("*.conf")} - before) if control.exists() else []
-        print(f"neutralised {self.args.neutralise}: {[str(p) for p in self.dropins]}", flush=True)
+        print(f"set at run time: {settings} ({[str(p) for p in self.dropins]})", flush=True)
 
     def wrappers(self):
         """flow-search and flow-controller as installed, but running the given session/ folders."""
@@ -252,6 +254,8 @@ class Run:
         return apps / f"{APP_ID}.desktop"
 
     def hog_max_mib(self):
+        if self.args.hog_max:
+            return self.args.hog_max
         info = meminfo()
         # Past the memory and the swap together, so that it can only end by a kill or its deadline.
         return (info["MemTotal"] + info.get("SwapTotal", 0)) // 1024 + 1024
@@ -354,7 +358,7 @@ class Run:
         self.dir.mkdir(parents=True)
         self.shell = Path(self.args.shell).resolve()
         print(f"installed system: {os.path.realpath('/run/current-system')}", flush=True)
-        if self.args.neutralise:
+        if self.args.neutralise or self.args.set:
             self.neutralise()
         if meminfo().get("SwapTotal", 0) == 0:
             raise Failed("no swap: the swap check would mean nothing (the module turns zram on)")
@@ -498,6 +502,8 @@ def main():
     parser.add_argument("--shots")
     parser.add_argument("--neutralise", choices=("oomd", "swap"))
     parser.add_argument("--measure", action="store_true")
+    parser.add_argument("--set", action="append", default=[], help="UNIT:PROPERTY=VALUE, at run time, for measuring")
+    parser.add_argument("--hog-max", type=int, help="MiB the hog grows to and holds (default: past memory and swap)")
     parser.add_argument("--keep-going", action="store_true")
     args = parser.parse_args()
     session = Path(args.checkout) / "session"
