@@ -1,0 +1,15 @@
+# on the Mac, 60fed3a; pdeathsig needs Linux (below, from the guest)
+ok   lock-call-site: tests.test_flow_lock fails (FAILED (failures=1))
+ok   lock-slice-value: tests.test_flow_lock fails (FAILED (failures=1))
+ok   long-name: tests.test_launching fails (FAILED (failures=1, skipped=1))
+ok   shell-scope: tests.test_launching fails (FAILED (failures=1, skipped=1))
+ok   shell-id: tests.test_launching fails (FAILED (failures=1, skipped=1))
+ok   keyboard-slice: tests.test_launching fails (FAILED (failures=1, skipped=1))
+ok   healthy-reset: tests.test_oom_notice fails (FAILED (failures=1, skipped=1))
+ok   retry-cap: tests.test_oom_notice fails (FAILED (failures=1, skipped=1))
+ok   partial-line: tests.test_oom_notice fails (FAILED (failures=1, skipped=1))
+ok   watcher-kill: tests.test_oom_notice fails (FAILED (failures=1, skipped=1))
+MISS pdeathsig: tests.test_oom_notice.WatchTest.test_the_watcher_dies_with_a_controller_killed_by_sigkill still passes (OK (skipped=1))
+1 missed or broken
+# in the guest (Linux), same tree, 2026-12-05:
+ok   pdeathsig: tests.test_oom_notice.WatchTest.test_the_watcher_dies_with_a_controller_killed_by_sigkill fails (FAILED (failures=1))

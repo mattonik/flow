@@ -1,0 +1,9 @@
+flake module check, memory pressure assertions, each undone in a copy of /home/floe/work-memory-pressure-20261205/flow; 2026-12-05T22:58:59Z
+ok   api-scopes: the check fails: error: assertion '((lib).hasInfix "Environment=FLOW_APP_SCOPES=1\n" (userUnit "flow-api.service"))' failed
+ok   api-slice: the check fails: error: assertion '((builtins).all (u: ((config).systemd.user.services."${u}".serviceConfig.Slice == "session.slice")) [ ("flow-shell") ("flow-api") ("flow-scree
+ok   oomd-swap: the check fails: error: assertion '(((lib).hasInfix "ManagedOOMSwap=kill\n" (userUnit "app.slice")) && ((lib).hasInfix "ManagedOOMMemoryPressure=kill\n" (userUnit "app.slice")))
+ok   oomd-pressure: the check fails: error: assertion '(((lib).hasInfix "ManagedOOMSwap=kill\n" (userUnit "app.slice")) && ((lib).hasInfix "ManagedOOMMemoryPressure=kill\n" (userUnit "app.slice")))
+ok   session-swap: the check fails: error: assertion '(((lib).hasInfix "MemorySwapMax=0\n" (userUnit "session.slice")) && ((lib).hasInfix "CPUWeight=" (userUnit "session.slice")))' failed
+ok   oomd-off: the check fails: error: assertion '(((config).systemd.oomd.enable && (! (config).systemd.oomd.enableUserSlices)) && (! (config).systemd.oomd.enableRootSlice))' failed
+ok   root-slice: the check fails: error: assertion '(((config).systemd.oomd.enable && (! (config).systemd.oomd.enableUserSlices)) && (! (config).systemd.oomd.enableRootSlice))' failed
+

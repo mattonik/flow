@@ -1,0 +1,15 @@
+installed system: /nix/store/1m91dnrj9w5xrvhzc8li9kampmmsfjfk-nixos-system-floe-test-26.11.20261107.f4a03c0
+ok   unchanged: passes
+ok   unchanged-hold: passes
+ok   unchanged-pressure: passes
+ok   unchanged-cpu: passes
+ok   oomd-swap: caught by "systemd-oomd killed the hog, for memory-used"
+ok   oomd-pressure: caught by "systemd-oomd killed the hog, for memory-pressure"
+ok   session-swap: caught by "session.slice held no swap at any sample"
+ok   cpu-weight: caught by "a burst of work in session.slice took under"
+ok   scope: caught by "the hog runs in app.slice, in a scope named for its desktop entry"
+ok   scope-name: caught by "the hog runs in app.slice, in a scope named for its desktop entry"
+ok   controller: caught by "the shell showed "Memory Hog was closed""
+ok   shell: caught by "the shell showed "Memory Hog was closed""
+ok   shell-slice: caught by "the shell under test runs in session.slice"
+13 passed, 0 failed

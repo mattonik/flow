@@ -152,7 +152,8 @@ swap a second at the end.
 - Without `ManagedOOMSwap` (main, and an earlier build of this change that lacked it), the kernel's killer closed the
   hog every time, at 28–30 s, with swap full (4,095 of 4,095 MiB), and nothing said so. Six runs.
 - With it, oomd closed the hog in each of three runs in a row, at 26.5–27.3 s, with swap at 90% (about 3,670 MiB), and
-  the kernel's killer did nothing. oomd's debug log shows it acting at its first check past the limit. …BANNER…
+  the kernel's killer did nothing. oomd's debug log shows it acting at its first check past the limit. The shell's banner showed 0.1–0.3 s
+  after the kill.
 - Throughout, Niri answered within 15 ms and the shell within 310 ms; session.slice held no swap at any sample, and
   Niri, the shell and its controller were the same processes afterwards.
 - The kernel's killer still acts first if memory fills faster than oomd checks (every 150 ms): at this rate, swap goes
@@ -173,8 +174,28 @@ were the same at either weight: they need little CPU and the scheduler gives it 
 changes is how long the desktop's own bursts of work take: as many processes as CPUs, each about 1.6 s of work alone,
 took 2.15 times as long beside the busy apps at weight 100 and about 1.5 times at 500. The smoke's limit is 1.75.
 
-**Each piece switched off fails the smoke** (`tests/run_memory_pressure_mutants.sh`), with the message of its own
-check: …MUTANTS…
+**What switching each piece off shows.** The guest smoke (`tests/run_memory_pressure_mutants.sh`) fails with the message of
+the check each piece serves:
+
+| Switched off | Fails |
+|---|---|
+| app.slice's `ManagedOOMSwap` and `ManagedOOMMemoryPressure` (back to auto), in the `swap` and `pressure` groups | "systemd-oomd killed the hog, for memory-used" / "…for memory-pressure" |
+| session.slice's `MemorySwapMax` (back to infinity), `hold` group | "session.slice held no swap at any sample" |
+| session.slice's `CPUWeight` (back to 100), `cpu` group | "a burst of work in session.slice took under 1.75 times as long" |
+| `app_command`'s scope (`if True:`), and its name (`app_id = None`) | "the hog runs in app.slice, in a scope named for its desktop entry" |
+| the controller's watcher (`None` for its command), and the shell's handling of its message (the line removed) | "the shell showed "Memory Hog was closed"" |
+| the shell under test moved to app.slice | "the shell under test runs in session.slice" |
+
+The flake's module check (`tests/memory_pressure_flake_mutants.sh`) fails with flow-api's `FLOW_APP_SCOPES` removed or its
+slice moved, either oomd setting at auto, `MemorySwapMax` removed, oomd off, or `enableRootSlice` on. The unit tests
+(`tests/memory_pressure_unit_mutants.py`) fail with the lock's move into session.slice removed or aimed at app.slice,
+the over-long name's fallback removed, the shell's scope or an id of its launches wrong, the keyboard's slice removed,
+and the watcher's healthy reset, cap, partial-line buffer, kill or pdeathsig undone. The lock smoke
+(`tests/niri_flow_lock_smoke.py`) checks that the supervisor and its lock run in their scope in session.slice, for every
+way the lock starts.
+
+Not switched off by any test: flow-shell's and the screenshot portal's `Slice=` beyond the flake check, and a kill
+while the controller restarts (not announced, by design).
 
 ## Consequences
 
