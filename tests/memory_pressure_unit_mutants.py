@@ -14,6 +14,7 @@ from pathlib import Path
 src = Path(sys.argv[1])
 M = [
  ("lock-call-site", "session/flow_lock.py", "    into_desktop_slice(env)\n    try:", "    try:", "tests.test_flow_lock"),
+ ("lock-wait-move", "session/flow_lock.py", "    while (cgroup := own_cgroup()) is not None and not cgroup.endswith(scope):", "    while False:", "tests.test_flow_lock"),
  ("lock-slice-value", "session/flow_lock.py", '"Slice", "s", "session.slice"', '"Slice", "s", "app.slice"', "tests.test_flow_lock"),
  ("long-name", "session/launching.py", "    if unit and len(unit) > UNIT_NAME_MAX:", "    if False:", "tests.test_launching"),
  ("shell-scope", "session/shell.qml", '.concat(scope, ["--"], command)', '.concat([], ["--"], command)', "tests.test_launching"),

@@ -242,6 +242,7 @@ def into_desktop_slice(env):
     Niri binding, flow-lock is in that launcher's app scope, where oomd could close it with the session locked. Asked of
     the user manager with a short timeout; whatever the answer, the lock goes on where it is."""
     pid = os.getpid()
+    deadline = time.monotonic() + SLICE_TIMEOUT
     try:
         done = subprocess.run(
             ["busctl", "--user", "--", "call", "org.freedesktop.systemd1", "/org/freedesktop/systemd1",
@@ -254,6 +255,23 @@ def into_desktop_slice(env):
         return
     if done.returncode:
         log(f"not moved into session.slice: {done.stderr.strip()}")
+        return
+    # The call returns once the job is queued; the move follows. A lock started before it would stay behind.
+    scope = f"/flow-lock-{pid}.scope"
+    while (cgroup := own_cgroup()) is not None and not cgroup.endswith(scope):
+        if time.monotonic() > deadline:
+            log(f"not yet in {scope} after {SLICE_TIMEOUT:g} s; locking from {cgroup}")
+            return
+        time.sleep(0.01)
+
+
+def own_cgroup():
+    """This process's cgroup (v2), or None where there is none to read (not Linux)."""
+    try:
+        with open("/proc/self/cgroup") as f:
+            return f.read().strip().split("::", 1)[-1]
+    except OSError:
+        return None
 
 
 def wait_for(test, timeout):

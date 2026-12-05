@@ -126,6 +126,8 @@ class SupervisorTest(unittest.TestCase):
         # main() ignores SIGHUP and SIGINT and turns core dumps off for good: not for the test runner itself. The tests that run
         # flow-lock as a process of its own see the real calls.
         self.signals = patch.object(flow_lock.signal, "signal").start()
+        # The stand-in busctl moves nothing: no cgroup to wait for, unless a test gives one.
+        patch.object(flow_lock, "own_cgroup", lambda: None).start()
         self.rlimit = patch.object(flow_lock.resource, "setrlimit").start()
         self.addCleanup(patch.stopall)
 
@@ -148,6 +150,26 @@ class SupervisorTest(unittest.TestCase):
             f"--user -- call org.freedesktop.systemd1 /org/freedesktop/systemd1 org.freedesktop.systemd1.Manager "
             f"StartTransientUnit ssa(sv)a(sa(sv)) flow-lock-{pid}.scope fail 3 PIDs au 1 {pid} Slice s session.slice "
             f"CollectMode s inactive-or-failed 0"])
+        self.assertEqual(len(stage.calls("quickshell")), 1)
+
+    def test_the_lock_starts_only_once_the_supervisor_is_in_its_scope(self):
+        """The user manager moves the PID after it answers: the supervisor waits for the move, so the lock it starts is
+        in the scope too."""
+        stage = self.stage(quickshell=["ready0"])
+        scope = f"/user.slice/user-1/user@1.service/session.slice/flow-lock-{os.getpid()}.scope"
+        reads = iter(["/user.slice/user-1/session-2.scope"] * 3 + [scope] * 100)
+        seen = []
+        real = flow_lock.Supervisor.run
+        with patch.object(flow_lock, "own_cgroup", lambda: next(reads)), \
+                patch.object(flow_lock.Supervisor, "run", lambda self: seen.append(next(reads)) or real(self)):
+            self.assertEqual(self.run_main(stage), 0)
+        self.assertEqual(seen, [scope])
+
+    def test_a_move_that_never_comes_does_not_stop_the_lock(self):
+        stage = self.stage(quickshell=["ready0"])
+        with patch.object(flow_lock, "own_cgroup", lambda: "/user.slice/user-1/session-2.scope"), \
+                patch.object(flow_lock, "SLICE_TIMEOUT", 0.2):
+            self.assertEqual(self.run_main(stage), 0)
         self.assertEqual(len(stage.calls("quickshell")), 1)
 
     def test_a_user_manager_that_does_not_answer_does_not_stop_the_lock(self):
