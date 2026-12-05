@@ -182,6 +182,22 @@ ShellRoot {
     // only an agent (nm-applet, run with GNOME's panels: modules/flow.nix) can ask for it.
     readonly property bool wifiShown: quickSettingsOpen && quickPage === "wifi"
     readonly property var wifiDevices: Networking.devices.values.filter(d => d.type === DeviceType.Wifi)
+    // Ethernet, on the same client. Quick settings' Network row shows NetworkManager's connectivity, which counts
+    // any link, so a wired guest reads Connected there; an Ethernet row for each wired device says which link that is.
+    // Quickshell 0.3.2 does not expose NetworkManager's primary connection, so the shell does not pick between
+    // Wi-Fi and Ethernet: wired devices always have their rows, in NetworkManager's order, and the Wi-Fi picker (a
+    // page of its own) is not touched by them. A device NetworkManager leaves alone (a container's veth) is not listed.
+    readonly property var wiredDevices: Networking.devices.values.filter(d => d.type === DeviceType.Wired && d.nmManaged)
+    // What a wired device's row says: the cable first when there is none (NetworkManager keeps a connection with a
+    // static address up when the carrier drops, so "connected" alone would hide an unplugged cable). The row's label
+    // names the device: Quickshell's wired Network is named after the device, not its NetworkManager profile.
+    function wiredStatus(d: var): string {
+        return !d.hasLink ? "Cable unplugged"
+            : d.connected ? "Connected"
+            : d.state === ConnectionState.Connecting ? "Connecting…"
+            : d.state === ConnectionState.Disconnecting ? "Disconnecting…"
+            : "Not connected"
+    }
     // The networks the radios see, by name (a hidden network has none), each name once (two radios see the same
     // network twice): the connected one first, then the saved ones, then by name. The order never depends on signal
     // strength, which changes all the time.
@@ -2647,6 +2663,19 @@ ShellRoot {
                                     open: root.wifiTarget ? root.wifiTarget.name : "", ask: root.wifiAsk, message: root.wifiMessage,
                                     pending: root.wifiPending ? root.wifiPending.name : "" })
         }
+        // Read-only, for tests/niri_ethernet_smoke.py: the wired devices NetworkManager manages as the shell holds them,
+        // and the Ethernet rows themselves (whether each is on screen, the words its two labels draw).
+        function network_view(): string {
+            const rows = []
+            for (let i = 0; i < ethernetRows.count; i++) {
+                const row = ethernetRows.itemAt(i)
+                if (row) rows.push({ visible: row.visible, words: row.children.filter(c => typeof c.text === "string").map(c => c.text) })
+            }
+            return JSON.stringify({ status: root.networkStatus, rows: rows,
+                                    wired: root.wiredDevices.map(d => ({ name: d.name,
+                                        connected: d.connected, hasLink: d.hasLink, state: ConnectionState.toString(d.state),
+                                        status: root.wiredStatus(d) })) })
+        }
         // Read-only, for tests/niri_power_profiles_smoke.py: the Power mode row as the shell holds it.
         function power_profile_view(): string {
             return JSON.stringify({ row_visible: powerRow.visible, answered: root.powerProfilesAnswered, probe_done: root.powerProbeDone, profile: PowerProfile.toString(PowerProfiles.profile),
@@ -4407,6 +4436,16 @@ ShellRoot {
                     const keyboard = networkRow.focusReason !== Qt.MouseFocusReason
                     root.quickPage = "wifi"
                     if (keyboard) wifiBack.forceActiveFocus()
+                }
+            }
+            Repeater {
+                id: ethernetRows
+                model: root.wiredDevices
+                PanelValue {
+                    required property var modelData
+                    width: parent.width
+                    text: "Ethernet · " + modelData.name
+                    value: root.wiredStatus(modelData)
                 }
             }
             PanelRow {

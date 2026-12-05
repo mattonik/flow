@@ -303,8 +303,10 @@ def run(shell, bus, steps, problems):
             return None
 
         def frame_of(size):
-            """The AT-SPI window of a surface, by its size; it can show a moment after the shell reports it."""
+            """The AT-SPI window of a surface, by its size (or a function giving it, read again at each try: a panel that
+            grows as NetworkManager's devices load reports its size twice); it can show a moment after the shell reports it."""
             def find():
+                want = size() if callable(size) else size
                 app = shell_app()
                 if app is None:
                     raise RuntimeError("The development shell left the AT-SPI bus")
@@ -312,7 +314,7 @@ def run(shell, bus, steps, problems):
                 for i in range(app.childCount):
                     frame = app.getChildAtIndex(i)
                     extents = frame.queryComponent().getExtents(pyatspi.WINDOW_COORDS)
-                    if frame.getState().contains(pyatspi.STATE_SHOWING) and [extents.width, extents.height] == [round(v) for v in size]:
+                    if frame.getState().contains(pyatspi.STATE_SHOWING) and [extents.width, extents.height] == [round(v) for v in want]:
                         return frame
                 return None
             def seen():
@@ -545,7 +547,8 @@ def run(shell, bus, steps, problems):
 
         def keyboard_on(surface):
             """Wait until the surface's window has keyboard focus: a key sent sooner goes to the app."""
-            frame = frame_of(wait_for(lambda: controls(surface), surface)[0]["window"])
+            wait_for(lambda: controls(surface), surface)
+            frame = frame_of(lambda: (controls(surface) or [{"window": [0, 0]}])[0]["window"])
             wait_for(lambda: (frame.clear_cache(), frame.getState().contains(pyatspi.STATE_ACTIVE))[1],
                      f"{surface} to take keyboard focus", timeout=5)
             time.sleep(0.3)
