@@ -407,22 +407,32 @@ def _alive(pid):
 
 
 class ShippedConfigTest(unittest.TestCase):
-    """The test-only PAM variable is read by the lock and set by the guest smoke, never by what Flow installs."""
+    """The test-only variables (FLOW_LOCK_TEST_*: the lock's PAM services and the PIN's state folder) are read by the lock, the
+    supervisor and Settings, and set by the guest smokes, never by what Flow installs."""
 
-    def test_no_shipped_file_sets_the_test_pam_service(self):
+    def test_no_shipped_file_sets_a_test_variable(self):
         root = Path(__file__).parents[1]
-        readers = {"lock.qml": 'Quickshell.env("FLOW_LOCK_TEST_PAM_SERVICE")', "flow_lock.py": 'env.get("FLOW_LOCK_TEST_PAM_SERVICE"'}
+        readers = {"lock.qml": ['Quickshell.env("FLOW_LOCK_TEST_PAM_SERVICE")', 'Quickshell.env("FLOW_LOCK_TEST_PIN_SERVICE")',
+                                'Quickshell.env("FLOW_LOCK_TEST_PIN_STATE")'],
+                   "shell.qml": ['Quickshell.env("FLOW_LOCK_TEST_PAM_SERVICE")', 'Quickshell.env("FLOW_LOCK_TEST_PIN_SERVICE")',
+                                 'Quickshell.env("FLOW_LOCK_TEST_PIN_STATE")'],
+                   "flow_lock.py": ['env.get("FLOW_LOCK_TEST_PAM_SERVICE"']}
         skip = {"tests", "docs", ".git", ".claude", "__pycache__"}
         for path in sorted(root.rglob("*")):
             if not path.is_file() or skip & set(path.relative_to(root).parts):
                 continue
             text = path.read_text(errors="replace")
             if path.name in readers and path.parent.name == "session":
-                self.assertIn(readers[path.name], text)
+                for read in readers[path.name]:
+                    self.assertIn(read, text, path)
                 # Read only: never assigned, exported or put in an environment.
-                self.assertNotRegex(text, r"FLOW_LOCK_TEST_PAM_SERVICE\s*[=:]|[\[(,]\s*FLOW_LOCK_TEST_PAM_SERVICE\s*=", path)
+                self.assertNotRegex(text, r"FLOW_LOCK_TEST_\w+\s*[=:]|[\[(,]\s*FLOW_LOCK_TEST_\w+\s*=", path)
+                # And no other test variable than those read above.
+                self.assertEqual(set(re.findall(r"FLOW_LOCK_TEST_\w+", text)),
+                                 set(re.findall(r"FLOW_LOCK_TEST_\w+", " ".join(readers[path.name]))), path)
             else:
-                self.assertNotIn("FLOW_LOCK_TEST_PAM_SERVICE", text, path)
+                # (The module check's grep for the bare prefix in the built wrapper names no variable.)
+                self.assertNotRegex(text, r"FLOW_LOCK_TEST_\w", path)
 
 if __name__ == "__main__":
     unittest.main()

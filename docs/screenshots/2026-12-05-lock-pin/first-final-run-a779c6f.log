@@ -1,0 +1,16 @@
+2026-12-05T11:57:26Z hold taken; tree a779c6f; system /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0; profile /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0
+2026-12-05T11:58:50Z checkout smoke: exit 0; locked no
+2026-12-05T12:09:42Z checkout mutants: exit 1; 37 caught; locked no
+2026-12-05T12:09:59Z settings smoke: exit 0
+2026-12-05T12:12:38Z settings mutants: exit 1; 11 caught; flow-shell active
+2026-12-05T12:12:45Z system build exit 0: /nix/store/m80gl52fpsin7amx4mm5m37lvjc6gim9-nixos-system-floe-test-26.11.20261107.f4a03c0
+2026-12-05T12:12:46Z module check exit 1: 
+2026-12-05T12:12:55Z flake mutants: 15 of 15 fail the check
+2026-12-05T12:12:57Z lock PIN: claude/flow-lock-pin@a779c6f installed /nix/store/m80gl52fpsin7amx4mm5m37lvjc6gim9-nixos-system-floe-test-26.11.20261107.f4a03c0 (switch-to-configuration test, no generation)
+2026-12-05T12:12:57Z switch to the branch exit 4; system /nix/store/m80gl52fpsin7amx4mm5m37lvjc6gim9-nixos-system-floe-test-26.11.20261107.f4a03c0
+2026-12-05T12:12:57Z flow-lock /nix/store/gm6x2m561528p14dvns5z5m8z9r0yrbs-flow-lock/bin/flow-lock; flow-lock-pin /nix/store/qkjig185g7f45sq6vsaw6k7qbwcmk7fi-flow-lock-pin/bin/flow-lock-pin
+2026-12-05T12:13:00Z installed smoke: exit 1; locked no; user PIN files: 
+2026-12-05T12:23:41Z installed mutants: exit 1; 37 caught; locked no
+2026-12-05T12:23:42Z lock PIN: main@61ea992 installed /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0 (the system profile re-activated, switch-to-configuration test)
+2026-12-05T12:23:42Z switch back exit 0; system /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0; locked no; swayidle 890139; flow-shell active; pam.d 
+

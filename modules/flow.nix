@@ -84,8 +84,18 @@ let
     { name = "lock.qml"; path = ../session/lock.qml; }
     { name = "FloeTheme.qml"; path = ../session/FloeTheme.qml; }
   ];
+  # The lock screen's PIN (session/lock_pin.py; ADR-0017): Settings sets it, the lock asks whether one is set, and the
+  # flow-lock-pin PAM service checks it with pam_exec. pam_exec runs its program with an empty environment, as the user.
+  lockPin = pkgs.writeShellScriptBin "flow-lock-pin" ''
+    export PYTHONPATH="${sessionPython}"
+    exec ${pkgs.python3}/bin/python3 -S -P -m lock_pin "$@"
+  '';
+  lockPinCheck = pkgs.writeShellScript "flow-lock-pin-check" ''
+    export PYTHONPATH="${sessionPython}"
+    exec ${pkgs.python3}/bin/python3 -S -P -m lock_pin check
+  '';
   flowLock = pkgs.writeShellScriptBin "flow-lock" ''
-    export PATH="${lib.makeBinPath [ config.programs.niri.package config.systemd.package pkgs.getent pkgs.coreutils pkgs.bash ]}:$PATH"
+    export PATH="${lib.makeBinPath [ config.programs.niri.package config.systemd.package pkgs.getent pkgs.coreutils pkgs.bash lockPin ]}:$PATH"
     export PYTHONPATH="${sessionPython}"
     # The lock's battery warns at UPower's own thresholds, as the shell does (shellLauncher).
     export FLOW_BATTERY_LOW=${toString config.services.upower.percentageLow}
@@ -326,6 +336,16 @@ in {
     # Flow's lock authenticates through its own service; swaylock's stays for the fallback and for a user's own swaylock configuration.
     security.pam.services.flow-lock = {};
     security.pam.services.swaylock = {};
+    # The lock screen's PIN (ADR-0017): a service of its own that only Flow's lock uses, so a PIN opens nothing else. pam_exec
+    # gives the PIN to flow-lock-pin check, which counts the try and compares it with the hash in the user's state folder;
+    # every other answer is a refusal, delayed about a second (libpam randomises it to 0.5-1.5 s). The account is checked as for
+    # the password.
+    security.pam.services.flow-lock-pin.text = ''
+      auth optional ${pkgs.pam}/lib/security/pam_faildelay.so delay=1000000
+      auth [success=done default=ignore] ${pkgs.pam}/lib/security/pam_exec.so expose_authtok quiet ${lockPinCheck}
+      auth required ${pkgs.pam}/lib/security/pam_deny.so
+      account required ${pkgs.pam}/lib/security/pam_unix.so
+    '';
     # swayidle's before-sleep holds the sleep with a logind delay lock until flow-lock -f returns (locked, or after 15 s);
     # logind's default 5 s would suspend before a lock that needs its fallback (5 s to give up on Flow's lock, then swaylock).
     services.logind.settings.Login.InhibitDelayMaxSec = lib.mkDefault 20;
@@ -360,7 +380,7 @@ in {
     environment.systemPackages = (with pkgs; [
       foot quickshell swaylock firefox nautilus gnome-control-center (lib.hiPrio gnomeSettings) connectionEditor spaces appmenu keyboard wvkbd wifiSettings niriAppearanceSync grim
       # Search's Lock screen runs it as Super+L does.
-      flowLock
+      flowLock lockPin
       xwayland-satellite mesa-demos wayland-utils recovery search wireplumber networkmanager flowCli controller
       displaysReader
     ]) ++ lib.optionals config.services.desktopManager.plasma6.enable [ (lib.hiPrio kdeSettings) ];

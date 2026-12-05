@@ -1,0 +1,22 @@
+2026-12-05T12:26:34Z hold taken; tree 87a12bb; system /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0; profile /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0
+2026-12-05T12:27:59Z checkout smoke: exit 0; locked no
+2026-12-05T12:39:01Z checkout mutants: exit 0; 38 caught; locked no
+2026-12-05T12:39:18Z settings smoke: exit 0
+2026-12-05T12:41:56Z settings mutants: exit 0; 12 caught; flow-shell active
+2026-12-05T12:42:03Z system build exit 0: /nix/store/ifx29yvdwij0glq3jf7l3r3xbm3gf0ag-nixos-system-floe-test-26.11.20261107.f4a03c0
+2026-12-05T12:42:05Z module check exit 0: /nix/store/hlgqq6r7d69v4yyad6j5fw7fmy2543jr-flow-module-check
+2026-12-05T12:42:23Z flake mutants: 15 of 15 fail the check
+2026-12-05T12:42:25Z lock PIN: claude/flow-lock-pin@87a12bb installed /nix/store/ifx29yvdwij0glq3jf7l3r3xbm3gf0ag-nixos-system-floe-test-26.11.20261107.f4a03c0 (switch-to-configuration test, no generation)
+2026-12-05T12:42:25Z switch to the branch exit 4; system /nix/store/ifx29yvdwij0glq3jf7l3r3xbm3gf0ag-nixos-system-floe-test-26.11.20261107.f4a03c0
+2026-12-05T12:42:25Z flow-lock /nix/store/b6mgjjnfdj1jxwyp9pqvswc6zq3jn36n-flow-lock/bin/flow-lock; flow-lock-pin /nix/store/bdpd3n8z9zicj4x63bmqg9jf83gkhjvm-flow-lock-pin/bin/flow-lock-pin
+lrwxrwxrwx 1 root root 27 Dec  5 12:42 /etc/pam.d/flow-lock -> /etc/static/pam.d/flow-lock
+lrwxrwxrwx 1 root root 31 Dec  5 12:42 /etc/pam.d/flow-lock-pin -> /etc/static/pam.d/flow-lock-pin
+auth optional /nix/store/z4j8flcrz8asydcsqx63jmsqj6m9652h-linux-pam-1.7.2/lib/security/pam_faildelay.so delay=1000000
+auth [success=done default=ignore] /nix/store/z4j8flcrz8asydcsqx63jmsqj6m9652h-linux-pam-1.7.2/lib/security/pam_exec.so expose_authtok quiet /nix/store/nv7jn4p21g2ajfy83242ckqx7hl6y98d-flow-lock-pin-check
+auth required /nix/store/z4j8flcrz8asydcsqx63jmsqj6m9652h-linux-pam-1.7.2/lib/security/pam_deny.so
+account required /nix/store/z4j8flcrz8asydcsqx63jmsqj6m9652h-linux-pam-1.7.2/lib/security/pam_unix.so
+active
+2026-12-05T12:43:53Z installed smoke: exit 0; locked no; user PIN files: 
+2026-12-05T12:54:55Z installed mutants: exit 0; 38 caught; locked no
+2026-12-05T12:54:57Z lock PIN: main@61ea992 installed /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0 (the system profile re-activated, switch-to-configuration test)
+2026-12-05T12:54:57Z switch back exit 0; system /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0; locked no; swayidle 934668; flow-shell active; pam.d 

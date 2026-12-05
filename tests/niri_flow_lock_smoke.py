@@ -43,6 +43,23 @@ Groups (``--only`` picks some; each is a full lock and unlock):
   locks (swaylock after the 5 s limit): each time Niri reports the session locked and the supervisor's child is swaylock, not
   Quickshell. It ends by the escape route: stop the supervisor, kill swaylock (both by PID), take the dead lock over.
 - ``storm``: the lock killed three times within a minute: swaylock takes over. Escape route as above.
+- ``pin`` (the lock's PIN, ADR-0017): a PIN service of the test's own, ``/etc/pam.d/flow-lock-test-pin``, whose ``pam_exec`` runs
+  the lock's own checker (``lock_pin``, from the wrapper's PYTHONPATH) on a state folder in the work folder, holding a random test
+  PIN; the lock gets them through FLOW_LOCK_TEST_PIN_SERVICE and FLOW_LOCK_TEST_PIN_STATE. In the dark and the light appearance:
+  the lock asks for the PIN, with the number pad and "Use password instead" on every surface; a wrong PIN pressed on the pad
+  with the pointer says "Wrong PIN · 4 tries left" and stays locked; the right PIN pressed on the pad unlocks, and the count is
+  back to 0. Then, in each appearance, five wrong PINs typed: the lock turns the PIN off ("PIN turned off after 5 wrong
+  tries..."), asks for the password with no pad and no "Use PIN", and the right PIN is refused by the checker; the password token
+  unlocks and the count is back to 0. "Use password instead" shows the password field and "Use PIN"; "Use PIN" brings the pad
+  back; in password mode the PIN is a wrong password; the token unlocks. Three digits and OK say "A PIN has 4 to 12 digits" and
+  count no try; four digits then letters typed in PIN mode (a password from habit) go to the password check, not the PIN's. A PIN set whose service is missing from /etc/pam.d (a
+  rollback): the password, with no pad and no "Use PIN". A test PIN service that does not start with
+  flow-lock-test (``login``) is ignored, and so is the test state folder with it: the lock asks flow-lock-pin about the user's
+  own state, which holds no PIN.
+- ``pin-installed`` (``--installed``): the shipped flow-lock-pin PAM service and the user's own state folder, with a test PIN set
+  by the installed ``flow-lock-pin set`` (refused if the user has a PIN; the files it made are deleted at the end): the lock asks
+  for the PIN; a wrong one is refused after the service's delay of a second and says 4 tries left; the right one, pressed on the
+  pad, unlocks.
 
 Arguments: ``--lock PATH`` the flow-lock wrapper to test (default: the one on PATH, the installed one), ``--work DIR`` (a folder of
 the test's own), ``--shots DIR``, ``--only GROUPS``, ``--installed``. The battery group needs ``FLOW_DBUSMOCK_PYTHON`` and
@@ -57,6 +74,7 @@ from pathlib import Path
 import re
 import secrets
 import shutil
+import stat
 import signal
 import subprocess
 import sys
@@ -75,6 +93,11 @@ UPOWER = "org.freedesktop.UPower"
 DISPLAY = "/org/freedesktop/UPower/devices/DisplayDevice"
 STATES = {"charging": 1, "discharging": 2}
 SECOND = "/sys/class/drm/card1-Virtual-2"
+PIN_SERVICE = "flow-lock-test-pin"
+PIN_PAM_FILE = Path("/etc/pam.d") / PIN_SERVICE
+USER_PIN_STATE = Path.home() / ".local/state/flow"
+KEYPAD = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "⌫", "0", "OK"]
+sys.path.insert(0, str(HERE))
 
 
 class Failed(RuntimeError):
@@ -162,6 +185,16 @@ class Smoke:
             raise Failed(f"{self.lock} names no --qml: not a flow-lock wrapper")
         self.qml = qml.group(1)
         self.wrapper = wrapper
+        # The lock's Python, for the PIN's checker (lock_pin) as the lock under test has it.
+        python_path = re.search(r'export PYTHONPATH="([^"]+)"', wrapper)
+        python = re.search(r"exec (\S+) -S -P -m flow_lock", wrapper)
+        self.python = (python.group(1), python_path.group(1)) if python and python_path else None
+        self.pin_state = self.work / "pin-state"
+        self.right_pin = "".join(secrets.choice("0123456789") for _ in range(6))
+        self.wrong_pin = str((int(self.right_pin) + 1 + secrets.randbelow(999998)) % 1000000).zfill(6)
+        self.pin_pam = False
+        self.user_pin_made = []  # files of the user's own PIN state that pin-installed made
+        self.pointer = None
         self.runtime = Path(os.environ["XDG_RUNTIME_DIR"])
         self.session = run("loginctl", "show-user", os.environ.get("USER", "floe"), "-p", "Display", "--value").stdout.strip()
         self.steps = []
@@ -267,6 +300,9 @@ typed=$({tools['head']} -c 512 | {tools['tr']} -d '\\000\\n')
 
     def remove_pam(self):
         run("sudo", "-n", "rm", "-f", str(PAM_FILE), check=False)
+        if self.pin_pam:
+            run("sudo", "-n", "rm", "-f", str(PIN_PAM_FILE), check=False)
+            self.pin_pam = False
         if self.stand_in_pam:
             # Only the stand-in this run wrote (pam-name, a build without Flow's lock); a shipped one is never touched.
             run("sudo", "-n", "rm", "-f", str(FLOW_LOCK_PAM), check=False)
@@ -274,7 +310,7 @@ typed=$({tools['head']} -c 512 | {tools['tr']} -d '\\000\\n')
         shutil.rmtree(self.work / "pam", ignore_errors=True)
 
     # ---- running a lock -------------------------------------------------------------------------------------------------
-    def env(self, light=False, test_service=SERVICE, system_bus=None):
+    def env(self, light=False, test_service=SERVICE, system_bus=None, pin_service=None, pin_state=None):
         config = self.work / ("config-light" if light else "config-dark")
         config.mkdir(exist_ok=True)
         (config / "floe-appearance.ini").write_text(f"[General]\nlightMode={'true' if light else 'false'}\nreduceMotion=false\n")
@@ -284,6 +320,9 @@ typed=$({tools['head']} -c 512 | {tools['tr']} -d '\\000\\n')
                    XDG_SESSION_ID=self.session)
         if system_bus:
             env["DBUS_SYSTEM_BUS_ADDRESS"] = system_bus
+        if pin_service:
+            env["FLOW_LOCK_TEST_PIN_SERVICE"] = pin_service
+            env["FLOW_LOCK_TEST_PIN_STATE"] = str(pin_state or self.pin_state)
         return env
 
     def start(self, *args, lock=None, **env):
@@ -455,15 +494,18 @@ typed=$({tools['head']} -c 512 | {tools['tr']} -d '\\000\\n')
                 self.fail(label, f"{surface['screen']} shows no time: {texts}")
             if not any(re.match(r"(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday) \d{1,2} \w+$", t) for t in texts):
                 self.fail(label, f"{surface['screen']} shows no date: {texts}")
-            for expected in (name, f"Keyboard: {layout}", "Password"):
+            pin = state.get("pin") or {}
+            entry = "PIN" if pin.get("mode") else "Password"
+            pad = KEYPAD + ["Use password instead"] if pin.get("mode") else ["Use PIN"] if pin.get("available") else []
+            for expected in (name, f"Keyboard: {layout}", entry, *pad):
                 if expected not in texts:
                     self.fail(label, f"{surface['screen']} does not show {expected!r}: {texts}")
             if network and network not in texts:
                 self.fail(label, f"{surface['screen']} does not show the network {network!r}: {texts}")
             if state["battery"] and state["battery"] not in texts:
                 self.fail(label, f"{surface['screen']} does not show the battery {state['battery']!r}: {texts}")
-            known = {name, f"Keyboard: {layout}", "Password", "Checking…", network, state["battery"], state["message"],
-                     "Caps Lock is on", *allowed_extra}
+            known = {name, f"Keyboard: {layout}", entry, "Checking…", network, state["battery"], state["message"],
+                     "Caps Lock is on", *pad, *allowed_extra}
             others = [t for t in texts if t not in known and not re.fullmatch(r"\d{1,2}:\d{2}(\s?[AP]M)?", t)
                       and not re.match(r"(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday) \d{1,2} \w+$", t)]
             if others:
@@ -491,8 +533,12 @@ typed=$({tools['head']} -c 512 | {tools['tr']} -d '\\000\\n')
             self.fail("main.locks", f"the lock uses PAM service {state['pam_service']!r}, not the test's")
         screens = self.check_surfaces("main.surfaces", state)
         self.step("main.surfaces", f"a lock surface on each output: {screens}")
-        if not state["network"].startswith(expected_network):
-            self.fail("main.shows", f"network {state['network']!r}, NetworkManager says {expected_network}")
+        # Quickshell's NetworkManager client answers a moment after the lock starts: it can still read Offline at first.
+        try:
+            state = wait_for(lambda: (s := self.state(pid)) and s["network"].startswith(expected_network) and s,
+                             "the network", timeout=5, pause=0.2)
+        except Failed:
+            self.fail("main.shows", f"network {(self.state(pid) or {}).get('network')!r}, NetworkManager says {expected_network}")
         self.check_texts("main.shows", state)
         self.step("main.shows", f"time, date, {self.user_name()!r}, 'Keyboard: {self.layout()}', network {state['network']!r}; "
                                 f"battery {state['battery'] or 'hidden (no laptop battery)'}; no other text")
@@ -956,6 +1002,247 @@ typed=$({tools['head']} -c 512 | {tools['tr']} -d '\\000\\n')
         self.step("storm", f"the lock killed three times within a minute: swaylock {swaylock} took over; Niri reports the session locked")
         self.escape("storm")
 
+    # ---- the PIN (ADR-0017) ---------------------------------------------------------------------------------------------
+    def pin_cli(self, *args, state=None, input=None, env=None, check=True):
+        """The lock's own lock_pin (the wrapper's Python and PYTHONPATH) on the test's state folder."""
+        if not self.python:
+            raise Failed(f"{self.lock} names no Python and PYTHONPATH for flow_lock")
+        python, path = self.python
+        return run(python, "-S", "-P", "-m", "lock_pin", "--state", str(state or self.pin_state), *args, input=input,
+                   env=dict(os.environ, PYTHONPATH=path, **(env or {})), check=check)
+
+    def pin_status(self, state=None):
+        return json.loads(self.pin_cli("status", state=state).stdout)
+
+    def install_pin(self):
+        """The test's PIN service (the lock's checker on the test's state folder) and a test PIN in that folder."""
+        if PIN_PAM_FILE.exists():
+            raise Failed(f"{PIN_PAM_FILE} exists already: another run's? Not touching it")
+        modules = re.search(r"(/nix/store/[^ ]+/lib/security)/pam_unix\.so", Path("/etc/pam.d/login").read_text())
+        python, path = self.python or (None, None)
+        if not python:
+            raise Failed(f"{self.lock} names no Python and PYTHONPATH for flow_lock")
+        pam = self.work / "pam"
+        pam.mkdir(mode=0o700, exist_ok=True)
+        script = pam / "check-pin"
+        script.write_text(f"""#!/bin/sh
+# Test-only (tests/niri_flow_lock_smoke.py): the lock's own PIN checker, on the test's state folder {self.pin_state}.
+export PYTHONPATH="{path}"
+exec {python} -S -P -m lock_pin --state {self.pin_state} check
+""")
+        script.chmod(0o700)
+        lib = modules.group(1)
+        config = (f"# Test-only, from tests/niri_flow_lock_smoke.py in {self.work}; deleted when it ends.\n"
+                  f"auth [success=done default=ignore] {lib}/pam_exec.so expose_authtok quiet {script}\n"
+                  f"auth required {lib}/pam_deny.so\n"
+                  f"account required {lib}/pam_permit.so\n")
+        run("sudo", "-n", "tee", str(PIN_PAM_FILE), input=config)
+        self.pin_pam = True
+        self.pin_cli("set", input=self.right_pin + "\n")
+        mode = stat.S_IMODE((self.pin_state / "lock-pin").stat().st_mode)
+        stored = (self.pin_state / "lock-pin").read_text()
+        if mode != 0o600 or not stored.startswith("scrypt:15:8:1:") or self.right_pin in stored:
+            self.fail("pin.set", f"the PIN file is mode {mode:o} and holds {stored[:20]!r}...")
+        self.step("pin.set", f"{PIN_PAM_FILE} installed; a random test PIN of {len(self.right_pin)} digits set in {self.pin_state} "
+                             f"(lock-pin mode 600, scrypt:15:8:1)")
+
+    def target(self, pid, name):
+        out = run("quickshell", "ipc", "--pid", str(pid), "call", "lock", "target", name, check=False, timeout=10).stdout.strip()
+        return json.loads(out) if out.startswith("[") else None
+
+    def click(self, pid, name, label):
+        """Clicks the lock's item `name` (lock.qml's target) with the virtual pointer (tests/pointer.py; touch itself is not
+        checked)."""
+        if self.pointer is None:
+            from pointer import Pointer
+            # The installed shell runs under the lock, which covers every output: the pointer can reach only the lock.
+            self.pointer = Pointer(allow_installed_shell=True)
+        box = wait_for(lambda: self.target(pid, name), f"{label}: {name} on the lock", timeout=5)
+        self.pointer.click((round(box[0] + box[2] / 2), round(box[1] + box[3] / 2)))
+
+    def press(self, pid, keys, label, ok=True):
+        """Presses keys on the number pad (digits and ⌫), checks what the field holds, then presses OK."""
+        typed = 0
+        for key in keys:
+            self.click(pid, f"key:{key}", label)
+            typed = max(0, typed - 1) if key == "⌫" else typed + 1
+        wait_for(lambda: (s := self.state(pid)) and s["pin"]["typed"] == typed, f"{label}: {typed} digits in the field", timeout=5)
+        if ok:
+            self.click(pid, "key:OK", label)
+
+    def pin_lock(self, label, light=False, **env):
+        process = self.start(light=light, **env)
+        pid, _ = self.secure_lock(process.pid, label)
+        state = wait_for(lambda: (s := self.state(pid)) and s["pin"]["mode"] and s, f"{label}: the lock to ask for the PIN")
+        return process, pid, state
+
+    def wrong_pin_said(self, pid, label, message):
+        last = {}
+        def said():
+            last["state"] = self.state(pid)
+            return last["state"] and not last["state"]["checking"] and last["state"]["message"] == message and last["state"]
+        try:
+            state = wait_for(said, f"{label}: the lock to say {message!r}", timeout=15)
+        except Failed:
+            self.fail(label, f"after a wrong PIN the lock says {(last.get('state') or {}).get('message')!r}, not {message!r}")
+        if not self.locked_hint():
+            self.fail(label, "the session is unlocked after a wrong PIN")
+        return state
+
+    def pin_unlocked(self, process, label):
+        wait_for(lambda: process.poll() is not None, f"{label}: the supervisor to end after the unlock", timeout=15)
+        if process.returncode != 0:
+            self.fail(label, f"the supervisor exited {process.returncode}")
+        wait_for(lambda: not self.locked_hint(), f"{label}: Niri to report the session unlocked", timeout=5)
+
+    def group_pin(self):
+        if (USER_PIN_STATE / "lock-pin").exists():
+            raise Failed(f"{USER_PIN_STATE / 'lock-pin'} exists: the user has a PIN, and the pin-name check needs none")
+        self.install_pin()
+        pin = {"pin_service": PIN_SERVICE}
+        for light in (False, True):
+            tag = "light" if light else "dark"
+            process, pid, state = self.pin_lock(f"pin.{tag}", light=light, **pin)
+            if state["pin"]["service"] != PIN_SERVICE or state["light"] != light:
+                self.fail(f"pin.{tag}", f"the lock's PIN service is {state['pin']['service']!r}, light {state['light']}")
+            self.check_texts(f"pin.{tag}.keypad", state)
+            self.step(f"pin.{tag}.keypad", f"the lock asks for the PIN: 'PIN', the pad (0-9, ⌫, OK) and 'Use password instead' "
+                                           f"on {[s['screen'] for s in state['surfaces']]}")
+            self.save_shot(f"pin-keypad-{tag}.png")
+            self.press(pid, self.wrong_pin, f"pin.{tag}.wrong")
+            state = self.wrong_pin_said(pid, f"pin.{tag}.wrong", "Wrong PIN · 4 tries left")
+            self.check_texts(f"pin.{tag}.wrong", state)
+            if self.pin_status()["failures"] != 1 or process.poll() is not None:
+                self.fail(f"pin.{tag}.wrong", f"count {self.pin_status()['failures']}, supervisor {process.poll()}")
+            self.step(f"pin.{tag}.wrong", f"a wrong PIN pressed on the pad: {state['message']!r}, still locked, count 1")
+            self.save_shot(f"pin-wrong-{tag}.png")
+            # ⌫ takes a digit back: one too many, then deleted.
+            self.press(pid, [*self.right_pin, "1", "⌫"], f"pin.{tag}.right")
+            self.pin_unlocked(process, f"pin.{tag}.right")
+            if self.pin_status()["failures"] != 0:
+                self.fail(f"pin.{tag}.right", f"the count is {self.pin_status()['failures']} after the right PIN")
+            self.step(f"pin.{tag}.right", "the right PIN pressed on the pad (a digit too many taken back with ⌫): unlocked, "
+                                          "the supervisor exited 0, count 0")
+
+        for light in (False, True):
+            tag = "light" if light else "dark"
+            process, pid, state = self.pin_lock(f"pin.off-{tag}", light=light, **pin)
+            for n in range(1, 6):
+                self.type_token(self.wrong_pin)
+                if n < 5:
+                    left = 5 - n
+                    self.wrong_pin_said(pid, f"pin.off-{tag} {n}", f"Wrong PIN · {left} {'try' if left == 1 else 'tries'} left")
+            off = "PIN turned off after 5 wrong tries. Unlock with your password to turn it on again."
+            state = self.wrong_pin_said(pid, f"pin.off-{tag}", off)
+            state = wait_for(lambda: (s := self.state(pid)) and not s["pin"]["mode"] and s, f"pin.off-{tag}: the password field")
+            if state["pin"]["available"] or not self.pin_status()["locked_out"]:
+                self.fail(f"pin.off-{tag}", f"after five wrong PINs: {state['pin']}")
+            self.check_texts(f"pin.off-{tag}", state)
+            refused = self.pin_cli("check", input=self.right_pin + "\0", env={"PAM_TYPE": "auth"}, check=False)
+            if refused.returncode == 0:
+                self.fail(f"pin.off-{tag}", "the checker took the right PIN after five wrong ones")
+            self.step(f"pin.off-{tag}", f"five wrong PINs typed: {off!r}; 'Password', no pad, no 'Use PIN'; the checker refuses "
+                                        f"the right PIN (exit {refused.returncode})")
+            self.save_shot(f"pin-turned-off-{tag}.png")
+            self.unlock(process, process.pid, f"pin.off-{tag}.password")
+            if self.pin_status()["failures"] != 0:
+                self.fail(f"pin.off-{tag}.password", f"the count is {self.pin_status()['failures']} after the password unlock")
+            self.step(f"pin.off-{tag}.password", "the password token unlocks, and the count is back to 0 (the PIN works again)")
+
+        process, pid, state = self.pin_lock("pin.typing", **pin)
+        self.press(pid, self.wrong_pin[:3], "pin.short")
+        state = wait_for(lambda: (s := self.state(pid)) and s["message"] == "A PIN has 4 to 12 digits" and s, "pin.short: the message")
+        if self.pin_status()["failures"] != 0 or not state["pin"]["mode"]:
+            self.fail("pin.short", f"three digits and OK: count {self.pin_status()['failures']}, {state['pin']}")
+        self.step("pin.short", "three digits and OK: 'A PIN has 4 to 12 digits', no try counted")
+        run("wtype", "-k", "Escape")
+        habit = self.wrong_pin[:4] + "Summer"
+        self.type_token(habit)
+        state = wait_for(lambda: (s := self.state(pid)) and s["failures"] == 1 and not s["checking"] and s,
+                         "pin.habit: the lock to answer a password typed in PIN mode")
+        if (not state["message"].startswith("Wrong password") or state["pin"]["mode"] or self.pin_status()["failures"] != 0
+                or not self.locked_hint()):
+            self.fail("pin.habit", f"digits and letters typed in PIN mode: {state['message']!r}, {state['pin']}, "
+                                   f"count {self.pin_status()['failures']}")
+        self.step("pin.habit", "four digits then letters typed in PIN mode (a password from habit): the letter switches to the "
+                               "password, keeping the digits; 'Wrong password', no PIN try counted")
+        self.unlock(process, process.pid, "pin.typing")
+
+        process, pid, state = self.pin_lock("pin.instead", **pin)
+        self.click(pid, "switch", "pin.instead")
+        state = wait_for(lambda: (s := self.state(pid)) and not s["pin"]["mode"] and s, "pin.instead: the password field")
+        self.check_texts("pin.instead", state)
+        if self.target(pid, "key:1"):
+            self.fail("pin.instead", "the pad is still shown")
+        self.step("pin.instead", "'Use password instead': 'Password', no pad, and 'Use PIN'")
+        self.save_shot("pin-use-password-dark.png")
+        self.click(pid, "switch", "pin.back")
+        state = wait_for(lambda: (s := self.state(pid)) and s["pin"]["mode"] and s, "pin.back: the pad again")
+        self.check_texts("pin.back", state)
+        self.click(pid, "switch", "pin.instead")
+        wait_for(lambda: (s := self.state(pid)) and not s["pin"]["mode"], "pin.instead: the password field again")
+        self.type_token(self.right_pin)
+        state = wait_for(lambda: (s := self.state(pid)) and s["failures"] == 1 and not s["checking"] and s,
+                         "pin.as-password: the lock to answer")
+        if not state["message"].startswith("Wrong password") or not self.locked_hint():
+            self.fail("pin.as-password", f"the PIN typed as the password: {state['message']!r}, locked {self.locked_hint()}")
+        self.step("pin.back", "'Use PIN' brings the pad back; in password mode the PIN is 'Wrong password'")
+        self.unlock(process, process.pid, "pin.instead.password")
+        self.step("pin.instead.password", "the password token unlocks")
+
+        process = self.start(pin_service=PIN_SERVICE + "-missing")
+        pid, state = self.secure_lock(process.pid, "pin.no-service")
+        state = wait_for(lambda: (s := self.state(pid)) and s["pin"]["status"] is not None and s, "pin.no-service: the PIN status",
+                         timeout=5)
+        if state["pin"]["mode"] or state["pin"]["available"] or not state["pin"]["status"]["set"]:
+            self.fail("pin.no-service", f"a PIN set, its service missing from /etc/pam.d: {state['pin']}")
+        self.check_texts("pin.no-service", state)
+        self.step("pin.no-service", f"a PIN set but no /etc/pam.d/{PIN_SERVICE}-missing (a rollback): the lock asks for the password, "
+                                    "with no pad and no 'Use PIN'")
+        self.unlock(process, process.pid, "pin.no-service")
+
+        process = self.start(pin_service="login")
+        pid, state = self.secure_lock(process.pid, "pin.name")
+        state = wait_for(lambda: (s := self.state(pid)) and s["pin"]["status"] is not None and s, "pin.name: the PIN status", timeout=5)
+        if state["pin"]["service"] != "flow-lock-pin" or state["pin"]["mode"] or (state["pin"]["status"] or {}).get("set"):
+            self.fail("pin.name", f"FLOW_LOCK_TEST_PIN_SERVICE=login with the test's state: {state['pin']}")
+        self.step("pin.name", "FLOW_LOCK_TEST_PIN_SERVICE=login is ignored with its state folder: the lock asks flow-lock-pin about "
+                              "the user's own state, which has no PIN")
+        self.unlock(process, process.pid, "pin.name")
+
+    def group_pin_installed(self):
+        made = [USER_PIN_STATE / name for name in ("lock-pin", "lock-pin-failures") if not (USER_PIN_STATE / name).exists()]
+        if USER_PIN_STATE / "lock-pin" not in made:
+            raise Failed(f"{USER_PIN_STATE / 'lock-pin'} exists: the user has a PIN; not touching it")
+        if not Path("/etc/pam.d/flow-lock-pin").exists():
+            raise Failed("no /etc/pam.d/flow-lock-pin: not a build with the lock's PIN")
+        self.user_pin_made = made + ([USER_PIN_STATE] if not USER_PIN_STATE.exists() else [])
+        run("flow-lock-pin", "set", input=self.right_pin + "\n")
+        process, pid, state = self.pin_lock("pin-installed")
+        if state["pin"]["service"] != "flow-lock-pin" or not state["pin"]["status"]["service"]:
+            self.fail("pin-installed", f"the lock's PIN: {state['pin']}")
+        started = time.monotonic()
+        self.type_token(self.wrong_pin)
+        state = self.wrong_pin_said(pid, "pin-installed.wrong", "Wrong PIN · 4 tries left")
+        took = time.monotonic() - started
+        # pam_faildelay's 1 s is randomised by libpam to 0.5-1.5 s (pam_fail_delay(3)).
+        if took < 0.45:
+            self.fail("pin-installed.wrong", f"the wrong PIN was refused after {took:.2f} s, without the service's delay")
+        self.step("pin-installed.wrong", f"the shipped flow-lock-pin service: a wrong PIN refused after {took:.1f} s, "
+                                         f"{state['message']!r}")
+        self.press(pid, self.right_pin, "pin-installed.right")
+        self.pin_unlocked(process, "pin-installed.right")
+        self.step("pin-installed.right", "the right PIN pressed on the pad, through the shipped service: unlocked")
+
+    def remove_user_pin(self):
+        """Only the files of the user's PIN state that pin-installed made."""
+        made, self.user_pin_made = self.user_pin_made, []
+        for path in made:
+            if path.is_dir():
+                shutil.rmtree(path, ignore_errors=True)
+            else:
+                path.unlink(missing_ok=True)
+
     # ---- the run --------------------------------------------------------------------------------------------------------
     def preflight(self):
         if self.locked_hint():
@@ -986,7 +1273,8 @@ typed=$({tools['head']} -c 512 | {tools['tr']} -d '\\000\\n')
             # a guest left locked outranks it.
             for name, step in (("escape", lambda: self.escape("cleanup")), ("swayidle", self.put_back_idle),
                                ("leftovers", self.stop_leftovers), ("pam", self.remove_pam), ("leds", self.put_back_leds),
-                               ("cores", self.remove_cores), ("mock", self.stop_mock), ("second output", self.second_off)):
+                               ("cores", self.remove_cores), ("mock", self.stop_mock), ("second output", self.second_off),
+                               ("user PIN", self.remove_user_pin)):
                 try:
                     step()
                 except BaseException as exc:
@@ -1000,8 +1288,8 @@ typed=$({tools['head']} -c 512 | {tools['tr']} -d '\\000\\n')
         print(json.dumps({"result": "pass", "steps": self.steps}, indent=1, ensure_ascii=False))
 
 
-GROUPS = ["main", "crash", "false-exit", "pam-missing", "daemon", "lock-session", "pam-name", "battery", "fallback", "storm"]
-INSTALLED = ["search"]
+GROUPS = ["main", "crash", "false-exit", "pam-missing", "daemon", "lock-session", "pam-name", "battery", "fallback", "storm", "pin"]
+INSTALLED = ["search", "pin-installed"]
 
 
 def main():

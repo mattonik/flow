@@ -18,7 +18,7 @@ assert s.count(old) == 1, s.count(old)
 open(p, "w").write(s.replace(old, new.replace("\\\\n", "\n")))
 PY
   out=$(cd /tmp && sudo -n nix build --no-link $NIX_ARGS "path:$WORK#checks.aarch64-linux.module" 2>&1); rc=$?
-  why=$(echo "$out" | grep -m1 -E "flow-lock sets a test|flow-lock (with UPower at 30 and 10 )?lacks" || echo "$out" | grep -m1 -E "assertion|error: (attribute|assert)|is not of type|failed with exit" | sed "s/^ *//" | cut -c1-160)
+  why=$(echo "$out" | grep -m1 -E "flow-lock sets a test|flow-lock (with UPower at 30 and 10 )?lacks|flow-lock-pin's" || echo "$out" | grep -m1 -E "assertion|error: (attribute|assert)|is not of type|failed with exit" | sed "s/^ *//" | cut -c1-160)
   echo "$name: exit $rc: $why"
 }
 try no-flow-lock-pam modules/flow.nix "    security.pam.services.flow-lock = {};" ""
@@ -32,4 +32,13 @@ try test-pam-in-etc modules/flow.nix "    security.pam.services.swaylock = {};" 
 # The lock's thresholds: dropped, and fixed at the default (the module check also reads a custom 30 and 10).
 try lock-thresholds-missing modules/flow.nix "(shellLauncher).\\n    export FLOW_BATTERY_LOW=\${toString config.services.upower.percentageLow}\\n" "(shellLauncher).\\n"
 try lock-thresholds-fixed modules/flow.nix "(shellLauncher).\\n    export FLOW_BATTERY_LOW=\${toString config.services.upower.percentageLow}" "(shellLauncher).\\n    export FLOW_BATTERY_LOW=20"
+# The lock screen's PIN (ADR-0017): its service gone, the PIN not given to the checker, no delay, no deny, the checker on a state
+# folder of its own, flow-lock-pin missing from the lock's PATH and from the system.
+try pin-pam-missing modules/flow.nix "    security.pam.services.flow-lock-pin.text = ''" "    security.pam.services.flow-lock-pin-x.text = ''"
+try pin-no-authtok modules/flow.nix "pam_exec.so expose_authtok quiet" "pam_exec.so quiet"
+try pin-no-delay modules/flow.nix "      auth optional \${pkgs.pam}/lib/security/pam_faildelay.so delay=1000000\\n" ""
+try pin-permit modules/flow.nix "      auth required \${pkgs.pam}/lib/security/pam_deny.so\\n      account required \${pkgs.pam}/lib/security/pam_unix.so" "      auth required \${pkgs.pam}/lib/security/pam_permit.so\\n      account required \${pkgs.pam}/lib/security/pam_unix.so"
+try pin-check-state modules/flow.nix "-m lock_pin check" "-m lock_pin --state /tmp/flow-pin check"
+try pin-not-on-lock-path modules/flow.nix "pkgs.coreutils pkgs.bash lockPin ]" "pkgs.coreutils pkgs.bash ]"
+try pin-not-installed modules/flow.nix "      flowLock lockPin" "      flowLock"
 rm -rf "$WORK"

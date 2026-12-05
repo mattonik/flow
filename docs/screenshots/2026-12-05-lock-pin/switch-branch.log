@@ -1,0 +1,39 @@
+Checking switch inhibitors... done
+stopping the following units: polkit.service
+activating the configuration...
+setting up /etc...
+reloading user units for floe...
+stopping the following user units: flow-screenshot-portal.service, flow-shell.service
+reloading the following user units: dbus-broker.service
+starting the following user units: flow-screenshot-portal.service, flow-shell.service
+restarting the following user units: nixos-activation.service
+restarting sysinit-reactivation.target
+reloading the following units: dbus-broker.service
+restarting the following units: systemd-udevd.service
+starting the following units: polkit.service
+the following new units were started: NetworkManager-dispatcher.service
+warning: the following units failed: systemd-zram-setup@zram0.service
+× systemd-zram-setup@zram0.service - Create swap on /dev/zram0
+     Loaded: loaded (/etc/systemd/system/systemd-zram-setup@.service; static)
+    Drop-In: /run/systemd/generator/systemd-zram-setup@zram0.service.d
+             └─bindings.conf
+             /nix/store/iqx0m6x4041pxspdi0a9pl4vddrmkrqn-system-units/systemd-zram-setup@.service.d
+             └─overrides.conf
+     Active: failed (Result: exit-code) since Sat 2026-12-05 12:42:24 UTC; 322ms ago
+ Invocation: a834f3b4292b4b41bd9ffd17266a6ea1
+       Docs: man:zram-generator(8)
+             man:zram-generator.conf(5)
+    Process: 933912 ExecStart=/nix/store/w5ccd56chl6plm3iq25b7g9mc7a39wp3-zram-generator-1.2.1/lib/systemd/system-generators/zram-generator --setup-device zram0 (code=exited, status=1/FAILURE)
+   Main PID: 933912 (code=exited, status=1/FAILURE)
+         IP: 0B in, 0B out
+         IO: 0B read, 0B written
+   Mem peak: 2M
+        CPU: 3ms
+
+Dec 05 12:42:24 floe-test systemd[1]: Starting Create swap on /dev/zram0...
+Dec 05 12:42:24 floe-test zram-generator[933912]: Error: Failed to configure compression algorithm into /sys/block/zram0/comp_algorithm
+Dec 05 12:42:24 floe-test zram-generator[933912]: Caused by:
+Dec 05 12:42:24 floe-test zram-generator[933912]:     Device or resource busy (os error 16)
+Dec 05 12:42:24 floe-test systemd[1]: systemd-zram-setup@zram0.service: Main process exited, code=exited, status=1/FAILURE
+Dec 05 12:42:24 floe-test systemd[1]: systemd-zram-setup@zram0.service: Failed with result 'exit-code'.
+Dec 05 12:42:24 floe-test systemd[1]: Failed to start Create swap on /dev/zram0.

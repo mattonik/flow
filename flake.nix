@@ -43,6 +43,10 @@
       customLauncher = customConfig.systemd.user.services.flow-shell.serviceConfig.ExecStart;
       # The lock exports the same thresholds (ADR-0015): checked at the defaults and at the custom ones, so a fixed number fails.
       customLock = lib.findFirst (p: lib.getName p == "flow-lock") (throw "no flow-lock") customConfig.environment.systemPackages;
+      # The lock screen's PIN (ADR-0017): its own PAM service, pam_exec giving the PIN to flow-lock-pin check on the user's own
+      # state folder (never one named by an argument or a test variable), a second's delay on a refusal, and the account checked.
+      pinPam = config.security.pam.services.flow-lock-pin.text;
+      pinPamFile = pkgs.writeText "flow-lock-pin-pam" pinPam;
     in assert wrappers != [ ]; assert config.services.gnome.at-spi2-core.enable;
       assert lib.hasInfix "default=gnome;gtk\n" portals && !(lib.hasInfix "FileChooser=" portals);
       assert lib.hasInfix "org.freedesktop.impl.portal.Screenshot=flow\n" portals;
@@ -66,9 +70,23 @@
         && !(builtins.any (lib.hasPrefix "pam.d/flow-lock-test") (builtins.attrNames config.environment.etc));
       # before-sleep waits for flow-lock -f (15 s at most): logind must wait longer.
       assert config.services.logind.settings.Login.InhibitDelayMaxSec >= 20;
+      assert lib.hasInfix "/pam_exec.so expose_authtok quiet /nix/store/" pinPam && lib.hasInfix "/pam_faildelay.so delay=1000000\n" pinPam;
+      # (hasInfix matches a regex, which may not name a store path: the context of the PAM modules' path is dropped for it.)
+      assert lib.hasInfix (builtins.unsafeDiscardStringContext "auth required ${pkgs.pam}/lib/security/pam_deny.so\n") pinPam
+        && !(lib.hasInfix "pam_permit" pinPam);
+      assert lib.hasInfix (builtins.unsafeDiscardStringContext "account required ${pkgs.pam}/lib/security/pam_unix.so") pinPam;
+      assert builtins.any (p: lib.getName p == "flow-lock-pin") config.environment.systemPackages;
       pkgs.runCommand "flow-module-check" { } ''
       # The test-only PAM variable is never set by the shipped flow-lock.
       if grep -q FLOW_LOCK_TEST ${flowLock}/bin/flow-lock; then echo "flow-lock sets a test variable" >&2; exit 1; fi
+      # The PIN's checker runs lock_pin check on the user's own state folder, and the lock finds flow-lock-pin on its PATH.
+      pin_check=$(grep -o '/nix/store/[^ ]*-flow-lock-pin-check' ${pinPamFile})
+      grep -qE -- '-m lock_pin check$' "$pin_check" || { echo "flow-lock-pin's PAM service runs no lock_pin check" >&2; exit 1; }
+      if grep -qE -- '--state|FLOW_LOCK_TEST' "$pin_check"; then echo "flow-lock-pin's checker names a state folder" >&2; exit 1; fi
+      lock_path=$(sed -n 's/^export PATH="\(.*\):\$PATH"$/\1/p' ${flowLock}/bin/flow-lock)
+      found=
+      for dir in $(echo "$lock_path" | tr : ' '); do [ -x "$dir/flow-lock-pin" ] && found=$dir; done
+      [ -n "$found" ] || { echo "flow-lock lacks flow-lock-pin on its PATH" >&2; exit 1; }
       # The lock warns at UPower's thresholds, as the shell does.
       for line in 'export FLOW_BATTERY_LOW=${toString config.services.upower.percentageLow}' \
                   'export FLOW_BATTERY_CRITICAL=${toString config.services.upower.percentageCritical}'; do
