@@ -61,7 +61,9 @@ SAMPLE = 0.5  # s between samples
 NIRI_LIMIT_MS = 250
 CONTROLLER_LIMIT_MS = 250
 SHELL_LIMIT_MS = 1500
+SHELL_CPU_LIMIT_MS = 1500
 BANNER_WAIT = 5.0
+CPU_SECONDS = 40
 # Each piece switched off at run time, by a runtime drop-in the run removes at the end.
 NEUTRALISE = {"oomd": [("app.slice", "ManagedOOMMemoryPressure=auto"), ("app.slice", "ManagedOOMSwap=auto")],
               "swap": [("session.slice", "MemorySwapMax=infinity")]}
@@ -256,6 +258,8 @@ class Run:
     def hog_max_mib(self):
         if self.args.hog_max:
             return self.args.hog_max
+        if self.args.group == "pressure":
+            return 1024
         info = meminfo()
         # Past the memory and the swap together, so that it can only end by a kill or its deadline.
         return (info["MemTotal"] + info.get("SwapTotal", 0)) // 1024 + 1024
@@ -267,7 +271,7 @@ class Run:
         if self.args.appearance == "light":
             (config / "floe-appearance.ini").write_text("[General]\nlightMode=true\n")
         self.state_home = str(self.dir / "state")
-        slice_ = show("flow-shell.service", "Slice")
+        slice_ = self.args.shell_slice or show("flow-shell.service", "Slice")
         unit = f"flow-test-mp-shell-{self.tag}.service"
         path = os.environ.get("PATH", "")
         run("systemd-run", "--user", "--quiet", "--collect", f"--unit={unit}", f"--slice={slice_}",
@@ -340,6 +344,12 @@ class Run:
         self.hog_pid = int((self.dir / "hog.pid").read_text())
         self.hog_cgroup = cgroup_of(self.hog_pid)
         print(f"hog pid {self.hog_pid} in {self.hog_cgroup}", flush=True)
+        if self.args.group == "pressure" and self.hog_cgroup and "/app.slice/" in self.hog_cgroup:
+            # One app thrashing, the rest of the system not: the hog's own scope held to 128 MiB with no swap, so it
+            # stalls in reclaim, which counts as memory pressure on app.slice (test apparatus, removed with the scope).
+            scope = self.hog_cgroup.rsplit("/", 1)[1]
+            systemctl("set-property", "--runtime", scope, "MemoryHigh=128M", "MemorySwapMax=0")
+            self.scope_dropins = Path(os.environ["XDG_RUNTIME_DIR"]) / f"systemd/user.control/{scope}.d"
 
     def hog_alive(self):
         return self.hog_pid is not None and "memory_hog.py" in read(f"/proc/{self.hog_pid}/cmdline").replace("\0", " ")
@@ -400,7 +410,7 @@ class Run:
                     banner_seen = time.monotonic() - killed_at
                     if self.args.shots:
                         Path(self.args.shots).mkdir(parents=True, exist_ok=True)
-                        run("grim", str(Path(self.args.shots) / f"memory-notice-{self.args.appearance}.png"))
+                        run("grim", str(Path(self.args.shots) / f"memory-notice-{self.args.group}-{self.args.appearance}.png"))
                     break
                 time.sleep(0.2)
         Path(self.stop_file).touch()
@@ -415,11 +425,15 @@ class Run:
         window = [r for r in rows if r["t"] > self.baseline_end and (killed_wall is None or r["t"] <= killed_wall + 1)]
         peak_app = max((r["app_full"] or 0 for r in window), default=0)
         peak_swap = max((r["swap_used_mib"] for r in window), default=0)
+        swap_total = meminfo().get("SwapTotal", 0) // 1024
         self.report(rows, window)
-        self.check(peak_app > 60, "memory pressure on app.slice rose past oomd's 60%", f"peak full avg10 {peak_app}%")
-        self.check(peak_swap > 256, "the system used swap", f"{peak_swap} MiB at most")
-        self.check(killed_at is not None, "systemd-oomd killed the hog",
-                   f"{killed_at - self.launched:.1f} s after launch" if killed_at else f"kills seen: {self.kills}")
+        if self.args.group == "swap":
+            self.check(peak_swap > 0.85 * swap_total, "memory ran out: swap filled past 85% of its size", f"{peak_swap} of {swap_total} MiB at most")
+        else:
+            self.check(peak_app > 60, "memory pressure on app.slice rose past oomd's 60%", f"peak full avg10 {peak_app}%")
+        reason = {"swap": "memory-used", "pressure": "memory-pressure"}[self.args.group]
+        self.check(kill is not None and kill[3] == reason, f"systemd-oomd killed the hog, for {reason}",
+                   f"{killed_at - self.launched:.1f} s after launch, for {kill[3]}" if kill else f"kills seen: {self.kills}")
         others = [k[2:] for k in self.kills if k[2] != self.hog_cgroup]
         self.check(not others, "systemd-oomd killed nothing else", str(others))
         self.check(int(show("niri.service", "MainPID")) == niri_pid, "Niri is the same process")
@@ -431,11 +445,41 @@ class Run:
         self.check(session_swap == 0, "session.slice held no swap at any sample", f"{session_swap // 1024} KiB at most")
         swapped = {"niri": vm_swap_kib(niri_pid), "shell": vm_swap_kib(self.shell_pid)}
         self.check(swapped == {"niri": 0, "shell": 0}, "Niri and the shell hold no swap at the end", f"{swapped} KiB")
-        if not self.args.measure:
+        if not self.args.measure and self.args.group == "swap":
             self.limits(window)
         self.check(banner_seen is not None, f'the shell showed "{APP_NAME} was closed" within {BANNER_WAIT:.0f} s of the kill',
                    f"{banner_seen:.1f} s" if banner_seen is not None else f"banner: {self.ipc('banner')!r}")
         self.check(f"{APP_NAME} was closed" in json.loads(self.ipc("inbox") or "[]"), "the notice stays in the shell's inbox")
+
+    def body_cpu(self):
+        """``cpu``: twice as many busy processes as CPUs, in an app scope, for CPU_SECONDS; the desktop's answers meanwhile."""
+        self.dir.mkdir(parents=True)
+        self.shell = Path(self.args.shell).resolve()
+        print(f"installed system: {os.path.realpath('/run/current-system')}", flush=True)
+        if self.args.neutralise or self.args.set:
+            self.neutralise()
+        bindir = self.wrappers()
+        self.desktop_entry()
+        self.start_shell(bindir)
+        self.start_sampler()
+        time.sleep(3)
+        self.baseline_end = time.time()
+        unit = f"app-flow-test-cpu-hog-{self.tag}.scope"
+        self.units.append(unit)
+        busy = "import time\nend = time.monotonic() + %d\nwhile time.monotonic() < end: pass\n" % CPU_SECONDS
+        children = " & ".join([f"{sys.executable} -c '{busy}'"] * (2 * os.cpu_count())) + " & wait"
+        run("systemd-run", "--user", "--scope", "--quiet", "--collect", f"--unit={unit}", "-p", f"RuntimeMaxSec={CPU_SECONDS + 30}",
+            "--", "sh", "-c", children, timeout=CPU_SECONDS + 60)
+        end_wall = time.time()
+        Path(self.stop_file).touch()
+        time.sleep(1.5)
+        rows = self.samples_rows()
+        window = [r for r in rows if self.baseline_end < r["t"] <= end_wall]
+        self.report(rows, window)
+        busy_share = None
+        if not self.args.measure:
+            self.limits(window, cpu=True)
+        return busy_share
 
     def report(self, rows, window):
         def summary(values):
@@ -455,7 +499,7 @@ class Run:
                   f"{window[0]['session_file'] >> 20}→{min(r['session_file'] for r in window) >> 20} MiB; swap used up to "
                   f"{max(r['swap_used_mib'] for r in window)} MiB; available down to {min(r['available_mib'] for r in window)} MiB", flush=True)
 
-    def limits(self, window):
+    def limits(self, window, cpu=False):
         niri = [r["niri_ms"] for r in window if "niri_ms" in r]
         controller = [r["controller_ms"] for r in window if "controller_ms" in r]
         shell = [s[1] for r in window for s in r["shell"] if s[2] == 0]
@@ -464,7 +508,8 @@ class Run:
         self.check(niri and max(niri) < NIRI_LIMIT_MS, f"Niri answered within {NIRI_LIMIT_MS} ms throughout", f"max {max(niri, default=-1):.0f} ms")
         self.check(controller and max(controller) < CONTROLLER_LIMIT_MS, f"the controller answered within {CONTROLLER_LIMIT_MS} ms throughout",
                    f"max {max(controller, default=-1):.0f} ms")
-        self.check(shell and max(shell) < SHELL_LIMIT_MS, f"the shell answered its IPC within {SHELL_LIMIT_MS} ms throughout",
+        limit = SHELL_CPU_LIMIT_MS if cpu else SHELL_LIMIT_MS
+        self.check(shell and max(shell) < limit, f"the shell answered its IPC within {limit} ms throughout",
                    f"max {max(shell, default=-1):.0f} ms")
 
     def cleanup(self):
@@ -480,6 +525,8 @@ class Run:
             systemctl("reset-failed", unit, check=False)
         for path in self.dropins:
             path.unlink(missing_ok=True)
+        if getattr(self, "scope_dropins", None):
+            shutil.rmtree(self.scope_dropins, ignore_errors=True)
         if self.dropins:
             systemctl("daemon-reload")
             print("runtime drop-ins removed", flush=True)
@@ -497,8 +544,10 @@ def main():
     parser.add_argument("--shell", default=None)
     parser.add_argument("--search-session", default=None)
     parser.add_argument("--controller-session", default=None)
+    parser.add_argument("--group", choices=("swap", "pressure", "cpu"), default="swap")
     parser.add_argument("--appearance", choices=("dark", "light"), default="dark")
     parser.add_argument("--shots")
+    parser.add_argument("--shell-slice", help="the shell under test's slice (default: the installed flow-shell unit's)")
     parser.add_argument("--neutralise", choices=("oomd", "swap"))
     parser.add_argument("--measure", action="store_true")
     parser.add_argument("--set", action="append", default=[], help="UNIT:PROPERTY=VALUE, at run time, for measuring")
@@ -511,7 +560,7 @@ def main():
     args.controller_session = args.controller_session or str(session)
     r = Run(args)
     try:
-        r.body()
+        r.body_cpu() if args.group == "cpu" else r.body()
     except Failed as exc:
         print(f"FAILED: {exc}", flush=True)
         return 1

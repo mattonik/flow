@@ -355,6 +355,10 @@ in {
       CPUWeight = 500;
     };
     systemd.user.slices.app.sliceConfig = {
+      # Memory running out: memory and swap both over systemd-oomd's SwapUsedLimit (90%), the app using the most swap goes,
+      # before the kernel's own killer, which says nothing and may pick any process.
+      ManagedOOMSwap = "kill";
+      # An app thrashing: app.slice stalled on memory over 60% of the time for 10 s, the app reclaiming the most goes.
       ManagedOOMMemoryPressure = "kill";
       ManagedOOMMemoryPressureLimit = "60%";
       ManagedOOMMemoryPressureDurationSec = "10s";
