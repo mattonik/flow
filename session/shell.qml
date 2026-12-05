@@ -2172,6 +2172,8 @@ ShellRoot {
         property alias chipItem: activityChip
         property alias clockItem: islandClock
         property alias controlsItem: islandControls
+        // For tests/niri_device_island_smoke.py (pointer_target island_apps).
+        property alias appsItem: islandApps
         // Its chip shows a breathing dot (the shared busy clock moves it), with motion on.
         readonly property bool breathing: activityChip.visible && !activityChip.determinate && !activityChip.compact
             && root.motionQuick > 0
@@ -2203,6 +2205,7 @@ ShellRoot {
             IslandButton {
                 property bool closeOnRelease: false
                 implicitHeight: 44
+                id: islandApps
                 text: root.searchOpen ? "Close" : "Apps"
                 open: root.searchOpen
                 Accessible.name: root.searchOpen ? "Close search and apps" : "Open apps"
@@ -2562,6 +2565,7 @@ ShellRoot {
                 island: () => [workIsland, islandCard, islandHover.hovered],
                 island_overview: () => [workIsland, islandOverview, islandOverview.hovered],
                 island_desk: () => [workIsland, islandDesk, islandDesk.hovered],
+                island_apps: () => [workIsland, workIslandContent.appsItem, workIslandContent.appsItem.hovered],
                 pill: () => [(clockPills.instances.find(w => w.visible) || null), (clockPills.instances.find(w => w.visible) || {}).contentItem, false],
                 overview_home: () => [spacesOverview, overviewHome, overviewHome.lit],
                 desk_home: () => [deskWindow, deskHome, deskHome.lit],
@@ -4793,7 +4797,7 @@ ShellRoot {
     // The opened Island on a plain screen: a card floating 6 px below the top edge, round on every corner, so it never
     // fakes a camera notch (§7.4). Its surface starts at the edge, so the way down from the strip stays on it. It
     // closes 500 ms after the pointer has left it (and the strip, the pill and the App button), once whatever it
-    // opened has closed. Opened by Super+B it takes the keyboard (Escape closes it), and like a menu its surface
+    // opened has closed; 1.5 s if the pointer has not yet been on it, for the way across from a push far to one side. Opened by Super+B it takes the keyboard (Escape closes it), and like a menu its surface
     // covers the screen, so a click anywhere else closes it (and goes no further): the keyboard is never left with an
     // Island the user has stopped looking at.
     property double islandShownAt: 0
@@ -4813,6 +4817,7 @@ ShellRoot {
         onVisibleChanged: {
             root.islandShownAt = 0
             islandAway.entered = !modal
+            islandAway.reached = false
             if (visible && modal) islandFocus.forceActiveFocus()
         }
         Connections {
@@ -4824,7 +4829,7 @@ ShellRoot {
         Item {
             // The whole surface, from the top edge down: a pointer resting on rows 0 to 5, above the card, is on it.
             // Only there, though: the card is above this item, not inside it, and its buttons take the hover, so
-            // over a button this handler sees nothing. islandAway counts the card's own handler too.
+            // over a button this handler sees nothing. islandAway counts the card's own handler too (their ancestor).
             anchors.fill: parent
             HoverHandler { id: islandSurfaceHover }
         }
@@ -4976,15 +4981,21 @@ ShellRoot {
         running: root.islandOpen && !root.islandHeld
         property int away: 0
         property bool entered: true
+        // Whether the pointer has been on the Island itself since it opened. Until then it may be on its way from
+        // the strip, which spans the screen's width, to the card in the middle: pushed at the edge far to one side,
+        // that is a few hundred pixels off both surfaces, so it gets 1.5 s rather than 500 ms.
+        property bool reached: false
         onRunningChanged: away = 0
         onTriggered: {
             // Opened by Super+B its surface is the whole screen: only the card counts then. Otherwise the card counts
             // as well as the surface: over the card's buttons only the card's handler sees the pointer.
-            const here = islandHover.hovered || (!workIsland.modal && islandSurfaceHover.hovered) || appMenuButton.hovered
+            const onIsland = islandHover.hovered || (!workIsland.modal && islandSurfaceHover.hovered)
+            const here = onIsland || appMenuButton.hovered
                 || (!!root.islandScreenName && (root.edgeHoveredScreen === root.islandScreenName || root.pillHoveredScreen === root.islandScreenName))
+            if (onIsland) reached = true
             if (here) { away = 0; entered = true; return }
             if (!entered) return
-            if (++away >= 5) root.closeIsland()
+            if (++away >= (reached ? 5 : 15)) root.closeIsland()
         }
     }
     // The clock pill (Settings: off by default, the main display only, or every display): small, 4 px below the top

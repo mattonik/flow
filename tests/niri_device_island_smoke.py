@@ -13,11 +13,14 @@ Checks (``--only NAME``, repeatable):
 - ``row``: on a full-window page with buttons from its top edge down, a click on row 1 (and rows 2 and 3) at the
   left, middle and right reaches the page; a press on row 0, the strip, opens the Island instead.
 - ``edge``: the pointer resting against the top edge for 60 or 120 ms opens nothing; resting longer opens the Island,
-  no sooner than 150 ms, it stays open while the pointer rests there (1.5 s), and it closes once the pointer has left;
-  the time from the push to its first frame.
+  no sooner than 150 ms, it stays open while the pointer rests there (1.5 s), on row 3 and on its Apps, Overview and
+  Desk buttons, and it closes once the pointer has left; pushed at the far left, it stays open for a 1 s glide across
+  to its card, and closes if the pointer goes down to the page instead; the time from the push to its first frame.
 - ``shortcut``: Super+B opens it, the time from the key press to its first frame, and Escape closes it; opened again,
   a click elsewhere closes it.
-- ``work``: the opened Island's Overview and Desk buttons open Overview and Desk (there is no hot corner).
+- ``work``: the opened Island's Overview and Desk buttons open Overview and Desk (there is no hot corner); after
+  those clicks, which hide the Island under the pointer, one pushed open far from its card still closes when the
+  pointer leaves.
 - ``displays``: with Virtual-2 on, Super+B's Island closes on a click on Virtual-2; the Island opened from Virtual-2's
   edge opens the notifications panel there; and it closes when Virtual-2 is unplugged.
 - ``pill``: the clock pill is off in a configuration that has never set it. "main" with Virtual-2 on shows it on the
@@ -241,9 +244,9 @@ class Smoke(m.Smoke):
         time.sleep(1.5)
         check(island().get("open"), f"With the pointer resting on row 3, above the card, the Island closed: {island()}")
         self.shot("edge")
-        # On its buttons it stays open too: they take the hover from the surface behind the card (2026-12-05).
+        # On its buttons it stays open too: they take the hover from the surface behind the card.
         rested = []
-        for name in ("island_overview", "island_desk"):
+        for name in ("island_apps", "island_overview", "island_desk"):
             button = wait_for(lambda: target(name), f"the Island's {name} button", timeout=2)
             self.pointer.move(center(button))
             time.sleep(1.5)
@@ -253,10 +256,34 @@ class Smoke(m.Smoke):
             rested.append(name)
         self.pointer.park()
         wait_for(lambda: not island().get("open"), "the Island to close once the pointer left", timeout=2)
+        # Pushed at the far left, the card is a few hundred pixels away, off the strip and the Island's surface: a 1 s
+        # glide across reaches it open, and it stays open there.
+        far = (o["x"] + 40, o["y"])
+        self.close_island()
+        time.sleep(0.4)
+        self.pointer.move(far)
+        wait_for(lambda: island().get("open") and island().get("shown_at"), "the Island to open from the far left", timeout=2)
+        card = center(wait_for(lambda: target("island_overview"), "the Island's Overview button", timeout=2))
+        steps = 12
+        self.pointer.run(*[part for i in range(1, steps + 1) for part in (
+            ("wait", 1000 // steps), ("move", round(far[0] + (card[0] - far[0]) * i / steps), round(far[1] + (card[1] - far[1]) * i / steps)))])
+        check(island().get("open"), f"A 1 s glide from the far left to the card found the Island closed: {island()}")
+        time.sleep(1.5)
+        check(island().get("open"), f"Reached from the far left, the Island closed with the pointer on it: {island()}")
+        # Pushed there and taken down to the page instead, it closes: the longer allowance is only for the way across.
+        self.close_island()
+        time.sleep(0.4)
+        self.pointer.move(far)
+        wait_for(lambda: island().get("open"), "the Island to open from the far left again", timeout=2)
+        self.pointer.move((far[0], o["y"] + 300))
+        left = time.time()
+        wait_for(lambda: not island().get("open"), "the Island to close once the pointer went down to the page", timeout=3)
+        gone = round((time.time() - left) * 1000)
         times.sort()
         self.passed("edge", f"60 and 120 ms rests at the top edge opened nothing; pushed against it, the Island opened after "
                             f"its rest, stayed open while the pointer rested there, on row 3 and on {', '.join(rested)} "
-                            f"for 1.5 s each, and closed once it left; push to first "
+                            f"for 1.5 s each, and closed once it left; pushed at the far left it stayed open for a 1 s "
+                            f"glide to its card and on it, and taken down to the page it closed after {gone} ms; push to first "
                             f"frame {times} ms (median {times[len(times) // 2]})")
 
     def shortcut(self):
@@ -462,7 +489,17 @@ class Smoke(m.Smoke):
             self.keys.keys("esc")
             wait_for(lambda: not any(json.loads(ipc("surfaces") or "{}").values()), f"{surface} to close", timeout=3)
             self.pointer.park()
-        self.passed("work", "the opened Island's Overview and Desk buttons opened Overview and Desk")
+        # Those clicks hid the Island with the pointer on its card. Pushed open far from the card, where the pointer
+        # never enters it, it must still close once the pointer leaves: no hover is left over from the hidden window.
+        o = self.output
+        self.close_island()
+        time.sleep(0.4)
+        self.pointer.move((o["x"] + 40, o["y"]))
+        wait_for(lambda: island().get("open"), "the Island to open from the far left after the clicks", timeout=2)
+        self.pointer.move((o["x"] + 40, o["y"] + 300))
+        wait_for(lambda: not island().get("open"), "the Island to close after the clicks, with the pointer on the page", timeout=3)
+        self.passed("work", "the opened Island's Overview and Desk buttons opened Overview and Desk; after them, an Island "
+                            "pushed open far from its card closed once the pointer left")
 
     def check_critical(self):
         self.edges_page()

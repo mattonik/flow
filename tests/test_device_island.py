@@ -81,9 +81,16 @@ class PlainScreenTest(unittest.TestCase):
     def test_the_island_closes_once_the_pointer_has_left(self):
         away = CODE[CODE.index("id: islandAway"):][:700]
         self.assertIn("running: root.islandOpen && !root.islandHeld", away)
-        self.assertIn("if (++away >= 5) root.closeIsland()", away)
+        away = CODE[CODE.index("id: islandAway"):][:1600]
+        # 500 ms once the pointer has been on the Island; 1.5 s before, for the way across from the strip.
+        self.assertIn("if (++away >= (reached ? 5 : 15)) root.closeIsland()", away)
+        self.assertIn("islandAway.reached = false", CODE)
         # The card's own handler counts unless only it should (Super+B): its buttons hide the pointer from the surface's.
-        self.assertIn("const here = islandHover.hovered || (!workIsland.modal && islandSurfaceHover.hovered)", away)
+        # A record of the line only; tests/niri_device_island_smoke.py (edge) is the proof that it keeps the Island open.
+        self.assertIn("const onIsland = islandHover.hovered || (!workIsland.modal && islandSurfaceHover.hovered)", away)
+        # It counts because the card is the buttons' ancestor: its handler must stay in the card's own block.
+        card = CODE[CODE.index("id: islandCard"):CODE.index("FocusScope {", CODE.index("id: islandCard"))]
+        self.assertIn("HoverHandler { id: islandHover }", card)
         self.assertIn("onWorkCoveredChanged: if (workCovered) closeIsland()", CODE)
         self.assertIn("onIslandScreenChanged: if (!islandScreen) closeIsland()", CODE)
 
