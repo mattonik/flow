@@ -89,7 +89,6 @@ from pathlib import Path
 import re
 import secrets
 import shutil
-import stat
 import signal
 import subprocess
 import sys
@@ -1134,7 +1133,7 @@ exec {python} -S -P -m lock_pin --socket {self.pin_store.socket} check
         if subprocess.run(["id", name], capture_output=True).returncode == 0:
             self.fail(label, f"{name} is still there")
         self.step(label, "a throwaway account with a random password (pam_unix, /etc/shadow): "
-                  + ", ".join(f"{n} exit {c}" for n, c in codes.items()) + f"; the account and its files deleted")
+                  + ", ".join(f"{n} exit {c}" for n, c in codes.items()) + "; the account and its files deleted")
 
     def reset_needs_password(self, label, cli, status):
         """With a wrong try counted, reset with a wrong or no password fails and the count stays."""
