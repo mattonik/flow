@@ -498,6 +498,22 @@ typed=$({tools['head']} -c 512 | {tools['tr']} -d '\\000\\n')
         self.step("main.wrong", f"a wrong token: {state['message']!r} on the lock, still locked")
         self.save_shot("dark-wrong.png")
 
+        # Caps Lock. wtype's virtual keyboard has no Caps Lock state of its own in Niri (no LED changes), so a capital typed
+        # without Shift is what the lock's fallback reads as Caps Lock on. Only where the guest has no capslock LED.
+        run("wtype", "A")
+        caps = wait_for(lambda: (s := self.state(pid)) and s["caps_lock"] and s, "main.caps: 'Caps Lock is on'", timeout=3) \
+            if not list(Path("/sys/class/leds").glob("*::capslock")) else None
+        if caps:
+            hint = [t for surface in caps["surfaces"] for t in surface["texts"] if t["text"] == "Caps Lock is on"]
+            if not hint or any(hex_rgb(t["color"]) != hex_rgb(caps["colors"]["warning"]) for t in hint):
+                self.fail("main.caps", f"no 'Caps Lock is on' in the warning colour: {hint}")
+            self.save_shot("dark-caps-lock.png")
+            self.step("main.caps", "a capital typed without Shift: 'Caps Lock is on' in the warning colour")
+        else:
+            print("note: main.caps: the guest has a capslock LED, so the hint follows Niri's Caps Lock, which wtype can't set",
+                  flush=True)
+        run("wtype", "-k", "Escape")
+
         # The lock killed, gracefully and not. Quickshell 0.3.2 has no SIGTERM handler, so SIGTERM ends it without running QML,
         # as SIGKILL does; a later Quickshell might. (A third exit within a minute would hand over to swaylock: the crash has its
         # own group.)
@@ -542,8 +558,12 @@ typed=$({tools['head']} -c 512 | {tools['tr']} -d '\\000\\n')
         # Quickshell 0.3.2's crash handler gives up on a crash within 10 s of launch (it exits 255, as a lock without it would),
         # and relaunches after that: so the lock crashes only after it has run for 12 s.
         started = time.monotonic()
-        process = self.start()
-        pid, _ = self.secure_lock(process.pid, "crash")
+        process = self.start(light=True)
+        pid, state = self.secure_lock(process.pid, "crash")
+        if not state["light"]:
+            self.fail("crash.light", "the lock is not in the light appearance with lightMode=true")
+        time.sleep(1)
+        self.save_shot("light.png")
         time.sleep(max(0.0, started + 12 - time.monotonic()))
         self.crashed.append(pid)
         self.kill_round(process, pid, signal.SIGSEGV, "crash.segv")
@@ -782,6 +802,15 @@ typed=$({tools['head']} -c 512 | {tools['tr']} -d '\\000\\n')
         finally:
             try:
                 self.escape("cleanup")
+                # Nothing of this run may outlive it: a lock, a supervisor, or a child of either (Quickshell's crash reporter,
+                # in a mutant with the crash handler on, lives on after its lock).
+                left = self.tagged()
+                for pid in left:
+                    kill(pid, signal.SIGKILL)
+                if left:
+                    print(f"note: stopped {len(left)} leftover process(es) of this run: {left}", flush=True)
+                    if error is None:
+                        error = Failed(f"cleanup: processes of this run outlived it: {left}")
             finally:
                 self.remove_pam()
                 self.put_back_idle()
