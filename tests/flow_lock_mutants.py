@@ -83,7 +83,7 @@ MUTANTS = [
      '    property date now: new Date()\n'
      '    property string spied: ""\n'
      '    Process { running: true; command: ["dbus-monitor", "--session", "interface=\'org.freedesktop.Notifications\',member=\'Notify\'"]\n'
-     '        stdout: SplitParser { onRead: line => { const m = line.match(/string "(FLOWLOCK[^"]*)"/); if (m) root.spied = m[1] } } }\n'
+     '        stdout: SplitParser { onRead: line => { const m = line.match(/string "(FLOWLOCK[^"]*)"/); if (m) root.spied = m[1] } } }\n',
      "main", "main.notification"),
     ("no-battery", "lock.qml",
      'readonly property bool batteryShown: !!battery && battery.isLaptopBattery',
@@ -153,6 +153,8 @@ def main():
             survived.append(name)
         print(f"==== {name}: {'FAILED THE SMOKE AS EXPECTED' if ok else 'NOT CAUGHT AS EXPECTED'} (exit {done.returncode}): "
               f"{failure or 'no failure line'}", flush=True)
+        if "THE GUEST IS STILL LOCKED" in done.stdout:
+            raise SystemExit(f"stopped after {name}: the guest is still locked")
     print("\n==== summary")
     for name, ok, failure in results:
         print(f"{'caught' if ok else 'MISSED'}  {name}: {failure}")

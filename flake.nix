@@ -26,6 +26,7 @@
              config.systemd.user.services.flow-api.serviceConfig.ExecStart
              config.systemd.user.services.flow-screenshot-portal.serviceConfig.ExecStart ];
       search = lib.findFirst (p: lib.getName p == "flow-search") (throw "no flow-search") config.environment.systemPackages;
+      flowLock = lib.findFirst (p: lib.getName p == "flow-lock") (throw "no flow-lock") config.environment.systemPackages;
       # The portal backends Flow intends (ADR-0005, F-012), as the broker will read them: GNOME's (Nautilus's file
       # chooser, screen casting through Niri) before GTK's; screen casting needs PipeWire (NixOS's
       # graphical-desktop module, which Niri's session enables, turns it on by default; Quick Settings' volume needs
@@ -45,7 +46,14 @@
       # run it all session, and it would answer the Wi-Fi picker's wrong passwords with a dialog of its own.
       assert !config.programs.nm-applet.enable
         && !(builtins.any (p: lib.getName p == "network-manager-applet") config.environment.systemPackages);
+      # Flow's lock (ADR-0015): a PAM service of its own, swaylock's kept for the fallback and a user's own swaylock
+      # configuration, and no test-only service (the guest smoke adds one in /etc/pam.d itself, and deletes it).
+      assert lib.hasInfix "pam_unix.so" config.environment.etc."pam.d/flow-lock".text;
+      assert lib.hasInfix "pam_unix.so" config.environment.etc."pam.d/swaylock".text;
+      assert !(builtins.any (lib.hasPrefix "flow-lock-test") (builtins.attrNames config.security.pam.services));
       pkgs.runCommand "flow-module-check" { } ''
+      # The test-only PAM variable is never set by the shipped flow-lock.
+      if grep -q FLOW_LOCK_TEST ${flowLock}/bin/flow-lock; then echo "flow-lock sets a test variable" >&2; exit 1; fi
       ${lib.getExe pkgs.jq} -e '."context.properties"."module.x11.bell" == false' \
         ${config.environment.etc.pipewire.source}/pipewire.conf.d/90-flow-no-x11-bell.conf
       # PipeWire must still load the bell module only on that setting, or the drop-in above turns nothing off.

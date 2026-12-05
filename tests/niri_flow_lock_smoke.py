@@ -257,7 +257,7 @@ typed=$({tools['head']} -c 512 | {tools['tr']} -d '\\000\\n')
         config = self.work / ("config-light" if light else "config-dark")
         config.mkdir(exist_ok=True)
         (config / "floe-appearance.ini").write_text(f"[General]\nlightMode={'true' if light else 'false'}\nreduceMotion=false\n")
-        env = dict(os.environ, XDG_CONFIG_HOME=str(config), FLOW_LOCK_TEST_PAM_SERVICE=test_service)
+        env = dict(os.environ, XDG_CONFIG_HOME=str(config), FLOW_LOCK_TEST_PAM_SERVICE=test_service, FLOW_LOCK_TEST_RUN=self.nonce)
         if system_bus:
             env["DBUS_SYSTEM_BUS_ADDRESS"] = system_bus
         return env
@@ -320,7 +320,28 @@ typed=$({tools['head']} -c 512 | {tools['tr']} -d '\\000\\n')
         wait_for(lambda: not self.locked_hint(), f"{label}: Niri to report the session unlocked", timeout=5)
 
     # ---- the way out ----------------------------------------------------------------------------------------------------
+    def tagged(self):
+        """Every process of this run (FLOW_LOCK_TEST_RUN, which every supervisor the test starts carries and passes on to its
+        locks) that is a supervisor or a lock: found even when the test never learned its PID (a daemonized supervisor that
+        returned before writing its marker)."""
+        tag = f"FLOW_LOCK_TEST_RUN={self.nonce}".encode()
+        found = []
+        for entry in Path("/proc").iterdir():
+            if not entry.name.isdigit():
+                continue
+            try:
+                if tag in (entry / "environ").read_bytes().split(b"\0"):
+                    found.append(int(entry.name))
+            except OSError:
+                continue
+        return found
+
     def stop_everything(self):
+        for pid in self.tagged():
+            if "flow_lock" in cmdline(pid):
+                self.supervisors.add(pid)
+            elif kind(pid) in ("quickshell", "swaylock"):
+                self.locks.add(pid)
         for pid in sorted(self.supervisors):
             if "flow_lock" in cmdline(pid):
                 self.locks.update(child for child in children(pid) if kind(child) in ("quickshell", "swaylock"))
@@ -518,8 +539,12 @@ typed=$({tools['head']} -c 512 | {tools['tr']} -d '\\000\\n')
         # SIGSEGV is a crash. With Quickshell's crash handler (which flow-lock turns off) the PID would live on as a crash
         # reporter instead of exiting; with core dumps on (flow-lock turns them off), systemd-coredump keeps it from exiting
         # until the core is written, and the core could hold a typed password.
+        # Quickshell 0.3.2's crash handler gives up on a crash within 10 s of launch (it exits 255, as a lock without it would),
+        # and relaunches after that: so the lock crashes only after it has run for 12 s.
+        started = time.monotonic()
         process = self.start()
         pid, _ = self.secure_lock(process.pid, "crash")
+        time.sleep(max(0.0, started + 12 - time.monotonic()))
         self.crashed.append(pid)
         self.kill_round(process, pid, signal.SIGSEGV, "crash.segv")
         time.sleep(3)
@@ -580,7 +605,8 @@ typed=$({tools['head']} -c 512 | {tools['tr']} -d '\\000\\n')
         kill(original_pid, signal.SIGTERM)
         wait_for(lambda: "swayidle" not in cmdline(original_pid), "the session's swayidle to stop")
         self.restore_idle = original
-        run("niri", "msg", "action", "spawn", "--", "env", f"FLOW_LOCK_TEST_PAM_SERVICE={SERVICE}", *command)
+        run("niri", "msg", "action", "spawn", "--", "env", f"FLOW_LOCK_TEST_PAM_SERVICE={SERVICE}",
+            f"FLOW_LOCK_TEST_RUN={self.nonce}", *command)
         test_pid = wait_for(lambda: (idle := self.swayidle()) and idle[0], "the test's swayidle")
         self.step("lock-session.swayidle", f"swayidle {original_pid} swapped through Niri for {test_pid}: {' '.join(command)}")
         run("loginctl", "lock-session", self.session)

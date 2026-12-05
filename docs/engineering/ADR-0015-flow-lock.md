@@ -95,6 +95,10 @@ The supervisor:
    refuses every locker.
 8. **Never unlocks anything itself**, and its own death does not touch the lock: SIGTERM, SIGHUP and SIGINT end the supervisor and
    leave its lock running (it holds the lock; a second `flow-lock` can then take over a dead one, Super+L is allowed while locked).
+9. **Turns core dumps off** (`RLIMIT_CORE` 0) for itself and the locks it starts. A lock's core could hold a typed password, and
+   systemd-coredump keeps a crashed process from exiting until it has written the whole core: in the guest a crashed lock with
+   core dumps on was not replaced within 20 s, because the supervisor saw no exit. Quickshell's crash handler is off for the same
+   reason (above): after 10 s of running it would relaunch in the crashed lock's process instead of exiting.
 
 `-f` (swaylock's "daemonize", used by swayidle and Search): the supervisor forks, and the caller returns once the lock (Flow's or
 swaylock) is ready, or fails after 15 s. `before-sleep` relies on that: swayidle holds the sleep until the screen is locked.
@@ -106,6 +110,10 @@ when it is a laptop battery, in the warning colour at Low (20 %) and the danger 
 and Island do; the network (Ethernet, Wi-Fi and its network name, or Offline, from Quickshell's NetworkManager client); the
 password field with a Caps Lock hint and the keyboard layout; failure messages ("Wrong password", with the count) and PAM's own
 messages (a faillock delay, for example).
+
+The lock answers one IPC call, `quickshell ipc --pid <lock> call lock state` (Quickshell's `IpcHandler`, same user only): what each
+surface shows (texts and colours), whether it is locked and secure, the PAM service, the failure count and message, Caps Lock, the
+layout and the appearance. It is read-only and carries nothing typed (not even the length). The guest smoke reads it.
 
 It shows nothing of the session: no notifications (the lock is not a notification server and does not listen to one), no window
 titles, no app names, no documents. While Niri is locked it composites only the lock surfaces, so the shell's banners never show

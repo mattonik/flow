@@ -42,6 +42,7 @@ esac
 if [ -z "${FLOW_SCREEN_LOCK_HELD:-}" ]; then
     exec 9>/tmp/floe-screen.lock
     flock -w "${FLOW_LOCK_WAIT:-1800}" 9 || { echo "screen lock busy" >&2; exit 1; }
+    echo "screen lock held; system $(readlink /run/current-system)"
 fi
 # shellcheck disable=SC2086
 exec python3 "$checkout/tests/niri_flow_lock_smoke.py" --work "$work" $lock "$@"
