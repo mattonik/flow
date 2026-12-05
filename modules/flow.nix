@@ -329,6 +329,8 @@ in {
         BusName = "org.freedesktop.impl.portal.desktop.flow";
         ExecStart = "${screenshotPortal}/bin/flow-screenshot-portal";
         Restart = "on-failure";
+        # Part of the desktop, not an app (ADR-0019).
+        Slice = "session.slice";
       };
     };
     # Compressed swap in memory, twice its size up to 4 GiB; nothing is written to storage. Without swap, 1 GiB does
@@ -340,6 +342,26 @@ in {
       memoryPercent = lib.mkDefault 200;
       memoryMax = lib.mkDefault (4 * 1024 * 1024 * 1024);
     };
+    # Memory pressure (docs/engineering/ADR-0019-memory-pressure.md). The user manager's session.slice holds the
+    # desktop itself: Niri (its own unit says so), D-Bus, PipeWire, the portal broker, and Flow's shell, controller and
+    # daemons (Slice= below). Apps are in app.slice: Flow's launches, Niri's spawns and D-Bus-started apps each get a
+    # unit of their own there (session/launching.py). Under pressure the kernel takes swap and CPU from apps first, and
+    # when memory runs out systemd-oomd closes apps, never the desktop; the shell says which (session/oom_notice.py).
+    systemd.oomd.enable = lib.mkDefault true;
+    systemd.user.slices.session.sliceConfig = {
+      # The desktop's memory never goes to swap: drawing a frame or answering a key must not wait on zram.
+      MemorySwapMax = 0;
+      # Five times an app's share of CPU when both want it.
+      CPUWeight = 500;
+    };
+    systemd.user.slices.app.sliceConfig = {
+      ManagedOOMMemoryPressure = "kill";
+      ManagedOOMMemoryPressureLimit = "60%";
+      ManagedOOMMemoryPressureDurationSec = "10s";
+    };
+    # oomd watching every user's whole slice would put the desktop among its candidates.
+    warnings = lib.optional config.systemd.oomd.enableUserSlices
+      "systemd.oomd.enableUserSlices lets systemd-oomd close Flow's desktop (Niri, the shell) under memory pressure; Flow's own policy on app.slice closes only apps (ADR-0019).";
     # PipeWire's X11 bell module connects to the X display when PipeWire starts, so Niri started Xwayland at every
     # login, for no X app. Without it Xwayland starts when the first X app connects.
     services.pipewire.extraConfig.pipewire."90-flow-no-x11-bell"."context.properties"."module.x11.bell" = false;
@@ -465,6 +487,7 @@ in {
         # Also after a crash: the shell must not keep showing activities nobody owns.
         ExecStopPost = "${pkgs.coreutils}/bin/rm -f %t/flow-activities.json";
         Restart = "on-failure";
+        Slice = "session.slice";
       };
     };
     # The shell is a user unit of the Niri session. A switch restarts it when its files or Quickshell
@@ -495,6 +518,9 @@ in {
         ExecStart = "${shellLauncher}/bin/flow-shell";
         Restart = "on-failure";
         RestartSec = 2;
+        # The desktop's slice, beside Niri: never in swap, CPU first, never closed by systemd-oomd (ADR-0019). The
+        # controller and the shell's other helpers run in this unit too.
+        Slice = "session.slice";
         # Apps get scopes of their own; this is the safeguard for any launch path that missed one, so
         # that stopping or restarting the shell never ends an app.
         KillMode = "process";

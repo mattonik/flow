@@ -134,6 +134,18 @@ ShellRoot {
     readonly property string powerDegradedText: !powerProfilesAnswered || !PowerProfiles.hasPerformanceProfile ? "" :
         PowerProfiles.degradationReason === PerformanceDegradationReason.LapDetected ? "Performance is reduced: the computer is on a lap" :
         PowerProfiles.degradationReason === PerformanceDegradationReason.HighTemperature ? "Performance is reduced: the computer is hot" : ""
+    // systemd-oomd closed an app because memory ran out (ADR-0019): the controller names it from its unit
+    // (session/oom_notice.py). Said through the shell's own server, as the battery warnings are, so it is a banner and
+    // an inbox row; one for each app closed.
+    readonly property string memoryNoticeApp: "Flow memory"
+    function appClosedForMemory(notice) {
+        const app = notice.app || ""
+        Quickshell.execDetached(["busctl", "--user", "--", "call", "org.freedesktop.Notifications", "/org/freedesktop/Notifications",
+            "org.freedesktop.Notifications", "Notify", "susssasa{sv}i", memoryNoticeApp, "0", "",
+            app ? app + " was closed" : "An app was closed",
+            "Floe was running out of memory and closed " + (app || "an app") + " to keep the desktop responsive. Unsaved work in it may be lost.",
+            "0", "1", "urgency", "y", "1", "-1"])
+    }
     readonly property string batteryWarningApp: "Flow battery"
     function checkBatteryWarning() {
         if (batteryCharging) {
@@ -701,6 +713,7 @@ ShellRoot {
                     }
                 } else if (message.event) root.niriEvent(message.event)
                 else if (message.auto_saved) root.autoSaved(message.auto_saved)
+                else if (message.oom_killed) root.appClosedForMemory(message.oom_killed)
             }
         }
     }
@@ -2742,10 +2755,26 @@ ShellRoot {
     }
 
     // Apps get a systemd scope of their own when the installed shell's unit asks for it
-    // (session/launching.py), so restarting the shell never touches them.
-    function launchApp(command) {
+    // (session/launching.py), so restarting the shell never touches them, and only they are in app.slice, which
+    // systemd-oomd may empty (ADR-0019). appId, the desktop id, names the scope as launching.py does, so that a notice
+    // of its closing can name the app.
+    function unitEscape(text: string): string {
+        // encodeURIComponent gives the UTF-8 bytes: %XX for each byte it escapes, the character itself for the rest.
+        const bytes = []
+        const uri = encodeURIComponent(text)
+        for (let i = 0; i < uri.length; i++) {
+            if (uri[i] === "%") { bytes.push(parseInt(uri.substr(i + 1, 2), 16)); i += 2 }
+            else bytes.push(uri.charCodeAt(i))
+        }
+        return bytes.map((b, i) => {
+            const c = String.fromCharCode(b)
+            return /[A-Za-z0-9:_]/.test(c) || (c === "." && i > 0) ? c : "\\x" + b.toString(16).padStart(2, "0")
+        }).join("")
+    }
+    function launchApp(command, appId) {
+        const unit = appId ? ["--unit=app-flow-" + unitEscape(appId) + "-" + Math.floor(Math.random() * 0x100000000).toString(16).padStart(8, "0") + ".scope"] : []
         Quickshell.execDetached(Quickshell.env("FLOW_APP_SCOPES") === "1"
-            ? ["systemd-run", "--user", "--scope", "--collect", "--quiet", "--"].concat(command) : command)
+            ? ["systemd-run", "--user", "--scope", "--collect", "--quiet"].concat(unit, ["--"], command) : command)
     }
     // The installed shell does not live-reload: a NixOS switch restarts its user unit instead.
     // Quickshell cannot reload a configuration that adds an inline component, and its file watching
@@ -3515,7 +3544,7 @@ ShellRoot {
                                                 if (root.settingsOpen) Qt.callLater(function() { root.reveal(menuSwitch) })
                                             } else if (tool === "Search") root.openSearch()
                                             else if (tool === "Apps") root.openApps()
-                                            else { root.deskOpen = false; root.launchApp(["nautilus"]) }
+                                            else { root.deskOpen = false; root.launchApp(["nautilus"], "org.gnome.Nautilus") }
                                         }
                                     }
                                 }
@@ -5021,7 +5050,7 @@ ShellRoot {
             }
             PanelRow {
                 width: parent.width; text: "Edit connections"
-                onClicked: { root.quickSettingsOpen = false; root.launchApp(["flow-connection-editor"]) }
+                onClicked: { root.quickSettingsOpen = false; root.launchApp(["flow-connection-editor"], "nm-connection-editor") }
             }
             PanelRow {
                 width: parent.width; text: "On-screen keyboard"; value: "Show or hide"; valueColor: floeTheme.accent; chevron: false
@@ -5282,7 +5311,7 @@ ShellRoot {
                                 // Not for a connected network: Disconnect takes its place.
                                 visible: !!parent.network && !parent.connected && !root.wifiSupported(parent.network) && root.wifiAsk !== "forget"
                                 width: wifiActions.buttonWidth; implicitHeight: 44; variant: "primary"; text: "Wi-Fi settings"
-                                onClicked: { root.quickSettingsOpen = false; root.launchApp(["flow-wifi-settings"]) }
+                                onClicked: { root.quickSettingsOpen = false; root.launchApp(["flow-wifi-settings"], "gnome-wifi-panel") }
                             }
                             FlowButton {
                                 id: wifiForget
@@ -5323,7 +5352,7 @@ ShellRoot {
             PanelRow {
                 // Hidden networks, and work networks that ask for a user name.
                 width: parent.width; text: "Other Wi-Fi settings"; last: true
-                onClicked: { root.quickSettingsOpen = false; root.launchApp(["flow-wifi-settings"]) }
+                onClicked: { root.quickSettingsOpen = false; root.launchApp(["flow-wifi-settings"], "gnome-wifi-panel") }
             }
         }
     }

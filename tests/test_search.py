@@ -522,7 +522,12 @@ class SearchTest(unittest.TestCase):
             with self.subTest(kind=kind), patch.dict(search.os.environ, {"FLOW_APP_SCOPES": "1"}), \
                  patch.object(search.subprocess, "run", return_value=SimpleNamespace(returncode=0)) as run:
                 self.assertEqual(search.main(["--open", kind, value]), 0)
-                self.assertEqual(run.call_args.args[0], ["systemd-run", "--user", "--scope", "--collect", "--quiet", "--", *command])
+                args = run.call_args.args[0]
+                # An app's scope is named for it (app-flow-<desktop id>-<random>.scope); a file's opener is not known.
+                unit = [f"--unit={args[5][7:]}"] if kind == "app" else []
+                if kind == "app":
+                    self.assertRegex(args[5], r"^--unit=app-flow-browser-[0-9a-f]{8}\.scope$")
+                self.assertEqual(args, ["systemd-run", "--user", "--scope", "--collect", "--quiet", *unit, "--", *command])
                 # None of the app's streams may be the shell's pipe.
                 for stream in ("stdin", "stdout", "stderr"):
                     self.assertIs(run.call_args.kwargs[stream], search.subprocess.DEVNULL)
