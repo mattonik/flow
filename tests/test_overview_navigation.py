@@ -180,7 +180,7 @@ class ScreenTest(unittest.TestCase):
     def test_between_overview_and_desk_the_one_going_stays_until_the_one_coming_has_drawn(self):
         self.assertIn("visible: root.deskOpen || root.deskHeld", window("deskWindow"))
         self.assertIn("visible: root.spacesOverviewOpen || root.overviewHeld", window("spacesOverview"))
-        self.assertIn("onDeskDrawnChanged: if (deskDrawn) overviewHeld = false", CODE)
+        self.assertIn("if (deskDrawn) overviewHeld = false", block_after("onDeskDrawnChanged: {", CODE))
         self.assertIn("onOverviewDrawnChanged: if (overviewDrawn) deskHeld = false", CODE)
         # Held where the change is made, so every route between them holds: Super+H from Overview, Super+O again, the
         # home indicator, Desk's Overview, search's Overview, the IPC.

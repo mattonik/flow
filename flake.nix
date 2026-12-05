@@ -33,6 +33,13 @@
       # WirePlumber too).
       portals = config.environment.etc."xdg/xdg-desktop-portal/niri-portals.conf".text;
       portalNames = map (p: lib.getName p) config.xdg.portal.extraPortals;
+      # The shell's battery thresholds are UPower's own: the launcher exports them from services.upower.percentage*, and a
+      # machine that changes the options must change what it exports (session/shell.qml reads the two variables).
+      launcher = config.systemd.user.services.flow-shell.serviceConfig.ExecStart;
+      customLauncher = (self.nixosConfigurations.test.extendModules { modules = [ {
+        services.upower.percentageLow = 30;
+        services.upower.percentageCritical = 10;
+      } ]; }).config.systemd.user.services.flow-shell.serviceConfig.ExecStart;
     in assert wrappers != [ ]; assert config.services.gnome.at-spi2-core.enable;
       assert lib.hasInfix "default=gnome;gtk\n" portals && !(lib.hasInfix "FileChooser=" portals);
       assert lib.hasInfix "org.freedesktop.impl.portal.Screenshot=flow\n" portals;
@@ -62,6 +69,11 @@
       # PipeWire must still load the bell module only on that setting, or the drop-in above turns nothing off.
       grep -qF 'module.x11.bell = !false' ${config.services.pipewire.package}/share/pipewire/pipewire.conf
       ${lib.getExe config.programs.niri.package} validate -c ${niriConfig}
+      # One grep per line: in `a && b` a failing `a` does not stop a build that runs under set -e.
+      grep -qxF 'export FLOW_BATTERY_LOW=20' ${launcher}
+      grep -qxF 'export FLOW_BATTERY_CRITICAL=5' ${launcher}
+      grep -qxF 'export FLOW_BATTERY_LOW=30' ${customLauncher}
+      grep -qxF 'export FLOW_BATTERY_CRITICAL=10' ${customLauncher}
       # With Reduce motion the user's include points at niri-still.kdl: Niri must accept it there too, or it would refuse
       # every reload, appearance changes included, while the setting is on.
       mkdir -p $TMPDIR/motion/.config/flow
@@ -116,10 +128,43 @@
         '';
         meta.mainProgram = "flow-pointer";
       };
+    # services.flow.displaylink.enable, off (the test system) and on (test-displaylink): on turns on nixpkgs' DisplayLink
+    # support (EVDI, dlm.service, its udev rule) and no X server; off adds none of it. Either way the status reader's
+    # wrapper passes the switch. Evaluated only: the driver itself needs the file a user downloads (requireFile).
+    checks.aarch64-linux.displaylink = let
+      inherit (nixpkgs) lib;
+      reader = config: lib.findFirst (p: lib.getName p == "flow-displays") (throw "no flow-displays") config.environment.systemPackages;
+      on = self.nixosConfigurations.test-displaylink.config;
+      off = self.nixosConfigurations.test.config;
+      hasDriver = config: builtins.any (p: lib.getName p == "displaylink") config.services.udev.packages;
+      # The driver's file name and version as Settings' fix (session/shell.qml, displaysFixSteps) and the option's description
+      # (modules/flow.nix) give them, copied from nixpkgs' requireFile message: a nixpkgs that changes them fails here.
+      driver = self.nixosConfigurations.test-displaylink.pkgs.displaylink;
+    in assert driver.version == "6.3.0-48" && driver.src.name == "displaylink-630.zip";
+      assert on.services.xserver.videoDrivers == [ "fbdev" "modesetting" "displaylink" ];
+      assert builtins.elem "evdi" on.boot.kernelModules && on.systemd.services ? dlm && hasDriver on;
+      assert builtins.any (p: lib.getName p == "evdi") on.boot.extraModulePackages;
+      assert !on.services.xserver.enable && !off.services.xserver.enable;
+      assert !(builtins.elem "evdi" off.boot.kernelModules) && !(off.systemd.services ? dlm) && !(hasDriver off);
+      nixpkgs.legacyPackages.aarch64-linux.runCommand "flow-displaylink-check" { } ''
+        grep -qx 'export FLOW_DISPLAYLINK=1' ${reader on}/bin/flow-displays
+        grep -qx 'export FLOW_DISPLAYLINK=0' ${reader off}/bin/flow-displays
+        touch $out
+      '';
     nixosModules.default = import ./modules/flow.nix;
     nixosConfigurations.test = nixpkgs.lib.nixosSystem {
       system = "aarch64-linux";
       modules = [ ./tests/configuration.nix ./modules/flow.nix ];
+    };
+    # The test system with DisplayLink on. Its unfree driver is allowed here, as a user's own configuration would.
+    nixosConfigurations.test-displaylink = nixpkgs.lib.nixosSystem {
+      system = "aarch64-linux";
+      modules = [ ./tests/configuration.nix ./modules/flow.nix ({ lib, ... }: {
+        services.flow.displaylink.enable = true;
+        nixpkgs.config.allowUnfreePackages = [ "displaylink" ];
+        # Another module's list: the two must merge, and its driver must stay first.
+        services.xserver.videoDrivers = [ "fbdev" ];
+      }) ];
     };
   };
 }

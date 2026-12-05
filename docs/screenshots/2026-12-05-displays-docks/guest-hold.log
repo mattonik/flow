@@ -1,0 +1,5 @@
+hold start 2026-12-05T08:33:51Z, system: /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0
+dark rc=0
+light rc=0
+neutralise rc=0
+hold end 2026-12-05T08:38:55Z, system: /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0, evdi devices: 0, flow-shell: active

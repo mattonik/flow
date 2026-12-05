@@ -14,7 +14,7 @@ The recorded test environment is an Apple Silicon Mac running UTM 5.0.8, QEMU AR
 | F-006 Layer dismissal | Partial | A Layer is a compact floating window over the current space; floating windows are no longer counted as spaces (2026-11-20). Search can open any app as a Layer, and the switcher can make the focused standalone app one. In the guest, a Layer was opened over a pinned, resized side-by-side Group and closed again. The Group, its pin, every column and width, and the Flow state were unchanged, and focus returned to the same Group app. Portrait outputs get a bottom sheet, open Layers reshape when the output rotates, and a Layer can join the Group beneath it. Touch is not implemented. |
 | F-007 Desk/Overview | Pass | Every check in *F-007 acceptance* passed in the guest on 2026-11-26, on the installed code of this change, `main` merged in (`z3rgf5cz…`, built from 5c5f754, the last to change code): 54 checks in one run. Desk, Flow's Overview and Niri's overview were each revealed and returned from by every route Flow offers. The routes covered real keys (a uinput keyboard Niri reads through libinput, so its bindings ran), the pointer, a uinput touchpad's four-finger swipe and the Platform API. The states covered a pinned app and a pinned stacked Group, a side-by-side Group, a Layer, the workspace below, two displays, a window opening and closing under Desk, toggles mid-transition and Reduce motion. After each return: the same window IDs, workspaces, columns, widths and focus (or focus on the space chosen), a pixel-identical screen between the shell's bands (so the same scroll position), unchanged state files, layer surfaces and `spaces_view`, no error, and pins still reached by Super+1, Super+2 and Super+Alt. The new checks and two NEMESIS reviews found five bugs, now fixed: Overview's Home, End and card click did nothing; a quick second Super+O was lost; Reduce motion did not reach Niri's animations; the work showed without its bands before Desk was drawn, and between Overview and Desk; and Desk on the second display moved the Island there. Each check fails with its fix switched off, but for one: a race across displays could not be reached through keys. A Desk toggle mid-rise was never ignored. Out of scope: physical touch (F-016), a real touchpad, spatial transitions of app textures, real hardware, and Super+1 from another workspace of the same display (F-004). |
 | F-008 Search | Partial | Search covers recent local files within the user’s home folder, files and folders found by name in the XDG user folders while typing (since 2026-11-22, no index; see *Files found by name*), Flow settings, quick settings, installed applications, open windows and saved pins, including closed apps. Since 2026-11-22 it also lists Flow's actions and the system's (lock, suspend, log out, restart, power off; the last three ask first; see *Commands in search*). File contents and the focused app's menu commands are missing (those commands would come from the opt-in app menu, F-020; not built). The settings shell actions were checked through IPC. Until 2026-11-21 the installed search listed nothing and opened nothing (see *Search on the installed system*); since then an app was found and opened from it on the installed configuration. On 2026-11-25 `tests/niri_search_installed_smoke.py` ran every part of the spec's sentence (“Finds installed Linux apps, spaces and settings; can launch/focus correctly”) through the *installed* shell and the *installed* `flow-search`, with no stand-ins, in the guest (see *Search end to end on the installed system*): Foot typed and opened with Return, and Foot clicked with the pointer (the same app both times), each in an app scope of its own; a pinned and an unpinned app focused by name, with focus and layout otherwise unchanged; a closed pinned app launched; Flow Settings and Quick Settings each opening what they name; and a recent file that Mousepad itself recorded, found by name and opened with Return. All passed. Touch, apps whose desktop entry lacks a matching window class, and other keyboard layouts are not covered, and file contents and the focused app's menu commands are missing, so the row stays Partial. KDE apps were checked in the guest on 2026-12-04: Kate and Okular write neither `recently-used.xbel` nor `RecentDocuments`, but each keeps a `[Recent Files]` list, Okular in `okularrc` and Kate in its session files (written only when Kate quits, so not by Flow's own ways of closing a window, SIGTERM and Niri's close-window). `recent_files()` reads both (see *Recent files of KDE apps*), and a file's place among the xbel's is approximate. Neither app is installed on Flow's system, so Search was not run with them; KDE's activity manager, which Flow doesn't run, is not used. |
-| F-009 Island/system | Partial | Island, quick settings, lock, a temporary notification inbox and notification banners exist. Apps can show Activities with progress in the island through the Platform API (ADR-0010, 2026-11-21); they are labelled with their owner and end with the app's connection. Quick Settings opens GNOME's Wi-Fi panel and the connection-profile editor, and controls one unambiguous MPRIS player. The guest showed the no-adapter Wi-Fi state; since 2026-11-22 a simulated WPA2 network (`niri_wifi_hwsim_smoke.py`, see *Simulated Wi-Fi*) was found, joined with the right passphrase and refused with a wrong one, and the Network row opened GNOME's panel listing it. Quick settings has a Bluetooth row (on or off, and what is connected, 2026-12-04, see *Bluetooth row*); pairing, scanning, a device list and connecting are not built. It has a Battery row (UPower's display device, hidden without a laptop battery, 2026-12-04, see *Battery row*), checked on a mock only; it warns when the battery runs low (Low and Critical, once per discharge, as a banner and an inbox row, 2026-12-04, see *Battery row*), on the mock only; the battery level is in the Island next to its clock (2026-12-04, see *Battery row*); Quick settings has a Power mode row (Power saver, Balanced, Performance, and why performance is reduced, 2026-12-05, see *Power profiles*), checked on a mock daemon only. The lock screen is Flow's own (ADR-0015, 2026-12-05, see *Flow lock*): a separate Quickshell program under a supervisor that keeps the session locked when it dies and falls back to swaylock, showing the time, the user, the battery (mock only) and the network, and nothing of the session. Real Wi-Fi hardware, a real battery, a real Bluetooth adapter and devices, durable notification history and independent availability across all contexts remain unverified. |
+| F-009 Island/system | Partial | Island, quick settings, lock, a temporary notification inbox and notification banners exist. Apps can show Activities with progress in the island through the Platform API (ADR-0010, 2026-11-21); they are labelled with their owner and end with the app's connection. Quick Settings opens GNOME's Wi-Fi panel and the connection-profile editor, and controls one unambiguous MPRIS player. The guest showed the no-adapter Wi-Fi state; since 2026-11-22 a simulated WPA2 network (`niri_wifi_hwsim_smoke.py`, see *Simulated Wi-Fi*) was found, joined with the right passphrase and refused with a wrong one, and the Network row opened GNOME's panel listing it. Quick settings has a Bluetooth row (on or off, and what is connected, 2026-12-04, see *Bluetooth row*); pairing, scanning, a device list and connecting are not built. It has a Battery row (UPower's display device, hidden without a laptop battery, 2026-12-04, see *Battery row*), checked on a mock only; it warns when the battery runs low (Low and Critical, once per discharge, as a banner and an inbox row, 2026-12-04, at the machine's own `services.upower.percentage*` thresholds since 2026-12-05, see *Battery row*), on the mock only; the battery level is in the Island next to its clock (2026-12-04, see *Battery row*); Quick settings has a Power mode row (Power saver, Balanced, Performance, and why performance is reduced, 2026-12-05, see *Power profiles*), checked on a mock daemon only; Quick settings has an Ethernet row for each wired device NetworkManager manages (connected, not connected or cable unplugged, 2026-12-05, see *Ethernet*), checked on simulated ports only; The lock screen is Flow's own (ADR-0015, 2026-12-05, see *Flow lock*): a separate Quickshell program under a supervisor that keeps the session locked when it dies and falls back to swaylock, showing the time, the user, the battery (mock only, at the same thresholds as the shell) and the network, and nothing of the session. Real Wi-Fi hardware, a real cable and USB Ethernet adapter, a real battery, a real Bluetooth adapter and devices, durable notification history and independent availability across all contexts remain unverified. |
 | F-010 Real accounts | Open | Two-user and guest isolation and switching have not been verified. |
 | F-011 Display hotplug | Partial | In the guest, a second virtual output was disconnected and reconnected through its DRM connector (2026-11-20). Its pins stayed with it and nothing on the other display was reordered, then the pins came back in order. A pinned three-app Group and a single app were moved between the two outputs as one destination each. Physical monitors, docks, connector changes and serial-number identity are unit-tested only. A display that comes back without its EDID keeps its record (2026-11-28; see *A display back without its EDID*). |
 | F-012 Portal correctness | Pass | Every portal in the spec's line works in real apps in the guest, by keyboard and by pointer, on the installed code of this change (see *F-012 acceptance*). The shell's own overlap over apps' edges, found here, is fixed by resting chrome by device (ADR-0014): on a plain screen nothing of the shell rests over an app, so Nautilus's Open and Save and every edge button of a full-window page take their clicks with no rest, at 1280×800, 1920×1080 and 800 px wide (`chooser-pointer`, `edges`, and `tests/niri_device_island_smoke.py`). Passed: a sandboxed Flatpak's file chooser (open and save, access to the chosen file only) and Firefox's upload dialog; screenshots with consent, denial remembered, interactive requests (GIMP 3's included, through Flow's own Screenshot backend, as Niri lacks GNOME's `InteractiveScreenshot`) and PickColor; Firefox's screen sharing through PipeWire, refused on cancel and ended by the page or by Niri's `stop-cast`; files and text dragged from Files and Kate into Firefox; text and images copied between Firefox (GTK), Kate and KolourPaint (Qt) and xterm and Firefox on X11; each interface answered by the backend Flow intends. The search smoke (not part of F-012) lost typed keys in about half its runs on this change and 1 in 7 on main until the guest's UTM window was resized. Since then it has passed 28 times out of 28 on this change and 16 out of 16 on main, also with three of the guest's four cores kept busy. The failures stopped after that resize; their cause was not traced (see *The focus walk and the search smoke, run again*). Not covered: GTK's own text widgets (they drop the test's wtype chords), area or window screenshots, window-only sharing, a sandboxed drop target, touch, multiple displays for capture, real hardware, and the notched-MacBook band on a MacBook (simulated only). |
@@ -24,7 +24,7 @@ The recorded test environment is an Apple Silicon Mac running UTM 5.0.8, QEMU AR
 | F-016 Touch day | Open | A manually invoked on-screen keyboard entered a letter, Shift and Enter into a guest terminal with a simulated pointer. Real touch, automatic text-field activation, rotation and tablet Group testing remain open. |
 | F-017 API app test | Partial | Version 1.1 of the Flow Platform API (ADR-0009) is a session D-Bus service with a spaces interface scoped to the caller's own app and a control interface for unsandboxed callers (2026-11-21). Two non-Qt clients were used in the guest on a private bus: the Python/Gio `flow` CLI and `busctl`. A command run inside one app listed only its own part of that app's space and focused it while the app had focus. Its attempt to focus another app's space was refused as `NotAuthorized`. The packaged service also started by D-Bus activation. Since 2026-11-21 a real Flatpak app, FlowProbe, built on the freedesktop runtime with only Wayland and `--talk-name`, kept the sandbox promises of version 1.2 in the guest (`niri_flatpak_api_smoke.py`, see *Flow Platform API*). A NEMESIS review of that work found that a sandboxed app owned any window carrying its app ID, including a native app's; ownership now follows the window's sandbox, and the test now covers it. Remaining gaps: the shell does not use the API yet; callers and windows are identified by PID, not pidfd; confinement other than Flatpak is not recognised; and a sideloaded Flatpak can take the app ID of a natively installed app. |
 | F-018 Shell restart | Pass | Every restart in *F-018 acceptance* passed every check in the guest on 2026-11-25, on the installed code of this change (generation built from its tree, the same as the merge's). Graceful and crash restarts of a development shell, on one display and with a second output and its own pin. A restart during a Flow action. SIGKILL of the shell while its controller was mid-refresh (`groups.json`, then `spaces.json`, part-written) and mid-automatic-save. SIGKILL of the controller alone. Five restarts within seconds, and a new shell beside a stopped controller. `systemctl --user restart flow-shell`, a crash of the unit's shell, and a NixOS switch that changed Flow's files, and back. Each time: the same window IDs, columns, widths and focus; whole, unchanged state files (or only the in-flight change); the pin shortcuts reached their pins; the shell showed the same state; one controller. Two bugs the new checks found are fixed: a restart could turn automatic recovery off, and an exiting controller left its listening socket open past its lock. Out of scope: a real reboot (F-003) and real hardware. |
-| F-019 DisplayLink hardware | Open | No named dock or monitor test. |
+| F-019 DisplayLink hardware | Open | No named dock or monitor test. Phase 1 of *Displays & Docks* (2026-12-05) is built: Settings lists each display with its Flow number, model, mode, scale and backend, and DisplayLink's switch, driver, EVDI, service and docks, with a fix in plain words when a dock does not work; Quick settings has a Displays row; a dock that does not work sends one notification per plug-in; `services.flow.displaylink.enable` (off by default) turns on nixpkgs' DisplayLink support. Checked in the guest with a real EVDI device and a fake dock (see *Displays & Docks*); no real dock, no EVDI display, and nothing of phase 2 (resolution, scale, arrangement). |
 | F-020 App menu fallback | Partial | Opt-in (Settings, off by default; Super+M). While it is on, the shell runs one resident reader, `flow-appmenu serve` (`session/appmenu.py`), supervised like the controller and talking JSON lines; nothing starts per focus change. When focus settles, a probe answers for the focused window: its first probe finds the accessible app (by PID, or by `app_id` and title for X11 windows under xwayland-satellite), chooses the window's frame by title and `active` state while the window still has the keyboard, and remembers it and whether it has a showing menu bar with an item; later probes answer from memory after one check that the frame is still `active`. In the guest a window's first probe took 20–40 ms (LibreOffice's 170 ms) and later ones 4–13 ms; the performance smoke's probes of a terminal and of Nautilus had a median of 4 ms (Nautilus's first, as it opened, 348 ms). A probe that finds nothing final is asked again 1.5, 4 and 10 s later while focus stays, and Super+M on a window with no menu known asks afresh before it says so. The App button shows only when that answer is yes; Super+M on a window without one shows "No app menu". An X11 window is matched only among apps that own no Niri window, so never to a Wayland app's frame, and an app on the bus that does not answer is left out rather than failing every probe. Reads and commands go through the remembered frame, so same-process windows work: in the guest smoke, File > New reached only the focused one of two same-titled Kate windows, each way round. A command whose reply does not come within 1 s (a modal dialog) counts as sent: the menu closes with no error. LibreOffice's second, 0-pixel menu bar is left out. Turning the menu on switches accessibility on for the user (persisted by at-spi); turning it off switches it off again only if Flow switched it on and no assistive technology, such as a screen reader, listens on the accessibility bus. at-spi2-core 2.62 has no `ScreenReaderEnabled`, so the release asks at-spi's registry for its event listeners (`GetRegisteredEvents`): in the guest, Orca 51 registered 39 events from its connection, and Flow's reader, Kate and DB Browser none. Declined, Flow keeps its mark. On at-spi2-core 2.62 the launcher itself switches the session's `IsEnabled` off when its last event listener leaves, and each login starts with it off; neither clears the GSettings key (`org.gnome.desktop.interface toolkit-accessibility`) the launcher wrote when Flow switched it on, and Flow does not clear it either. The shell also runs the release at every start with the setting off, so a shell stopped between the setting and its release still switches accessibility off at its next start; with no mark that costs 10–20 ms and no bus. `tests/niri_appmenu_smoke.py` checks both in the guest: under a running Orca the setting goes off and accessibility stays on, with the mark; once Orca quits, the launcher switches it off; a shell killed with the setting on, which then starts with it off, switches accessibility off. The setting's text says so, and that running Qt 5 apps need a restart and a session from before at-spi2-core needs a new login. Readable today: Kate, Mousepad, DB Browser (Qt 5, started after accessibility came on), LibreOffice, VLC (X11). Not readable: GTK 4 / libadwaita, Firefox, Chromium, Electron, terminals ([coverage report](engineering/APPMENU_COVERAGE_2026-11.md), measured 2026-11-22). Checked by `tests/niri_appmenu_smoke.py` (pointer-driven) and `tests/niri_performance_smoke.py`. Coverage does not justify permanent menu chrome (open question 8). Decided on 2026-12-01, for now: the menu stays opt-in and off by default, so Flow switches accessibility (`org.a11y.Status.IsEnabled`) on only when the user turns the menu on. A screen reader or the user's own setting can switch it on too, and the accessibility bus itself always runs (`modules/flow.nix`). No app beyond the five readable today is required. |
 | F-021 Sync conflict | Open | No sync provider or conflict-resolution journey. Step 1 of Flow Sync, a local semantic workspace snapshot with a preview before import (ADR-0012, 2026-11-25), has no transport, devices, encryption or conflicts; see *Flow Sync step 1: a semantic workspace snapshot*. |
 
@@ -1662,10 +1662,33 @@ is noise. Quickshell gives `percentage` as 0 to 1 (0.76 for 76%, checked on the 
 "20% left. Plug in soon.") and once at *Critical* ("Battery critically low", "…The computer will soon sleep or turn off. Plug it
 in."). Quickshell 0.3.2's `UPowerDevice` does **not** expose UPower's `WarningLevel` (its properties were listed from the
 guest's `quickshell-service-upower.qmltypes`: no warning level), so the level is the display device's percentage against
-NixOS's own defaults, read on the guest from the pinned nixpkgs' `nixos/modules/services/hardware/upower.nix` (both store copies it holds say `default = 20` and `default = 5`): `percentageLow = 20`,
-`percentageCritical = 5` (`percentageAction = 2` is where NixOS sleeps or powers off). They are two constants in
-`shell.qml` (`batteryLowPercent`, `batteryCriticalPercent`): a machine that sets other `services.upower.percentage*` values
-still warns at 20% and 5%, and keeping them in step is by hand. A level needs `battery.ready` and the *Discharging* state.
+UPower's own thresholds. Since 2026-12-05 these are the machine's, not constants: the installed launcher (`modules/flow.nix`,
+`shellLauncher`) exports `FLOW_BATTERY_LOW` and `FLOW_BATTERY_CRITICAL` from `services.upower.percentageLow` and
+`percentageCritical` (`ints.unsigned`, defaults 20 and 5, read from the pinned nixpkgs' `nixos/modules/services/hardware/upower.nix`;
+`percentageAction = 2` is where NixOS sleeps or powers off), and `shell.qml` reads them with `Quickshell.env` into
+`batteryLowPercent` and `batteryCriticalPercent`, which feed `batteryLevel` as before (so the Island's colour follows). A
+variable that is unset, not a number, outside 0 to 100, or a critical not below low sends the shell back to 20 and 5, with one
+logged warning per rejected value (the binding has no inputs, so it is read once). A development shell run without the launcher
+has neither variable and uses 20 and 5. `battery_view()` reports `low_percent` and `critical_percent`. With
+`usePercentageForPolicy = false` UPower decides by time left, which Quickshell does not expose, so the shell still warns by
+percentage, at the percentage options: on such a machine its warnings do not follow UPower's own (a `percentageLow` of 40 warns
+at 40% here whatever `timeLow` says). The nixpkgs option text says UPower falls back to its defaults for all of low, critical and
+action when they are not in descending order (not checked in UPower's source); the shell checks only critical against low, so a
+`percentageAction` not below `percentageCritical` leaves the shell on the machine's pair while UPower may use 20, 5 and 2. A level needs `battery.ready` and the *Discharging* state.
+
+**Thresholds checked (2026-12-05).** On the guest (main 5d75fbc's build installed; a development shell on the branch, no system
+switch), `tests/run_battery_smoke.sh` passes all six scenarios (`defaults`, `custom` 30/10, `invalid` 30/40, `text` `0x1e`,
+`range` 101, `half`). `custom`: no warning at 35% and 31%, one *Battery low* at 30% with the Island in the warning colour, still
+only Low at 11%, *Battery critically low* at 10% in the danger colour. Each rejected value logs exactly one warning. The flake's
+module check greps the launcher of the default configuration (20, 5) and of one with `percentageLow = 30` and
+`percentageCritical = 10`, one grep per line (an `a && b` first version could not fail on `a`). Neutralised one at a time
+(`docs/screenshots/2026-12-05-battery-thresholds/neutralise.sh`, complete log `neutralised.log`, run on the final tree), each
+fails with its own check's message: both thresholds ignored, Low ignored, Critical ignored, a wrong default, an invalid pair
+accepted, an invalid pair not logged, a half pair accepted, a value above 100 accepted, `0x1e` accepted, no validation at all, the
+launcher exporting a hard-coded Low and the launcher exporting no Critical (the last two through the real `nix build` of the module
+check, failing in its own greps). Not checked: that the warning is logged once and never per frame beyond the binding having no
+inputs (the smoke waits one second and counts lines); a real battery and a real `upowerd`. CI runs the unit tests and the module
+build, not the smoke, so the shell's side of the mapping (which variable is Low) is guarded by the smoke alone.
 There is no shell-side way to make a `Notification` (Quickshell creates them only from the D-Bus server), so the warning
 is the smallest addition to the existing path: `busctl --user call … Notify` to the shell's own `NotificationServer`, which
 makes it a banner and an inbox row like any app's (Low is a normal notification, with a 5 s banner; Critical has critical
@@ -1741,7 +1764,7 @@ Findings from the guest:
 
 - **Policy, not yet visible:** enabling `services.upower` also enables NixOS's critical-battery policy, defaults checked in
   the pinned nixpkgs: `criticalPowerAction = HybridSleep` at `percentageAction` 2% (`percentageCritical` 5%). A Flow laptop
-  would hybrid-sleep near 2% (it now warns at 20% and 5% first), and hybrid sleep needs swap and a resume device
+  would hybrid-sleep near 2% (it now warns first, at the machine's Low and Critical: 20% and 5% by default), and hybrid sleep needs swap and a resume device
   that Flow does not configure. Flow sets none of these options: that is a power-policy decision for the owner, to be made
   before this reaches a laptop.
 - The hide rule is checked against hand-set properties on the mock (no `PowerSupply` or `Type` 0), not against what a real
@@ -1837,6 +1860,141 @@ lock, a broken surface on a screen plugged in later (Quickshell would unlock; th
 not seen), and touch: a device without a keyboard can't type the password (Flow's on-screen keyboard doesn't show over a lock; a
 PIN and the lock's own keypads are the next step).
 
+### Displays & Docks (2026-12-05)
+
+Phase 1 of spec §10.2 (F-019): status and DisplayLink's driver. Phase 2, controls for resolution, refresh rate, scale,
+rotation and arrangement (spec §10.1), is not started; the page says they are set in Niri's configuration for now.
+[ADR-0016](engineering/ADR-0016-displays-status-reader.md) records the design.
+
+**What is built.**
+- `flow-displays` (`session/displays.py`) prints one JSON object: each DRM connector with its card, whether a display is
+  connected, the card's kernel driver and its backend (`displaylink` for EVDI, `virtual` for a virtual machine's GPU,
+  `native` for the machine's own graphics, firmware framebuffers included); Niri's outputs with make, model, mode, scale,
+  whether Niri shows anything on them, and their card; and DisplayLink: Flow's switch, EVDI loaded with its version
+  (`/sys/devices/evdi/version`: EVDI 1.15.1 has none under `/sys/module/evdi`) and device count, `dlm.service` installed
+  and active, docks (USB vendor 17e9) with product name and USB speed, EVDI cards, whether a DisplayLink output is in use,
+  and what stops a dock from working (`driver-off`, `evdi-missing`, `service-stopped`). About 60 ms per run in the guest.
+- Settings, **Displays & Docks** (a section of Desk's Settings, after Session recovery): each display by its Flow name
+  (Main, External N, from the controller's displays; *Off* for an output Niri does not use), make and model, connector,
+  mode and refresh, scale and backend; DisplayLink's switch, driver, EVDI, EVDI cards, service and docks; when a dock
+  does not work, the problem and its fix in steps, with the configuration lines and commands selectable to copy (for
+  the driver: the download page and the `mv` and `nix-prefetch-url` commands from nixpkgs' `displaylink` package);
+  Refresh.
+- Quick settings' **Displays** row: "1 display", "2 displays · DisplayLink" when an output on an EVDI card is in use, or
+  "DisplayLink dock not working" in the warning colour. A click opens the page.
+- A **notification**, "DisplayLink dock not working", once per plug-in of a dock that does not work, through the
+  low-battery warning's path; taken back when the dock works or goes. The plug-ins warned about are kept in
+  `$XDG_RUNTIME_DIR`, so a shell restart does not warn again.
+- `services.flow.displaylink.enable` (off by default) adds `"displaylink"` and `"modesetting"` to
+  `services.xserver.videoDrivers`, which turns on nixpkgs' DisplayLink module (EVDI, `dlm.service`, its udev rule) and no X
+  server. Allowing the unfree package (`allowUnfreePackages`) and downloading the driver are the user's, as the option's
+  description says.
+- The reader runs when Quick settings opens, when Desk opens with Settings shown, on Refresh, at shell start, and 1.2 s after udev
+  reports a USB device or DRM card (`udevadm monitor`, resident in the shell). Never on a timer.
+
+**What was checked.**
+- 20 unit tests on fake sysfs trees (`tests/test_displays.py`): no EVDI; EVDI loaded with no device; EVDI's version
+  where older versions put it; the switch on with EVDI not loaded; the switch on
+  with systemctl not answering; a dock with the switch off; a dock with the service
+  stopped and then running; a driver installed outside Flow; systemctl not answering; an EVDI card with a connected
+  connector; an EVDI card with none; an output Niri turned off on an EVDI card (not in use); a laptop with built-in
+  and HDMI outputs and one Niri output whose connector name is on two EVDI cards; a connector name on two cards; malformed files (no driver link, odd status, no status, garbage numbers and
+  service output, non-object Niri entries); Niri not answering; no DRM or USB at all; the test-only options; `main`.
+- The module, evaluated in the guest from the pinned nixpkgs, both ways: with the switch on, the build graph gains
+  only `displaylink-6.3.0-48`, its zip (`requireFile`), `evdi-1.15.1`, `unit-dlm.service`, the udev rule and
+  `40-displaylink.conf` (a text file for X, which Flow does not run); the X server and xrandr derivations are the same
+  five as with it off. CI now evaluates `nixosConfigurations.test-displaylink` (the unfree driver allowed in that
+  fixture only) and builds `checks.aarch64-linux.displaylink`, which asserts EVDI, `dlm` and the udev rule with the
+  switch on, none of them with it off, no X server either way, and the reader's wrapper passing the switch.
+- The guest smoke (`tests/niri_displays_smoke.py`, `tests/run_displays_smoke.sh`), a development shell of this branch,
+  main's build installed, no system switch. Results and screenshots are in
+  [2026-12-05-displays-docks](screenshots/2026-12-05-displays-docks). EVDI: the guest loads EVDI 1.15.1 at boot
+  (its machine configuration, `/etc/floe-test/displaylink.nix`), so the smoke did not build or insmod it. It added
+  one device through `/sys/devices/evdi/add`, saw the new card on the page through udev with no refresh, and removed
+  the device in a `finally`. Niri kept running with the EVDI card present (its connector stays disconnected: nothing
+  connects one without DisplayLinkManager and a dock). A dock with the switch off and a dock with the service stopped
+  use the reader's test-only options (`--test-usb-root`, a fake USB tree; `--test-no-service`). The smoke also
+  checks: the row's click puts the page's heading on screen; Quick settings opening, and Desk opening at Settings,
+  each read a scale changed through `niri msg` (no udev event); one warning per plug-in, a second for a replug, both
+  taken back on unplug, and none again from a restarted shell while the same dock stays in. Each check was proven
+  able to fail by a mutant of the shell or the reader (`neutralise.sh`, log in the screenshots folder).
+
+**Not checked.** Reaching the fix's commands by keyboard (they take Tab focus and scroll into view, but no smoke
+presses Tab); the notification's text when the problem changes while a dock stays in (it keeps the first text, see
+ADR-0016); a real dock (none has been passed to the guest); an EVDI connector with a display, and Niri showing an
+output on an EVDI card; "EVDI not loaded" in the guest (unit-tested); the installed shell (the smoke runs a development
+shell, and `udevadm monitor` was not checked as the installed unit's child); the module built (it is evaluated; the
+driver needs the downloaded file); x86-64; suspend and resume.
+
+**Niri never closes a removed DRM card (Niri 26.04, investigated 2026-12-05).** Each EVDI device added and then
+removed leaves one open DRM file in Niri, held through two descriptors on the deleted `/dev/dri/cardN`. Each such file
+holds one reference to the `evdi` module, so EVDI cannot be unloaded until Niri exits. It also keeps the card's DRM
+minor number and its connector in Niri's tables.
+- *Evidence.* The guest ran main's build (`lr8kz4q8…-nixos-system-floe-test-26.11.20261107.f4a03c0`) with Niri 26.04,
+  kernel 6.18.62 and EVDI 1.15.1; Niri had been running since 4 December. Before: evdi's use count
+  (`/sys/module/evdi/refcnt`) 15, EVDI devices 0, and Niri held 30 descriptors on 15 deleted cards (card2–card16, two
+  each), one card for each earlier add and remove. One `echo 1 | sudo -n tee /sys/devices/evdi/add`: card17
+  (226:17), count 1, use count 16, two descriptors on it. One `remove_all`: count 0, use count still 16, and the
+  descriptors 32, now on 16 deleted cards. The two descriptors on each card are one open file (`kcmp`), so there is
+  one DRM client per card, which matches the use count. Who holds the second descriptor was not traced. From
+  `niri::backend::tty`, Niri logged `removing device: 57873`, then `WARN error creating DrmNode`, and nothing more.
+  Its journal has that pair for all 16 removals since it started, one for each card it holds.
+- *Cause.* In Niri's `src/backend/tty.rs`, `device_removed()` first calls Smithay's
+  `DrmNode::from_dev_id(device_id)` (the `drm` crate 0.14.1, re-exported by Smithay `ff5fa7d`). On Linux that checks
+  that `/sys/dev/char/MAJ:MIN/device/drm` exists. The kernel deletes that link before it sends the remove uevent
+  (`device_del()` calls `device_remove_sys_dev_entry()` before `kobject_uevent(KOBJ_REMOVE)`), so the check always
+  fails for a device that is really gone. For card17 the path existed while the device was present and was gone
+  after `remove_all`. Niri logs the warning and returns. It never runs the rest: disconnecting the card's
+  connectors, removing the device from its table, its lease global and event source, dropping the `DrmDevice` and
+  its GBM device, and closing the session fd. Nothing in that path depends on the driver, so any DRM card that really
+  goes away leaks the same way (a GPU unbound, an eGPU unplugged). A card removed while the session is inactive
+  goes through the same `device_removed()` when the session comes back, so a VT switch does not release it either.
+  Niri's `main` has the same code (`cdd93aa`, 2026-12-05), and so does Smithay's example compositor, anvil.
+- *Upstream.* The same warning after a GPU went away is in a log posted to discussion
+  [#2247](https://github.com/niri-wm/niri/discussions/2247) (2025-08-18, after the NVIDIA module was unloaded), where
+  others report outputs that stay after their GPU is gone. Issue [#3681](https://github.com/niri-wm/niri/issues/3681)
+  reports outputs that no longer exist on an EVDI 1.14.15 machine; it was closed as not reproducible, with no logs,
+  and this is a likely cause. Neither names the cause. Discussion [#683](https://github.com/niri-wm/niri/discussions/683)
+  and issue [#3993](https://github.com/niri-wm/niri/issues/3993) are about Niri holding a GPU that is still present,
+  which is a different problem. Searches of niri-wm/niri issues, PRs and discussions, Smithay/smithay and
+  Smithay/drm-rs ("error creating DrmNode", `from_dev_id`, `is_device_drm`, EVDI, DisplayLink unplug, GPU unplug)
+  found nothing else. A draft issue is in the session notes, not filed.
+- *What it costs.* No CPU: Niri used 0.01 s in 10 s. But the kernel frees a card's minor number only when its last
+  open file closes, and the leaked minors are not reused (card2 to card17 so far). Primary minors come from 0–63.
+  After that the kernel hands out minors from 192 up, and the `drm` crate (0.14.1, and its master today) gives such
+  a minor no node type, so Niri's `device_added()` rejects the card. With card0 and card1 in use, a Niri session
+  that has leaked 62 cards ignores the next dock until logout. The guest is at card17, so it has 46 cycles left.
+  That is read from the kernel and `drm` crate source, not run. Niri also keeps each leaked card's connector: its
+  output list is built from every device it still holds. The guest cannot show that, because `niri msg outputs`
+  is keyed by name, and simpledrm's card0 has a connected `Unknown-1` of the same name and mode (800×600) as the
+  EVDI cards' connectors. The *Off · Unknown display, Unknown-1* row in this section's screenshots is that card0
+  output, or a leaked one under the same name. A real dock's connector has its own name, so a leaked one would
+  probably show as an extra output that is off.
+- *Not checked.* Another driver: the virtio card is the guest's only display, simpledrm is its console framebuffer,
+  and this kernel's vkms has no configfs, so loading it would add a connected output to the session that, with this
+  bug, could not be removed. A card removed while Niri shows a picture on it: no EVDI connector got one here (Niri
+  tried card17's `Unknown-1` at 800×600 and could not create its DRM compositor). Whether a real dock's unplug
+  removes its EVDI card at all depends on DisplayLinkManager, which needs a dock to check. That logging out
+  releases the cards follows from Niri exiting, but was not tried.
+- *What Flow does.* Nothing in code, and Niri is not changed. Flow cannot close another process's descriptors, Niri
+  has no newer release with a fix to pin, and patching Niri belongs upstream. It is a known limitation: after a dock
+  is unplugged, EVDI stays loaded and its old cards stay open until the user logs out, which restarts Niri. Nothing
+  short of that releases them. That matters when EVDI must be reloaded (after a DisplayLink driver update), when a
+  removed display stays listed, and after many unplugs in one session (the minor limit above). In the guest, smokes
+  that add EVDI devices should keep to one cycle per run, as `tests/niri_displays_smoke.py` does, and Niri should be
+  restarted (with the user's consent: it ends their session) before the cards near card60. The reader could count
+  the deleted cards Niri holds (`/proc/<niri>/fd`) and the page could suggest logging out. That is not built, and
+  is worth building if a real dock shows the leak.
+
+**A hardware test on a real dock** should cover, in [hardware testing](hardware-testing.md#displaylink-dock)'s order:
+the switch off (one notification, the page's fix followed as written makes the dock work); the switch on (EVDI loaded,
+a card, the service running, the display as *External N* with *DisplayLink*, the row's *· DisplayLink*, no
+notification); unplug and plug in again (the same number, no notification; after the unplug, whether the display
+leaves `niri msg outputs` and whether Niri holds a deleted `/dev/dri/card*`, see above); the service stopped (one notification,
+`sudo systemctl restart dlm` brings it back); mixed outputs (the right backend for each, a window moved between them,
+video and the pointer crossing, frame drops noted); suspend and resume on bare metal. Record the dock's name, USB IDs,
+USB speed and the monitor's make, model and mode. F-019 passes only for docks tested by name.
+
 ## What needs bare metal (2026-11-22)
 
 The UTM guest can test what reaches it as software or as a USB device: a simulated Wi-Fi network, and USB
@@ -1883,3 +2041,42 @@ a second test machine would need:
 - a way back in when a test breaks the session: a text console, or the Plasma fallback;
 - the hardware the gaps above need: a 2-in-1 with a touchscreen and an accelerometer, a battery and a lid
   that Linux suspends with; two monitors of the same model and a USB-C alt-mode dock.
+
+### Ethernet (2026-12-05)
+
+**What was already true.** The installed shell's *Network* row reads `nmcli`'s connectivity, which counts any link, so the
+guest's wired `enp0s1` showed *Connected* before this change (checked on the installed shell, main's build, with
+`controls`: `Network, Connected`). The earlier *Network unavailable* screenshots came from the Wi-Fi smoke's stub `nmcli`,
+which answers that state on purpose, not from a private bus. What was missing was saying *which* link: the Wi-Fi picker is the only
+place the shell named a network.
+
+**What is shown.** Under *Network*, one read-only row per wired device NetworkManager manages, *Ethernet · enp0s1*, with
+*Connected*, *Cable unplugged*, *Not connected*, *Connecting…* or *Disconnecting…* (`wiredStatus` in `session/shell.qml`). Nothing is
+shown when there is no such device. The cable is checked first: NetworkManager keeps a connection with a static address up
+when the carrier drops (seen in the guest with `ignore-carrier` unset), so *Connected* alone would hide an unplugged
+cable; a DHCP connection is expected to drop with the carrier (not tested). "Cable unplugged" means no carrier, so it also reads that way for a port set administratively down (the test does that to the peer); a disconnected port with a carrier was not tested. The Network row, its
+connectivity labels and the Wi-Fi picker are as they were. Wi-Fi and Ethernet each have their place and neither replaces
+the other: Quickshell 0.3.2 does not expose NetworkManager's primary connection, so there is no "which one is in use" to show; the Island
+shows no network state (the lock screen shows one line since 2026-12-05: Ethernet if any wired device is connected, else Wi-Fi and its
+name, else Offline; see *Flow lock*), and Search's *Quick Settings* entry only opens the panel. Devices NetworkManager
+leaves alone (`nmManaged` false) are not listed. A read-only `network_view()` IPC function reads the rows from the items
+themselves (visible, the words drawn) with the devices' own state.
+
+Quickshell's API (read from the pinned store's `quickshell-network.qmltypes` and the 0.3.2 source): `WiredDevice` has
+`hasLink` (the carrier), `linkSpeed` and `network`; `NetworkDevice` has `name`, `connected`, `state`, `nmManaged`, `address`. The wired
+device's `Network` is named after the **device**, not the profile, so the row names the device. Quickshell lists only
+devices NetworkManager types Ethernet or Wi-Fi (`backend.cpp` switches on those two): a **veth** is type 20 (Veth) and is
+not listed, so the test cannot use one. No glyph: the shell's icons are paths drawn in `iconPaths`, with no external source recorded, and none in
+Quick settings' rows; adding an Ethernet one would mean drawing it.
+
+**Tested.** `tests/niri_ethernet_smoke.py` (`tests/run_ethernet_smoke.sh`; screenshots and logs in
+`docs/screenshots/2026-12-05-ethernet/`) makes two linked `netdevsim` ports, `eni4242np1` (static address, connects) and `eni4243np1`,
+and never touches `enp0s1` (it refuses to run on the ssh link and compares the real addresses and default route before and
+after). It compares the rows, as the shell draws them, with the kernel's carrier (`ip link`) and NetworkManager's state: before, the guest's
+real link; the ports added; the carrier dropped (peer down) and back; a port set unmanaged and managed again; the ports removed, the rows as
+before; and that the IPC agrees with the words drawn. Dark and light runs passed. Eight behaviours were undone in copies and each failed a
+check (`neutralised.log`). The Wi-Fi smoke (`niri_wifi_hwsim_smoke.py`) passes with this change (`wifi-hwsim.log`, with the installed nm-applet stopped for the run and not restarted by it); the focus-walk smoke passes too (`focus-walk.log`) after one test change: the extra row makes Quick settings 48 px taller once NetworkManager's devices load, and the smoke now re-reads the panel's size at each try instead of keeping the first one.
+
+**Not tested.** A real cable unplugged and a real USB Ethernet adapter (netdevsim stands in); DHCP (the test link has a static address, so it also
+does not show what a DHCP link says without a carrier); Wi-Fi and Ethernet connected at once (the Wi-Fi smoke's radios
+are separate and were not combined with the ports); the transient *Connecting…* and *Disconnecting…* labels; link speed (not shown).
