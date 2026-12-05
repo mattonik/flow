@@ -1382,7 +1382,7 @@ exec {python} -S -P -m lock_pin --socket {self.pin_store.socket} check
         store = pin_store.TestStore(self.work, path, service, python=python)
         try:
             store.start()
-            client = [os.path.realpath(shutil.which("env")), f"PYTHONPATH={path}", os.path.realpath(python), "-S", "-P", "-m",
+            client = ["/usr/bin/env", f"PYTHONPATH={path}", os.path.realpath(python), "-S", "-P", "-m",
                       "lock_pin", "--socket", str(store.socket), "--state", "/var/empty"]
             self.real_password("pin.real-password", client, [store.store])
         finally:
