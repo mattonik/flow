@@ -8,7 +8,7 @@ Power profiles test failed: RuntimeError: Timed out waiting for the row to show 
 === degraded
 Power profiles test failed: RuntimeError: Timed out waiting for the row to show 'Balanced' of ['Power saver', 'Balanced', 'Performance'] degraded 'Performance is reduced: the computer is on a lap' (lap detected; view {'row_visible': True, 'answered': True, 'profile': 'Balanced', 'choices': ['Power saver', 'Balanced', 'Performance'], 'selected': ['Balanced'], 'accessible': ['Power mode: Power saver
 === selected
- "result": "pass",
+Power profiles test failed: RuntimeError: Timed out waiting for the row to show 'Power saver' of ['Power saver', 'Balanced', 'Performance'] degraded '' (after the click; view {'row_visible': True, 'answered': True, 'profile': 'PowerSaver', 'choices': ['Power saver', 'Balanced', 'Performance'], 'selected': ['Balanced'], 'accessible': ['Power mode: Power saver', 'Power mode: Balanced', 'Power mode: 
 === arrows
 Power profiles test failed: RuntimeError: Timed out waiting for Right to focus Performance ({'row_visible': True, 'answered': True, 'profile': 'Balanced', 'choices': ['Power saver', 'Balanced', 'Performance'], 'selected': ['Balanced'], 'accessible': ['Power mode: Power saver', 'Power mode: Balanced', 'Power mode: Performance'], 'focused': ['Balanced'], 'has_performance': True, 'degraded': ''})
 === a11y

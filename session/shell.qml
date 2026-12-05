@@ -4438,7 +4438,7 @@ ShellRoot {
                             required property var modelData
                             required property int index
                             width: (powerRow.width - (powerChoices.count - 1) * powerChoice.spacing) / powerChoices.count
-                            implicitHeight: 44; variant: "quiet"; radius: 8
+                            implicitHeight: 44; variant: "quiet"; radius: 8; leftPadding: 6; rightPadding: 6
                             text: modelData.label
                             selected: PowerProfiles.profile === modelData.profile
                             Accessible.name: "Power mode: " + modelData.label

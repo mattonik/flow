@@ -192,6 +192,10 @@ def check(shell, shots, steps, children):
             # 5. Arrow keys among the choices (the panel has the keyboard focus after the clicks).
             pointer.click(pointer.hover(target("balanced"), "the Balanced choice"))
             wait_for(lambda: (view() or {}).get("focused") == ["Balanced"], lambda: f"focus on Balanced after its click ({view()})")
+            # Niri does not resend a virtual keymap equal to the last one: a client focused since would read Right with the
+            # physical keymap. Two lone modifiers first make the next call's keymap differ.
+            subprocess.run(["wtype", "-k", "Shift_L"], check=True, timeout=10)
+            subprocess.run(["wtype", "-k", "Control_L"], check=True, timeout=10)
             key("-k", "Right")
             wait_for(lambda: (view() or {}).get("focused") == ["Performance"], lambda: f"Right to focus Performance ({view()})")
             key("-k", "Left")
