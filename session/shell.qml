@@ -95,6 +95,7 @@ ShellRoot {
         command: ["busctl", "--system", "--timeout=5", "get-property", "org.freedesktop.UPower.PowerProfiles", "/org/freedesktop/UPower/PowerProfiles",
                   "org.freedesktop.UPower.PowerProfiles", "ActiveProfile"]
         running: true
+        stderr: SplitParser { onRead: line => console.warn("power profiles: " + line) }
         onExited: code => root.powerProfilesAnswered = code === 0
     }
     readonly property var powerProfileChoices: [{ profile: PowerProfile.PowerSaver, name: "power-saver", label: "Power saver" },
@@ -4437,7 +4438,7 @@ ShellRoot {
                         FlowButton {
                             required property var modelData
                             required property int index
-                            width: (powerRow.width - (powerChoices.count - 1) * powerChoice.spacing) / powerChoices.count
+                            width: Math.max(44, (powerRow.width - (powerChoices.count - 1) * powerChoice.spacing) / powerChoices.count)
                             implicitHeight: 44; variant: "quiet"; radius: 8; leftPadding: 6; rightPadding: 6
                             text: modelData.label
                             selected: PowerProfiles.profile === modelData.profile
