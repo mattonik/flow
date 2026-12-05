@@ -85,6 +85,24 @@ ShellRoot {
                  clock: at(island.clockItem), controls: at(island.controlsItem), island: at(island),
                  screen_width: workIsland.screen ? workIsland.screen.width : -1 }
     }
+    // Power mode (power-profiles-daemon, over UPower's service). Quickshell 0.3.2's PowerProfiles has no "daemon is there": with none it
+    // logs "Could not start PowerProfilesDaemon" and reports Balanced, no Performance and no reason, the same as a daemon with two
+    // profiles. So a one-shot busctl read at start says whether the daemon answers (busctl also starts it, as Quickshell does).
+    // Quickshell does not reconnect, so a daemon that only appears later shows after the shell restarts.
+    property bool powerProfilesAnswered: false
+    Process {
+        id: powerProfilesProbe
+        command: ["busctl", "--system", "--timeout=5", "get-property", "org.freedesktop.UPower.PowerProfiles", "/org/freedesktop/UPower/PowerProfiles",
+                  "org.freedesktop.UPower.PowerProfiles", "ActiveProfile"]
+        running: true
+        onExited: code => root.powerProfilesAnswered = code === 0
+    }
+    readonly property var powerProfileChoices: [{ profile: PowerProfile.PowerSaver, name: "power-saver", label: "Power saver" },
+                                                { profile: PowerProfile.Balanced, name: "balanced", label: "Balanced" }]
+        .concat(PowerProfiles.hasPerformanceProfile ? [{ profile: PowerProfile.Performance, name: "performance", label: "Performance" }] : [])
+    readonly property string powerDegradedText: !powerProfilesAnswered || !PowerProfiles.hasPerformanceProfile ? "" :
+        PowerProfiles.degradationReason === PerformanceDegradationReason.LapDetected ? "Performance is reduced: the computer is on a lap" :
+        PowerProfiles.degradationReason === PerformanceDegradationReason.HighTemperature ? "Performance is reduced: the computer is hot" : ""
     readonly property string batteryWarningApp: "Flow battery"
     function checkBatteryWarning() {
         if (batteryCharging) {
@@ -2559,7 +2577,8 @@ ShellRoot {
                 ? findIn(quickSettingsWindow.contentItem, i => i.chevron !== undefined && i.value !== undefined && i.text === name.slice(10))
                 : name.startsWith("quick_button:")
                 ? findIn(quickSettingsWindow.contentItem, i => i.glyph !== undefined && i.enabled && i.text === name.slice(13)) : null
-            if (quick) { row = null; entry = null }
+            const power = name.startsWith("quick_power:") ? powerChoices.itemAt(root.powerProfileChoices.findIndex(c => c.name === name.slice(12))) : null
+            if (quick || power) { row = null; entry = null }
             const found = ({
                 home: () => [homeIndicator, workHome, workHome.lit],
                 island: () => [workIsland, islandCard, islandHover.hovered],
@@ -2579,7 +2598,7 @@ ShellRoot {
                 app_button: () => [appMenuTrigger, appMenuButton, appMenuButton.hovered]
             })[name]
             const [window, item, hovered] = found ? found() : row ? [searchPanel, row, row.tinted]
-                : entry ? [appMenuSurface, entry, entry.hovered] : quick ? [quickSettingsWindow, quick, quick.hovered] : [null, null, false]
+                : entry ? [appMenuSurface, entry, entry.hovered] : power ? [quickSettingsWindow, power, power.hovered] : quick ? [quickSettingsWindow, quick, quick.hovered] : [null, null, false]
             if (!window || !window.visible || !item.visible || !window.screen) return ""
             const corner = item.mapToItem(null, 0, 0)
             return JSON.stringify({ window: [window.width, window.height],
@@ -2597,6 +2616,13 @@ ShellRoot {
                                         security: WifiSecurityType.toString(n.security) })),
                                     open: root.wifiTarget ? root.wifiTarget.name : "", ask: root.wifiAsk, message: root.wifiMessage,
                                     pending: root.wifiPending ? root.wifiPending.name : "" })
+        }
+        // Read-only, for tests/niri_power_profiles_smoke.py: the Power mode row as the shell holds it.
+        function power_profile_view(): string {
+            return JSON.stringify({ row_visible: powerRow.visible, answered: root.powerProfilesAnswered, profile: PowerProfile.toString(PowerProfiles.profile),
+                                    choices: root.powerProfileChoices.map(c => c.label), selected: root.powerProfileChoices.filter(c => c.profile === PowerProfiles.profile).map(c => c.label),
+                                    accessible: Array.from({ length: powerChoices.count }, (_, i) => powerChoices.itemAt(i).Accessible.name),
+                                    has_performance: PowerProfiles.hasPerformanceProfile, degraded: root.powerDegradedText })
         }
         // Read-only, for tests/niri_bluetooth_smoke.py: the Bluetooth row as the shell holds it.
         function bluetooth_view(): string {
@@ -4393,6 +4419,40 @@ ShellRoot {
                 }
             }
             PanelValue { id: batteryRow; visible: root.batteryAvailable; width: parent.width; text: "Battery"; value: root.batteryStatus }
+            Column {
+                id: powerRow
+                visible: root.powerProfilesAnswered
+                width: parent.width; spacing: 6; bottomPadding: 8
+                Text {
+                    text: "Power mode"; color: floeTheme.textPrimary; font.pixelSize: 14; font.weight: Font.Medium; font.family: floeTheme.interfaceFont
+                }
+                Row {
+                    id: powerChoice
+                    spacing: 6
+                    Repeater {
+                        id: powerChoices
+                        model: root.powerProfileChoices
+                        FlowButton {
+                            required property var modelData
+                            required property int index
+                            width: (powerRow.width - (powerChoices.count - 1) * powerChoice.spacing) / powerChoices.count
+                            implicitHeight: 44; variant: "quiet"; radius: 8
+                            text: modelData.label
+                            selected: PowerProfiles.profile === modelData.profile
+                            Accessible.name: "Power mode: " + modelData.label
+                            onClicked: PowerProfiles.profile = modelData.profile
+                            // Arrow keys move among the choices, as Tab does between controls.
+                            Keys.onLeftPressed: { const n = powerChoices.itemAt(index - 1); if (n) n.forceActiveFocus(Qt.BacktabFocusReason) }
+                            Keys.onRightPressed: { const n = powerChoices.itemAt(index + 1); if (n) n.forceActiveFocus(Qt.TabFocusReason) }
+                        }
+                    }
+                }
+                Text {
+                    visible: root.powerDegradedText !== ""
+                    width: parent.width; wrapMode: Text.Wrap; text: root.powerDegradedText
+                    color: floeTheme.textMuted; font.pixelSize: 12; font.family: floeTheme.interfaceFont
+                }
+            }
             Row {
                 visible: !!root.mediaPlayer
                 width: parent.width; spacing: 8; topPadding: 8
