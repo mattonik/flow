@@ -717,6 +717,8 @@ ShellRoot {
                 } else if (message.event) root.niriEvent(message.event)
                 else if (message.auto_saved) root.autoSaved(message.auto_saved)
                 else if (message.oom_killed) root.appClosedForMemory(message.oom_killed)
+                // A Group app resized with the mouse that Flow put back (below the minimum, or refused by an app).
+                else if (message.resize_refused) root.showToast(message.resize_refused)
             }
         }
     }
@@ -1436,8 +1438,8 @@ ShellRoot {
                     if (result.error) {
                         root.spacesError = result.error
                         if (spacesProcess.command[1] !== "refresh" && spacesProcess.command[1] !== "auto-layout" && !root.switcherOpen) {
-                            // Over Overview or search the error is a toast; elsewhere Desk shows it.
-                            if (root.spacesOverviewOpen || root.searchOpen) root.showToast(result.error)
+                            // Over Overview or search, and for a resize key, the error is a toast; elsewhere Desk shows it.
+                            if (root.spacesOverviewOpen || root.searchOpen || spacesProcess.command[1] === "resize") root.showToast(result.error)
                             else root.deskOpen = true
                         }
                     } else {
@@ -3184,6 +3186,14 @@ ShellRoot {
             if ((spacesProcess.running && spacesProcess.command[1] === "navigate")
                 || root.pendingSpaceActions.some(a => a.action === "navigate")) return
             root.spaceAction("navigate", direction)
+        }
+        // The resize keys (session/niri.kdl): narrower, wider, shorter or taller. A press that arrives while one is still
+        // running or queued is dropped, as the wheel's notches are, so a held key never queues steps that go on after it.
+        function resize(direction: string): void {
+            if (!["narrower", "wider", "shorter", "taller"].includes(direction)) return
+            if ((spacesProcess.running && spacesProcess.command[1] === "resize")
+                || root.pendingSpaceActions.some(a => a.action === "resize")) return
+            root.spaceAction("resize", direction)
         }
         // Show-only requests (the Platform API's System interface). They never close anything: while
         // any other shell surface is open they do nothing and answer "busy"; otherwise "open" or "opened".

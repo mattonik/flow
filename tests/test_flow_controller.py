@@ -629,6 +629,102 @@ class TimingTest(ClockedCase):
 
 
 
+class ResizeSettleTest(ClockedCase):
+    """A Group app resized by something other than Flow (a drag with the mouse): settled once its size stops changing."""
+
+    GROUP = {"pins": [], "windows": [], "action": "refresh",
+             "spaces": [{"id": 7, "group_id": "g", "group_layout": "side-by-side", "members": [{"id": 7}, {"id": 8}]}]}
+
+    def setUp(self):
+        super().setUp()
+        patcher = patch.object(spaces, "run_locked", side_effect=lambda *a, **k: json.loads(json.dumps(self.state)))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.state = self.GROUP
+        self.started = []  # the settle processes started: their command lines
+        self.answer = b'{"pins": []}'  # what a settle prints
+        self.running = False
+
+        def popen(args, stdin=None, stdout=None):
+            self.started.append(args)
+            stdout.write(self.answer)
+            process = unittest.mock.Mock()
+            process.poll.side_effect = lambda: None if self.running else 0
+            return process
+        patcher = patch.object(fc.subprocess, "Popen", side_effect=popen)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def width(self, ident, px):
+        self.niri.send({"WindowLayoutsChanged": {"changes": [[ident, {"pos_in_scrolling_layout": [1, 1],
+                                                                       "tile_size": [float(px), 800.0]}]]}})
+
+    def drag(self, ident, widths, gap):
+        """A drag: one size every ``gap`` s of the controller's clock. When the last size came."""
+        for px in widths:
+            self.width(ident, px)
+            self.messages(gap)
+        return self.clock.now - gap
+
+    def test_a_drag_is_settled_once_its_size_has_stopped_changing(self):
+        self.watching()
+        last = self.drag(7, range(606, 700, 6), 0.02)
+        self.wait_until(lambda _: self.started)
+        self.assertEqual(self.started, [["flow-spaces", "settle-resize", "7"]])
+        settled = self.clock.now
+        self.assertGreaterEqual(settled - last, fc.RESIZE_QUIET - self.STEP)
+        self.assertLessEqual(settled - last, fc.RESIZE_QUIET + 0.1)
+        self.messages(1.0)
+        self.assertEqual(len(self.started), 1)  # once
+
+    def test_a_slow_drag_is_not_settled_while_its_size_keeps_changing(self):
+        self.watching()
+        last = self.drag(8, range(606, 680, 6), fc.RESIZE_QUIET - 0.05)  # a cell every quarter of a second
+        self.assertEqual(self.started, [])
+        self.wait_until(lambda _: self.started)
+        self.assertGreaterEqual(self.clock.now - last, fc.RESIZE_QUIET - self.STEP)
+        self.assertEqual(self.started, [["flow-spaces", "settle-resize", "8"]])
+
+    def test_sizes_a_flow_action_changes_are_its_own(self):
+        self.watching()
+        self.controller.state_dir.mkdir(parents=True, exist_ok=True)
+        with (self.controller.state_dir / "session.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            self.drag(7, (650, 700), 0.02)
+            self.messages(0.5)
+        self.messages(fc.RESIZE_QUIET + 0.5)
+        self.assertEqual(self.started, [])
+
+    def test_windows_in_no_group_and_unchanged_sizes_are_let_go(self):
+        self.watching()
+        self.state = {**self.GROUP, "spaces": [{"id": 9, "group_id": None, "members": [{"id": 7}]}]}
+        self.drag(7, (650,), 0.02)
+        self.messages(fc.RESIZE_QUIET + 0.5)
+        self.state = self.GROUP
+        self.width(8, 600)  # the size it had: nothing changed
+        self.niri.send({"WindowLayoutsChanged": {"changes": [[8, {"pos_in_scrolling_layout": [2, 1]}]]}})
+        self.messages(fc.RESIZE_QUIET + 0.5)
+        self.assertEqual(self.started, [])
+
+    def test_a_refused_settle_is_told_to_watchers_and_sizes_changed_meanwhile_are_its_own(self):
+        self.watching()
+        self.answer = b'{"error": "An app can\'t be narrower than 15% of the display; the Group keeps its widths"}'
+        self.running = True
+        self.drag(7, (650,), 0.02)
+        self.wait_until(lambda _: self.started)
+        self.drag(7, (606,), 0.02)  # the settle putting it back
+        self.messages(fc.RESIZE_QUIET + 0.2)
+        refreshes = self.controller.stats["refreshes"]
+        self.running = False
+        seen = self.wait_until(lambda seen: any("resize_refused" in m for m in seen))
+        self.assertEqual([m["resize_refused"] for m in seen if "resize_refused" in m],
+                         ["An app can't be narrower than 15% of the display; the Group keeps its widths"])
+        self.wait_until(lambda _: self.controller.stats["refreshes"] > refreshes)  # what it changed is read
+        self.messages(fc.RESIZE_QUIET + 0.5)
+        self.assertEqual(len(self.started), 1)
+        self.assertEqual(self.controller.stats["settles_refused"], 1)
+
+
 class AutoSaveTest(ClockedCase):
     """Automatic session saving, with restore.automatic faked: when the controller saves and whom it tells, on the
     controller's own clock."""

@@ -5,7 +5,9 @@ One process per session reads Niri's event stream, and runs Flow's refresh in-pr
 of ``flow-spaces refresh``, when the events ask for one. The shell, and the Platform API while the shell runs,
 read Flow's state from it over a Unix socket instead of starting ``flow-spaces`` per event. Actions still run as
 ``flow-spaces <action>``: they wait on apps and on Niri, which a resident loop must never do. For the same
-reason, Layers to reshape after a display turned are left to a ``flow-spaces refresh`` process of its own.
+reason, Layers to reshape after a display turned are left to a ``flow-spaces refresh`` process of its own, and a
+Group app resized by something other than Flow (a drag with the mouse) to a ``flow-spaces settle-resize`` process,
+once its size has stopped changing for ``RESIZE_QUIET``.
 
 Protocol, one JSON object per line on ``socket_path()``:
 
@@ -16,7 +18,8 @@ Protocol, one JSON object per line on ``socket_path()``:
 - ``{"get": "observe"}``: answered with ``{"reply": <observe state>}``, read fresh, never written.
 - ``{"get": "stats"}``: answered with ``{"reply": {...counters}}``, for tests/niri_performance_smoke.py.
 
-Watching clients also get ``{"oom_killed": {"app", "app_id", "unit", "reason"}}`` each time systemd-oomd closes an
+Watching clients also get ``{"resize_refused": "..."}`` when such a resize was put back (spaces.settle_resize), and
+``{"oom_killed": {"app", "app_id", "unit", "reason"}}`` each time systemd-oomd closes an
 app of this user's (session/oom_notice.py; ADR-0019), for the shell to say so. The installed controller watches
 oomd's signal through ``gdbus monitor``, started again if it ends.
 
@@ -34,6 +37,7 @@ import signal
 import socket as unix_socket
 import subprocess
 import sys
+import tempfile
 import time
 import traceback
 
@@ -57,6 +61,9 @@ AUTO_SAVE_WAIT = 2.0
 AUTO_SAVE_EVERY = 30.0  # and never sooner than this after the previous save began (a changed one syncs a file);
 AUTO_SAVE_RETRY = 1.0  # while recovery or an action holds its locks, tried again this often.
 BUSY_RETRY = 0.1  # An action holding Flow's locks is waited for by trying again this often.
+# A Group app's size that changed while no Flow action held its locks (a drag with the mouse) is settled once no
+# size has changed for this long (spaces.settle_resize): the other apps follow so the row or stack fills the screen.
+RESIZE_QUIET = 0.3
 INBOX_LIMIT = 1 << 20  # no request is this long
 OUTBOX_LIMIT = 16 << 20  # a client this far behind has stopped reading
 # The events the shell reacts to itself: the app menu follows focus, and Niri's own overview hides the shell.
@@ -148,6 +155,10 @@ class Controller:
         self.clients = []
         self.observers = []  # clients waiting for a fresh observe
         self.reshaper = None  # the flow-spaces refresh reshaping Layers, while it runs
+        self.resized = set()  # the windows whose size changed with no Flow action running, since the last settle
+        self.resized_at = None  # when the last of those changes came
+        self.settler = None  # the flow-spaces settle-resize and the file it prints to, while it runs
+        self.last_state = None  # the last state a refresh read
         self.state_line = None  # the last state pushed, as sent
         self.last_refresh = float("-inf")  # so the safety refresh, the first state, is due at once
         self.recent = collections.deque(maxlen=1000)  # when the last refreshes finished (wall clock), for the smoke
@@ -161,7 +172,8 @@ class Controller:
         self.saves = collections.deque(maxlen=1000)  # [wall clock, written] of the last automatic saves
         self.stats = {"refreshes": 0, "observes": 0, "events": 0, "title_only": 0, "pushes": 0, "busy": 0,
                       "reshapes": 0, "failures": 0, "refresh_ms": 0.0, "first_watcher_ms": None,
-                      "auto_saves": 0, "auto_save_writes": 0, "auto_save_ms": 0.0}
+                      "auto_saves": 0, "auto_save_writes": 0, "auto_save_ms": 0.0, "settles": 0,
+                      "settles_refused": 0}
         # When it began listening: how soon the first watcher came, for the smoke.
         self.started = time.monotonic() if listened is None else listened
         # systemd-oomd's kills (oom_notice.MONITOR's output), while oom_command is given: main() gives it.
@@ -232,12 +244,77 @@ class Controller:
             self.coalescer.event(now, title_only=only_title)
         elif name == "WindowFocusTimestampChanged":
             self.niri.apply(event)
+        elif name == "WindowLayoutsChanged":
+            sizes = [(ident, (self.niri.windows.get(ident) or {}).get("layout", {}).get("tile_size"),
+                      (layout or {}).get("tile_size")) for ident, layout in (event[name] or {}).get("changes") or []]
+            changed = [ident for ident, before, after in sizes if before and after and before != after]
+            self.niri.apply(event)
+            self.coalescer.event(now)
+            if changed and not self.flow_busy():
+                self.resized.update(changed)
+                self.resized_at = now
         elif name in ("WorkspacesChanged", "WorkspaceActivated", "WorkspaceActiveWindowChanged", "WindowsChanged",
-                      "WindowClosed", "WindowFocusChanged", "WindowLayoutsChanged"):
+                      "WindowClosed", "WindowFocusChanged"):
             self.niri.apply(event)
             self.coalescer.event(now)
         if name in FORWARDED:
             self.broadcast({"event": event})
+
+    # Resizes Flow did not make ------------------------------------------------------------------------------
+
+    def flow_busy(self):
+        """Whether a Flow action (or recovery, or a settle) holds Flow's locks: the sizes it changes are its own."""
+        if self.settler is not None:
+            return True
+        with (self.state_dir / "session.lock").open("a") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return True
+        return False
+
+    def settle_due(self):
+        """When to settle the resizes seen, or None. A size still changing (a drag in progress) puts it off."""
+        if not self.resized or self.settler is not None:
+            return None
+        return self.resized_at + RESIZE_QUIET
+
+    def settle(self, now):
+        """Settle the resizes seen, in a ``flow-spaces settle-resize`` of its own for the first Group they touch: it
+        waits for the apps, which this loop never does. Windows in no Group of the last state are let go."""
+        resized, self.resized = self.resized, set()
+        spaces_now = (self.last_state or {}).get("spaces") or []
+        group = next((space for space in spaces_now if space.get("group_id")
+                      and any(m.get("id") in resized for m in space.get("members") or [])), None)
+        if group is None:
+            return
+        ident = next(m["id"] for m in group["members"] if m.get("id") in resized)
+        output = tempfile.TemporaryFile()  # the state it prints can outgrow a pipe this loop does not read meanwhile
+        try:
+            process = subprocess.Popen(["flow-spaces", "settle-resize", str(ident)], stdin=subprocess.DEVNULL,
+                                       stdout=output)
+        except OSError:
+            output.close()
+            self.fail("Settling a resize")
+            return
+        self.settler = (process, output)
+        self.stats["settles"] += 1
+
+    def settled(self):
+        """The settle has finished: say a refusal to the clients, and refresh."""
+        process, output = self.settler
+        self.settler = None
+        output.seek(0)
+        try:
+            result = json.loads(output.read() or b"{}")
+        except ValueError:
+            result = {}
+        finally:
+            output.close()
+        if isinstance(result, dict) and result.get("error"):
+            self.stats["settles_refused"] += 1
+            self.broadcast({"resize_refused": result["error"]})
+        self.coalescer.now()
 
     # systemd-oomd's kills -----------------------------------------------------------------------------------
 
@@ -328,6 +405,7 @@ class Controller:
         self.stats["refreshes"] += 1
         self.stats["refresh_ms"] += (time.perf_counter() - started) * 1000
         self.recent.append(time.time())
+        self.last_state = result
         self.coalescer.ran(now)
         self.last_refresh = now
         if result.get("reshape_due") and self.reshaper is None:
@@ -488,6 +566,7 @@ class Controller:
                                                         "ready": self.niri.ready, "recent": list(self.recent), "answered": list(self.answered),
                                                         "saves": list(self.saves),
                                                         "oom_watching": self.oom is not None,
+                                                        "settling": self.settler is not None,
                                                         "oom_notices": list(self.oom_notices),
                                                         "pid": os.getpid()}}).encode() + b"\n")
 
@@ -524,7 +603,7 @@ class Controller:
 
     def next_deadline(self):
         deadlines = [self.last_refresh + (SAFETY if self.stream else STREAM_DOWN)]
-        for due in (self.coalescer.due(), self.save_due()):
+        for due in (self.coalescer.due(), self.save_due(), self.settle_due()):
             if due is not None:
                 deadlines.append(due)
         if self.stream is None:
@@ -541,6 +620,8 @@ class Controller:
             self.start_oom(now)
         if self.reshaper is not None and self.reshaper.poll() is not None:
             self.reshaper = None
+        if self.settler is not None and self.settler[0].poll() is not None:
+            self.settled()
         due = self.coalescer.due()
         safety = self.last_refresh + (SAFETY if self.stream else STREAM_DOWN)
         busy = False
@@ -553,6 +634,10 @@ class Controller:
                 self.unsaved_since = now
         if not self.answer_observers():
             busy = True
+        settling = self.settle_due()
+        # Once the refresh the resize asked for has run, so the last state knows the Group it touched.
+        if not busy and settling is not None and now >= settling and self.coalescer.due() is None:
+            self.settle(now)
         saving = self.save_due()
         if not busy and saving is not None and now >= saving:  # while busy, saving would only meet the same lock
             self.auto_save(now)
