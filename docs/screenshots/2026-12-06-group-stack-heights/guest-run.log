@@ -1,3 +1,4 @@
+tree: session/ and tests/ as committed in a9137cc (copied to the guest before the commit; docs changed after)
 hold start 2026-12-06T16:09:39Z /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0
 == smoke
  "niri": "Compositor version: 26.04 (Nixpkgs)\nCLI version:        26.04 (Nixpkgs)",
