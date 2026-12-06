@@ -114,10 +114,15 @@ name; the desktop entry's `Name=` if there is one, else the id, else nothing. Th
 the shell, which posts its own notification through its own server, as the battery warnings do:
 
 > **Firefox was closed**
-> Floe was running out of memory and closed Firefox to keep the desktop responsive. Unsaved work in it may be lost.
+> Memory ran out. Unsaved work in Firefox may be lost.
 
-Proposed: normal urgency (a banner for 5 s, then the inbox; critical would keep the banner up until dismissed, and is the user's choice to make), one per app closed, "An app was closed" when nothing names it, and no
-button: reopening could fill memory again.
+When nothing names the app: **An app was closed** / "Memory ran out. Unsaved work in it may be lost."
+
+Critical urgency, the user's choice: the banner stays up until the notifications are opened, as the critical battery
+warning's does, because the user may have lost work and should not miss it (a normal banner goes after 5 s, and the
+banner shows only two lines of the body, which is why it is short). The urgency is one value (`memoryNoticeUrgency` in
+`session/shell.qml`), the title and body one function each. One notice per app closed, and no button: reopening could
+fill memory again.
 
 **Why D-Bus and not the journal:** the signal is structured (the cgroup, and a reason that is a word, not a sentence),
 comes as it happens, and reaches any user. The user manager's journal line names the unit too, but is free text, and
@@ -184,13 +189,14 @@ the check each piece serves:
 | session.slice's `CPUWeight` (back to 100), `cpu` group | "a burst of work in session.slice took under 1.75 times as long" |
 | `app_command`'s scope (`if True:`), and its name (`app_id = None`) | "the hog runs in app.slice, in a scope named for its desktop entry" |
 | the controller's watcher (`None` for its command), and the shell's handling of its message (the line removed) | "the shell showed "Memory Hog was closed"" |
+| the notice's urgency back to normal (the value 1), and the value not passed (`"1"` at the call) | "the banner was still up 7 s after it showed" |
 | the shell under test moved to app.slice | "the shell under test runs in session.slice" |
 
 The flake's module check (`tests/memory_pressure_flake_mutants.sh`) fails with flow-api's `FLOW_APP_SCOPES` removed or its
 slice moved, either oomd setting at auto, `MemorySwapMax` removed, oomd off, or `enableRootSlice` on. The unit tests
 (`tests/memory_pressure_unit_mutants.py`) fail with the lock's move into session.slice removed or aimed at app.slice,
 the over-long name's fallback removed, the shell's scope or an id of its launches wrong, the keyboard's slice removed,
-and the watcher's healthy reset, cap, partial-line buffer, kill or pdeathsig undone. The lock smoke
+the notice's urgency back to normal or not passed, and the watcher's healthy reset, cap, partial-line buffer, kill or pdeathsig undone. The lock smoke
 (`tests/niri_flow_lock_smoke.py`) checks that the supervisor and its lock run in their scope in session.slice, for every
 way the lock starts.
 

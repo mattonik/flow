@@ -2175,18 +2175,33 @@ The desktop stays responsive when memory runs out, and an app closed for it is n
   desktop convention, so the scope says which app it is.
 - The controller reads oomd's `Killed` signal (`gdbus monitor` on the system bus; restarted with a backoff if it ends),
   keeps this user's app.slice kills, names the app from the unit (`session/oom_notice.py`: Flow's, Niri's and Flatpak's
-  scopes, D-Bus-started services; the desktop entry's `Name=`), and the shell posts "*App* was closed" ("Floe was running
-  out of memory and closed *App* to keep the desktop responsive. Unsaved work in it may be lost.") at normal urgency: a
-  banner, then the inbox. The controller's stats list the last 100 notices.
+  scopes, D-Bus-started services; the desktop entry's `Name=`), and the shell posts "*App* was closed" ("Memory ran out.
+  Unsaved work in *App* may be lost."; "An app was closed" and "…in it…" when nothing names it) at critical urgency:
+  the banner stays up until the notifications are opened, and the notice stays in the inbox. The controller's stats list the last 100 notices.
 
 **What was checked.** In the guest (4 CPUs, 7.7 GiB, 4 GiB of zram) by `tests/niri_memory_pressure_smoke.py`, with a
 memory hog opened from its desktop entry by Flow's own launch path, the shell under test in session.slice, and a
 sampler timing Niri, the controller and the shell twice a second:
-…CHECKED…
+- memory running out (`swap` group): oomd closed the hog for `memory-used` at 26.5–27.3 s with swap at 90%, and the
+  kernel's killer did nothing; on main's policy the kernel's killer closed it every time, with no notice;
+- the hog ran in `app-flow-flow\x2dtest\x2dmemory\x2dhog-<random>.scope` in app.slice, and oomd closed nothing else;
+- Niri answered within 15 ms and the shell within 310 ms throughout; session.slice held no swap at any sample; Niri,
+  the shell and its controller were the same processes afterwards;
+- the banner "Memory Hog was closed" showed within 0.3 s of the kill and was still up 7 s later, and the notice was in
+  the inbox;
+- memory held full for 150 s below oomd's limit (`hold`): nothing closed, session.slice held no swap (175 MiB on main's
+  slices);
+- one app thrashing (`pressure`): oomd closed it for `memory-pressure`; CPU (`cpu`): a burst of the desktop's work took
+  about 1.5 times as long beside busy apps, against 2.15 at main's weight.
+
+Switching each piece off makes the check it serves fail (`tests/run_memory_pressure_mutants.sh`, the flake's
+`tests/memory_pressure_flake_mutants.sh`, `tests/memory_pressure_unit_mutants.py`; the table is in the ADR). The lock
+smoke checks the lock runs in its session.slice scope for every way it starts. Screenshots and logs:
+`docs/screenshots/2026-12-05-memory-pressure/`.
 
 Unit tests: `tests/test_launching.py` (scope names, escaping as `systemd-escape` does), `tests/test_oom_notice.py` (the
 signal's text, units to apps, the controller's watch, restart and backoff, the notice reaching a client of the
-controller; no unit test runs shell.qml). `flake.nix`'s module check asserts the slices and the policy.
+controller; the shell's notice text and urgency, read from shell.qml, which no unit test runs). `flake.nix`'s module check asserts the slices and the policy.
 
 **Not covered.** The kernel's own killer, when it acts first, closes an app with no notice (memory filling faster than oomd's checks, every 150 ms, can do it; no run here did). A kill while the
 controller is restarting is not announced. swayidle is spawned by Niri into app.slice and could in principle be chosen
