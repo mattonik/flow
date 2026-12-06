@@ -508,8 +508,7 @@ def resized(shares, index, step):
 def can_resize(shares, index, direction):
     """Whether one Narrower (-1) or Wider (+1) step leaves both apps at the minimum share or more.
 
-    ``shares`` are exact fractions of the display. The switcher's buttons and the step itself both ask this,
-    on the same fractions, so a button that is enabled is a step that is taken.
+    ``shares`` are exact fractions of the display, as the step measures them.
     """
     new, neighbor = resized(shares, index, direction * RESIZE_STEP)
     return min(new[index], new[neighbor]) >= MIN_SHARE - 1e-6
@@ -577,9 +576,12 @@ def settle_resize(window_id, workspace, windows, groups, socket, before=None):
 
     ``before`` (window ID: [width, height]) is what the apps' tiles were before the resize began; without it, or
     without a size for every app, their saved shares stand in. The app that changed is the focused one when its size
-    did (Niri focuses the window a drag resizes, and in a stack shares what it gives or takes among the others by their
-    weights), else the one furthest from where it was. A row that fills the display (less up to ``WIDTH_SNAP`` per app, as an app that snaps to cells leaves it), or
-    a stack where no app moved more than a line (``SETTLE_SLACK``), is left alone: Flow made it, or nothing changed.
+    did (Niri focuses the window a drag resizes, and in a stack shares what it gives or takes among the others by
+    their weights), else the one furthest from where it was. A row that fills the display (less up to
+    ``WIDTH_SNAP`` per app, as an app that snaps to cells leaves it), or a stack where no app moved more than a line
+    (``SETTLE_SLACK``), is left alone: Flow made it, or nothing changed. So is a change no drag makes: a row or
+    column whose total ``before`` was not the display's (another display size, tabs left for a stack), and an app
+    full width (fullscreen or maximized).
     In a stack the others keep where they were, which Niri changed as it shared out what the dragged app left. A size
     that would leave either app below the minimum share, or that an app's size limits refuse, is put back: the apps
     return to where they were, and a ValueError says so. A window in no Group here, tabs, and a change across the
@@ -594,9 +596,13 @@ def settle_resize(window_id, workspace, windows, groups, socket, before=None):
         measured = measured_ratios(found)
         if not measured:
             return False
-        display = display_width(workspace)
-        if -len(measured) <= display - sum(measured) <= WIDTH_SNAP * len(measured):
+        display, n = display_width(workspace), len(measured)
+        if -n <= display - sum(measured) <= WIDTH_SNAP * n:
             return False
+        if any(w >= display - WIDTH_SNAP for w in measured):
+            return False  # an app full width (fullscreen, or maximized): not a drag, and it gives the row back
+        if known and abs(display - sum(before[str(w["id"])][0] for w in found)) > WIDTH_SNAP * n:
+            return False  # the row did not fill the display before (a display of another width): a drag keeps it
         shares = [w / display for w in measured]
         base = [before[str(w["id"])][0] / display for w in found] if known else group_store.ratios(group)
         index = dragged(found, shares, base, WIDTH_SNAP / display)
@@ -624,8 +630,11 @@ def settle_resize(window_id, workspace, windows, groups, socket, before=None):
         return False
     shares = [h / height for h in measured]
     saved = group_store.stack_ratios(group)
-    if known and tabbed([before[str(w["id"])][1] for w in found], height):
-        return False  # tabs left for a stack: a change of view, which brings back the saved heights itself
+    if known and abs(height - sum(before[str(w["id"])][1] for w in found)) > SETTLE_SLACK * len(found):
+        # The column was not this tall before: a display of another height (turned, rescaled, the band), whose
+        # change Niri's weights follow, or tabs left for a stack, which brings back the saved heights itself. A drag
+        # within a column keeps its total.
+        return False
     if known:
         base = [before[str(w["id"])][1] / height for w in found]
     elif saved:
@@ -795,8 +804,9 @@ HEIGHT_SLACK = 32
 # The reads (50 ms apart) one change of heights may wait for apps to commit: about three seconds.
 HEIGHT_READS = 60
 # The passes apply_heights may make while an app commits more than it was asked for (its minimum height). A
-# column far from its shares, such as one put back after a drag, can need four; the reads above still bound the time.
-HEIGHT_PASSES = 4
+# column far from its shares, such as one put back after a drag below an app's minimum, can need three; the reads
+# above still bound the time.
+HEIGHT_PASSES = 3
 
 
 def heights_settled(heights, ratios, height):
@@ -819,8 +829,9 @@ def apply_heights(ids, ratios, height, act=None, look=None, pause=None, budget=N
 
     On the way, a window can be asked for less than its share, and less than its app's minimum height; the app
     then commits more than it was given and the shares are missed. When that happens, another pass starts from
-    shares nearer the target, up to ``HEIGHT_PASSES``, and its requests are nearly the shares themselves. An app that snaps to whole
-    lines of text (Foot) commits less than it is given, which a second pass would not improve, so it gets none.
+    shares nearer the target, up to ``HEIGHT_PASSES``, and its requests are nearly the shares themselves; a pass
+    that comes no nearer ends them. An app that snaps to whole lines of text (Foot) commits less than it is given,
+    which a second pass would not improve, so it gets none.
     Each height must be within about a line of its share (``heights_settled``).
     """
     act, look, pause = act or command, look or snapshot, pause or time.sleep

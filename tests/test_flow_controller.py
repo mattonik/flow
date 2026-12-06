@@ -681,6 +681,19 @@ class ResizeSettleTest(ClockedCase):
         self.messages(1.0)
         self.assertEqual(len(self.started), 1)  # once
 
+    def test_the_loop_sleeps_until_the_refresh_a_drag_waits_for(self):
+        """A settle waits for the refresh its resize asked for, which can come up to MIN_INTERVAL after the last one:
+        until then the loop sleeps, rather than turning without a pause from RESIZE_QUIET on."""
+        self.watching()  # a refresh has just run
+        self.width(7, 650)
+        self.messages(0.01)
+        refresh = self.controller.coalescer.due()
+        self.assertIsNotNone(refresh)
+        self.assertGreater(refresh, self.controller.resized_at + fc.RESIZE_QUIET)  # the case at hand
+        self.assertGreaterEqual(self.controller.settle_due(), refresh)
+        self.assertGreater(self.controller.next_deadline(), self.clock.now + fc.RESIZE_QUIET)
+        self.wait_until(lambda _: self.started)
+
     def test_a_slow_drag_is_not_settled_while_its_size_keeps_changing(self):
         self.watching()
         last = self.drag(8, range(606, 680, 6), fc.RESIZE_QUIET - 0.05)  # a cell every quarter of a second
@@ -741,6 +754,20 @@ class ResizeSettleTest(ClockedCase):
         self.drag(8, (700, 640), 0.02)  # and the next drag is measured from where the last left the apps
         self.wait_until(lambda _: self.started)
         self.assertEqual(self.settled(), [("8", {"7": [606.0, 800.0], "8": [650.0, 800.0]})])
+
+    def test_only_group_apps_sizes_are_watched(self):
+        """A window in no Group resized while a Flow action runs (a Layer it shapes) neither costs a look at the locks
+        nor drops a Group app's drag waiting to be settled."""
+        self.watching()
+        self.controller.niri.windows[9] = {"id": 9, "layout": {"tile_size": [500.0, 800.0]}}
+        self.drag(8, (650,), 0.02)
+        self.controller.state_dir.mkdir(parents=True, exist_ok=True)
+        with (self.controller.state_dir / "session.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            self.width(9, 520)
+            self.messages(0.02)
+        self.wait_until(lambda _: self.started)
+        self.assertEqual(self.settled(), [("8", {"7": [600.0, 800.0], "8": [600.0, 800.0]})])
 
     def test_windows_in_no_group_and_unchanged_sizes_are_let_go(self):
         self.watching()

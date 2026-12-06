@@ -253,7 +253,10 @@ class Controller:
         elif name == "WindowLayoutsChanged":
             sizes = [(ident, (self.niri.windows.get(ident) or {}).get("layout", {}).get("tile_size"),
                       (layout or {}).get("tile_size")) for ident, layout in (event[name] or {}).get("changes") or []]
-            changed = [ident for ident, before, after in sizes if before and after and before != after]
+            grouped = {m.get("id") for space in (self.last_state or {}).get("spaces") or [] if space.get("group_id")
+                       for m in space.get("members") or []}
+            changed = [ident for ident, before, after in sizes
+                       if ident in grouped and before and after and before != after]
             self.niri.apply(event)
             self.coalescer.event(now)
             if changed and self.flow_busy():
@@ -290,7 +293,8 @@ class Controller:
         progress), puts it off; the shell's word that input is still again wakes the loop."""
         if not self.resized or self.settler is not None or any(c.input_busy for c in self.clients):
             return None
-        return self.resized_at + RESIZE_QUIET
+        refresh = self.coalescer.due()  # it waits for the refresh the resize asked for (step), and so does its time
+        return max(self.resized_at + RESIZE_QUIET, refresh if refresh is not None else 0.0)
 
     def settle(self, now):
         """Settle the resizes seen, in a ``flow-spaces settle-resize`` of its own for the first Group they touch: it

@@ -10,7 +10,6 @@ sys.path.insert(0, str(Path(__file__).parents[1] / "session"))
 sys.path.append(str(Path(__file__).parent))  # after session/: tests/pin_store.py is another module
 import groups as group_store
 import spaces
-from fake_niri import FakeNiri
 from test_member_resize import StubbornNiri
 from test_stack_heights import isolated_runtime
 
@@ -341,6 +340,48 @@ class DirectResizeTest(unittest.TestCase):
         self.assertFalse(self.must(spaces.settle_resize, "1", ws, windows, registry, "s", tabs))
         self.assertEqual(self.sets(niri), [])
         self.assertEqual(group_store.stack_ratios(registry[0]), {"a": 0.5, "b": 0.25, "c": 0.25})
+
+    def test_a_display_of_another_size_is_not_a_drag(self):
+        """A display turned, rescaled or rid of its band changes every app's size outside Flow, as a drag does: Niri's
+        weights and Flow's proportions already follow it, so nothing is settled, saved or put back."""
+        for shares, focused, taller in (((0.7, 0.3), 2, 900), ((0.34, 0.33, 0.33), 1, 900), ((0.34, 0.33, 0.33), 2, 900),
+                                        ((0.5, 0.25, 0.25), 1, 1000), ((0.4, 0.4, 0.2), 1, 900), ((0.5, 0.25, 0.25), 2, 600)):
+            with self.subTest(shares=shares, focused=focused, height=taller):
+                ids, apps = (1, 2, 3)[:len(shares)], "abc"[:len(shares)]
+                niri = self.niri([[9], list(ids)], widths={9: 100.0, **{i: 100.0 for i in ids}})
+                self.assertTrue(spaces.apply_heights(list(ids), list(shares), HEIGHT))
+                saved = dict(zip(apps, shares))
+                registry = [{**stack(stack_ratios=saved), "members": list(apps)}]
+                before = {k: v for k, v in self.tiles(niri).items() if int(k) in ids}
+                niri.logical = {"width": 1000, "height": taller}
+                niri.active, niri.log = focused, []
+                ws, windows = niri.snapshot()
+                self.assertFalse(self.must(spaces.settle_resize, "1", ws, windows, registry, "s", before))
+                self.assertEqual(self.sets(niri), [])
+                self.assertEqual(group_store.stack_ratios(registry[0]), saved)
+        # Side by side: the same row on a narrower or wider display.
+        for width in (800, 1280):
+            with self.subTest(width=width):
+                niri, registry = self.side_niri(), [side()]
+                before = self.tiles(niri)
+                niri.widths.update({1: 50.0 * 1000 / width, 2: 25.0 * 1000 / width, 3: 25.0 * 1000 / width})
+                niri.logical = {"width": width, "height": HEIGHT}
+                niri.active, niri.log = 2, []
+                ws, windows = niri.snapshot()
+                self.assertFalse(self.must(spaces.settle_resize, "1", ws, windows, registry, "s", before))
+                self.assertEqual(self.sets(niri), [])
+                self.assertEqual(registry[0]["side_ratios"], [0.5, 0.25, 0.25])
+
+    def test_an_app_full_width_is_not_a_drag(self):
+        """An app made fullscreen or maximized side by side: no width is asked of it, and no refusal is told."""
+        niri, registry = self.side_niri(), [side()]
+        before = self.tiles(niri)
+        niri.widths[1] = 100.0
+        niri.active, niri.log = 1, []
+        ws, windows = niri.snapshot()
+        self.assertFalse(self.must(spaces.settle_resize, "1", ws, windows, registry, "s", before))
+        self.assertEqual(self.sets(niri), [])
+        self.assertEqual(registry[0]["side_ratios"], [0.5, 0.25, 0.25])
 
 
 if __name__ == "__main__":

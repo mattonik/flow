@@ -15,6 +15,13 @@ S, C, Q = "session/spaces.py", "session/flow_controller.py", "session/shell.qml"
 M = [
  # The keys reach the step through the shell.
  ("shell-no-resize", Q, '            root.spaceAction("resize", direction)\n', ""),
+ # A refusal is a toast, from a key or a settle, and leaves no error for Desk.
+ ("key-refusal-silent", Q, "                        root.showToast(result.error)\n                    } else if (result.error) {",
+  "                    } else if (result.error) {"),
+ ("key-refusal-kept", Q, '                    if (result.error && spacesProcess.command[1] === "resize") {',
+  '                    if (result.error && spacesProcess.command[1] === "resize-never") {'),
+ ("settle-refusal-silent", Q, "                else if (message.resize_refused) root.showToast(message.resize_refused)\n",
+  "                else if (message.resize_refused) {}\n"),
  # A drag is settled at all, and only once it ends.
  ("no-settle", C, "            self.settle(now)\n", "            pass\n"),
  ("no-input-idle", C, " or any(c.input_busy for c in self.clients):", ":"),

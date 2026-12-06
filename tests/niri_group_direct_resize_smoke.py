@@ -139,6 +139,19 @@ def main(installed=False, shots=None, light=False):
             devices = uinput.Devices()
             mouse = pointer.Pointer(os.environ, allow_installed_shell=True)
 
+            def shell_says(*args):
+                """A read-only call of the shell under test (the development shell, or the installed one)."""
+                if shell:
+                    return shell.ipc(*args)
+                return subprocess.run(["quickshell", "ipc", "-p", "/etc/flow/shell.qml", "call", "desk", *args],
+                                      text=True, capture_output=True, timeout=10).stdout.strip()
+
+            def told(text):
+                """The shell's toast says ``text`` (a toast lasts 1.8 s), and Desk and the switcher keep no error."""
+                wait_for(lambda: text in shell_says("toast"), lambda: f"the toast {text!r} ({shell_says('toast')!r})")
+                if shell_says("spaces_error"):
+                    raise RuntimeError(f"A refusal left an error for Desk: {shell_says('spaces_error')!r}")
+
             def key(direction):
                 if installed:
                     devices.keys(*KEYS[direction])
@@ -215,11 +228,12 @@ def main(installed=False, shots=None, light=False):
             wait_for(lambda: near(saved_widths(), wshares(), 1), lambda: f"saved {saved_widths()} as {wshares()}")
             steps.append(f"Super+Equal and Super+Minus gave {wshares()}, saved as {saved_widths()}")
             key("taller")
+            told("Only apps in a stack can be made taller or shorter")
             time.sleep(1.5)
             if not near(wshares(), saved_widths(), 1) or not all(h >= display_h - 16 for h in heights()):
                 raise RuntimeError(f"Super+Shift+Equal changed a side-by-side Group: {wshares()} {heights()}")
             spaces("resize", "taller", expect_error="Only apps in a stack")
-            steps.append("Super+Shift+Equal side by side was refused and changed nothing")
+            steps.append("Super+Shift+Equal side by side was refused with a toast, left no error, and changed nothing")
 
             # A fast drag of the first app's right edge.
             niri("action", "focus-window", "--id", windows()["a"]["id"])
@@ -245,11 +259,12 @@ def main(installed=False, shots=None, light=False):
             before, refused = wshares(), (stats() or {}).get("settles_refused", 0)
             w = widths()
             drag((round(w[0]) - 30, display_h // 2), (round((before[1] - 10) * display_w / 100), 0))
+            told("An app can't be narrower than 15% of the display; the Group keeps its widths")
             settled(lambda: (stats() or {}).get("settles_refused", 0) > refused and near(wshares(), before, 1),
                     lambda: f"a drag below the minimum put back ({before} is {wshares()})")
             if not near(saved_widths(), before, 1):
                 raise RuntimeError(f"A refused drag was saved: {saved_widths()}")
-            steps.append(f"a drag that would leave the next app under 15% was put back to {wshares()}")
+            steps.append(f"a drag that would leave the next app under 15% was put back to {wshares()}, with a toast")
             if shots:
                 steps.append(shell.shoot_work(f"resized-side-by-side-{'light' if light else 'dark'}.png", output))
                 steps.append(shell.shoot_switcher(f"switcher-{'light' if light else 'dark'}.png", output))
