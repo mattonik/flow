@@ -1,0 +1,382 @@
+#!/usr/bin/env python3
+"""Resize the apps of a real three-app Group directly, with the resize keys and with the mouse, side by side and
+stacked, and check that the other apps follow, the sizes are saved, a drag is not settled while it moves, and tabs
+are left alone.
+
+    python3 tests/niri_group_direct_resize_smoke.py [--installed] [--shots DIR [--light]]
+
+Run inside a Niri session from the Flow checkout. Flow state is isolated under a temporary XDG_STATE_HOME; real state
+files are checksummed and disposable Foot windows are closed afterward.
+
+The mouse is real input as far as Niri can tell: Super held on a uinput keyboard (tests/uinput.py, ``sudo -n``) and
+the right button dragged with ``flow-pointer`` (Niri's virtual pointer), which Niri turns into an interactive resize
+of the window's nearest edge (the edge of the third the pointer starts in). A fast drag moves 120 px in 10 steps;
+a slow one moves 2 px every 50 ms for two seconds, so Foot (a size per whole cell, 6 to 8 px) commits a new size
+about every 200 ms, never 0.3 s apart: its neighbour must not move until the drag ends.
+
+By default a development shell of this checkout (the installed one stopped, and started again afterwards) runs on
+the isolated state with its own controller, and the resize keys are the shell IPC call Niri's bindings make
+(``resize narrower`` and so on). With ``--installed`` the installed shell is restarted on the isolated state
+(``systemctl --user set-environment XDG_STATE_HOME``, unset afterwards) and the keys are pressed on the uinput
+keyboard, through the installed Niri bindings: run it on a build of this checkout. With ``--shots`` grim saves the
+resized Group and the switcher on it in DIR (``-light`` with ``--light``), from the development shell.
+"""
+
+import argparse
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import uuid
+
+CODE = Path(__file__).resolve().parents[1] / "session"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(1, str(CODE))
+from niri_group_stack_heights_smoke import Shell, digest, focus, near, niri, read, run_tool, wait_for  # noqa: E402
+import pointer  # noqa: E402
+import uinput  # noqa: E402
+
+KEYS = {"narrower": ("super", "minus"), "wider": ("super", "equal"),
+        "shorter": ("super", "leftshift", "minus"), "taller": ("super", "leftshift", "equal")}
+QUIET = 0.3  # session/flow_controller.py, RESIZE_QUIET
+HEIGHT_SLACK = 32  # session/spaces.py
+
+
+def main(installed=False, shots=None, light=False):
+    workspace = focus()
+    output = workspace["output"]
+    real_state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "flow"
+    real_files = [real_state / name for name in ("spaces.json", "groups.json", "session.json")]
+    real_digests = [digest(path) for path in real_files]
+    token = uuid.uuid4().hex[:8]
+    apps = {s: f"flow-resize-{token}-{s}" for s in "abcd"}
+    processes, steps, result, shell, restarted = [], [], None, None, False
+    logical = read("outputs")[output]["logical"]
+    display_w, display_h = logical["width"], logical["height"]
+
+    def windows(names="abc"):
+        found = {w["app_id"][-1]: w for w in read("windows") if w.get("app_id") in apps.values()}
+        if any(s not in found or found[s]["workspace_id"] != workspace["id"] for s in names):
+            raise RuntimeError("A test window is missing or left the workspace")
+        return found
+
+    def widths(names="abc"):
+        found = windows(names)
+        return [found[s]["layout"]["tile_size"][0] for s in names]
+
+    def heights(names="abc"):
+        found = windows(names)
+        return [found[s]["layout"]["tile_size"][1] for s in names]
+
+    def wshares():
+        return [round(100 * w / display_w, 1) for w in widths()]
+
+    def hshares():
+        return [round(100 * h / display_h, 1) for h in heights()]
+
+    def fills():
+        """The row fills the display: Foot commits up to a cell (8 px) less than each width it is given."""
+        return -3 <= display_w - sum(widths()) <= 8 * 3
+
+    def open_app(suffix):
+        processes.append(subprocess.Popen(["foot", "--app-id", apps[suffix]], stdin=subprocess.DEVNULL,
+                                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+        wait_for(lambda: any(w.get("app_id") == apps[suffix] for w in read("windows")), suffix)
+
+    try:
+        for suffix in "abc":
+            open_app(suffix)
+        for index, suffix in enumerate("abc", 1):
+            niri("action", "focus-window", "--id", windows()[suffix]["id"])
+            niri("action", "move-column-to-index", index)
+        with tempfile.TemporaryDirectory(prefix="flow-direct-resize-") as tmp:
+            env = dict(os.environ, XDG_STATE_HOME=tmp)
+
+            def spaces(*args, **kw):
+                return run_tool(env, *args, **kw)
+
+            def saved():
+                return json.loads((Path(tmp) / "flow/groups.json").read_text())["groups"][0]
+
+            def saved_widths():
+                group = saved()
+                values = group.get("side_ratios") or ([group["side_ratio"], 1 - group["side_ratio"]]
+                                                      if "side_ratio" in group else [])
+                return [round(100 * v, 1) for v in values]
+
+            def saved_heights():
+                ratios = saved().get("stack_ratios") or {}
+                return [round(100 * ratios.get(apps[s], 0), 1) for s in "abc"]
+
+            def stats():
+                old = os.environ.get("XDG_STATE_HOME")
+                os.environ["XDG_STATE_HOME"] = tmp
+                try:
+                    import flow_controller
+                    return flow_controller.ask({"get": "stats"})
+                finally:
+                    os.environ["XDG_STATE_HOME"] = old if old is not None else ""
+                    if old is None:
+                        del os.environ["XDG_STATE_HOME"]
+
+            if installed:
+                subprocess.run(["systemctl", "--user", "set-environment", f"XDG_STATE_HOME={tmp}"], check=True)
+                restarted = True
+                subprocess.run(["systemctl", "--user", "restart", "flow-shell"], check=True)
+                wait_for(stats, "the installed shell's controller on the test's state", timeout=30)
+            else:
+                subprocess.run(["systemctl", "--user", "stop", "flow-shell"], check=True)
+                restarted = True
+                shell = ShotShell(tmp, env, Path(shots or tmp), light)
+            devices = uinput.Devices()
+            mouse = pointer.Pointer(os.environ, allow_installed_shell=True)
+
+            def key(direction):
+                if installed:
+                    devices.keys(*KEYS[direction])
+                else:
+                    shell.ipc("resize", direction)
+
+            def drag(start, delta, slow=False):
+                """Super held and the right button dragged from ``start`` by ``delta`` (x, y): one gesture."""
+                if slow:
+                    n, pause = int(max(abs(delta[0]), abs(delta[1])) / 2), 50
+                else:
+                    n, pause = 10, 16
+                path = [("move", round(start[0] + delta[0] * i / n), round(start[1] + delta[1] * i / n))
+                        for i in range(1, n + 1)]
+                devices.press("super")
+                try:
+                    mouse.run(("move", *start), ("wait", 80), ("down", "right"),
+                              *[part for move in path for part in (("wait", pause), move)], ("wait", 60), ("up", "right"))
+                finally:
+                    devices.release()
+
+            def settled(test, label):
+                """Wait for ``test`` after a drag: the settle comes RESIZE_QUIET after the last size, and its own run."""
+                return wait_for(test, label, timeout=10)
+
+            def slow_drag(start, delta, still, measure):
+                """A slow drag in a thread, while the app ``still`` is read: it must not move until the drag ends, and no
+                settle may start before then. How many times it was read."""
+                before, seen, error = measure()[still], [], []
+                settles = (stats() or {}).get("settles", 0)
+
+                def run():
+                    try:
+                        drag(start, delta, slow=True)
+                    except Exception as exc:  # noqa: BLE001 — reported below
+                        error.append(exc)
+                gesture = threading.Thread(target=run)
+                gesture.start()
+                while gesture.is_alive():
+                    seen.append(measure()[still])
+                    time.sleep(0.05)
+                gesture.join()
+                started = (stats() or {}).get("settles", 0) - settles
+                if error:
+                    raise error[0]
+                if started:
+                    raise RuntimeError(f"{started} settles started during a slow drag")
+                if any(abs(v - before) > 1 for v in seen):
+                    raise RuntimeError(f"An app moved during a slow drag: {before} became {sorted(set(seen))}")
+                return len(seen)
+
+            niri("action", "focus-window", "--id", windows()["a"]["id"])
+            spaces("stack")
+            spaces("stack")
+            spaces("create-group")
+            group = saved()["id"]
+            spaces("group-layout", group)
+            wait_for(lambda: near(wshares(), [33, 33, 33], 2), lambda: f"three equal columns (got {wshares()})")
+            # The Group fills the display: its columns start at the display's left edge.
+            niri("action", "focus-window", "--id", windows()["c"]["id"])
+            niri("action", "focus-window", "--id", windows()["a"]["id"])
+            steps.append(f"side by side at {wshares()} of {display_w} px")
+
+            # The keys: Super+Equal on the first app, Super+Minus on the last; the next (previous) app follows.
+            start = wshares()
+            key("wider")
+            wait_for(lambda: near(wshares(), [start[0] + 10, start[1] - 10, start[2]], 1.5) and fills(),
+                     lambda: f"a wider first app ({start} became {wshares()})")
+            niri("action", "focus-window", "--id", windows()["c"]["id"])
+            after = wshares()
+            key("narrower")
+            wait_for(lambda: near(wshares(), [after[0], after[1] + 10, after[2] - 10], 1.5) and fills(),
+                     lambda: f"a narrower last app ({after} became {wshares()})")
+            wait_for(lambda: near(saved_widths(), wshares(), 1), lambda: f"saved {saved_widths()} as {wshares()}")
+            steps.append(f"Super+Equal and Super+Minus gave {wshares()}, saved as {saved_widths()}")
+            key("taller")
+            time.sleep(1.5)
+            if not near(wshares(), saved_widths(), 1) or not all(h >= display_h - 16 for h in heights()):
+                raise RuntimeError(f"Super+Shift+Equal changed a side-by-side Group: {wshares()} {heights()}")
+            spaces("resize", "taller", expect_error="Only apps in a stack")
+            steps.append("Super+Shift+Equal side by side was refused and changed nothing")
+
+            # A fast drag of the first app's right edge.
+            niri("action", "focus-window", "--id", windows()["a"]["id"])
+            before = wshares()
+            w = widths()
+            drag((round(w[0]) - 30, display_h // 2), (120, 0))
+            settled(lambda: abs(wshares()[0] - before[0] - 100 * 120 / display_w) <= 1.5 and fills()
+                    and abs(wshares()[2] - before[2]) <= 0.2 and near(saved_widths(), wshares(), 1),
+                    lambda: f"a fast drag settled ({before} became {wshares()}, saved {saved_widths()})")
+            steps.append(f"a fast drag of the first app's edge: {before} became {wshares()}, saved {saved_widths()}")
+
+            # A slow drag of the middle app's right edge, back: the last app must not move until it ends.
+            before = wshares()
+            w = widths()
+            reads = slow_drag((round(w[0] + w[1]) - 30, display_h // 2), (-80, 0), 2, widths)
+            settled(lambda: abs(wshares()[1] - before[1] + 100 * 80 / display_w) <= 1.5 and fills()
+                    and abs(wshares()[0] - before[0]) <= 0.2 and near(saved_widths(), wshares(), 1),
+                    lambda: f"a slow drag settled ({before} became {wshares()}, saved {saved_widths()})")
+            steps.append(f"a slow drag of the middle app (the last app read {reads} times, unmoved, and no settle until "
+                         f"it ended): {before} became {wshares()}")
+
+            # A drag that would leave the next app under 15% is put back.
+            before, refused = wshares(), (stats() or {}).get("settles_refused", 0)
+            w = widths()
+            drag((round(w[0]) - 30, display_h // 2), (round((before[1] - 10) * display_w / 100), 0))
+            settled(lambda: (stats() or {}).get("settles_refused", 0) > refused and near(wshares(), before, 1),
+                    lambda: f"a drag below the minimum put back ({before} is {wshares()})")
+            if not near(saved_widths(), before, 1):
+                raise RuntimeError(f"A refused drag was saved: {saved_widths()}")
+            steps.append(f"a drag that would leave the next app under 15% was put back to {wshares()}")
+            if shots:
+                steps.append(shell.shoot_work(f"resized-side-by-side-{'light' if light else 'dark'}.png", output))
+                steps.append(shell.shoot_switcher(f"switcher-{'light' if light else 'dark'}.png", output))
+
+            # Stacked: heights.
+            side_widths = wshares()
+            spaces("group-layout", group)
+            wait_for(lambda: len({windows()[s]["layout"]["pos_in_scrolling_layout"][0] for s in "abc"}) == 1,
+                     "a stack")
+            niri("action", "focus-window", "--id", windows()["b"]["id"])
+            wait_for(lambda: near(hshares(), [33, 33, 33], 3), lambda: f"an even stack (got {hshares()})")
+            start = hshares()
+            key("taller")
+            wait_for(lambda: near(hshares(), [start[0], start[1] + 10, start[2] - 10], 3),
+                     lambda: f"a taller middle app ({start} became {hshares()})")
+            wait_for(lambda: near(saved_heights(), hshares(), 2), lambda: f"saved {saved_heights()} as {hshares()}")
+            key("wider")
+            time.sleep(1.5)
+            if not all(w >= display_w - 2 for w in widths()):
+                raise RuntimeError(f"Super+Equal changed a stacked Group's width: {widths()}")
+            steps.append(f"Super+Shift+Equal gave {hshares()}, saved; Super+Equal on a stack was refused")
+
+            # A fast drag of the first app's bottom edge: the middle app gives the difference, the last keeps its height.
+            before = hshares()
+            h = heights()
+            drag((display_w // 2, round(h[0]) - 25), (0, 100))
+            settled(lambda: abs(hshares()[0] - before[0] - 100 * 100 / display_h) <= 3
+                    and abs(hshares()[1] - before[1] + 100 * 100 / display_h) <= 3
+                    and abs(hshares()[2] - before[2]) <= 1.5 and near(saved_heights(), hshares(), 2.5),
+                    lambda: f"a fast drag in the stack settled ({before} became {hshares()}, saved {saved_heights()})")
+            steps.append(f"a fast drag of the first app's bottom edge: {before} became {hshares()}")
+
+            # A slow drag of the middle app's bottom edge, down: the last app gives. While it moves Niri trades the
+            # height with the last app itself, so the first must not move, and no settle may start until it ends.
+            before = hshares()
+            h = heights()
+            reads = slow_drag((display_w // 2, round(h[0] + h[1]) - 25), (0, 40), 0, heights)
+            settled(lambda: abs(hshares()[1] - before[1] - 100 * 40 / display_h) <= 2.5
+                    and abs(hshares()[2] - before[2] + 100 * 40 / display_h) <= 2.5
+                    and abs(hshares()[0] - before[0]) <= 1.5 and near(saved_heights(), hshares(), 2.5),
+                    lambda: f"a slow drag in the stack settled ({before} became {hshares()}, saved {saved_heights()})")
+            steps.append(f"a slow drag of the middle app's bottom edge (the first app read {reads} times, unmoved, and no "
+                         f"settle until it ended): {before} became {hshares()}")
+            stack_heights = hshares()
+
+            # Tabs are left alone, by the keys and by a drag.
+            spaces("group-view", group)
+            wait_for(lambda: all(v >= 97 for v in hshares()), lambda: f"full-height tabs ({hshares()})")
+            settles = (stats() or {}).get("settles", 0)
+            key("taller")
+            spaces("resize", "taller", expect_error="Tabs have no heights")
+            drag((display_w // 2, display_h - 120), (0, -60))
+            time.sleep(QUIET + 1.5)
+            if saved_heights() != stack_heights and not near(saved_heights(), stack_heights, 2.5):
+                raise RuntimeError(f"Tabs changed the saved heights: {saved_heights()} from {stack_heights}")
+            steps.append(f"tabs: a key was refused and a drag ({(stats() or {}).get('settles', 0) - settles} settles "
+                         f"started) left the saved heights at {saved_heights()}")
+            spaces("group-view", group)
+            wait_for(lambda: near(hshares(), stack_heights, 3),
+                     lambda: f"the stack's heights back after tabs ({hshares()}, saved {saved_heights()})")
+
+            # The sizes the user set come back after a change of layout.
+            spaces("group-layout", group)
+            wait_for(lambda: near(wshares(), side_widths, 1.5) and fills(),
+                     lambda: f"the dragged widths back side by side ({wshares()} against {side_widths})")
+            spaces("group-layout", group)
+            wait_for(lambda: near(hshares(), stack_heights, 3),
+                     lambda: f"the dragged heights back in a stack ({hshares()} against {stack_heights})")
+            steps.append(f"side by side and stacked again brought back {side_widths} and {stack_heights}")
+
+            # Outside a Group, the keys take Niri's own steps.
+            open_app("d")
+            alone = windows("abcd")["d"]
+            niri("action", "focus-window", "--id", alone["id"])
+            width = alone["layout"]["tile_size"][0]
+            key("narrower")
+            wait_for(lambda: abs(windows("abcd")["d"]["layout"]["tile_size"][0] - (width - 0.1 * display_w)) <= 16,
+                     lambda: f"Niri's own step on an app in no Group ({windows('abcd')['d']['layout']['tile_size']})")
+            steps.append("Super+Minus on an app in no Group took Niri's own step (-10%)")
+            result = {"result": "pass", "niri": niri("version").strip(), "mode": "installed" if installed else "checkout",
+                      "steps": steps}
+    finally:
+        if shell:
+            shell.stop()
+        if restarted:
+            if installed:
+                subprocess.run(["systemctl", "--user", "unset-environment", "XDG_STATE_HOME"])
+            subprocess.run(["systemctl", "--user", "restart", "flow-shell"])
+        for process in processes:
+            if process.poll() is None:
+                process.terminate()
+        for process in processes:
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+        try:
+            for w in read("windows"):
+                if w.get("app_id") in apps.values():
+                    niri("action", "close-window", "--id", w["id"])
+        except (OSError, subprocess.SubprocessError):
+            pass
+    if [digest(path) for path in real_files] != real_digests:
+        raise RuntimeError("A real Flow Group, pin, or session file changed")
+    print(json.dumps(result, indent=1))
+
+
+class ShotShell(Shell):
+    def shoot_work(self, name, output):
+        time.sleep(1)
+        subprocess.run(["grim", "-o", output, str(self.out / name)], check=True, timeout=20)
+        return f"saved {name}"
+
+    def shoot_switcher(self, name, output):
+        self.ipc("switcher")
+        wait_for(lambda: any(c["surface"] == "switcher" for c in self.json("controls") or []), "the switcher")
+        steps = [c["text"] for c in self.json("controls") or [] if c["surface"] == "switcher" and c["text"] in ("−", "+")]
+        if steps:
+            raise RuntimeError(f"The switcher still shows size steps: {steps}")
+        time.sleep(1)  # its opening motion
+        subprocess.run(["grim", "-o", output, str(self.out / name)], check=True, timeout=20)
+        self.ipc("switcher")
+        return f"the switcher showed no size steps; saved {name}"
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--installed", action="store_true")
+    parser.add_argument("--shots")
+    parser.add_argument("--light", action="store_true")
+    options = parser.parse_args()
+    if options.shots and options.installed:
+        parser.error("--shots uses a development shell; leave out --installed")
+    main(options.installed, options.shots, options.light)

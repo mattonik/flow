@@ -534,50 +534,77 @@ def resize_focused(direction, workspace, windows, groups):
     return None
 
 
+# How much narrower than it was asked an app that snaps to whole cells (Foot) may commit, in logical pixels: a row
+# Flow made can fall short of the display by this much per app, and is not taken for a resize.
+WIDTH_SNAP = 8
 # How far a stacked app's height may be from its saved share and still count as where Flow left it, in logical
 # pixels: a line of text, which an app that snaps to lines (Foot, 16 px) may keep of what it was given.
 SETTLE_SLACK = 16
 
 
-def settle_resize(window_id, workspace, windows, groups, socket):
+def settle_arg(arg):
+    """``settle-resize``'s argument: a window ID, or ``{"window": ID, "before": {ID: [width, height], ...}}`` with the
+    tile sizes the Group's apps had before the resize began, as the controller saw them. Returns (ID, before or None);
+    sizes that are not two positive numbers are dropped, and then all of them."""
+    try:
+        value = json.loads(arg or "")
+    except ValueError:
+        return arg, None
+    if not isinstance(value, dict):
+        return str(value), None
+    before = value.get("before")
+    sizes = {str(k): v for k, v in before.items()} if isinstance(before, dict) else {}
+    if not all(isinstance(v, list) and len(v) == 2 and all(isinstance(x, (int, float)) and not isinstance(x, bool)
+                                                            and x > 0 for x in v) for v in sizes.values()):
+        sizes = {}
+    return str(value.get("window")), sizes or None
+
+
+def settle_resize(window_id, workspace, windows, groups, socket, before=None):
     """Settle a resize that Flow did not make (a drag with the mouse, as session/flow_controller.py sees it) in the
     Group of ``window_id``: the app that changed keeps its new size, the next app (the previous one, for the last)
     takes or gives the difference so the row or stack fills the display again, as a step would, and the sizes are
     saved, so a later move, recovery or layout change brings them back.
 
-    The app that changed is the one furthest from its saved share. A row that fills the display, or a stack whose
-    apps are all within a line of their shares, is left alone: Flow made it, or nothing changed. A size that would
-    leave either app below the minimum share, or that an app's size limits refuse, is put back: both apps return to
-    their saved shares, and a ValueError says so. A window in no Group here, tabs, a change across the layout (a
-    height side by side, a width in a stack) and a stack with no saved heights to compare with are left alone,
-    except that the last saves the heights on screen. Returns True when it changed sizes or saved them."""
+    ``before`` (window ID: [width, height]) is what the apps' tiles were before the resize began; without it, or
+    without a size for every app, their saved shares stand in. The app that changed is the one furthest from where it
+    was. A row that fills the display (less up to ``WIDTH_SNAP`` per app, as an app that snaps to cells leaves it), or
+    a stack where no app moved more than a line (``SETTLE_SLACK``), is left alone: Flow made it, or nothing changed.
+    In a stack the others keep where they were, which Niri changed as it shared out what the dragged app left. A size
+    that would leave either app below the minimum share, or that an app's size limits refuse, is put back: the apps
+    return to where they were, and a ValueError says so. A window in no Group here, tabs, and a change across the
+    layout (a height side by side, a width in a stack) are left alone; a stack with nothing to compare with saves the
+    heights on screen. Returns True when it changed sizes or saved them."""
     try:
         group, found, _ = group_of_window(groups, window_id, workspace, windows, socket)
     except ValueError:
         return False  # it left the Group, or the Group is not whole here: nothing to settle
+    known = before and all(str(w["id"]) in before for w in found)
     if group.get("layout", "stack") == "side-by-side":
         measured = measured_ratios(found)
         if not measured:
             return False
         display = display_width(workspace)
-        if abs(sum(measured) - display) <= len(measured):
+        if -len(measured) <= display - sum(measured) <= WIDTH_SNAP * len(measured):
             return False
-        shares, before = [w / display for w in measured], group_store.ratios(group)
-        index = max(range(len(found)), key=lambda i: abs(shares[i] - before[i]))
+        shares = [w / display for w in measured]
+        base = [before[str(w["id"])][0] / display for w in found] if known else group_store.ratios(group)
+        index = max(range(len(found)), key=lambda i: abs(shares[i] - base[i]))
         values, neighbor = resized(shares, index, 0)
-        if min(values[index], values[neighbor]) < MIN_SHARE - 1e-6:
+
+        def put_back():
             for member in (found[index], found[neighbor]):
                 command("action", "set-window-width", "--id", member["id"],
-                        f"{round(before[found.index(member)] * 100, 2)}%")
+                        f"{round(base[found.index(member)] * 100, 2)}%")
+        if min(values[index], values[neighbor]) < MIN_SHARE - 1e-6:
+            put_back()
             raise ValueError(f"An app can't be narrower than {round(MIN_SHARE * 100)}% of the display; "
                              "the Group keeps its widths")
         for member in (found[index], found[neighbor]):
             command("action", "set-window-width", "--id", member["id"],
                     f"{round(values[found.index(member)] * 100, 2)}%")
         if not settled_ratios([w["id"] for w in found], values, workspace, display):
-            for member in (found[index], found[neighbor]):
-                command("action", "set-window-width", "--id", member["id"],
-                        f"{round(before[found.index(member)] * 100, 2)}%")
+            put_back()
             raise ValueError("An app's size limits prevent that width; the Group keeps its widths")
         group_store.set_ratios(group, values)
         return True
@@ -587,22 +614,26 @@ def settle_resize(window_id, workspace, windows, groups, socket):
         return False
     shares = [h / height for h in measured]
     saved = group_store.stack_ratios(group)
-    if not saved:
+    if known:
+        base = [before[str(w["id"])][1] / height for w in found]
+    elif saved:
+        base = [saved[w["app_id"]] for w in found]
+    else:
         group_store.set_stack_ratios(group, {w["app_id"]: s for w, s in zip(found, shares)})
         return True
-    before = [saved[w["app_id"]] for w in found]
-    index = max(range(len(found)), key=lambda i: abs(shares[i] - before[i]))
-    if abs(shares[index] - before[index]) * height <= SETTLE_SLACK:
+    index = max(range(len(found)), key=lambda i: abs(shares[i] - base[i]))
+    if abs(shares[index] - base[index]) * height <= SETTLE_SLACK:
         return False
-    values = list(before)
+    neighbor = index + 1 if index + 1 < len(found) else index - 1
+    values = list(base)
+    values[neighbor] += base[index] - shares[index]
     values[index] = shares[index]
-    values, neighbor = resized(values, index, 0)
     ids = [w["id"] for w in found]
     budget = [HEIGHT_READS]
     if min(values[index], values[neighbor]) < MIN_SHARE - 1e-6 or not apply_heights(ids, values, height,
                                                                                    budget=budget):
         try:
-            apply_heights(ids, before, height, budget=budget)
+            apply_heights(ids, base, height, budget=budget)
         except (OSError, subprocess.SubprocessError, ValueError):
             pass
         if min(values[index], values[neighbor]) < MIN_SHARE - 1e-6:
@@ -1174,7 +1205,8 @@ def run(pins, op, arg, workspace, windows, socket, groups=(), display=None):
         if step:
             return run(pins, *step, workspace, windows, socket, groups, display)
     elif op == "settle-resize":
-        settle_resize(arg, workspace, windows, groups, socket)
+        ident, before = settle_arg(arg)
+        settle_resize(ident, workspace, windows, groups, socket, before)
     elif op in ("member-wider", "member-narrower"):
         group, found, index = group_of_window(groups, arg, workspace, windows, socket)
         if group.get("layout") != "side-by-side":

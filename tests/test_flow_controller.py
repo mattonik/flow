@@ -655,6 +655,10 @@ class ResizeSettleTest(ClockedCase):
         patcher.start()
         self.addCleanup(patcher.stop)
 
+    def settled(self):
+        """The settles started: the window each names and where the Group's apps were before."""
+        return [(str(json.loads(args[2])["window"]), json.loads(args[2])["before"]) for args in self.started]
+
     def width(self, ident, px):
         self.niri.send({"WindowLayoutsChanged": {"changes": [[ident, {"pos_in_scrolling_layout": [1, 1],
                                                                        "tile_size": [float(px), 800.0]}]]}})
@@ -670,7 +674,7 @@ class ResizeSettleTest(ClockedCase):
         self.watching()
         last = self.drag(7, range(606, 700, 6), 0.02)
         self.wait_until(lambda _: self.started)
-        self.assertEqual(self.started, [["flow-spaces", "settle-resize", "7"]])
+        self.assertEqual(self.settled(), [("7", {"7": [600.0, 800.0], "8": [600.0, 800.0]})])
         settled = self.clock.now
         self.assertGreaterEqual(settled - last, fc.RESIZE_QUIET - self.STEP)
         self.assertLessEqual(settled - last, fc.RESIZE_QUIET + 0.1)
@@ -683,7 +687,7 @@ class ResizeSettleTest(ClockedCase):
         self.assertEqual(self.started, [])
         self.wait_until(lambda _: self.started)
         self.assertGreaterEqual(self.clock.now - last, fc.RESIZE_QUIET - self.STEP)
-        self.assertEqual(self.started, [["flow-spaces", "settle-resize", "8"]])
+        self.assertEqual(self.settled(), [("8", {"7": [600.0, 800.0], "8": [600.0, 800.0]})])
 
     def test_sizes_a_flow_action_changes_are_its_own(self):
         self.watching()
@@ -694,6 +698,16 @@ class ResizeSettleTest(ClockedCase):
             self.messages(0.5)
         self.messages(fc.RESIZE_QUIET + 0.5)
         self.assertEqual(self.started, [])
+        # A drag waiting to be settled when a Flow action changes sizes: the action saves what it makes.
+        self.drag(8, (650,), 0.02)
+        with (self.controller.state_dir / "session.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            self.drag(7, (606,), 0.02)
+        self.messages(fc.RESIZE_QUIET + 0.5)
+        self.assertEqual(self.started, [])
+        self.drag(8, (700, 640), 0.02)  # and the next drag is measured from where the last left the apps
+        self.wait_until(lambda _: self.started)
+        self.assertEqual(self.settled(), [("8", {"7": [606.0, 800.0], "8": [650.0, 800.0]})])
 
     def test_windows_in_no_group_and_unchanged_sizes_are_let_go(self):
         self.watching()

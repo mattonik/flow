@@ -4707,36 +4707,18 @@ ShellRoot {
                                                         onClicked: root.spaceAction("remove-from-group", String(memberColumn.modelData.id))
                                                     }
                                                 }
-                                                Row {
-                                                    // Width within a side-by-side Group, height within a stack (not tabs); each step trades
-                                                    // with the next app.
-                                                    id: memberSizeRow
+                                                Text {
+                                                    // Each app's share of the display's width side by side, or of the column's height in a
+                                                    // stack (not tabs). The apps are resized with Super+Minus and Super+Equal (Shift for
+                                                    // heights) or the mouse; the others follow.
+                                                    id: memberShare
                                                     property bool side: memberColumn.space.group_layout === "side-by-side"
-                                                    property var canShrink: side ? memberColumn.space.can_narrow : memberColumn.space.can_shorter
-                                                    property var canGrow: side ? memberColumn.space.can_widen : memberColumn.space.can_taller
                                                     visible: memberColumn.grouped && !!memberColumn.space.shares && (side || !memberColumn.space.tabbed)
-                                                    spacing: 4
-                                                    FlowButton {
-                                                        id: memberNarrowerButton
-                                                        width: 44; implicitHeight: 44; radius: 10; variant: "quiet"; glyph: "minus"; text: "−"
-                                                        enabled: !!(memberSizeRow.canShrink && memberSizeRow.canShrink[memberColumn.index]) && !root.spacesWorking && !root.recoveryWorking && !root.pendingSpaceActions.length
-                                                        Accessible.name: "Make " + memberColumn.modelData.label + (memberSizeRow.side ? " narrower" : " shorter") + " in Group " + memberColumn.space.label
-                                                        onClicked: root.spaceAction(memberSizeRow.side ? "member-narrower" : "member-shorter", String(memberColumn.modelData.id))
-                                                    }
-                                                    Text {
-                                                        width: 44; height: 44
-                                                        text: memberColumn.space.shares ? memberColumn.space.shares[memberColumn.index] + "%" : ""
-                                                        textFormat: Text.PlainText; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
-                                                        color: floeTheme.textSecondary; font.pixelSize: 13; font.family: floeTheme.interfaceFont; font.features: { "tnum": 1 }
-                                                        Accessible.name: memberColumn.modelData.label + " uses " + text + " of the Group's " + (memberSizeRow.side ? "width" : "height")
-                                                    }
-                                                    FlowButton {
-                                                        id: memberWiderButton
-                                                        width: 44; implicitHeight: 44; radius: 10; variant: "quiet"; glyph: "plus"; text: "+"
-                                                        enabled: !!(memberSizeRow.canGrow && memberSizeRow.canGrow[memberColumn.index]) && !root.spacesWorking && !root.recoveryWorking && !root.pendingSpaceActions.length
-                                                        Accessible.name: "Make " + memberColumn.modelData.label + (memberSizeRow.side ? " wider" : " taller") + " in Group " + memberColumn.space.label
-                                                        onClicked: root.spaceAction(memberSizeRow.side ? "member-wider" : "member-taller", String(memberColumn.modelData.id))
-                                                    }
+                                                    width: 140; height: 20
+                                                    text: memberColumn.space.shares ? memberColumn.space.shares[memberColumn.index] + "%" : ""
+                                                    textFormat: Text.PlainText; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+                                                    color: floeTheme.textSecondary; font.pixelSize: 13; font.family: floeTheme.interfaceFont; font.features: { "tnum": 1 }
+                                                    Accessible.name: memberColumn.modelData.label + " uses " + text + " of the Group's " + (side ? "width" : "height")
                                                 }
                                             }
                                         }

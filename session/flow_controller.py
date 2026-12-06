@@ -157,6 +157,7 @@ class Controller:
         self.reshaper = None  # the flow-spaces refresh reshaping Layers, while it runs
         self.resized = set()  # the windows whose size changed with no Flow action running, since the last settle
         self.resized_at = None  # when the last of those changes came
+        self.resize_origin = {}  # each of those windows' tile size before its first change: where it was
         self.settler = None  # the flow-spaces settle-resize and the file it prints to, while it runs
         self.last_state = None  # the last state a refresh read
         self.state_line = None  # the last state pushed, as sent
@@ -250,7 +251,13 @@ class Controller:
             changed = [ident for ident, before, after in sizes if before and after and before != after]
             self.niri.apply(event)
             self.coalescer.event(now)
-            if changed and not self.flow_busy():
+            if changed and self.flow_busy():
+                # A Flow action changing sizes supersedes a resize waiting to be settled: it saves what it makes.
+                self.resized, self.resize_origin = set(), {}
+            elif changed:
+                for ident, before, _ in sizes:
+                    if ident in changed:
+                        self.resize_origin.setdefault(ident, before)
                 self.resized.update(changed)
                 self.resized_at = now
         elif name in ("WorkspacesChanged", "WorkspaceActivated", "WorkspaceActiveWindowChanged", "WindowsChanged",
@@ -283,15 +290,20 @@ class Controller:
         """Settle the resizes seen, in a ``flow-spaces settle-resize`` of its own for the first Group they touch: it
         waits for the apps, which this loop never does. Windows in no Group of the last state are let go."""
         resized, self.resized = self.resized, set()
+        origin, self.resize_origin = self.resize_origin, {}
         spaces_now = (self.last_state or {}).get("spaces") or []
         group = next((space for space in spaces_now if space.get("group_id")
                       and any(m.get("id") in resized for m in space.get("members") or [])), None)
         if group is None:
             return
         ident = next(m["id"] for m in group["members"] if m.get("id") in resized)
+        # Where each app was before the resize: the apps it did not change are where they are.
+        before = {str(m["id"]): origin.get(m["id"]) or (self.niri.windows.get(m["id"]) or {}).get("layout", {}).get("tile_size")
+                  for m in group["members"]}
+        argument = json.dumps({"window": ident, "before": before})
         output = tempfile.TemporaryFile()  # the state it prints can outgrow a pipe this loop does not read meanwhile
         try:
-            process = subprocess.Popen(["flow-spaces", "settle-resize", str(ident)], stdin=subprocess.DEVNULL,
+            process = subprocess.Popen(["flow-spaces", "settle-resize", argument], stdin=subprocess.DEVNULL,
                                        stdout=output)
         except OSError:
             output.close()

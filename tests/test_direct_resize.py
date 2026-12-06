@@ -1,4 +1,5 @@
 """Resizing a Group's apps directly: the resize keys, and settling a resize Flow did not make (a mouse drag)."""
+import json
 from pathlib import Path
 import sys
 import tempfile
@@ -70,6 +71,14 @@ class DirectResizeTest(unittest.TestCase):
         return [args for args in niri.log if args[:2] in (("action", "set-window-width"), ("action", "set-window-height"),
                                                           ("action", "set-column-width"))]
 
+    def tiles(self, niri):
+        """Each app's tile, as the controller passes it to a settle: where the apps were before a drag."""
+        _, windows = niri.snapshot()
+        return {str(w["id"]): list(w["layout"]["tile_size"]) for w in windows if w["id"] in (1, 2, 3)}
+
+    def settle(self, niri, registry, before, ident=1):
+        return self.run_op(niri, "settle-resize", json.dumps({"window": ident, "before": before}), registry)
+
     def drag_height(self, niri, ident, percent):
         """A drag of an app's edge in a stack, as Niri makes it: the app gets a fixed height, the others share the
         rest by their weights."""
@@ -130,12 +139,23 @@ class DirectResizeTest(unittest.TestCase):
                 self.assertEqual(group_store.ratios(registry[0]), [e / 100 for e in expected])
 
     def test_a_row_that_fills_the_display_is_left_alone(self):
-        niri, registry = self.side_niri(), [side()]
-        niri.widths.update({1: 40.0, 2: 35.0})  # Flow's own step, or nothing the user changed
-        ws, windows = niri.snapshot()
-        self.assertFalse(spaces.settle_resize("1", ws, windows, registry, "s"))
-        self.assertEqual(self.sets(niri), [])
-        self.assertEqual(group_store.ratios(registry[0]), [0.5, 0.25, 0.25])
+        # Flow's own step, or nothing the user changed; also short of the display by what apps that snap to cells
+        # leave (WIDTH_SNAP each, 24 of 1000 px for three).
+        for row in ({1: 40.0, 2: 35.0}, {1: 48.0, 2: 24.6, 3: 25.0}, {1: 50.1, 2: 25.0}):
+            with self.subTest(row=row):
+                niri, registry = self.side_niri(), [side()]
+                niri.widths.update(row)
+                ws, windows = niri.snapshot()
+                self.assertFalse(spaces.settle_resize("1", ws, windows, registry, "s"))
+                self.assertEqual(self.sets(niri), [])
+                self.assertEqual(group_store.ratios(registry[0]), [0.5, 0.25, 0.25])
+        for row in ({1: 47.0}, {1: 50.5}):  # 30 px short, 5 px over
+            with self.subTest(row=row):
+                niri, registry = self.side_niri(), [side()]
+                niri.widths.update(row)
+                ws, windows = niri.snapshot()
+                self.assertTrue(spaces.settle_resize("1", ws, windows, registry, "s"))
+                self.assertAlmostEqual(sum(self.widths(niri)), 100.0)
 
     def test_a_drag_below_the_minimum_share_is_put_back(self):
         niri, registry = self.side_niri(), [side()]
@@ -194,6 +214,42 @@ class DirectResizeTest(unittest.TestCase):
                         self.assertLessEqual(abs(saved[app] - want / 100), 0.03 if cell else 0.006)
                     # No window keeps a fixed height: tabs stay full height, and the shares carry to another display.
                     self.assertEqual([i for i in (1, 2, 3) if niri.height_data.get(i, ("weight", 1))[0] == "fixed"], [])
+
+    def test_a_drag_is_measured_from_where_the_apps_were_not_from_their_saved_shares(self):
+        """Foot leaves each app up to a line short of what it was given, so the screen can be a line or two from the
+        saved shares: a drag of the middle app is a drag of the middle app, and the last app gives."""
+        niri = self.stack_niri(shares=(0.43, 0.29, 0.24), cell=16)
+        registry = [stack(stack_ratios={"a": 0.43, "b": 0.33, "c": 0.24})]  # b saved a few lines taller
+        before = self.tiles(niri)
+        self.drag_height(niri, 2, 34)
+        self.settle(niri, registry, before, ident=3)
+        got = self.shares(niri)
+        self.assertLessEqual(abs(got[0] - 43), 3)  # the first app is where it was
+        self.assertLessEqual(abs(got[1] - 34), 3)
+        self.assertLess(got[2], 21)  # the last app gave the difference
+        self.assertLessEqual(abs(group_store.stack_ratios(registry[0])["c"] - got[2] / 100), 0.03)
+
+    def test_a_width_is_put_back_where_it_was(self):
+        niri, registry = self.side_niri(), [{**side(), "side_ratios": [0.4, 0.3, 0.3]}]  # saved shares out of date
+        before = self.tiles(niri)
+        niri.widths[1] = 66.0
+        with self.assertRaisesRegex(ValueError, "narrower than 15%"):
+            self.settle(niri, registry, before)
+        self.assertEqual(self.widths(niri), [50.0, 25.0, 25.0])
+
+    def test_the_settle_argument(self):
+        self.assertEqual(spaces.settle_arg("7"), ("7", None))
+        self.assertEqual(spaces.settle_arg('{"window": 7, "before": {"7": [600.0, 800], "8": [10, 20]}}'),
+                         ("7", {"7": [600.0, 800], "8": [10, 20]}))
+        for bad in ('{"7": [600, 0]}', '{"7": [600]}', '{"7": "600x800"}', '{"7": [true, 800]}', '[]'):
+            self.assertEqual(spaces.settle_arg(f'{{"window": 7, "before": {bad}}}'), ("7", None), bad)
+        # A size for only some apps stands for none of them: the saved shares do.
+        niri = self.stack_niri()
+        registry = [stack(stack_ratios={"a": 0.5, "b": 0.25, "c": 0.25})]
+        partial = {k: v for k, v in self.tiles(niri).items() if k != "3"}
+        self.drag_height(niri, 1, 60)
+        self.settle(niri, registry, partial)
+        self.assertEqual(self.shares(niri), [60, 15, 25])
 
     def test_a_stack_within_a_line_of_its_heights_is_left_alone(self):
         niri, registry = self.stack_niri(), [stack(stack_ratios={"a": 0.5, "b": 0.25, "c": 0.25})]
