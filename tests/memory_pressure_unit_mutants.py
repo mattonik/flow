@@ -20,6 +20,8 @@ M = [
  ("shell-scope", "session/shell.qml", '.concat(scope, ["--"], command)', '.concat([], ["--"], command)', "tests.test_launching"),
  ("shell-id", "session/shell.qml", 'root.launchApp(["flow-connection-editor"], "nm\\\\x2dconnection\\\\x2deditor")', 'root.launchApp(["flow-connection-editor"], "nm-connection-editor")', "tests.test_launching"),
  ("keyboard-slice", "session/shell.qml", '"--slice=session.slice",\n', '\n', "tests.test_launching"),
+ ("urgency-value", "session/shell.qml", "readonly property int memoryNoticeUrgency: 2", "readonly property int memoryNoticeUrgency: 1", "tests.test_oom_notice"),
+ ("urgency-call-site", "session/shell.qml", '"urgency", "y", String(memoryNoticeUrgency), "-1"])', '"urgency", "y", "1", "-1"])', "tests.test_oom_notice"),
  ("healthy-reset", "session/flow_controller.py", "                self.oom_ends = 0\n", "                pass\n", "tests.test_oom_notice"),
  ("retry-cap", "session/flow_controller.py", "min(OOM_RETRY * 2 ** self.oom_ends, OOM_RETRY_MAX)", "OOM_RETRY * 2 ** self.oom_ends", "tests.test_oom_notice"),
  ("partial-line", "session/flow_controller.py", '*lines, self.oom_buffer = self.oom_buffer.split(b"\\n")', 'lines, self.oom_buffer = self.oom_buffer.split(b"\\n"), b""', "tests.test_oom_notice"),

@@ -84,6 +84,11 @@ dir=$(mutate controller flow_controller.py 'listened, oom_notice.MONITOR).serve(
 expect controller 'the shell showed "Memory Hog was closed"' --group pressure --controller-session "$dir"
 dir=$(mutate shell shell.qml '                else if (message.oom_killed) root.appClosedForMemory(message.oom_killed)' '')
 expect shell 'the shell showed "Memory Hog was closed"' --group pressure --shell "$dir/shell.qml"
+# The notice's urgency, by its value (normal) and by its call site (the value not passed): the banner goes after 5 s.
+dir=$(mutate urgency-value shell.qml '    readonly property int memoryNoticeUrgency: 2' '    readonly property int memoryNoticeUrgency: 1')
+expect urgency-value "the banner was still up 7 s after it showed" --group pressure --shell "$dir/shell.qml"
+dir=$(mutate urgency-call-site shell.qml '"urgency", "y", String(memoryNoticeUrgency), "-1"])' '"urgency", "y", "1", "-1"])')
+expect urgency-call-site "the banner was still up 7 s after it showed" --group pressure --shell "$dir/shell.qml"
 # The desktop's slice, by its value: the shell under test in app.slice.
 expect shell-slice "the shell under test runs in session.slice" --group pressure --shell-slice app.slice
 

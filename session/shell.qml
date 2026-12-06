@@ -138,12 +138,11 @@ ShellRoot {
     // (session/oom_notice.py). Said through the shell's own server, as the battery warnings are, so it is a banner and
     // an inbox row; one for each app closed.
     readonly property string memoryNoticeApp: "Flow memory"
-    // 1 normal (a banner for 5 s, then the inbox), 2 critical (the banner stays until dismissed). Awaiting the user's choice.
-    readonly property int memoryNoticeUrgency: 1
+    // Critical (2): the banner stays up until the notifications are opened, as the critical battery warning does
+    // (1 would be normal: a banner for 5 s, then the inbox). The user's choice (ADR-0019).
+    readonly property int memoryNoticeUrgency: 2
     function memoryNoticeTitle(app) { return app ? app + " was closed" : "An app was closed" }
-    function memoryNoticeBody(app) {
-        return "Floe was running out of memory and closed " + (app || "an app") + " to keep the desktop responsive. Unsaved work in it may be lost."
-    }
+    function memoryNoticeBody(app) { return "Memory ran out. Unsaved work in " + (app || "it") + " may be lost." }
     function appClosedForMemory(notice) {
         const app = notice.app || ""
         Quickshell.execDetached(["busctl", "--user", "--", "call", "org.freedesktop.Notifications", "/org/freedesktop/Notifications",

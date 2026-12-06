@@ -243,5 +243,17 @@ class WatchTest(ControllerCase):
         self.assertIn("Controller(Path(state_home()) / \"flow\", niri_path, server, listened, oom_notice.MONITOR).serve()", source)
 
 
+class ShellNoticeTest(unittest.TestCase):
+    """The shell's notice (shell.qml cannot run here: the guest smoke shows the banner staying up)."""
+
+    def test_the_notice_is_critical_and_short(self):
+        qml = (Path(__file__).parents[1] / "session/shell.qml").read_text()
+        self.assertIn("readonly property int memoryNoticeUrgency: 2\n", qml)  # stays until the notifications are opened
+        self.assertIn('"urgency", "y", String(memoryNoticeUrgency), "-1"])', qml)
+        self.assertIn('function memoryNoticeTitle(app) { return app ? app + " was closed" : "An app was closed" }', qml)
+        self.assertIn('function memoryNoticeBody(app) { return "Memory ran out. Unsaved work in " + (app || "it") + " may be lost." }', qml)
+        self.assertIn("memoryNoticeTitle(app), memoryNoticeBody(app),", qml)
+
+
 if __name__ == "__main__":
     unittest.main()

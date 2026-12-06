@@ -17,7 +17,8 @@ Groups (``--group``):
   never restarted; session.slice held no swap at any sample, and Niri and the shell none at the end; every answer came,
   and Niri (its socket), the controller (its socket) and the shell (a new ``quickshell ipc`` client each time) answered
   within the limits below, from a sampler in session.slice; the shell showed "Memory Hog was closed" as a banner within
-  5 s of the kill and kept it in its inbox.
+  5 s of the kill, the banner was still up 7 s later (critical urgency: a normal banner goes after about 5.4 s) and the
+  notice is in its inbox.
 - ``pressure`` (one app thrashing): the hog's own scope is held to 128 MiB with no swap, so it stalls in reclaim and only
   app.slice is under pressure. Checked as above, but pressure on app.slice past 60% in place of the swap, the kill for
   ``memory-pressure``, and no limits on the answers.
@@ -32,7 +33,7 @@ runs: launching.py), ``--controller-session`` (the one the shell's controller ru
 ``--shell-slice`` moves the shell under test. tests/run_memory_pressure_mutants.sh runs them all.
 
 Arguments: ``--work DIR`` (a folder of the run's own), ``--checkout DIR`` (default: this file's), ``--appearance
-dark|light``, ``--shots DIR`` (a screenshot of the banner). Nothing is left running: the shell, the sampler, the
+dark|light``, ``--shots DIR`` (a screenshot of the banner, once it has stayed up 7 s). Nothing is left running: the shell, the sampler, the
 launcher and the bursts are transient units of the run's own tag, stopped at the end; the hog is stopped by its pid if
 it outlives its own deadline.
 """
@@ -66,6 +67,7 @@ CONTROLLER_LIMIT_MS = 250
 SHELL_LIMIT_MS = 1500
 SHELL_CPU_LIMIT_MS = 1500
 BANNER_WAIT = 5.0
+BANNER_STAYS = 7.0  # s the banner must stay up: critical stays until the notifications are opened, normal goes at ~5.4 s
 CPU_SECONDS = 40
 BURST_WORK = 90_000_000  # loop steps: about 1.6 s of one CPU in the guest
 # An even share against twice as many busy apps as CPUs takes about 2x (2.15x measured); session.slice's CPUWeight=500
@@ -432,20 +434,24 @@ class Run:
         while (kill := next((k for k in self.kills if k[2] == self.hog_cgroup), None)) is None and time.monotonic() < signal_wait:
             time.sleep(0.1)
         killed_at, killed_wall = (kill[0], kill[1]) if kill else (None, None)
-        banner_seen = None
+        banner_seen = banner_up = None
         if killed_at:
-            # The banner, looked for from the kill on (it shows for 5 s).
+            # The banner, looked for from the kill on.
             end = killed_at + BANNER_WAIT
             while time.monotonic() < end + 0.5:
-                text = self.ipc("banner")
-                if text == f"{APP_NAME} was closed":
+                if self.ipc("banner") == f"{APP_NAME} was closed":
                     banner_seen = time.monotonic() - killed_at
-                    if self.args.shots:
-                        Path(self.args.shots).mkdir(parents=True, exist_ok=True)
-                        time.sleep(0.6)  # the banner's entrance (opacity and slide) over
-                        run("grim", str(Path(self.args.shots) / f"memory-notice-{self.args.group}-{self.args.appearance}.png"))
                     break
                 time.sleep(0.2)
+        if banner_seen is not None:
+            # Then how long it stays up, to BANNER_STAYS (a normal banner would have gone).
+            shown = killed_at + banner_seen
+            while self.ipc("banner") == f"{APP_NAME} was closed" and time.monotonic() < shown + BANNER_STAYS:
+                time.sleep(0.2)
+            banner_up = time.monotonic() - shown if self.ipc("banner") != f"{APP_NAME} was closed" else None
+            if banner_up is None and self.args.shots:
+                Path(self.args.shots).mkdir(parents=True, exist_ok=True)
+                run("grim", str(Path(self.args.shots) / f"memory-notice-{self.args.group}-{self.args.appearance}.png"))
         Path(self.stop_file).touch()
         time.sleep(1.5)
         rows = self.samples_rows()
@@ -490,6 +496,8 @@ class Run:
             return
         self.check(banner_seen is not None, f'the shell showed "{APP_NAME} was closed" within {BANNER_WAIT:.0f} s of the kill',
                    f"{banner_seen:.1f} s" if banner_seen is not None else f"banner: {self.ipc('banner')!r}")
+        self.check(banner_up is None, f"the banner was still up {BANNER_STAYS:.0f} s after it showed (critical urgency)",
+                   f"gone after {banner_up:.1f} s" if banner_up is not None else "")
         self.check(f"{APP_NAME} was closed" in json.loads(self.ipc("inbox") or "[]"), "the notice stays in the shell's inbox")
 
     def body_cpu(self):
