@@ -37,6 +37,7 @@ LOST = 3  # lock.qml's exit status when the compositor refused or ended its lock
 UNLOCK_CONFIRM = 3.0  # seconds for logind to report the session unlocked after the lock exited 0
 RETRY_PAUSE = 2.0  # after every lock failed while the session is still locked (a dead lock holds it)
 PAM_DIR = "/etc/pam.d"
+SLICE_TIMEOUT = 1.0  # seconds the user manager has to move the supervisor into the desktop's slice before the lock goes on
 TEST_SERVICE = re.compile(r"flow-lock-test[a-z0-9-]*")  # lock.qml takes FLOW_LOCK_TEST_PAM_SERVICE only with this name
 
 
@@ -235,6 +236,44 @@ class Supervisor:
             remove(self.ready_file)
 
 
+def into_desktop_slice(env):
+    """The supervisor, and the locks it starts after this, go into a scope of their own in the user manager's
+    session.slice (ADR-0019): never in swap, ahead of apps for CPU, never closed by systemd-oomd. Started from swayidle or a
+    Niri binding, flow-lock is in that launcher's app scope, where oomd could close it with the session locked. Asked of
+    the user manager with a short timeout; whatever the answer, the lock goes on where it is."""
+    pid = os.getpid()
+    deadline = time.monotonic() + SLICE_TIMEOUT
+    try:
+        done = subprocess.run(
+            ["busctl", "--user", "--", "call", "org.freedesktop.systemd1", "/org/freedesktop/systemd1",
+             "org.freedesktop.systemd1.Manager", "StartTransientUnit", "ssa(sv)a(sa(sv))", f"flow-lock-{pid}.scope", "fail",
+             "3", "PIDs", "au", "1", str(pid), "Slice", "s", "session.slice", "CollectMode", "s", "inactive-or-failed", "0"],
+            env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
+            timeout=SLICE_TIMEOUT)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        log(f"not moved into session.slice: {exc}")
+        return
+    if done.returncode:
+        log(f"not moved into session.slice: {done.stderr.strip()}")
+        return
+    # The call returns once the job is queued; the move follows. A lock started before it would stay behind.
+    scope = f"/flow-lock-{pid}.scope"
+    while (cgroup := own_cgroup()) is not None and not cgroup.endswith(scope):
+        if time.monotonic() > deadline:
+            log(f"not yet in {scope} after {SLICE_TIMEOUT:g} s; locking from {cgroup}")
+            return
+        time.sleep(0.01)
+
+
+def own_cgroup():
+    """This process's cgroup (v2), or None where there is none to read (not Linux)."""
+    try:
+        with open("/proc/self/cgroup") as f:
+            return f.read().strip().split("::", 1)[-1]
+    except OSError:
+        return None
+
+
 def wait_for(test, timeout):
     end = time.monotonic() + timeout
     while not test():
@@ -313,6 +352,7 @@ def main(argv=None, env=None):
         devnull = os.open(os.devnull, os.O_RDONLY)
         os.dup2(devnull, 0)
         os.close(devnull)
+    into_desktop_slice(env)
     try:
         return Supervisor(programs, env, runtime, notify).run()
     finally:

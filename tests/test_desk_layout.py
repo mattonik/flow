@@ -52,7 +52,7 @@ class DeskRoutesTest(unittest.TestCase):
         self.assertIn("root.settingsOpen = !root.settingsOpen", handler)
         self.assertIn('else if (tool === "Search") root.openSearch()', handler)
         self.assertIn('else if (tool === "Apps") root.openApps()', handler)
-        self.assertIn('else { root.deskOpen = false; root.launchApp(["nautilus"]) }', handler)
+        self.assertIn('else { root.deskOpen = false; root.launchApp(["nautilus"], "org.gnome.Nautilus") }', handler)
 
     def test_the_foot_offers_every_way_on(self):
         foot = child(desk_window(), "id: deskFoot")

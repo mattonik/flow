@@ -53,7 +53,18 @@
       pinStore = config.systemd.services."flow-lock-pin@".serviceConfig;
       pinStoreExec = pinStore.ExecStart;
       pinPasswordPam = config.security.pam.services.flow-lock-pin-password.text;
+      # Memory pressure (ADR-0019): the desktop's units in session.slice, which never swaps and gets CPU first; systemd-oomd
+      # closes only apps, in app.slice, when memory runs out or an app thrashes.
+      userUnit = name: config.systemd.user.units.${name}.text;
     in assert wrappers != [ ]; assert config.services.gnome.at-spi2-core.enable;
+      assert config.systemd.oomd.enable && !config.systemd.oomd.enableUserSlices && !config.systemd.oomd.enableRootSlice;
+      assert builtins.all (u: config.systemd.user.services.${u}.serviceConfig.Slice == "session.slice")
+        [ "flow-shell" "flow-api" "flow-screenshot-portal" ];
+      assert lib.hasInfix "MemorySwapMax=0\n" (userUnit "session.slice") && lib.hasInfix "CPUWeight=" (userUnit "session.slice");
+      assert lib.hasInfix "ManagedOOMSwap=kill\n" (userUnit "app.slice") && lib.hasInfix "ManagedOOMMemoryPressure=kill\n" (userUnit "app.slice");
+      assert !(lib.hasInfix "ManagedOOM" (userUnit "session.slice"));
+      # flow-api is in session.slice: the apps it opens must get scopes of their own in app.slice.
+      assert lib.hasInfix "Environment=FLOW_APP_SCOPES=1\n" (userUnit "flow-api.service");
       assert lib.hasInfix "default=gnome;gtk\n" portals && !(lib.hasInfix "FileChooser=" portals);
       assert lib.hasInfix "org.freedesktop.impl.portal.Screenshot=flow\n" portals;
       assert builtins.elem "flow-screenshot-portal-files" portalNames;

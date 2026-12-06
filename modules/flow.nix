@@ -329,6 +329,8 @@ in {
         BusName = "org.freedesktop.impl.portal.desktop.flow";
         ExecStart = "${screenshotPortal}/bin/flow-screenshot-portal";
         Restart = "on-failure";
+        # Part of the desktop, not an app (ADR-0019).
+        Slice = "session.slice";
       };
     };
     # Compressed swap in memory, twice its size up to 4 GiB; nothing is written to storage. Without swap, 1 GiB does
@@ -340,6 +342,38 @@ in {
       memoryPercent = lib.mkDefault 200;
       memoryMax = lib.mkDefault (4 * 1024 * 1024 * 1024);
     };
+    # Memory pressure (docs/engineering/ADR-0019-memory-pressure.md). The user manager's session.slice holds the
+    # desktop itself: Niri (its own unit says so), D-Bus, PipeWire, the portal broker, and Flow's shell, controller and
+    # daemons (Slice= below). Apps are in app.slice: Flow's launches, Niri's spawns and D-Bus-started apps each get a
+    # unit of their own there (session/launching.py; flow-api's too, below). Flow's lock moves itself here, and the shell
+    # starts the on-screen keyboard here. Under pressure the kernel takes swap and CPU from apps first, and
+    # when memory runs out systemd-oomd closes apps, never the desktop; the shell says which (session/oom_notice.py).
+    systemd.oomd.enable = lib.mkDefault true;
+    systemd.user.slices.session.sliceConfig = {
+      # The desktop's memory never goes to swap: a frame or a key never waits for zram. In the guest an app filling memory
+      # put 175 MiB of session.slice in zram without this, none with it. No MemoryLow: 400 MiB on the whole chain kept
+      # neither the desktop's file pages nor its answers any better there (ADR-0019).
+      MemorySwapMax = 0;
+      # Five times app.slice's share of CPU (all apps together) when both want it: a burst of desktop work beside twice as many busy apps as CPUs
+      # took 2.15 times as long as alone at the default weight, about 1.5 times at this one.
+      CPUWeight = 500;
+    };
+    systemd.user.slices.app.sliceConfig = {
+      # Memory running out: memory and swap both past systemd-oomd's SwapUsedLimit (90%), the app using the most swap
+      # goes. With zram this is what fires: an app thrashing on zram is busy decompressing, which counts little as
+      # pressure, and without it the kernel's own killer acts once swap is full, saying nothing.
+      ManagedOOMSwap = "kill";
+      # An app thrashing: app.slice stalled on memory over 60% of the time (a ten-second average) for 10 s; the app
+      # reclaiming the most goes (not always the app causing it), and again 10 s later while it stays over. 60% is
+      # systemd's default, which no zram run of a real app reached (the 1 GiB runs' worst was 40% for the whole system);
+      # 10 s rather than its default 30 s: a thrashing app is closed after a third as long frozen.
+      ManagedOOMMemoryPressure = "kill";
+      ManagedOOMMemoryPressureLimit = "60%";
+      ManagedOOMMemoryPressureDurationSec = "10s";
+    };
+    # oomd watching every user's whole slice, or the root slice, would put the desktop among its candidates.
+    warnings = lib.optional (config.systemd.oomd.enableUserSlices || config.systemd.oomd.enableRootSlice)
+      "systemd.oomd.enableUserSlices and enableRootSlice let systemd-oomd close Flow's desktop (Niri, the shell) under memory pressure; Flow's own policy on app.slice closes only apps (ADR-0019).";
     # PipeWire's X11 bell module connects to the X display when PipeWire starts, so Niri started Xwayland at every
     # login, for no X app. Without it Xwayland starts when the first X app connects.
     services.pipewire.extraConfig.pipewire."90-flow-no-x11-bell"."context.properties"."module.x11.bell" = false;
@@ -462,9 +496,13 @@ in {
         Type = "dbus";
         BusName = "io.github.mattonik.Flow1";
         ExecStart = "${flowApi}/bin/flow-api";
+        # FocusSpace opens a closed pinned app: in an app scope of its own in app.slice, not in this unit, which is in the
+        # desktop's slice (session/launching.py).
+        Environment = "FLOW_APP_SCOPES=1";
         # Also after a crash: the shell must not keep showing activities nobody owns.
         ExecStopPost = "${pkgs.coreutils}/bin/rm -f %t/flow-activities.json";
         Restart = "on-failure";
+        Slice = "session.slice";
       };
     };
     # The shell is a user unit of the Niri session. A switch restarts it when its files or Quickshell
@@ -495,6 +533,9 @@ in {
         ExecStart = "${shellLauncher}/bin/flow-shell";
         Restart = "on-failure";
         RestartSec = 2;
+        # The desktop's slice, beside Niri: never in swap, CPU first, never closed by systemd-oomd (ADR-0019). The
+        # controller and the shell's other helpers run in this unit too.
+        Slice = "session.slice";
         # Apps get scopes of their own; this is the safeguard for any launch path that missed one, so
         # that stopping or restarting the shell never ends an app.
         KillMode = "process";

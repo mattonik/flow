@@ -16,9 +16,14 @@ Protocol, one JSON object per line on ``socket_path()``:
 - ``{"get": "observe"}``: answered with ``{"reply": <observe state>}``, read fresh, never written.
 - ``{"get": "stats"}``: answered with ``{"reply": {...counters}}``, for tests/niri_performance_smoke.py.
 
+Watching clients also get ``{"oom_killed": {"app", "app_id", "unit", "reason"}}`` each time systemd-oomd closes an
+app of this user's (session/oom_notice.py; ADR-0019), for the shell to say so. The installed controller watches
+oomd's signal through ``gdbus monitor``, started again if it ends.
+
 A state that cannot be read is ``{"state": {"error": "..."}}``, as ``flow-spaces`` prints it.
 """
 import collections
+import ctypes
 import fcntl
 import hashlib
 import json
@@ -33,6 +38,7 @@ import time
 import traceback
 
 from niri_state import NiriState
+import oom_notice
 import spaces
 
 QUIET = 0.15  # a refresh this long after the last structural event,
@@ -42,6 +48,9 @@ TITLE_INTERVAL = 1.0  # A title-only change refreshes at once, then at most this
 SAFETY = 30.0  # A refresh at least this often, in case an event was missed;
 STREAM_DOWN = 3.0  # this often while Niri's event stream is down;
 RECONNECT = 5.0  # which is reconnected this long after it ends.
+OOM_RETRY = 5.0  # The oomd watcher, should it end, is started again this long after,
+OOM_RETRY_MAX = 60.0  # twice as long each time it ends again within OOM_HEALTHY, up to this.
+OOM_HEALTHY = 60.0
 # Automatic session saving (restore.py), while a client asks for it (the shell, while the setting is on and
 # recovery is not paused): this long after the first refresh that events or a client asked for since the last save,
 AUTO_SAVE_WAIT = 2.0
@@ -125,7 +134,7 @@ class Client:
 
 
 class Controller:
-    def __init__(self, state_dir, niri_path, server, listened=None):
+    def __init__(self, state_dir, niri_path, server, listened=None, oom_command=None):
         self.state_dir = state_dir
         self.niri_path = niri_path
         self.server = server
@@ -155,6 +164,14 @@ class Controller:
                       "auto_saves": 0, "auto_save_writes": 0, "auto_save_ms": 0.0}
         # When it began listening: how soon the first watcher came, for the smoke.
         self.started = time.monotonic() if listened is None else listened
+        # systemd-oomd's kills (oom_notice.MONITOR's output), while oom_command is given: main() gives it.
+        self.oom_command = oom_command
+        self.oom = None  # the watcher, while it runs
+        self.oom_buffer = b""
+        self.oom_retry = time.monotonic()
+        self.oom_started = 0.0
+        self.oom_ends = 0  # in a row, each within OOM_HEALTHY of its start
+        self.oom_notices = collections.deque(maxlen=100)  # [wall clock, notice] sent, for the smoke
 
     # Niri's event stream -------------------------------------------------------------------------------------
 
@@ -221,6 +238,58 @@ class Controller:
             self.coalescer.event(now)
         if name in FORWARDED:
             self.broadcast({"event": event})
+
+    # systemd-oomd's kills -----------------------------------------------------------------------------------
+
+    def start_oom(self, now):
+        try:
+            self.oom = subprocess.Popen(self.oom_command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                        preexec_fn=die_with_parent)
+        except (OSError, subprocess.SubprocessError) as exc:
+            print(f"flow-controller: cannot watch systemd-oomd: {exc}", file=sys.stderr, flush=True)
+            self.oom_ended(now)
+            return
+        os.set_blocking(self.oom.stdout.fileno(), False)
+        self.oom_started, self.oom_buffer = now, b""
+        self.selector.register(self.oom.stdout, selectors.EVENT_READ, "oom")
+
+    def oom_ended(self, now):
+        if self.oom is not None:
+            self.selector.unregister(self.oom.stdout)
+            self.oom.stdout.close()
+            if self.oom.poll() is None:
+                self.oom.kill()
+            self.oom.wait()
+            self.oom = None
+            if now - self.oom_started >= OOM_HEALTHY:
+                self.oom_ends = 0
+        self.oom_retry = now + min(OOM_RETRY * 2 ** self.oom_ends, OOM_RETRY_MAX)
+        self.oom_ends += 1
+
+    def read_oom(self, now):
+        try:
+            data = os.read(self.oom.stdout.fileno(), 65536)
+        except BlockingIOError:
+            return
+        except OSError:
+            data = b""
+        if not data:
+            self.oom_ended(now)
+            return
+        self.oom_buffer += data
+        *lines, self.oom_buffer = self.oom_buffer.split(b"\n")
+        for line in lines:
+            killed = oom_notice.parse_killed(line.decode(errors="replace"))
+            if killed is None:
+                continue
+            try:
+                notice = oom_notice.notice(*killed, os.getuid(), spaces.app_name)
+            except Exception:  # noqa: BLE001 — a kill the controller cannot name must not stop the loop
+                self.fail("Naming an app systemd-oomd closed")
+                notice = {"app": None, "app_id": None, "unit": killed[0].rsplit("/", 1)[-1], "reason": killed[1]}
+            if notice is not None:
+                self.oom_notices.append([time.time(), notice])
+                self.broadcast({"oom_killed": notice})
 
     # Flow's state --------------------------------------------------------------------------------------------
 
@@ -418,6 +487,8 @@ class Controller:
                 self.send(client, json.dumps({"reply": {**self.stats, "stream": self.stream is not None,
                                                         "ready": self.niri.ready, "recent": list(self.recent), "answered": list(self.answered),
                                                         "saves": list(self.saves),
+                                                        "oom_watching": self.oom is not None,
+                                                        "oom_notices": list(self.oom_notices),
                                                         "pid": os.getpid()}}).encode() + b"\n")
 
     def send(self, client, line):
@@ -458,12 +529,16 @@ class Controller:
                 deadlines.append(due)
         if self.stream is None:
             deadlines.append(self.stream_retry)
+        if self.oom_command and self.oom is None:
+            deadlines.append(self.oom_retry)
         return min(deadlines)
 
     def step(self, now):
         """Do what is due at ``now``; return how long the loop may sleep."""
         if self.stream is None and now >= self.stream_retry:
             self.connect_stream(now)
+        if self.oom_command and self.oom is None and now >= self.oom_retry:
+            self.start_oom(now)
         if self.reshaper is not None and self.reshaper.poll() is not None:
             self.reshaper = None
         due = self.coalescer.due()
@@ -494,6 +569,8 @@ class Controller:
                 self.accept()
             elif key.data == "niri":
                 self.read_stream(now)
+            elif key.data == "oom":
+                self.read_oom(now)
             else:
                 if events & selectors.EVENT_WRITE:
                     self.flush(key.data)
@@ -554,6 +631,17 @@ def listen(runtime, wait=True):
     return server, lock
 
 
+PR_SET_PDEATHSIG = 1
+
+
+def die_with_parent():
+    """In a child of the controller, before it runs: SIGTERM when the controller dies, even by SIGKILL, so a
+    restarted controller never leaves its oomd watcher behind (it would sit idle until oomd next kills)."""
+    prctl = getattr(ctypes.CDLL(None, use_errno=True), "prctl", None)  # Linux's; elsewhere (a test on a Mac) none
+    if prctl is not None:
+        prctl(PR_SET_PDEATHSIG, signal.SIGTERM)
+
+
 EXIT_DEADLINE = 5  # s for an exit to finish once SIGTERM came; then SIGALRM's default action ends the controller
 
 
@@ -585,7 +673,7 @@ def main():
     listened = time.monotonic()
     print("listening", flush=True)  # the shell connects on this line rather than waiting for its next try
     try:
-        Controller(Path(state_home()) / "flow", niri_path, server, listened).serve()
+        Controller(Path(state_home()) / "flow", niri_path, server, listened, oom_notice.MONITOR).serve()
     except KeyboardInterrupt:
         pass
     finally:

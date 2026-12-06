@@ -1,0 +1,26 @@
+installed system: /nix/store/dgvsb7rmfw04nwrih4zvab3f1afkqdb3-nixos-system-floe-test-26.11.20261107.f4a03c0
+installed system: /nix/store/dgvsb7rmfw04nwrih4zvab3f1afkqdb3-nixos-system-floe-test-26.11.20261107.f4a03c0
+ok   the shell under test runs in session.slice (the installed flow-shell unit's slice): /user.slice/user-1000.slice/user@1000.service/session.slice/flow-test-mp-shell-e9ae74.service
+ok   Niri runs in session.slice: /user.slice/user-1000.slice/user@1000.service/session.slice/niri.service
+hog pid 1047349 in /user.slice/user-1000.slice/user@1000.service/app.slice/app-flow-flow\x2dtest\x2dmemory\x2dhog-ef61df95.scope
+ok   the hog runs in app.slice, in a scope named for its desktop entry: /user.slice/user-1000.slice/user@1000.service/app.slice/app-flow-flow\x2dtest\x2dmemory\x2dhog-ef61df95.scope
+hog: grew to 9472 MiB; gone 26.5 s after launch
+baseline: niri median 1 ms, p95 1 ms, max 1 ms (n=7); controller median 1 ms, p95 1 ms, max 2 ms (n=7); shell ipc median 53 ms, p95 62 ms, max 91 ms (n=6)
+pressure: niri median 0 ms, p95 2 ms, max 6 ms (n=55); controller median 0 ms, p95 1 ms, max 1 ms (n=55); shell ipc median 44 ms, p95 146 ms, max 208 ms (n=50)
+pressure: peak app.slice full avg10 23.03%, system 32.48%, session.slice 1.9%; session major faults +666; session file pages 401→156 MiB; swap used up to 3763 MiB; available down to 166 MiB
+ok   memory ran out: swap filled past 85% of its size: 3763 of 4095 MiB at most
+ok   systemd-oomd killed the hog, for memory-used: 26.5 s after launch, for memory-used
+ok   systemd-oomd killed nothing else: []
+ok   Niri is the same process
+ok   the shell under test is the same process, never restarted
+ok   the shell's controller is the same process
+ok   session.slice held no swap at any sample: 0 KiB at most
+ok   Niri and the shell hold no swap at the end: {'niri': 0, 'shell': 0} KiB
+ok   every answer came: []
+ok   Niri answered within 250 ms throughout: max 6 ms
+ok   the controller answered within 250 ms throughout: max 1 ms
+ok   the shell answered its IPC within 1500 ms throughout: max 208 ms
+ok   the shell showed "Memory Hog was closed" within 5 s of the kill: 0.2 s
+ok   the banner was still up 7 s after it showed (critical urgency)
+ok   the notice stays in the shell's inbox
+PASSED

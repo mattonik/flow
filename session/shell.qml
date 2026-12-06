@@ -134,6 +134,21 @@ ShellRoot {
     readonly property string powerDegradedText: !powerProfilesAnswered || !PowerProfiles.hasPerformanceProfile ? "" :
         PowerProfiles.degradationReason === PerformanceDegradationReason.LapDetected ? "Performance is reduced: the computer is on a lap" :
         PowerProfiles.degradationReason === PerformanceDegradationReason.HighTemperature ? "Performance is reduced: the computer is hot" : ""
+    // systemd-oomd closed an app because memory ran out (ADR-0019): the controller names it from its unit
+    // (session/oom_notice.py). Said through the shell's own server, as the battery warnings are, so it is a banner and
+    // an inbox row; one for each app closed.
+    readonly property string memoryNoticeApp: "Flow memory"
+    // Critical (2): the banner stays up until the Island or the notifications are opened, as the critical battery warning's does
+    // (1 would be normal: a banner for 5 s, then the inbox). The user's choice (ADR-0019).
+    readonly property int memoryNoticeUrgency: 2
+    function memoryNoticeTitle(app) { return app ? app + " was closed" : "An app was closed" }
+    function memoryNoticeBody(app) { return "Memory ran out. Unsaved work in " + (app || "it") + " may be lost." }
+    function appClosedForMemory(notice) {
+        const app = notice.app || ""
+        Quickshell.execDetached(["busctl", "--user", "--", "call", "org.freedesktop.Notifications", "/org/freedesktop/Notifications",
+            "org.freedesktop.Notifications", "Notify", "susssasa{sv}i", memoryNoticeApp, "0", "",
+            memoryNoticeTitle(app), memoryNoticeBody(app), "0", "1", "urgency", "y", String(memoryNoticeUrgency), "-1"])
+    }
     readonly property string batteryWarningApp: "Flow battery"
     function checkBatteryWarning() {
         if (batteryCharging) {
@@ -701,6 +716,7 @@ ShellRoot {
                     }
                 } else if (message.event) root.niriEvent(message.event)
                 else if (message.auto_saved) root.autoSaved(message.auto_saved)
+                else if (message.oom_killed) root.appClosedForMemory(message.oom_killed)
             }
         }
     }
@@ -2742,10 +2758,24 @@ ShellRoot {
     }
 
     // Apps get a systemd scope of their own when the installed shell's unit asks for it
-    // (session/launching.py), so restarting the shell never touches them.
-    function launchApp(command) {
+    // (session/launching.py), so restarting the shell never touches them, and only they are in app.slice, which
+    // systemd-oomd may empty (ADR-0019). appId, the desktop id, names the scope as launching.py does, so that a notice
+    // of its closing can name the app.
+    // An app the shell opens runs in app-flow-<desktop id>-<random>.scope, as session/launching.py names Flow's other
+    // launches (ADR-0019), so that the notice can name it if systemd-oomd closes it. `unitId` is the desktop id already
+    // escaped as systemd-escape does ("-" is "\\x2d"): tests/test_launching.py checks each against launching.unit_escape.
+    function scopeSuffix(): string { return Math.floor(Math.random() * 0x100000000).toString(16).padStart(8, "0") }
+    function launchApp(command, unitId) {
+        const scope = unitId ? ["--unit=app-flow-" + unitId + "-" + scopeSuffix() + ".scope"] : []
         Quickshell.execDetached(Quickshell.env("FLOW_APP_SCOPES") === "1"
-            ? ["systemd-run", "--user", "--scope", "--collect", "--quiet", "--"].concat(command) : command)
+            ? ["systemd-run", "--user", "--scope", "--collect", "--quiet"].concat(scope, ["--"], command) : command)
+    }
+    // A part of the desktop the shell starts (the on-screen keyboard, which is the input method on a touch-only device):
+    // in session.slice beside the shell, never in swap and never closed by systemd-oomd.
+    function launchDesktopPart(command, name) {
+        Quickshell.execDetached(Quickshell.env("FLOW_APP_SCOPES") === "1"
+            ? ["systemd-run", "--user", "--scope", "--collect", "--quiet", "--slice=session.slice",
+               "--unit=flow-" + name + "-" + scopeSuffix() + ".scope", "--"].concat(command) : command)
     }
     // The installed shell does not live-reload: a NixOS switch restarts its user unit instead.
     // Quickshell cannot reload a configuration that adds an inline component, and its file watching
@@ -3515,7 +3545,7 @@ ShellRoot {
                                                 if (root.settingsOpen) Qt.callLater(function() { root.reveal(menuSwitch) })
                                             } else if (tool === "Search") root.openSearch()
                                             else if (tool === "Apps") root.openApps()
-                                            else { root.deskOpen = false; root.launchApp(["nautilus"]) }
+                                            else { root.deskOpen = false; root.launchApp(["nautilus"], "org.gnome.Nautilus") }
                                         }
                                     }
                                 }
@@ -5021,11 +5051,11 @@ ShellRoot {
             }
             PanelRow {
                 width: parent.width; text: "Edit connections"
-                onClicked: { root.quickSettingsOpen = false; root.launchApp(["flow-connection-editor"]) }
+                onClicked: { root.quickSettingsOpen = false; root.launchApp(["flow-connection-editor"], "nm\\x2dconnection\\x2deditor") }
             }
             PanelRow {
                 width: parent.width; text: "On-screen keyboard"; value: "Show or hide"; valueColor: floeTheme.accent; chevron: false
-                onClicked: { root.launchApp(["flow-keyboard"]); root.quickSettingsOpen = false }
+                onClicked: { root.launchDesktopPart(["flow-keyboard"], "keyboard"); root.quickSettingsOpen = false }
             }
             PanelRow {
                 id: displaysRow
@@ -5282,7 +5312,7 @@ ShellRoot {
                                 // Not for a connected network: Disconnect takes its place.
                                 visible: !!parent.network && !parent.connected && !root.wifiSupported(parent.network) && root.wifiAsk !== "forget"
                                 width: wifiActions.buttonWidth; implicitHeight: 44; variant: "primary"; text: "Wi-Fi settings"
-                                onClicked: { root.quickSettingsOpen = false; root.launchApp(["flow-wifi-settings"]) }
+                                onClicked: { root.quickSettingsOpen = false; root.launchApp(["flow-wifi-settings"], "gnome\\x2dwifi\\x2dpanel") }
                             }
                             FlowButton {
                                 id: wifiForget
@@ -5323,7 +5353,7 @@ ShellRoot {
             PanelRow {
                 // Hidden networks, and work networks that ask for a user name.
                 width: parent.width; text: "Other Wi-Fi settings"; last: true
-                onClicked: { root.quickSettingsOpen = false; root.launchApp(["flow-wifi-settings"]) }
+                onClicked: { root.quickSettingsOpen = false; root.launchApp(["flow-wifi-settings"], "gnome\\x2dwifi\\x2dpanel") }
             }
         }
     }
