@@ -132,10 +132,16 @@ def main(shots=None, light=False):
             ids = {s: str(w["id"]) for s, w in windows().items()}
             steps.append(f"stacked at {shares()} of {height()} px")
 
+            # A step moves the app by 10% of the height from where it was on screen; Foot's whole lines can
+            # leave it one line (2% of 800 px) short, and the app it traded with takes the rest.
+            start = shares()
             spaces("member-taller", ids["a"])
-            wait_for(lambda: near(shares(), [43, 23, 33]), lambda: f"a taller first app ({shares()})")
+            wait_for(lambda: near(shares()[::2], [start[0] + 10, start[2]]) and sum(shares()) <= 101,
+                     lambda: f"a taller first app ({start} became {shares()})")
+            after = shares()
             spaces("member-shorter", ids["c"])
-            wait_for(lambda: near(shares(), [43, 33, 23]), lambda: f"a shorter last app ({shares()})")
+            wait_for(lambda: near(shares()[::2], [after[0], after[2] - 10]) and sum(shares()) <= 101,
+                     lambda: f"a shorter last app ({after} became {shares()})")
             ratios = saved().get("stack_ratios") or {}
             if not near([round(100 * ratios.get(apps[s], 0)) for s in "abc"], shares()):
                 raise RuntimeError(f"Saved heights differ from the screen: {ratios} vs {shares()}")
