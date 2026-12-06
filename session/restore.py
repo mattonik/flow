@@ -1244,6 +1244,25 @@ def restore_windows(data, workspace, windows, dirs, launch, get_snapshot, action
                     report.append("Group members moved unexpectedly; group not restored")
                     groups_ok = False
                     continue
+                # The joined column shares its height evenly; the saved Group's heights come back, as far as
+                # its apps take them. The Group is together either way.
+                if len(snapshot_matches) == 1:
+                    joined = [next(w for w in live if w.get("id") == ident) for ident in member_ids]
+                    try:
+                        taken = spaces.restore_heights(snapshot_matches[0], joined, look=checked_snapshot,
+                                                       act=action, pause=wait)
+                    except ValueError as exc:  # a changed workspace stops recovery; a changed column is reported
+                        if workspace_changed:
+                            raise
+                        report.append(f"Group heights were not restored: {exc}")
+                    else:
+                        if taken is False:
+                            report.append("Application size constraints prevented recovery of Group heights")
+                    workspace, live = checked_snapshot()
+                    if not group_column_matches(member_ids, workspace, live):
+                        report.append("Group members moved unexpectedly; group not restored")
+                        groups_ok = False
+                        continue
                 group_destinations.append((group[0]["column"], found[0]["id"], member_ids))
 
             if groups_ok and len(restored) != len(entries):

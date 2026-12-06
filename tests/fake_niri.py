@@ -1,7 +1,83 @@
 """A tiny model of Niri's scrolling columns, for checking Flow's action sequences."""
 
 
-class FakeNiri:
+class Heights:
+    """Heights in a column, as Niri 26.04 shares them (src/layout/scrolling.rs, Column).
+
+    At most one window of a column has a fixed height; the others have weights and share what is left. Giving a
+    window that has a weight a height first turns every window's committed height into a weight, the median
+    window's being 1; ``reset-window-height`` gives a window weight 1. A window that joins a column has weight 1.
+    A tabbed column's tiles are all the fixed window's height, else the column's. An app commits what it is
+    given, at least its ``min_height``, and with ``cell`` set snaps down to whole cells as Foot does
+    (``pad`` + whole ``cell``s). Subclasses say which column a window is in and how tall it is (``column_height``).
+    """
+
+    def init_heights(self):
+        self.height_data = {}  # a window's ("weight", w) or ("fixed", px); none is weight 1
+        self.min_height = {}  # an app's minimum height in logical pixels
+        self.tabbed = set()  # the first window ID of each tabbed column
+        self.cell, self.pad = None, 10
+
+    def commit(self, ident, px):
+        px = max(px, self.min_height.get(ident, 1))
+        if self.cell:
+            px = max(self.pad + self.cell, self.pad + (px - self.pad) // self.cell * self.cell)
+        return float(px)
+
+    def is_tabbed(self, column):
+        return bool(set(column) & self.tabbed)
+
+    def column_heights(self, column, height):
+        """Each window's committed tile height in ``column`` (window IDs, top to bottom)."""
+        data = [self.height_data.get(i, ("weight", 1.0)) for i in column]
+        fixed = next((v for kind, v in data if kind == "fixed"), None)
+        if len(column) == 1 or self.is_tabbed(column):
+            px = height if fixed is None or len(column) == 1 and data[0][0] == "weight" else fixed
+            return {i: self.commit(i, round(px)) for i in column}
+        left = height - sum(v for kind, v in data if kind == "fixed")
+        weights = {i: v for i, (kind, v) in zip(column, data) if kind == "weight"}
+        result = {i: v for i, (kind, v) in zip(column, data) if kind == "fixed"}
+        while weights:  # an app below its minimum takes the minimum and the rest is shared again
+            total = sum(weights.values())
+            short = next((i for i, w in weights.items() if left * w / total < self.min_height.get(i, 0)), None)
+            if short is None:
+                break
+            result[short] = self.min_height[short]
+            left -= self.min_height[short]
+            weights.pop(short)
+        total = sum(weights.values())
+        for i, w in weights.items():
+            share = round(left * w / total)
+            result[i] = share
+            left, total = left - share, total - w
+        return {i: self.commit(i, result[i]) for i in column}
+
+    def set_height(self, column, ident, change, height):
+        if self.height_data.get(ident, ("weight", 1.0))[0] == "weight":
+            committed = self.column_heights(column, height)
+            median = sorted(committed.values())[len(column) // 2]
+            for i in column:
+                self.height_data[i] = ("weight", committed[i] / median)
+        px = height * float(change.rstrip("%")) / 100 if change.endswith("%") else float(change)
+        if not self.is_tabbed(column):
+            px = min(px, height - sum(max(1, self.min_height.get(i, 1)) for i in column if i != ident))
+        self.height_data[ident] = ("fixed", round(max(1.0, px)))
+
+    def reset_height(self, column, ident):
+        for i in (column if self.is_tabbed(column) else [ident]):
+            self.height_data[i] = ("weight", 1.0)
+
+    def joined(self, ident):
+        self.height_data[ident] = ("weight", 1.0)
+
+    def toggle_tabbed(self, column):
+        if self.is_tabbed(column):
+            self.tabbed -= set(column)
+        else:
+            self.tabbed.add(column[0])
+
+
+class FakeNiri(Heights):
     def __init__(self, columns, apps, active, output="Virtual-1", workspace=1):
         self.columns = [list(c) for c in columns]  # window IDs, top to bottom
         self.apps = dict(apps)
@@ -16,9 +92,13 @@ class FakeNiri:
         self.opened_from = {}  # a new window remembers the column it was opened from
         self.log = []
         self.fail_on = None
+        self.init_heights()
 
     def column_of(self, ident):
         return next(i for i, column in enumerate(self.columns) if ident in column)
+
+    def tile_height(self, ident):
+        return self.column_heights(self.columns[self.column_of(ident)], self.logical["height"])[ident]
 
     def snapshot(self):
         windows = []
@@ -28,7 +108,8 @@ class FakeNiri:
                 windows.append({"id": ident, "app_id": self.apps[ident], "title": self.apps[ident],
                                 "workspace_id": self.workspace, "is_floating": False,
                                 "is_focused": ident == self.active and not self.shell_has_keyboard,
-                                "layout": {"pos_in_scrolling_layout": [c, r], "tile_size": [width, 700]}})
+                                "layout": {"pos_in_scrolling_layout": [c, r],
+                                           "tile_size": [width, self.tile_height(ident)]}})
         for ident in self.floating:
             windows.append({"id": ident, "app_id": self.apps[ident], "title": self.apps[ident],
                             "workspace_id": self.workspace, "is_floating": True,
@@ -102,18 +183,27 @@ class FakeNiri:
             if len(self.columns[c]) > 1:
                 self.columns[c].remove(ident)
                 self.columns.insert(c if left else c + 1, [ident])
+                self.joined(ident)
             else:
                 target = c - 1 if left else c + 1
                 if 0 <= target < len(self.columns):
                     self.columns.pop(c)
                     self.columns[target if left else c].append(ident)
+                    self.joined(ident)
         elif name == "consume-window-into-column":
             c = self.column_of(self.active)
             if c + 1 < len(self.columns):
                 moved = self.columns[c + 1].pop(0)
                 self.columns[c].append(moved)
+                self.joined(moved)
                 if not self.columns[c + 1]:
                     self.columns.pop(c + 1)
+        elif name == "set-window-height" and ident not in self.floating:
+            self.set_height(self.columns[self.column_of(ident)], ident, rest[-1], self.logical["height"])
+        elif name == "reset-window-height" and ident not in self.floating:
+            self.reset_height(self.columns[self.column_of(ident)], ident)
+        elif name == "toggle-column-tabbed-display":
+            self.toggle_tabbed(self.columns[self.column_of(self.active)])
         elif name == "move-column-to-index":
             c = self.column_of(self.active)
             column = self.columns.pop(c)
@@ -137,7 +227,7 @@ class FakeNiri:
         return [[self.apps[i] for i in column] for column in self.columns]
 
 
-class MultiNiri:
+class MultiNiri(Heights):
     """Niri with several outputs, each showing one workspace of columns (window IDs, top to bottom).
 
     Moving a column to another monitor inserts it after that monitor's active column and focuses it,
@@ -157,6 +247,11 @@ class MultiNiri:
         self.shell_has_keyboard = False
         self.log = []
         self.fail_on = None
+        self.init_heights()
+
+    def column_list(self, ident):
+        name = self.output_of(ident)
+        return self.columns[name][self.column_of(name, ident)], self.outputs[name]["logical"].get("height", 700)
 
     def output_of(self, ident):
         return next(name for name, columns in self.columns.items() if any(ident in c for c in columns))
@@ -180,7 +275,8 @@ class MultiNiri:
                                                    and not self.shell_has_keyboard),
                                     "layout": {"pos_in_scrolling_layout": [c, r],
                                                "tile_size": [self.widths.get(ident, 50.0)
-                                                             * self.outputs[name]["logical"]["width"] / 100, 700]}})
+                                                             * self.outputs[name]["logical"]["width"] / 100,
+                                                             self.column_heights(*self.column_list(ident))[ident]]}})
         return next(w for w in self.workspaces() if w["is_focused"]), windows
 
     def display_state(self):
@@ -229,9 +325,16 @@ class MultiNiri:
             if len(columns[c]) > 1:
                 columns[c].remove(ident)
                 columns.insert(c if left else c + 1, [ident])
+                self.joined(ident)
             elif 0 <= (c - 1 if left else c + 1) < len(columns):
                 columns.pop(c)
                 columns[c - 1 if left else c].append(ident)
+                self.joined(ident)
+        elif name == "set-window-height":
+            column, height = self.column_list(ident)
+            self.set_height(column, ident, rest[-1], height)
+        elif name == "reset-window-height":
+            self.reset_height(self.column_list(ident)[0], ident)
         return ""
 
     def layout(self):
