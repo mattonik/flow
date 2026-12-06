@@ -3,8 +3,9 @@ tree (in a temporary folder) with one exact line or value replaced, its symbols 
 
     python3 tests/stack_heights_unit_mutants.py CHECKOUT [MUTANT...]
 
-Committed heights are waited for (``column_heights``) only where an app is slower than Niri; the fake Niri commits
-at once, so that wait is shown in the guest (``niri_group_stack_heights_smoke.py``).
+The fake Niri models a slow app (``lag``: a new height is committed some reads after it was asked for), so the
+waits for committed heights are covered here; the guest smoke (``niri_group_stack_heights_smoke.py``) shows them
+with Foot.
 """
 import re
 import shutil
@@ -28,11 +29,28 @@ M = [
  ("clamp-not-seen", S, "            clamped = clamped or any(h > e + 1 for h, e in zip(heights, expected))",
   "            clamped = False", T),
  ("tabs-not-seen", S, "    return len(heights) > 1 and sum(heights) > height + len(heights)", "    return False", T),
- ("no-final-check", S, "    return heights if widths_settled(heights, ratios, height) else None", "    return heights", T),
+ ("no-final-check", S, "    return heights if heights_settled(heights, ratios, height) else None", "    return heights", T),
+ ("widths-tolerance", S, "    return (all(abs(h - r * height) <= HEIGHT_SLACK for h, r in zip(heights, ratios))",
+  "    return (all(abs(h - r * height) <= 0.05 * height for h, r in zip(heights, ratios))", T),
+ # Apps that commit slowly
+ ("no-fill-wait", S, "                fill is None or fill - fill_slack(len(now)) <= sum(now) <= fill + len(now)) and (",
+  "                True) and (", T),
+ ("no-asked-wait", S, "                asked is None or abs(asked[2] - asked[1]) <= 1\n",
+  "                True\n", T),
+ ("no-budget", S, "    budget = [HEIGHT_READS]\n", "    budget = [10 ** 6]\n", T),
+ # A notched MacBook's band
+ ("no-band", S, '    return logical_height - reserved_height(workspace.get("output"))', "    return logical_height", T),
+ ("projection-full-height", S, '                                         usable_height(workspace, logical.get("height"))),',
+  '                                         logical.get("height")),', T),
  # The step
  ("shares-of-total", S, "        before = [h / height for h in measured]\n        direction = 1 if op == \"member-taller\"",
   "        before = [h / sum(measured) for h in measured]\n        direction = 1 if op == \"member-taller\"", T),
- ("no-put-back", S, "            try:\n                apply_heights(ids, before, height)\n", "            try:\n                pass\n", T),
+ ("no-put-back", S, "                if not now or not heights_settled(now, before, height):\n                    apply_heights(ids, before, height)",
+  "                if not now or not heights_settled(now, before, height):\n                    pass", T),
+ ("put-back-always", S, "                if not now or not heights_settled(now, before, height):\n                    apply_heights",
+  "                if True:\n                    apply_heights", T),
+ ("no-resnapshot", S, '"member-narrower", "member-taller",\n                  "member-shorter", "make-layer"',
+  '"member-narrower",\n                  "make-layer"', T),
  ("not-saved", S, "        group_store.set_stack_ratios(group, {w[\"app_id\"]: v for w, v in zip(found, values)})\n        remember_focus",
   "        remember_focus", T),
  ("member-order", S, "        found = sorted(found, key=lambda w: position(w)[1])\n", "", T),
@@ -41,7 +59,8 @@ M = [
  ("shown-of-total", S, "                exact = [h / (height or sum(heights)) for h in heights]",
   "                exact = [h / sum(heights) for h in heights]", T),
  # Adding and removing
- ("add-keeps-niri", S, "            if measured and not tabbed(measured, size[1]):", "            if False:", T),
+ ("add-keeps-niri", S, "            if measured and not tabbed(measured, height):", "            if False:", T),
+ ("add-to-tabs-refused", S, "            if measured and not tabbed(measured, height):", "            if measured:", T),
  ("add-refusal-kept", S, '                        command("action", "consume-or-expel-window-right", "--id", neighbor["id"])\n',
   "", T),
  ("remove-no-heights", S, "            try:\n                restore_heights(group, kept)", "            try:\n                pass", T),
@@ -49,6 +68,12 @@ M = [
  ("layout-no-heights", S, "            restore_heights(group, checked(goal))\n", "", T),
  ("layout-refusal-fails", S, "            restore_heights(group, checked(goal))\n",
   "            if restore_heights(group, checked(goal)) is False:\n                raise ValueError(\"refused\")\n", T),
+ ("restore-asks-again", S, "    if heights_settled(heights, ratios, height):\n        return True",
+  "    if False:\n        return True", T),
+ ("leave-tabs-saved", S, "            if heights and height and not tabbed(heights, height):",
+  "            if heights and height:", T),
+ ("leave-only-when-saved", S, '        if source == "stack":\n            # The heights',
+  '        if source == "stack" and group_store.stack_ratios(group):\n            # The heights', T),
  ("leave-not-kept", S, "                group_store.set_stack_ratios(group, {w[\"app_id\"]: h for w, h in zip(ordered, heights)})",
   "                pass", T),
  ("move-no-heights", S, "        try:\n            restore_heights(group, ordered)", "        try:\n            pass", T),
@@ -61,9 +86,14 @@ M = [
  # Saved with the Group
  ("any-shares-valid", "session/groups.py", '    return "stack_ratios" not in group or (\n        isinstance(shares, dict)',
   '    return True or (\n        isinstance(shares, dict)', T),
- ("stale-shares-used", "session/groups.py", '    if not isinstance(shares, dict) or set(shares) != set(group["members"]):',
-  '    if not isinstance(shares, dict):', T),
- ("remap-drops", "session/groups.py", "    if stack:\n        set_stack_ratios(", "    if False:\n        set_stack_ratios(", T),
+ ("stale-shares-used", "session/groups.py", 'or set(shares) != set(group["members"]) or not valid_stack_ratios(group):',
+  'or not valid_stack_ratios(group):', T),
+ ("values-not-checked", "session/groups.py", 'or set(shares) != set(group["members"]) or not valid_stack_ratios(group):',
+  'or set(shares) != set(group["members"]):', T),
+ ("remap-drops", "session/groups.py", "    if stack and any(app in stack for app in members):\n        set_stack_ratios(",
+  "    if False:\n        set_stack_ratios(", T),
+ ("added-share-of-total", "session/groups.py", "    rest, total = 1 - len(new) / len(members), sum(kept.values())",
+  "    rest, total = 1, sum(kept.values())", T),
 ]
 only = sys.argv[2:]
 bad = 0

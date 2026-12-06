@@ -903,6 +903,24 @@ ShellRoot {
         location: root.settingsFile
         property string notchPanel: ""
     }
+    // Each screen's band in logical pixels, for flow-spaces: Niri's columns get the output less the band, and a
+    // stacked Group's heights are shares of a column (spaces.py, reserved_height). In the runtime directory,
+    // written again when the shell starts, so a band from an earlier shell or setting does not outlive it.
+    readonly property var screenBands: {
+        const out = {}
+        for (const screen of Quickshell.screens) {
+            const band = bandFor(screen)
+            if (band && band.height > 0) out[screen.name] = band.height
+        }
+        return out
+    }
+    FileView {
+        id: bandsFile
+        path: Quickshell.env("XDG_RUNTIME_DIR") ? Quickshell.env("XDG_RUNTIME_DIR") + "/flow-bands.json" : ""
+        printErrors: false
+    }
+    function writeBands() { if (bandsFile.path) bandsFile.setText(JSON.stringify(screenBands)) }
+    onScreenBandsChanged: writeBands()
     // The clock pill on plain screens: "off" (the default), "main" (the main display only) or "all".
     Core.Settings {
         id: pillPreferences
@@ -2782,6 +2800,7 @@ ShellRoot {
     // does not reliably notice a switch. A development shell keeps live reload.
     Component.onCompleted: {
         checkBatteryWarning()   // a shell that starts at a low level warns once (the change signals do not fire for a first value)
+        writeBands()
         // A new shell starts with no pictures: an earlier session's window ids must never show its screens.
         if (root.snapshotDir) Quickshell.execDetached(["rm", "-rf", "--", root.snapshotDir])
         if (Quickshell.shellDir !== "/etc/flow") return

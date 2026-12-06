@@ -1251,9 +1251,7 @@ def restore_windows(data, workspace, windows, dirs, launch, get_snapshot, action
                     try:
                         taken = spaces.restore_heights(snapshot_matches[0], joined, look=checked_snapshot,
                                                        act=action, pause=wait)
-                    except ValueError as exc:  # a changed workspace stops recovery; a changed column is reported
-                        if workspace_changed:
-                            raise
+                    except ValueError as exc:  # a changed column is reported; a changed workspace, checked next, stops recovery
                         report.append(f"Group heights were not restored: {exc}")
                     else:
                         if taken is False:

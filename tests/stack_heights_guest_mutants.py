@@ -17,15 +17,16 @@ M = [
  ("no-unfix", S, '        ask(median, heights[median])\n        act("action", "reset-window-height", "--id", ids[median])\n',
   ""),
  # No pause and the first read: each height request follows the last without waiting for the apps to commit.
- ("no-commit-wait", S, "    for _ in range(22):\n        pause(0.05)\n", "    for _ in range(22):\n"),
- ("no-commit-wait", S, "        if now == last and (expected is None or all(abs(a - b) <= slack for a, b in zip(now, expected))):",
-  "        if True:"),
+ ("no-commit-wait", S, "        pause(0.05)\n        _, live = look()", "        _, live = look()"),
+ ("no-commit-wait", S, "        if now == last and (expected is None", "        if True or now == last and (expected is None"),
  ("direct-shares", S, "            x = q * height * heights[k + 1] / (rest + q * heights[k + 1])", "            x = ratios[k] * height"),
  ("tabs-not-seen", S, "    return len(heights) > 1 and sum(heights) > height + len(heights)", "    return False"),
  ("not-saved", S, '        group_store.set_stack_ratios(group, {w["app_id"]: v for w, v in zip(found, values)})\n        remember_focus',
   "        remember_focus"),
  ("layout-no-heights", S, "            restore_heights(group, checked(goal))\n", ""),
- ("add-keeps-niri", S, "            if measured and not tabbed(measured, size[1]):", "            if False:"),
+ ("add-keeps-niri", S, "            if measured and not tabbed(measured, height):", "            if False:"),
+ # The band is seen only with the development shell keeping one (--band).
+ ("no-band", S, '    return logical_height - reserved_height(workspace.get("output"))', "    return logical_height"),
  ("no-projection", S, '            if heights and not space["tabbed"]:\n                # Shares',
   '            if False:\n                # Shares'),
  ("switcher-widths-only", "session/shell.qml",
@@ -35,6 +36,7 @@ M = [
 src, work = Path(sys.argv[1]), Path(sys.argv[2])
 only = sys.argv[3:]
 shots = ["--shots", str(work / "shots")]
+EXTRA = {"switcher-widths-only": shots, "no-band": shots + ["--band"]}
 bad = 0
 # A mutant of several entries (one name) gets all its replacements in one copy.
 for name in dict.fromkeys(m[0] for m in M):
@@ -53,8 +55,8 @@ for name in dict.fromkeys(m[0] for m in M):
         f.write_text(text.replace(old, new))
     if broken:
         print(f"BROKEN {name}: old text found {text.count(old)} times", flush=True); bad += 1; continue
-    # The switcher's mutant is seen only by the development shell's check.
-    extra = shots if path.endswith(".qml") else []
+    # The switcher's mutant is seen only by the development shell's check, the band's only with its band.
+    extra = EXTRA.get(name, [])
     r = subprocess.run([sys.executable, "-B", str(copy / "tests/niri_group_stack_heights_smoke.py"), *extra],
                        capture_output=True, text=True, timeout=600)
     line = (r.stderr.strip().splitlines() or [""])[-1]

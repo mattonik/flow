@@ -564,15 +564,36 @@ def measured_heights(found):
     return heights if all(isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0 for v in heights) else None
 
 
-def display_height(workspace):
-    """The logical height of the workspace's display: a column's usable height, which stack shares are of.
-
-    As for widths, Flow's Niri has no gaps or struts and the shell reserves no space.
+def reserved_height(output):
+    """The logical pixels the shell keeps at the top of ``output`` for a notched MacBook's band (ADR-0014), an
+    exclusive zone that Niri's columns do not get. The shell writes each screen's band to ``flow-bands.json`` in
+    the runtime directory; with no file, or none for this output, the shell keeps nothing.
     """
-    size = layer_output(workspace)
-    if not size:
+    runtime = os.environ.get("XDG_RUNTIME_DIR")
+    try:
+        bands = json.loads((Path(runtime) / "flow-bands.json").read_text(encoding="utf-8")) if runtime else {}
+    except (OSError, ValueError):
+        return 0
+    band = bands.get(output) if isinstance(bands, dict) else None
+    return band if isinstance(band, int) and not isinstance(band, bool) and band > 0 else 0
+
+
+def usable_height(workspace, logical_height=None):
+    """A column's usable height on the workspace's display, which stack shares are of: the output's logical
+    height less the shell's band. Flow's Niri has no gaps or struts. None when Niri does not report the size."""
+    if logical_height is None:
+        size = layer_output(workspace)
+        logical_height = size[1] if size else None
+    if not logical_height:
+        return None
+    return logical_height - reserved_height(workspace.get("output"))
+
+
+def display_height(workspace):
+    height = usable_height(workspace)
+    if not height:
         raise ValueError("Niri did not report the display's size; check the windows")
-    return size[1]
+    return height
 
 
 def tabbed(heights, height):
@@ -585,15 +606,26 @@ def tabbed(heights, height):
     return len(heights) > 1 and sum(heights) > height + len(heights)
 
 
-def column_heights(ids, look, pause, expected=None, slack=0):
+def column_heights(ids, look, pause, expected=None, slack=0, fill=None, asked=None, budget=None):
     """The committed tile heights of the windows ``ids``, which share one column, once they stop changing.
 
     Niri takes the weights it shares a column by from the heights the apps last committed, so each height
     request waits for the previous one to be committed: two reads 50 ms apart that agree, and that are
-    within ``slack`` of ``expected`` when given, or about a second at most.
+    within ``slack`` of ``expected`` when given, or about a second at most. ``asked`` (index, height before,
+    height asked for) is the window just given a height: a slow app's old height can be within ``slack`` of the
+    new one, so its tile must also have moved closer to what it was asked for. A column Flow has just made, joined
+    or moved is read with ``fill``, its usable height: until a slow app commits, its tile keeps its old height,
+    and two reads agree on a column that does not fill the display yet (or overfills it, which looks like tabs).
+    Such a read is not taken unless it lasts the whole second (tabs do, and a column apps leave short).
+    ``budget`` (a one-item list) is the reads left to all the waits of one change of heights: once it is spent,
+    each wait takes one read, so an app that does not answer holds Flow's lock for a few seconds, not one per wait.
     """
     last = None
     for _ in range(22):
+        if budget is not None:
+            if budget[0] <= 0 and last is not None:
+                return last
+            budget[0] -= 1
         pause(0.05)
         _, live = look()
         found = [next((w for w in live if w.get("id") == ident), None) for ident in ids]
@@ -603,10 +635,32 @@ def column_heights(ids, look, pause, expected=None, slack=0):
         now = measured_heights(found)
         if not now:
             raise ValueError("Niri did not report the apps' heights; check the windows")
-        if now == last and (expected is None or all(abs(a - b) <= slack for a, b in zip(now, expected))):
+        if now == last and (expected is None or all(abs(a - b) <= slack for a, b in zip(now, expected))) and (
+                fill is None or fill - fill_slack(len(now)) <= sum(now) <= fill + len(now)) and (
+                asked is None or abs(asked[2] - asked[1]) <= 1
+                or abs(now[asked[0]] - asked[2]) < abs(now[asked[0]] - asked[1])):
             return now
         last = now
     return last
+
+
+# How far an app's height may be from its share and count as taken, in logical pixels: two lines of text. An app
+# that snaps to whole lines (Foot, 16 px) gives up less than a line of what it is given, and a line more when the
+# window below it was asked for its height before it snapped. Lines are as tall on any display.
+HEIGHT_SLACK = 32
+# The reads (50 ms apart) one change of heights may wait for apps to commit: about three seconds.
+HEIGHT_READS = 60
+
+
+def fill_slack(n):
+    """How far short of the column's height ``n`` apps that snap to whole lines of text can leave it."""
+    return n * HEIGHT_SLACK
+
+
+def heights_settled(heights, ratios, height):
+    """Whether each tile is its share of the column's ``height``, within ``HEIGHT_SLACK``, and the column fits."""
+    return (all(abs(h - r * height) <= HEIGHT_SLACK for h, r in zip(heights, ratios))
+            and sum(heights) <= height + len(heights))
 
 
 def apply_heights(ids, ratios, height, act=None, look=None, pause=None):
@@ -624,10 +678,15 @@ def apply_heights(ids, ratios, height, act=None, look=None, pause=None):
     On the way, a window can be asked for less than its share, and less than its app's minimum height; the app
     then commits more than it was given and the shares are missed. When that happens, a second pass starts from
     shares that are nearly right, and its requests are nearly the shares themselves. An app that snaps to whole
-    lines of text (Foot) commits less than it is given, which a second pass would not improve: in the guest it
-    left a window a line further off. The result is judged as widths are, within 5%.
+    lines of text (Foot) commits less than it is given, which a second pass would not improve, so it gets none.
+    Each height must be within about a line of its share (``heights_settled``).
     """
     act, look, pause = act or command, look or snapshot, pause or time.sleep
+    budget = [HEIGHT_READS]
+
+    def column_heights(*args, **kwargs):
+        return globals()["column_heights"](*args, budget=budget, **kwargs)
+
     n, total = len(ids), sum(ratios)
     ratios = [r / total for r in ratios]
     slack = 0.05 * height
@@ -635,7 +694,7 @@ def apply_heights(ids, ratios, height, act=None, look=None, pause=None):
     def ask(index, px):
         act("action", "set-window-height", "--id", ids[index], f"{round(100 * px / height, 2)}%")
 
-    heights = column_heights(ids, look, pause)
+    heights = column_heights(ids, look, pause, fill=height)
     if tabbed(heights, height):
         return None
     for _ in range(2):
@@ -646,7 +705,7 @@ def apply_heights(ids, ratios, height, act=None, look=None, pause=None):
             x = q * height * heights[k + 1] / (rest + q * heights[k + 1])
             ask(k, x)
             expected = [x if i == k else h * (height - x) / rest for i, h in enumerate(heights)]
-            heights = column_heights(ids, look, pause, expected, slack)
+            heights = column_heights(ids, look, pause, expected, slack, asked=(k, heights[k], x))
             # Niri rounds to whole pixels; more than that is an app's minimum.
             clamped = clamped or any(h > e + 1 for h, e in zip(heights, expected))
         fixed = 0
@@ -662,25 +721,28 @@ def apply_heights(ids, ratios, height, act=None, look=None, pause=None):
         heights = column_heights(ids, look, pause)
         if not clamped:
             break
-    return heights if widths_settled(heights, ratios, height) else None
+    return heights if heights_settled(heights, ratios, height) else None
 
 
 def restore_heights(group, found, look=None, act=None, pause=None):
-    """Give a stacked Group's column ``found`` its saved heights. Returns True when the apps took them, False
-    when they refused, and None when there is nothing to do: no saved heights, tabs, or no display size."""
+    """Give a stacked Group's column ``found`` its saved heights. Returns True when the apps have them (a
+    column that already shows them is not asked again), False when they refused, and None when there is nothing
+    to do: no saved heights, tabs, or no display size."""
     shares = group_store.stack_ratios(group)
     look = look or snapshot
     if not shares:
         return None
     current, _ = look()
-    size = layer_output(current)
-    if not size:
+    height = usable_height(current)
+    if not height:
         return None
-    ids = [w["id"] for w in found]
-    heights = column_heights(ids, look, pause or time.sleep)
-    if tabbed(heights, size[1]):
+    ids, ratios = [w["id"] for w in found], [shares[w["app_id"]] for w in found]
+    heights = column_heights(ids, look, pause or time.sleep, fill=height)
+    if tabbed(heights, height):
         return None
-    return bool(apply_heights(ids, [shares[w["app_id"]] for w in found], size[1], act, look, pause))
+    if heights_settled(heights, ratios, height):
+        return True
+    return bool(apply_heights(ids, ratios, height, act, look, pause))
 
 
 def neighbor_to_add(group, found, workspace, windows, groups, pins):
@@ -900,21 +962,21 @@ def run(pins, op, arg, workspace, windows, socket, groups=(), display=None):
             if ws["id"] != workspace["id"] or not all(joined) or split_of(joined, ws, live) != len(joined):
                 raise ValueError("Could not confirm the new Group member; the Group was not changed. Check the windows")
             saved = group_store.stack_ratios(group)
-            size = layer_output(ws) if saved else None
-            measured = measured_heights(fresh) if size else None  # the Group's heights before the app joined
-            if measured and not tabbed(measured, size[1]):
+            height = usable_height(ws) if saved else None
+            measured = measured_heights(fresh) if height else None  # the Group's heights before the app joined
+            if measured and not tabbed(measured, height):
                 # Niri gives the new app the weight of a median app; with saved heights it takes an equal share
                 # instead, and the others keep their proportions to each other, as side by side.
-                n = len(joined)
-                shares = {app: share * (n - 1) / n for app, share in saved.items()} | {neighbor["app_id"]: 1 / n}
+                members = group["members"] + [neighbor["app_id"]]
+                shares = group_store.remapped_stack(saved, members)
                 ids = [w["id"] for w in joined]
-                if not apply_heights(ids, [shares[w["app_id"]] for w in joined], size[1]):
+                if not apply_heights(ids, [shares[w["app_id"]] for w in joined], height):
                     # The app leaves the column again, a space of its own after the Group, and the Group's
                     # apps go back to their heights.
                     try:
                         command("action", "consume-or-expel-window-right", "--id", neighbor["id"])
                         command("action", "set-window-width", "--id", neighbor["id"], "100%")
-                        apply_heights(ids[:-1], measured, size[1])
+                        apply_heights(ids[:-1], measured, height)
                     except (OSError, subprocess.SubprocessError, ValueError):
                         pass
                     raise ValueError("An app's size limits prevent an equal share; the app was not added")
@@ -1049,9 +1111,13 @@ def run(pins, op, arg, workspace, windows, socket, groups=(), display=None):
         ids = [w["id"] for w in found]
         if not apply_heights(ids, values, height):
             # Both apps go back to their heights, rather than where the refusing app left them; the others
-            # keep theirs. Best effort, as for widths: the step has failed either way.
+            # keep theirs. Best effort, as for widths: the step has failed either way. A column that is still
+            # as it was (an app that did not answer) is not asked again.
             try:
-                apply_heights(ids, before, height)
+                _, live = snapshot()
+                now = measured_heights([next((w for w in live if w.get("id") == i), {}) for i in ids])
+                if not now or not heights_settled(now, before, height):
+                    apply_heights(ids, before, height)
             except (OSError, subprocess.SubprocessError, ValueError):
                 pass
             raise ValueError("An app's size limits prevent that height; the Group keeps its heights")
@@ -1803,10 +1869,11 @@ def change_group_layout(state, groups, pins, group_id, workspace, windows, socke
     if not resume:
         if source == "side-by-side" and measured_ratios(ordered):
             group_store.set_ratios(group, measured_ratios(ordered))
-        if source == "stack" and group_store.stack_ratios(group):
-            # Heights the user changed with Niri's own keys are kept, as widths are; not those of tabs.
-            heights, size = measured_heights(ordered), layer_output(workspace)
-            if heights and size and not tabbed(heights, size[1]):
+        if source == "stack":
+            # The heights on screen are kept, as widths are, those the user changed with Niri's own keys too;
+            # not those of tabs.
+            heights, height = measured_heights(ordered), usable_height(workspace)
+            if heights and height and not tabbed(heights, height):
                 group_store.set_stack_ratios(group, {w["app_id"]: h for w, h in zip(ordered, heights)})
         group["pending_layout"] = target
         group_store.write(state / "groups.json", groups)
@@ -2220,7 +2287,8 @@ def _run_locked(state, op, arg, reshape=True):
         record = connected.get(workspace.get("output"))
         logical = (outputs.get(workspace.get("output")) or {}).get("logical") or {}
         return {"pins": result, "windows": visible,
-                "spaces": display_spaces(workspace, windows, groups, pins, logical.get("width"), logical.get("height")),
+                "spaces": display_spaces(workspace, windows, groups, pins, logical.get("width"),
+                                         usable_height(workspace, logical.get("height"))),
                "layers": layers(workspace, windows, layer_memory()[1]["layers"]),
                "incomplete_groups": incomplete_groups(workspace, windows, groups, pins),
                "other_pins": other_pins(pins, display, displays, connected, ambiguous, workspaces, windows, socket, groups),

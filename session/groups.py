@@ -81,9 +81,19 @@ def valid_stack_ratios(group):
 def stack_ratios(group):
     """Each member's saved share of the stack's height, by app, or None when the stack keeps Niri's heights."""
     shares = group.get("stack_ratios")
-    if not isinstance(shares, dict) or set(shares) != set(group["members"]):
+    # A saved session's Groups (recovery) are not validated as groups.json's are.
+    if not isinstance(shares, dict) or set(shares) != set(group["members"]) or not valid_stack_ratios(group):
         return None
     return dict(shares)
+
+
+def remapped_stack(shares, members):
+    """``shares`` carried to ``members``: each new app an even share (1/n of n apps), and the apps that stay the
+    rest, in their proportions to each other."""
+    kept = {app: shares[app] for app in members if app in shares}
+    new = [app for app in members if app not in shares]
+    rest, total = 1 - len(new) / len(members), sum(kept.values())
+    return {app: kept[app] * rest / total if app in kept else 1 / len(members) for app in members}
 
 
 def set_stack_ratios(group, shares):
@@ -103,8 +113,8 @@ def remap_ratios(group, members):
     else:
         group.pop("side_ratio", None)
         group.pop("side_ratios", None)
-    if stack:
-        set_stack_ratios(group, {app: stack.get(app, 1 / len(members)) for app in members})
+    if stack and any(app in stack for app in members):
+        set_stack_ratios(group, remapped_stack(stack, members))
     else:
         group.pop("stack_ratios", None)
 
