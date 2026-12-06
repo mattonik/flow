@@ -1749,7 +1749,7 @@ ShellRoot {
     // (what the shell knows of the space, and the display's size). Opening Overview takes the space on screen
     // afresh (openSpacesOverview).
     readonly property int snapshotFresh: 60000
-    readonly property var snapshotIgnores: ["add_label", "can_add", "can_remove", "can_widen", "can_narrow"]  // controls' state
+    readonly property var snapshotIgnores: ["add_label", "can_add", "can_remove", "can_widen", "can_narrow", "can_taller", "can_shorter"]  // controls' state
     function spaceLook(space, screen) {
         return JSON.stringify(space, (key, value) => snapshotIgnores.includes(key) ? undefined : value)
             + " " + screen.name + " " + screen.width + "x" + screen.height
@@ -4679,29 +4679,34 @@ ShellRoot {
                                                     }
                                                 }
                                                 Row {
-                                                    // Width within a side-by-side Group; each step trades width with the next app.
-                                                    visible: memberColumn.grouped && memberColumn.space.group_layout === "side-by-side" && !!memberColumn.space.shares
+                                                    // Width within a side-by-side Group, height within a stack (not tabs); each step trades
+                                                    // with the next app.
+                                                    id: memberSizeRow
+                                                    property bool side: memberColumn.space.group_layout === "side-by-side"
+                                                    property var canShrink: side ? memberColumn.space.can_narrow : memberColumn.space.can_shorter
+                                                    property var canGrow: side ? memberColumn.space.can_widen : memberColumn.space.can_taller
+                                                    visible: memberColumn.grouped && !!memberColumn.space.shares && (side || !memberColumn.space.tabbed)
                                                     spacing: 4
                                                     FlowButton {
                                                         id: memberNarrowerButton
                                                         width: 44; implicitHeight: 44; radius: 10; variant: "quiet"; glyph: "minus"; text: "−"
-                                                        enabled: !!(memberColumn.space.can_narrow && memberColumn.space.can_narrow[memberColumn.index]) && !root.spacesWorking && !root.recoveryWorking && !root.pendingSpaceActions.length
-                                                        Accessible.name: "Make " + memberColumn.modelData.label + " narrower in Group " + memberColumn.space.label
-                                                        onClicked: root.spaceAction("member-narrower", String(memberColumn.modelData.id))
+                                                        enabled: !!(memberSizeRow.canShrink && memberSizeRow.canShrink[memberColumn.index]) && !root.spacesWorking && !root.recoveryWorking && !root.pendingSpaceActions.length
+                                                        Accessible.name: "Make " + memberColumn.modelData.label + (memberSizeRow.side ? " narrower" : " shorter") + " in Group " + memberColumn.space.label
+                                                        onClicked: root.spaceAction(memberSizeRow.side ? "member-narrower" : "member-shorter", String(memberColumn.modelData.id))
                                                     }
                                                     Text {
                                                         width: 44; height: 44
                                                         text: memberColumn.space.shares ? memberColumn.space.shares[memberColumn.index] + "%" : ""
                                                         textFormat: Text.PlainText; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
                                                         color: floeTheme.textSecondary; font.pixelSize: 13; font.family: floeTheme.interfaceFont; font.features: { "tnum": 1 }
-                                                        Accessible.name: memberColumn.modelData.label + " uses " + text + " of the Group's width"
+                                                        Accessible.name: memberColumn.modelData.label + " uses " + text + " of the Group's " + (memberSizeRow.side ? "width" : "height")
                                                     }
                                                     FlowButton {
                                                         id: memberWiderButton
                                                         width: 44; implicitHeight: 44; radius: 10; variant: "quiet"; glyph: "plus"; text: "+"
-                                                        enabled: !!(memberColumn.space.can_widen && memberColumn.space.can_widen[memberColumn.index]) && !root.spacesWorking && !root.recoveryWorking && !root.pendingSpaceActions.length
-                                                        Accessible.name: "Make " + memberColumn.modelData.label + " wider in Group " + memberColumn.space.label
-                                                        onClicked: root.spaceAction("member-wider", String(memberColumn.modelData.id))
+                                                        enabled: !!(memberSizeRow.canGrow && memberSizeRow.canGrow[memberColumn.index]) && !root.spacesWorking && !root.recoveryWorking && !root.pendingSpaceActions.length
+                                                        Accessible.name: "Make " + memberColumn.modelData.label + (memberSizeRow.side ? " wider" : " taller") + " in Group " + memberColumn.space.label
+                                                        onClicked: root.spaceAction(memberSizeRow.side ? "member-wider" : "member-taller", String(memberColumn.modelData.id))
                                                     }
                                                 }
                                             }

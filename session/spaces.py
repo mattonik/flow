@@ -620,6 +620,11 @@ def apply_heights(ids, ratios, height, act=None, look=None, pause=None):
     window ends fixed. Then the median window is given its own height and reset: Niri recomputes every weight
     from the committed heights with the median's as 1, which is the weight a reset gives. The column is left
     with weights only, so tabs are full height and the shares hold on a display of another height.
+
+    On the way, a window can be asked for less than its share, and less than its app's minimum height; the app
+    then commits more and the shares are missed. So when a share is more than 2% of the height off (more than an
+    app snapping to whole lines of text usually leaves), a second pass starts from shares that are nearly right,
+    and its requests are nearly the shares themselves. The result is judged as widths are, within 5%.
     """
     act, look, pause = act or command, look or snapshot, pause or time.sleep
     n, total = len(ids), sum(ratios)
@@ -632,24 +637,27 @@ def apply_heights(ids, ratios, height, act=None, look=None, pause=None):
     heights = column_heights(ids, look, pause)
     if tabbed(heights, height):
         return None
-    for k in range(n - 2, -1, -1):
-        rest = sum(heights) - heights[k]
-        q = ratios[k] / ratios[k + 1]
-        x = q * height * heights[k + 1] / (rest + q * heights[k + 1])
-        ask(k, x)
-        expected = [x if i == k else h * (height - x) / rest for i, h in enumerate(heights)]
-        heights = column_heights(ids, look, pause, expected, slack)
-    fixed = 0
-    median = sorted(range(n), key=lambda i: heights[i])[n // 2]
-    if median == fixed:
-        # Giving the fixed window a height recomputes no weights, so another window takes the fixed height first.
-        fixed = 1
-        ask(fixed, heights[fixed])
-        heights = column_heights(ids, look, pause)
+    for _ in range(2):
+        for k in range(n - 2, -1, -1):
+            rest = sum(heights) - heights[k]
+            q = ratios[k] / ratios[k + 1]
+            x = q * height * heights[k + 1] / (rest + q * heights[k + 1])
+            ask(k, x)
+            expected = [x if i == k else h * (height - x) / rest for i, h in enumerate(heights)]
+            heights = column_heights(ids, look, pause, expected, slack)
+        fixed = 0
         median = sorted(range(n), key=lambda i: heights[i])[n // 2]
-    ask(median, heights[median])
-    act("action", "reset-window-height", "--id", ids[median])
-    heights = column_heights(ids, look, pause)
+        if median == fixed:
+            # Giving the fixed window a height recomputes no weights, so another one takes the fixed height first.
+            fixed = 1
+            ask(fixed, heights[fixed])
+            heights = column_heights(ids, look, pause)
+            median = sorted(range(n), key=lambda i: heights[i])[n // 2]
+        ask(median, heights[median])
+        act("action", "reset-window-height", "--id", ids[median])
+        heights = column_heights(ids, look, pause)
+        if all(abs(h / height - r) <= 0.02 for h, r in zip(heights, ratios)):
+            break
     return heights if widths_settled(heights, ratios, height) else None
 
 

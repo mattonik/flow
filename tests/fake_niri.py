@@ -61,7 +61,7 @@ class Heights:
         px = height * float(change.rstrip("%")) / 100 if change.endswith("%") else float(change)
         if not self.is_tabbed(column):
             px = min(px, height - sum(max(1, self.min_height.get(i, 1)) for i in column if i != ident))
-        self.height_data[ident] = ("fixed", round(max(1.0, px)))
+        self.height_data[ident] = ("fixed", round(max(1.0, px, self.min_height.get(ident, 1))))  # Niri clamps it too
 
     def reset_height(self, column, ident):
         for i in (column if self.is_tabbed(column) else [ident]):
