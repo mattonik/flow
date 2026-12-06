@@ -52,6 +52,21 @@ class StackHeightsTest(unittest.TestCase):
         ws, windows = niri.snapshot()
         return spaces.run([], op, arg, ws, windows, "s", registry)
 
+    def step(self, niri, op, arg, registry):
+        """A step that must be taken: a refusal fails the test."""
+        try:
+            return self.run_op(niri, op, arg, registry)
+        except ValueError as exc:
+            self.fail(f"{op} {arg} was refused: {exc}")
+
+    def change(self, registry, niri):
+        """A layout change that must finish."""
+        ws, windows = niri.snapshot()
+        try:
+            spaces.change_group_layout(self.state, registry, [], "g", ws, windows, "s")
+        except ValueError as exc:
+            self.fail(f"the layout change stopped: {exc}")
+
     def space(self, niri, registry):
         ws, windows = niri.snapshot()
         return next(s for s in spaces.display_spaces(ws, windows, registry, (), 1000, HEIGHT) if s.get("group_id"))
@@ -99,13 +114,13 @@ class StackHeightsTest(unittest.TestCase):
 
     def test_taller_takes_height_from_the_app_below_and_is_saved(self):
         niri, registry = self.niri(), [trio()]
-        self.run_op(niri, "member-taller", "1", registry)
+        self.step(niri, "member-taller", "1", registry)
         self.assertEqual(self.shares(niri), [43, 23, 33])
         self.assertEqual(group_store.stack_ratios(registry[0]), {"a": 0.4329, "b": 0.2343, "c": 0.3329})
         # The last app trades with the one above it; a middle app with the one below.
-        self.run_op(niri, "member-shorter", "3", registry)
+        self.step(niri, "member-shorter", "3", registry)
         self.assertEqual(self.shares(niri), [43, 33, 23])
-        self.run_op(niri, "member-shorter", "1", registry)
+        self.step(niri, "member-shorter", "1", registry)
         self.assertEqual(self.shares(niri), [33, 43, 23])
         self.assertEqual(niri.layout(), [["other"], ["a", "b", "c"]])
         self.assertEqual(self.fixed(niri), [])
@@ -115,7 +130,7 @@ class StackHeightsTest(unittest.TestCase):
 
     def test_steps_stop_at_the_minimum_share_without_changing_anything(self):
         niri, registry = self.niri(), [trio()]
-        self.run_op(niri, "member-shorter", "2", registry)  # 33/23/43
+        self.step(niri, "member-shorter", "2", registry)  # 33/23/43
         before = self.heights(niri)
         with self.assertRaisesRegex(ValueError, "already as short"):
             self.run_op(niri, "member-shorter", "2", registry)
@@ -152,8 +167,9 @@ class StackHeightsTest(unittest.TestCase):
                         before = self.heights(niri)
                         space = self.space(niri, registry)
                         if space[flag][index]:
-                            self.run_op(niri, op, str(index + 1), registry)
+                            self.step(niri, op, str(index + 1), registry)
                             saved = group_store.stack_ratios(registry[0])
+                            self.assertIsNotNone(saved, "the step's heights were not saved")
                             values = [saved[app] for app in "abc"]
                             self.assertAlmostEqual(values[index] * HEIGHT, before[index] + step, delta=1)
                             self.assertAlmostEqual(sum(values), 1, places=3)
@@ -175,7 +191,7 @@ class StackHeightsTest(unittest.TestCase):
     def test_the_step_follows_the_rows_on_screen_when_the_order_changed(self):
         niri, registry = self.niri(columns=([9], [2, 1, 3])), [trio()]
         self.assertEqual(self.space(niri, registry)["order_changed"], True)
-        self.run_op(niri, "member-taller", "2", registry)  # the top row, which trades with a below it
+        self.step(niri, "member-taller", "2", registry)  # the top row, which trades with a below it
         self.assertEqual(self.shares(niri, (2, 1, 3)), [43, 23, 33])
         self.assertEqual(group_store.stack_ratios(registry[0]), {"a": 0.2343, "b": 0.4329, "c": 0.3329})
 
@@ -190,7 +206,7 @@ class StackHeightsTest(unittest.TestCase):
         niri = self.niri(columns=([9], [1, 2, 3], [4]))
         registry = [trio(stack_ratios={"a": 0.5, "b": 0.25, "c": 0.25})]
         spaces.apply_heights([1, 2, 3], [0.5, 0.25, 0.25], HEIGHT)
-        self.run_op(niri, "add-to-group", "g", registry)
+        self.step(niri, "add-to-group", "g", registry)
         self.assertEqual(niri.layout(), [["other"], ["a", "b", "c", "d"]])
         self.assertEqual(self.shares(niri, (1, 2, 3, 4)), [38, 19, 19, 25])
         self.assertEqual(group_store.stack_ratios(registry[0]), {"a": 0.375, "b": 0.1875, "c": 0.1875, "d": 0.25})
@@ -219,7 +235,7 @@ class StackHeightsTest(unittest.TestCase):
         registry = [trio(stack_ratios={"a": 0.5, "b": 0.3, "c": 0.2})]
         spaces.apply_heights([1, 2, 3], [0.5, 0.3, 0.2], HEIGHT)
         niri.height_data[1] = ("fixed", 350)  # a height from Niri's own keys, which a removal would keep in pixels
-        self.run_op(niri, "remove-from-group", "2", registry)
+        self.step(niri, "remove-from-group", "2", registry)
         self.assertEqual(niri.layout(), [["other"], ["a", "c"], ["b"]])
         self.assertEqual(self.shares(niri, (1, 3)), [71, 29])
         self.assertEqual(group_store.stack_ratios(registry[0]), {"a": 0.7143, "c": 0.2857})
@@ -232,14 +248,12 @@ class StackHeightsTest(unittest.TestCase):
         registry = [trio("side-by-side", side_ratios=[0.5, 0.25, 0.25],
                          stack_ratios={"a": 0.2, "b": 0.5, "c": 0.3})]
         group_store.write(self.state / "groups.json", registry)
-        ws, windows = niri.snapshot()
-        spaces.change_group_layout(self.state, registry, [], "g", ws, windows, "s")
+        self.change(registry, niri)
         self.assertEqual(niri.layout(), [["other"], ["a", "b", "c"]])
         self.assertEqual(self.shares(niri), [20, 50, 30])
         saved = group_store.load(self.state)[0]
         self.assertEqual((saved["layout"], saved["side_ratios"]), ("stack", [0.5, 0.25, 0.25]))
-        ws, windows = niri.snapshot()
-        spaces.change_group_layout(self.state, registry, [], "g", ws, windows, "s")
+        self.change(registry, niri)
         self.assertEqual([niri.widths[i] for i in (1, 2, 3)], [50.0, 25.0, 25.0])
         saved = group_store.load(self.state)[0]
         self.assertEqual(group_store.stack_ratios(saved), {"a": 0.2, "b": 0.5, "c": 0.3})
@@ -249,16 +263,14 @@ class StackHeightsTest(unittest.TestCase):
         registry = [trio(stack_ratios={"a": 0.2, "b": 0.5, "c": 0.3})]
         group_store.write(self.state / "groups.json", registry)
         spaces.apply_heights([1, 2, 3], [0.6, 0.2, 0.2], HEIGHT)
-        ws, windows = niri.snapshot()
-        spaces.change_group_layout(self.state, registry, [], "g", ws, windows, "s")
+        self.change(registry, niri)
         self.assertEqual(group_store.stack_ratios(group_store.load(self.state)[0]), {"a": 0.6, "b": 0.2, "c": 0.2})
 
     def test_a_stack_without_saved_heights_keeps_niri_heights(self):
         niri = self.niri(columns=([9], [1], [2], [3]))
         registry = [trio("side-by-side")]
         group_store.write(self.state / "groups.json", registry)
-        ws, windows = niri.snapshot()
-        spaces.change_group_layout(self.state, registry, [], "g", ws, windows, "s")
+        self.change(registry, niri)
         self.assertEqual(self.shares(niri), [33, 33, 33])
         self.assertFalse([args for args in niri.log if "height" in args[1]])
         self.assertNotIn("stack_ratios", group_store.load(self.state)[0])
@@ -268,8 +280,7 @@ class StackHeightsTest(unittest.TestCase):
         niri.min_height = {1: 400}
         registry = [trio("side-by-side", stack_ratios={"a": 0.2, "b": 0.5, "c": 0.3})]
         group_store.write(self.state / "groups.json", registry)
-        ws, windows = niri.snapshot()
-        spaces.change_group_layout(self.state, registry, [], "g", ws, windows, "s")
+        self.change(registry, niri)
         saved = group_store.load(self.state)[0]
         self.assertEqual((saved["layout"], saved.get("pending_layout")), ("stack", None))
         self.assertEqual(group_store.stack_ratios(saved), {"a": 0.2, "b": 0.5, "c": 0.3})
@@ -277,7 +288,7 @@ class StackHeightsTest(unittest.TestCase):
     def test_rejoining_a_group_restores_its_heights(self):
         niri = self.niri(columns=([9], [1], [2], [3]), active=1)
         registry = [trio(stack_ratios={"a": 0.2, "b": 0.5, "c": 0.3})]
-        self.run_op(niri, "rejoin-group", "g", registry)
+        self.step(niri, "rejoin-group", "g", registry)
         self.assertEqual(niri.layout(), [["other"], ["a", "b", "c"]])
         self.assertEqual(self.shares(niri), [20, 50, 30])
 

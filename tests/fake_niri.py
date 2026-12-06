@@ -39,11 +39,11 @@ class Heights:
         result = {i: v for i, (kind, v) in zip(column, data) if kind == "fixed"}
         while weights:  # an app below its minimum takes the minimum and the rest is shared again
             total = sum(weights.values())
-            short = next((i for i, w in weights.items() if left * w / total < self.min_height.get(i, 0)), None)
+            short = next((i for i, w in weights.items() if left * w / total < self.min_height.get(i, 1)), None)
             if short is None:
                 break
-            result[short] = self.min_height[short]
-            left -= self.min_height[short]
+            result[short] = self.min_height.get(short, 1)  # Niri's minimum is a pixel at least
+            left -= result[short]
             weights.pop(short)
         total = sum(weights.values())
         for i, w in weights.items():
