@@ -154,7 +154,20 @@ def main(installed=False, shots=None, light=False):
                 if shell_says("spaces_error"):
                     raise RuntimeError(f"A refusal left an error for Desk: {shell_says('spaces_error')!r}")
 
+            def resizing():
+                """A ``flow-spaces resize`` still runs: the shell drops a resize key pressed meanwhile, as a held key's
+                repeats are dropped, and a step's sizes show before it has saved them and ended."""
+                for entry in Path("/proc").iterdir():
+                    try:
+                        argv = (entry / "cmdline").read_bytes().split(b"\0") if entry.name.isdigit() else []
+                    except OSError:
+                        continue
+                    if b"resize" in argv and any(b"spaces" in part for part in argv):
+                        return True
+                return False
+
             def key(direction):
+                wait_for(lambda: not resizing(), "the last resize step to end")
                 if installed:
                     devices.keys(*KEYS[direction])
                 else:
