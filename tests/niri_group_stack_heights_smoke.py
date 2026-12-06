@@ -22,6 +22,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -152,7 +153,8 @@ def main(shots=None, light=False, band=False):
                 shell = Shell(tmp, env, Path(shots), light, band)
                 full = read("outputs")[output]["logical"]["height"]
                 wait_for(lambda: reserved() > 0 and windows()["a"]["layout"]["tile_size"][1] <= full - reserved(),
-                         "the shell's band, and windows below it")
+                         lambda: f"the shell's band, and windows below it (band {reserved()} px, "
+                                 f"a's tile {windows()['a']['layout']['tile_size']} of {full} px)")
                 steps.append(f"the shell keeps a {reserved()} px band; columns get {height()} px")
 
             niri("action", "focus-window", "--id", windows()["a"]["id"])
@@ -174,6 +176,12 @@ def main(shots=None, light=False, band=False):
             spaces("member-shorter", ids["c"])
             wait_for(lambda: near(shares()[::2], [after[0], after[2] - 10]) and sum(shares()) <= 101,
                      lambda: f"a shorter last app ({after} became {shares()})")
+            # The first app taller again leaves the median app far from a third, so the share Niri would give an
+            # added app (the median's weight) is far from the equal share Flow gives it.
+            after = shares()
+            spaces("member-taller", ids["a"])
+            wait_for(lambda: near(shares()[:2], [after[0] + 10, after[1] - 10]) and sum(shares()) <= 101,
+                     lambda: f"the first app taller again ({after} became {shares()})")
             ratios = saved().get("stack_ratios") or {}
             if not near([round(100 * ratios.get(apps[s], 0)) for s in "abc"], shares()):
                 raise RuntimeError(f"Saved heights differ from the screen: {ratios} vs {shares()}")
@@ -186,7 +194,7 @@ def main(shots=None, light=False, band=False):
             space = projection()
             if not near(space.get("shares") or [], shares(), 1) or space.get("tabbed"):
                 raise RuntimeError(f"The switcher projection does not show the heights: {space}")
-            if space["can_shorter"][2] or not space["can_taller"][0]:
+            if space["can_shorter"][2] or not space["can_shorter"][0]:
                 raise RuntimeError(f"The switcher's steps are wrong at {space['shares']}: {space}")
             spaces("member-shorter", ids["c"], expect_error="already as short")
             steps.append(f"the switcher showed {space['shares']}; a step below the minimum was not offered and was refused")
@@ -290,7 +298,8 @@ class Shell:
         config = Path(shell_config(tmp))
         if band:  # every screen a 13-inch MacBook Air's, its band scaled to the screen's width
             settings = config / "flow-settings.ini"
-            settings.write_text(settings.read_text().replace("[General]\n", "[General]\nnotchPanel=air-13\n", 1))
+            text = re.sub(r"(?m)^notchPanel=.*\n?", "", settings.read_text())
+            settings.write_text(text.replace("[General]\n", "[General]\nnotchPanel=air-13\n", 1))
         appearance = config / "floe-appearance.ini"
         text = appearance.read_text() if appearance.exists() else "[General]\n"
         text = "".join(line for line in text.splitlines(True) if not line.startswith("lightMode="))
@@ -352,6 +361,8 @@ class Shell:
             except subprocess.TimeoutExpired:
                 self.process.kill()
                 self.process.wait()
+        if self.band:  # its band is gone with it; the installed shell writes its own when it starts
+            (Path(os.environ["XDG_RUNTIME_DIR"]) / "flow-bands.json").unlink(missing_ok=True)
 
 
 if __name__ == "__main__":

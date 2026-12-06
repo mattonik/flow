@@ -1,9 +1,0 @@
-hold start 2026-12-06T15:25:57Z /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0
-(flow-spaces on PATH wrapping the branch copy's session/spaces.py; the last line of each smoke's result)
-== niri_group_resize_smoke
-  "stack and back restored [43, 33, 23]"
-== niri_larger_group_smoke
-  "dissolved in order, all apps open"
-== niri_move_reflow_smoke   (Virtual-2 turned on through sysfs for it, off after)
-  "moved back, automatic layout returned it side by side with its proportions"
-hold end 2026-12-06T15:26:10Z
