@@ -1,15 +1,15 @@
-installed system: /nix/store/1m91dnrj9w5xrvhzc8li9kampmmsfjfk-nixos-system-floe-test-26.11.20261107.f4a03c0
-installed system: /nix/store/1m91dnrj9w5xrvhzc8li9kampmmsfjfk-nixos-system-floe-test-26.11.20261107.f4a03c0
-ok   the shell under test runs in session.slice (the installed flow-shell unit's slice): /user.slice/user-1000.slice/user@1000.service/session.slice/flow-test-mp-shell-7314c0.service
+installed system: /nix/store/dgvsb7rmfw04nwrih4zvab3f1afkqdb3-nixos-system-floe-test-26.11.20261107.f4a03c0
+installed system: /nix/store/dgvsb7rmfw04nwrih4zvab3f1afkqdb3-nixos-system-floe-test-26.11.20261107.f4a03c0
+ok   the shell under test runs in session.slice (the installed flow-shell unit's slice): /user.slice/user-1000.slice/user@1000.service/session.slice/flow-test-mp-shell-7d2a13.service
 ok   Niri runs in session.slice: /user.slice/user-1000.slice/user@1000.service/session.slice/niri.service
-hog pid 1028132 in /user.slice/user-1000.slice/user@1000.service/app.slice/app-flow-flow\x2dtest\x2dmemory\x2dhog-6f6f8756.scope
-ok   the hog runs in app.slice, in a scope named for its desktop entry: /user.slice/user-1000.slice/user@1000.service/app.slice/app-flow-flow\x2dtest\x2dmemory\x2dhog-6f6f8756.scope
-hog: grew to 9344 MiB; gone 29.8 s after launch
-baseline: niri median 0 ms, p95 1 ms, max 1 ms (n=7); controller median 0 ms, p95 1 ms, max 1 ms (n=7); shell ipc median 46 ms, p95 51 ms, max 55 ms (n=6)
-pressure: niri median 0 ms, p95 2 ms, max 6 ms (n=61); controller median 0 ms, p95 2 ms, max 9 ms (n=61); shell ipc median 52 ms, p95 142 ms, max 301 ms (n=54)
-pressure: peak app.slice full avg10 24.92%, system 39.79%, session.slice 3.18%; session major faults +618; session file pages 456→121 MiB; swap used up to 3586 MiB; available down to 130 MiB
-ok   memory ran out: swap filled past 85% of its size: 3586 of 4095 MiB at most
-ok   systemd-oomd killed the hog, for memory-used: 29.8 s after launch, for memory-used
+hog pid 1047128 in /user.slice/user-1000.slice/user@1000.service/app.slice/app-flow-flow\x2dtest\x2dmemory\x2dhog-f5eb9716.scope
+ok   the hog runs in app.slice, in a scope named for its desktop entry: /user.slice/user-1000.slice/user@1000.service/app.slice/app-flow-flow\x2dtest\x2dmemory\x2dhog-f5eb9716.scope
+hog: grew to 9344 MiB; gone 26.8 s after launch
+baseline: niri median 1 ms, p95 1 ms, max 1 ms (n=7); controller median 1 ms, p95 1 ms, max 1 ms (n=7); shell ipc median 51 ms, p95 61 ms, max 66 ms (n=6)
+pressure: niri median 0 ms, p95 1 ms, max 8 ms (n=55); controller median 0 ms, p95 1 ms, max 3 ms (n=55); shell ipc median 45 ms, p95 146 ms, max 236 ms (n=49)
+pressure: peak app.slice full avg10 20.63%, system 32.55%, session.slice 1.91%; session major faults +635; session file pages 441→156 MiB; swap used up to 3702 MiB; available down to 153 MiB
+ok   memory ran out: swap filled past 85% of its size: 3702 of 4095 MiB at most
+ok   systemd-oomd killed the hog, for memory-used: 26.6 s after launch, for memory-used
 ok   systemd-oomd killed nothing else: []
 ok   Niri is the same process
 ok   the shell under test is the same process, never restarted
@@ -17,9 +17,10 @@ ok   the shell's controller is the same process
 ok   session.slice held no swap at any sample: 0 KiB at most
 ok   Niri and the shell hold no swap at the end: {'niri': 0, 'shell': 0} KiB
 ok   every answer came: []
-ok   Niri answered within 250 ms throughout: max 6 ms
-ok   the controller answered within 250 ms throughout: max 9 ms
-ok   the shell answered its IPC within 1500 ms throughout: max 301 ms
-ok   the shell showed "Memory Hog was closed" within 5 s of the kill: 0.1 s
+ok   Niri answered within 250 ms throughout: max 8 ms
+ok   the controller answered within 250 ms throughout: max 3 ms
+ok   the shell answered its IPC within 1500 ms throughout: max 236 ms
+ok   the shell showed "Memory Hog was closed" within 5 s of the kill: 0.3 s
+ok   the banner was still up 7 s after it showed (critical urgency)
 ok   the notice stays in the shell's inbox
 PASSED
