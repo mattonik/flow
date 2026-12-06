@@ -33,6 +33,8 @@ CODE = Path(__file__).resolve().parents[1] / "session"
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from isolated_state import shell_config  # noqa: E402
 
+HEIGHT_SLACK = 32  # session/spaces.py: how far from its share an app's height may be and count as taken
+
 
 def niri(*args):
     return subprocess.check_output(["niri", "msg", *map(str, args)], text=True, timeout=10)
@@ -116,7 +118,8 @@ def main(shots=None, light=False, band=False):
     def as_saved(names="abc"):
         """Whether each app is within two lines of text of its saved share of the column."""
         ratios, found, h = saved().get("stack_ratios") or {}, windows(names), height()
-        return all(abs(found[s]["layout"]["tile_size"][1] - ratios.get(apps[s], 0) * h) <= 33 for s in names)
+        slack = HEIGHT_SLACK + 1  # and a pixel of Niri's rounding
+        return all(abs(found[s]["layout"]["tile_size"][1] - ratios.get(apps[s], 0) * h) <= slack for s in names)
 
     def off(names="abc"):
         ratios = saved().get("stack_ratios") or {}
@@ -152,7 +155,9 @@ def main(shots=None, light=False, band=False):
             if band:
                 shell = Shell(tmp, env, Path(shots), light, band)
                 full = read("outputs")[output]["logical"]["height"]
-                wait_for(lambda: reserved() > 0 and windows()["a"]["layout"]["tile_size"][1] <= full - reserved(),
+                # A column of one Foot window is the height below the band, less under a line (Foot's snapping).
+                wait_for(lambda: reserved() > 0
+                         and 0 <= full - reserved() - windows()["a"]["layout"]["tile_size"][1] < 16,
                          lambda: f"the shell's band, and windows below it (band {reserved()} px, "
                                  f"a's tile {windows()['a']['layout']['tile_size']} of {full} px)")
                 steps.append(f"the shell keeps a {reserved()} px band; columns get {height()} px")

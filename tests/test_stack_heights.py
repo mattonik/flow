@@ -183,6 +183,34 @@ class StackHeightsTest(unittest.TestCase):
         self.assertLessEqual(niri.reads - start, spaces.HEIGHT_READS + 10)
         self.assertEqual(len([args for args in niri.log if args[1] == "set-window-height"]), 6)  # two passes, no put-back
 
+    def test_one_app_that_does_not_answer_holds_the_step_and_its_put_back_a_few_seconds(self):
+        for hung in (1, 2):  # the two apps the step trades height between
+            with self.subTest(hung=hung):
+                niri, registry = self.niri(), [trio()]
+                niri.snapshot()
+                niri.hung = {hung}
+                start = niri.reads
+                with self.assertRaisesRegex(ValueError, "size limits prevent that height"):
+                    self.run_op(niri, "member-taller", "1", registry)
+                self.assertLessEqual(niri.reads - start, spaces.HEIGHT_READS + 10)
+
+    def test_apps_that_snap_to_lines_do_not_wait_out_a_request_smaller_than_a_line(self):
+        """Foot asked for a few pixels more keeps its height: that is not an app that has yet to commit."""
+        for ratios in ([0.4, 0.2, 0.2, 0.2], [0.25] * 4, [0.3, 0.3, 0.2, 0.2], [0.2, 0.35, 0.25, 0.2]):
+            for index in range(4):
+                for op in ("member-taller", "member-shorter"):
+                    with self.subTest(ratios=ratios, app=index + 1, op=op):
+                        niri = self.niri(columns=([9], [1, 2, 3, 4]))
+                        registry = [{"id": "g", "label": "Four", "members": ["a", "b", "c", "d"], "layout": "stack"}]
+                        spaces.apply_heights([1, 2, 3, 4], ratios, HEIGHT)
+                        niri.cell = 16
+                        before = niri.reads
+                        try:
+                            self.run_op(niri, op, str(index + 1), registry)
+                        except ValueError as exc:
+                            self.assertRegex(str(exc), "already as")
+                        self.assertLess(niri.reads - before, 30, "a wait ran out")
+
     def test_slow_apps_get_their_heights_when_a_group_is_rejoined(self):
         niri = self.niri(columns=([9], [1], [2], [3]), active=1)
         niri.lag = 6
@@ -192,6 +220,25 @@ class StackHeightsTest(unittest.TestCase):
         for _ in range(7):
             niri.snapshot()
         self.assertEqual(self.shares(niri), [20, 50, 30])
+
+    def test_slow_apps_taken_to_a_taller_display_get_their_heights(self):
+        """Slow apps keep their old heights a while: the column does not fill the taller display yet."""
+        niri = self.niri()
+        spaces.apply_heights([1, 2, 3], [0.5, 0.3, 0.2], HEIGHT)
+        niri.height_data[1] = ("fixed", 350)  # a height in pixels, which a taller display does not scale
+        niri.lag = 6
+        niri.snapshot()
+        niri.logical = {"width": 1000, "height": 2 * HEIGHT}
+        ws, windows = niri.snapshot()
+        found = [w for w in windows if w["id"] in (1, 2, 3)]
+        self.assertTrue(spaces.restore_heights(trio(stack_ratios={"a": 0.5, "b": 0.3, "c": 0.2}), found))
+        for _ in range(7):
+            niri.snapshot()
+        self.assertEqual([round(100 * niri.tile_height(i) / (2 * HEIGHT)) for i in (1, 2, 3)], [50, 30, 20])
+
+    def test_heights_that_overfill_the_column_are_not_taken(self):
+        self.assertFalse(spaces.heights_settled([205] * 4, [0.25] * 4, HEIGHT))  # each 30 px over
+        self.assertTrue(spaces.heights_settled([170] * 4, [0.25] * 4, HEIGHT))
 
     # A notched MacBook's band
 
@@ -206,6 +253,15 @@ class StackHeightsTest(unittest.TestCase):
         self.step(niri, "member-taller", "1", registry)
         self.assertEqual([round(100 * h / usable) for h in self.heights(niri)], [43, 23, 33])
         self.assertEqual(group_store.stack_ratios(registry[0]), {"a": 0.4333, "b": 0.2333, "c": 0.3333})
+
+    def test_an_app_added_below_a_band_takes_an_equal_share_of_the_column(self):
+        niri = self.niri(columns=([9], [1, 2, 3], [4]))
+        (self.runtime / "flow-bands.json").write_text(json.dumps({"Virtual-1": 100}))
+        niri.band = 100
+        registry = [trio(stack_ratios={"a": 0.5, "b": 0.25, "c": 0.25})]
+        spaces.apply_heights([1, 2, 3], [0.5, 0.25, 0.25], HEIGHT - 100)
+        self.step(niri, "add-to-group", "g", registry)
+        self.assertEqual([round(100 * h / (HEIGHT - 100)) for h in self.heights(niri, (1, 2, 3, 4))], [38, 19, 19, 25])
 
     def test_a_band_for_another_output_or_an_unreadable_file_reserves_nothing(self):
         for text in (json.dumps({"DP-1": 100}), "not json", json.dumps({"Virtual-1": "100"}), json.dumps([100])):
@@ -441,10 +497,13 @@ class StackHeightsRecoveryTest(unittest.TestCase):
         self.restore = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(self.restore)
 
-    def recover(self, saved_group, minimum=None, act=None):
-        isolated_runtime(self)
+    def recover(self, saved_group, minimum=None, act=None, band=0):
+        runtime = isolated_runtime(self)
         niri = FakeNiri([[1], [2], [3]], APPS, 3)
         niri.min_height = minimum or {}
+        if band:
+            (runtime / "flow-bands.json").write_text(json.dumps({"Virtual-1": band}))
+            niri.band = band
         saved = {"version": 1, "windows": [{"app_id": app, "column": 1, **({"focused": True} if app == "c" else {})}
                                            for app in "abc"], "groups": [saved_group]}
         with patch.object(self.restore.spaces, "display_state", side_effect=niri.display_state):
@@ -458,6 +517,11 @@ class StackHeightsRecoveryTest(unittest.TestCase):
         self.assertEqual((report, count), ([], 3))
         self.assertEqual(niri.layout(), [["a", "b", "c"]])
         self.assertEqual([round(100 * niri.tile_height(i) / HEIGHT) for i in (1, 2, 3)], [20, 50, 30])
+
+    def test_a_recovered_stack_below_a_band_takes_its_saved_heights(self):
+        niri, report, count = self.recover(trio(stack_ratios={"a": 0.2, "b": 0.5, "c": 0.3}), band=100)
+        self.assertEqual((report, count), ([], 3))
+        self.assertEqual([round(100 * niri.tile_height(i) / (HEIGHT - 100)) for i in (1, 2, 3)], [20, 50, 30])
 
     def test_a_recovered_stack_without_saved_heights_keeps_niri_heights(self):
         niri, report, count = self.recover(trio())

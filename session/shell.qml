@@ -904,8 +904,8 @@ ShellRoot {
         property string notchPanel: ""
     }
     // Each screen's band in logical pixels, for flow-spaces: Niri's columns get the output less the band, and a
-    // stacked Group's heights are shares of a column (spaces.py, reserved_height). In the runtime directory,
-    // written again when the shell starts, so a band from an earlier shell or setting does not outlive it.
+    // stacked Group's heights are shares of a column (spaces.py, reserved_height). In the runtime directory, and
+    // written again when the shell starts: a file left by a shell that stopped is replaced by the next one.
     readonly property var screenBands: {
         const out = {}
         for (const screen of Quickshell.screens) {

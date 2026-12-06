@@ -613,12 +613,15 @@ def column_heights(ids, look, pause, expected=None, slack=0, fill=None, asked=No
     request waits for the previous one to be committed: two reads 50 ms apart that agree, and that are
     within ``slack`` of ``expected`` when given, or about a second at most. ``asked`` (index, height before,
     height asked for) is the window just given a height: a slow app's old height can be within ``slack`` of the
-    new one, so its tile must also have moved closer to what it was asked for. A column Flow has just made, joined
+    new one, so its tile must also have moved closer to what it was asked for, unless it was asked to move less
+    than half a line's slack, which an app that snaps to whole lines may not move at all. A column Flow has just made, joined
     or moved is read with ``fill``, its usable height: until a slow app commits, its tile keeps its old height,
-    and two reads agree on a column that does not fill the display yet (or overfills it, which looks like tabs).
-    Such a read is not taken unless it lasts the whole second (tabs do, and a column apps leave short).
-    ``budget`` (a one-item list) is the reads left to all the waits of one change of heights: once it is spent,
-    each wait takes one read, so an app that does not answer holds Flow's lock for a few seconds, not one per wait.
+    and a column of windows that were each full height overfills it, which looks like tabs. Such a read is not
+    taken unless it lasts the whole second, as tabs do. (A column that does not fill it yet needs no wait: it is
+    not taken for one already at its heights, and each request after it waits for its own commit.)
+    ``budget`` (a one-item list) is the reads left to all the waits of one action's changes of heights (a step
+    and its put-back): once it is spent, each wait takes one read, so an app that does not answer holds Flow's
+    lock for about three seconds, not one per wait.
     """
     last = None
     for _ in range(22):
@@ -636,8 +639,8 @@ def column_heights(ids, look, pause, expected=None, slack=0, fill=None, asked=No
         if not now:
             raise ValueError("Niri did not report the apps' heights; check the windows")
         if now == last and (expected is None or all(abs(a - b) <= slack for a, b in zip(now, expected))) and (
-                fill is None or fill - fill_slack(len(now)) <= sum(now) <= fill + len(now)) and (
-                asked is None or abs(asked[2] - asked[1]) <= 1
+                fill is None or sum(now) <= fill + len(now)) and (
+                asked is None or abs(asked[2] - asked[1]) < HEIGHT_SLACK / 2
                 or abs(now[asked[0]] - asked[2]) < abs(now[asked[0]] - asked[1])):
             return now
         last = now
@@ -652,18 +655,13 @@ HEIGHT_SLACK = 32
 HEIGHT_READS = 60
 
 
-def fill_slack(n):
-    """How far short of the column's height ``n`` apps that snap to whole lines of text can leave it."""
-    return n * HEIGHT_SLACK
-
-
 def heights_settled(heights, ratios, height):
     """Whether each tile is its share of the column's ``height``, within ``HEIGHT_SLACK``, and the column fits."""
     return (all(abs(h - r * height) <= HEIGHT_SLACK for h, r in zip(heights, ratios))
             and sum(heights) <= height + len(heights))
 
 
-def apply_heights(ids, ratios, height, act=None, look=None, pause=None):
+def apply_heights(ids, ratios, height, act=None, look=None, pause=None, budget=None):
     """Ask the windows ``ids``, which share one column, for ``ratios`` of its usable ``height``; return their
     committed heights, or None when they are not those shares (an app refused, or the column is tabbed).
 
@@ -682,7 +680,7 @@ def apply_heights(ids, ratios, height, act=None, look=None, pause=None):
     Each height must be within about a line of its share (``heights_settled``).
     """
     act, look, pause = act or command, look or snapshot, pause or time.sleep
-    budget = [HEIGHT_READS]
+    budget = budget if budget is not None else [HEIGHT_READS]
 
     def column_heights(*args, **kwargs):
         return globals()["column_heights"](*args, budget=budget, **kwargs)
@@ -737,12 +735,13 @@ def restore_heights(group, found, look=None, act=None, pause=None):
     if not height:
         return None
     ids, ratios = [w["id"] for w in found], [shares[w["app_id"]] for w in found]
-    heights = column_heights(ids, look, pause or time.sleep, fill=height)
+    budget = [HEIGHT_READS]
+    heights = column_heights(ids, look, pause or time.sleep, fill=height, budget=budget)
     if tabbed(heights, height):
         return None
     if heights_settled(heights, ratios, height):
         return True
-    return bool(apply_heights(ids, ratios, height, act, look, pause))
+    return bool(apply_heights(ids, ratios, height, act, look, pause, budget))
 
 
 def neighbor_to_add(group, found, workspace, windows, groups, pins):
@@ -970,13 +969,14 @@ def run(pins, op, arg, workspace, windows, socket, groups=(), display=None):
                 members = group["members"] + [neighbor["app_id"]]
                 shares = group_store.remapped_stack(saved, members)
                 ids = [w["id"] for w in joined]
-                if not apply_heights(ids, [shares[w["app_id"]] for w in joined], height):
+                budget = [HEIGHT_READS]  # the add's and its put-back's
+                if not apply_heights(ids, [shares[w["app_id"]] for w in joined], height, budget=budget):
                     # The app leaves the column again, a space of its own after the Group, and the Group's
                     # apps go back to their heights.
                     try:
                         command("action", "consume-or-expel-window-right", "--id", neighbor["id"])
                         command("action", "set-window-width", "--id", neighbor["id"], "100%")
-                        apply_heights(ids[:-1], measured, height)
+                        apply_heights(ids[:-1], measured, height, budget=budget)
                     except (OSError, subprocess.SubprocessError, ValueError):
                         pass
                     raise ValueError("An app's size limits prevent an equal share; the app was not added")
@@ -1109,7 +1109,8 @@ def run(pins, op, arg, workspace, windows, socket, groups=(), display=None):
                              else "That app is already as short as it can be")
         values, _ = resized(before, index, direction * RESIZE_STEP)
         ids = [w["id"] for w in found]
-        if not apply_heights(ids, values, height):
+        budget = [HEIGHT_READS]  # the step's and its put-back's
+        if not apply_heights(ids, values, height, budget=budget):
             # Both apps go back to their heights, rather than where the refusing app left them; the others
             # keep theirs. Best effort, as for widths: the step has failed either way. A column that is still
             # as it was (an app that did not answer) is not asked again.
@@ -1117,7 +1118,7 @@ def run(pins, op, arg, workspace, windows, socket, groups=(), display=None):
                 _, live = snapshot()
                 now = measured_heights([next((w for w in live if w.get("id") == i), {}) for i in ids])
                 if not now or not heights_settled(now, before, height):
-                    apply_heights(ids, before, height)
+                    apply_heights(ids, before, height, budget=budget)
             except (OSError, subprocess.SubprocessError, ValueError):
                 pass
             raise ValueError("An app's size limits prevent that height; the Group keeps its heights")

@@ -10,7 +10,8 @@ class Heights:
     A tabbed column's tiles are all the fixed window's height, else the column's. An app commits what it is
     given, at least its ``min_height``, and with ``cell`` set snaps down to whole cells as Foot does
     (``pad`` + whole ``cell``s). With ``lag`` set, an app commits a new height only ``lag`` reads after Niri asked
-    for it, and until then Niri reports (and takes weights from) the height it committed before, as a slow app's.
+    for it, and until then Niri reports (and takes weights from) the height it committed before, as a slow app's;
+    a window in ``hung`` never commits a new height.
     ``band`` is what the shell keeps at the top of the output (an exclusive zone): columns, and the percentages
     windows are given, are of the height below it.
     Subclasses say which column a window is in and how tall it is (``column_height``), and count each read of the
@@ -24,6 +25,7 @@ class Heights:
         self.cell, self.pad = None, 10
         self.lag, self.reads = 0, 0
         self.band = 0
+        self.hung = set()
         self.shown, self.pending = {}, {}  # with lag: each window's committed height, and the one it was asked for
 
     def commit(self, ident, px):
@@ -64,11 +66,14 @@ class Heights:
     def committed(self, column, height):
         """The heights Niri reports for ``column``: what each app last committed (with ``lag``, maybe an old one)."""
         target = self.column_heights(column, height)
-        if not self.lag:
+        if not self.lag and not self.hung:
             return target
         out = {}
         for i, px in target.items():
             old = self.shown.get(i)
+            if i in self.hung and old is not None:
+                out[i] = old
+                continue
             if old is None or old == px:
                 self.shown[i] = out[i] = px
                 self.pending.pop(i, None)
@@ -87,7 +92,7 @@ class Heights:
     def set_height(self, column, ident, change, height):
         if self.height_data.get(ident, ("weight", 1.0))[0] == "weight":
             target = self.column_heights(column, height)
-            committed = {i: self.shown.get(i, target[i]) if self.lag else target[i] for i in column}
+            committed = {i: self.shown.get(i, target[i]) if self.lag or self.hung else target[i] for i in column}
             median = sorted(committed.values())[len(column) // 2]
             for i in column:
                 self.height_data[i] = ("weight", committed[i] / median)
