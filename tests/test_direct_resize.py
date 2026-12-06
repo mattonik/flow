@@ -1,0 +1,239 @@
+"""Resizing a Group's apps directly: the resize keys, and settling a resize Flow did not make (a mouse drag)."""
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).parents[1] / "session"))
+sys.path.append(str(Path(__file__).parent))  # after session/: tests/pin_store.py is another module
+import groups as group_store
+import spaces
+from fake_niri import FakeNiri
+from test_member_resize import StubbornNiri
+from test_stack_heights import isolated_runtime
+
+APPS = {1: "a", 2: "b", 3: "c", 9: "other"}
+HEIGHT = 700
+
+
+def side():
+    return {"id": "g", "label": "Trio", "members": ["a", "b", "c"], "layout": "side-by-side",
+            "side_ratios": [0.5, 0.25, 0.25]}
+
+
+def stack(**extra):
+    return {"id": "g", "label": "Trio", "members": ["a", "b", "c"], "layout": "stack", **extra}
+
+
+class DirectResizeTest(unittest.TestCase):
+    def setUp(self):
+        patcher = patch.object(spaces.time, "sleep")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.state = Path(directory.name)
+        isolated_runtime(self)
+
+    def niri(self, columns, active=1, widths=None, minimum=None, cell=None):
+        niri = StubbornNiri([list(c) for c in columns], APPS, active, minimum=minimum)
+        niri.widths = dict(widths or {})
+        niri.cell = cell
+        for item in (patch.object(spaces, "snapshot", side_effect=niri.snapshot),
+                     patch.object(spaces, "display_state", side_effect=niri.display_state),
+                     patch.object(spaces, "command", side_effect=niri)):
+            item.start()
+            self.addCleanup(item.stop)
+        return niri
+
+    def side_niri(self, **kw):
+        return self.niri([[9], [1], [2], [3]], widths={9: 100.0, 1: 50.0, 2: 25.0, 3: 25.0}, **kw)
+
+    def stack_niri(self, shares=(0.5, 0.25, 0.25), **kw):
+        niri = self.niri([[9], [1, 2, 3]], widths={9: 100.0, 1: 100.0, 2: 100.0, 3: 100.0}, **kw)
+        self.assertTrue(spaces.apply_heights([1, 2, 3], list(shares), HEIGHT))
+        niri.log.clear()
+        return niri
+
+    def run_op(self, niri, op, arg, registry):
+        ws, windows = niri.snapshot()
+        return spaces.run([], op, arg, ws, windows, "s", registry)
+
+    def widths(self, niri):
+        return [niri.widths[i] for i in (1, 2, 3)]
+
+    def shares(self, niri):
+        return [round(100 * niri.tile_height(i) / HEIGHT) for i in (1, 2, 3)]
+
+    def sets(self, niri):
+        return [args for args in niri.log if args[:2] in (("action", "set-window-width"), ("action", "set-window-height"),
+                                                          ("action", "set-column-width"))]
+
+    def drag_height(self, niri, ident, percent):
+        """A drag of an app's edge in a stack, as Niri makes it: the app gets a fixed height, the others share the
+        rest by their weights."""
+        niri("action", "set-window-height", "--id", str(ident), f"{percent}%")
+        niri.log.clear()
+
+    # The keys
+
+    def test_the_keys_step_a_group_app_as_the_switcher_does(self):
+        niri, registry = self.side_niri(), [side()]
+        self.run_op(niri, "resize", "wider", registry)
+        self.assertEqual(self.widths(niri), [60.0, 15.0, 25.0])
+        self.assertEqual(group_store.ratios(registry[0]), [0.6, 0.15, 0.25])
+        niri.active = 3
+        self.run_op(niri, "resize", "narrower", registry)
+        self.assertEqual(self.widths(niri), [60.0, 25.0, 15.0])
+        with self.assertRaisesRegex(ValueError, "already as narrow"):
+            self.run_op(niri, "resize", "narrower", registry)
+        with self.assertRaisesRegex(ValueError, "Only apps in a stack"):
+            self.run_op(niri, "resize", "taller", registry)
+        self.assertNotIn(("action", "set-column-width", "+10%"), niri.log)
+
+    def test_the_keys_step_heights_in_a_stacked_group(self):
+        niri, registry = self.stack_niri(), [stack(stack_ratios={"a": 0.5, "b": 0.25, "c": 0.25})]
+        niri.active = 2
+        self.run_op(niri, "resize", "taller", registry)
+        self.assertEqual(self.shares(niri), [50, 35, 15])
+        self.assertEqual(group_store.stack_ratios(registry[0]), {"a": 0.5, "b": 0.35, "c": 0.15})
+        with self.assertRaisesRegex(ValueError, "Only apps side by side can be made wider or narrower"):
+            self.run_op(niri, "resize", "wider", registry)
+        self.assertFalse([a for a in niri.log if a[1] in ("set-column-width", "set-window-width")])
+
+    def test_outside_a_group_the_keys_take_niris_own_steps(self):
+        niri = self.niri([[9], [1], [2]], active=9, widths={9: 100.0, 1: 50.0, 2: 50.0})
+        for direction, action in (("narrower", ("set-column-width", "-10%")), ("wider", ("set-column-width", "+10%")),
+                                  ("shorter", ("set-window-height", "-10%")), ("taller", ("set-window-height", "+10%"))):
+            niri.log.clear()
+            self.run_op(niri, "resize", direction, [side()])
+            self.assertEqual(niri.log, [("action", *action)])
+        niri.floating.append(niri.columns.pop(1)[0])  # a Layer of a Group's app is not in the Group
+        niri.active, niri.log = 1, []
+        self.run_op(niri, "resize", "wider", [{**side(), "members": ["a", "b"], "side_ratio": 0.5}])
+        self.assertEqual(niri.log, [("action", "set-column-width", "+10%")])
+        with self.assertRaisesRegex(ValueError, "Choose wider"):
+            self.run_op(niri, "resize", "bigger", [side()])
+
+    # Settling a drag, side by side
+
+    def test_a_dragged_app_keeps_its_width_and_the_next_app_fills_the_row(self):
+        for ident, dragged, expected in ((1, 60.0, [60.0, 15.0, 25.0]), (2, 35.0, [50.0, 35.0, 15.0]),
+                                         (3, 20.0, [50.0, 30.0, 20.0]), (1, 40.0, [40.0, 35.0, 25.0])):
+            with self.subTest(ident=ident, dragged=dragged):
+                niri, registry = self.side_niri(), [side()]
+                niri.widths[ident] = dragged
+                # The controller names any app of the Group: the one that changed is found.
+                self.run_op(niri, "settle-resize", "2", registry)
+                self.assertEqual(self.widths(niri), expected)
+                self.assertEqual(group_store.ratios(registry[0]), [e / 100 for e in expected])
+
+    def test_a_row_that_fills_the_display_is_left_alone(self):
+        niri, registry = self.side_niri(), [side()]
+        niri.widths.update({1: 40.0, 2: 35.0})  # Flow's own step, or nothing the user changed
+        ws, windows = niri.snapshot()
+        self.assertFalse(spaces.settle_resize("1", ws, windows, registry, "s"))
+        self.assertEqual(self.sets(niri), [])
+        self.assertEqual(group_store.ratios(registry[0]), [0.5, 0.25, 0.25])
+
+    def test_a_drag_below_the_minimum_share_is_put_back(self):
+        niri, registry = self.side_niri(), [side()]
+        niri.widths[1] = 66.0
+        with self.assertRaisesRegex(ValueError, "narrower than 15% of the display; the Group keeps its widths"):
+            self.run_op(niri, "settle-resize", "1", registry)
+        self.assertEqual(self.widths(niri), [50.0, 25.0, 25.0])
+        self.assertEqual(group_store.ratios(registry[0]), [0.5, 0.25, 0.25])
+        niri.widths[3] = 13.0  # the dragged app itself below the minimum
+        with self.assertRaisesRegex(ValueError, "narrower than 15%"):
+            self.run_op(niri, "settle-resize", "1", registry)
+        self.assertEqual(self.widths(niri), [50.0, 25.0, 25.0])
+
+    def test_a_width_an_app_refuses_is_put_back(self):
+        niri, registry = self.side_niri(minimum={2: 20.0}), [side()]
+        niri.widths[1] = 60.0
+        with self.assertRaisesRegex(ValueError, "size limits prevent that width; the Group keeps its widths"):
+            self.run_op(niri, "settle-resize", "1", registry)
+        self.assertEqual(self.widths(niri), [50.0, 25.0, 25.0])
+        self.assertEqual(group_store.ratios(registry[0]), [0.5, 0.25, 0.25])
+
+    def test_a_settled_width_comes_back_after_a_stack(self):
+        niri, registry = self.side_niri(), [side()]
+        niri.widths[1] = 60.0
+        self.run_op(niri, "settle-resize", "1", registry)
+        for _ in range(2):
+            ws, windows = niri.snapshot()
+            spaces.change_group_layout(self.state, registry, [], "g", ws, windows, "s")
+        self.assertEqual(registry[0]["layout"], "side-by-side")
+        self.assertEqual(self.widths(niri), [60.0, 15.0, 25.0])
+
+    def test_windows_that_are_not_a_whole_group_here_are_left_alone(self):
+        niri = self.side_niri()
+        niri.widths[1] = 60.0
+        ws, windows = niri.snapshot()
+        self.assertFalse(spaces.settle_resize("9", ws, windows, [side()], "s"))
+        self.assertFalse(spaces.settle_resize("1", ws, windows, [{**side(), "pending_layout": "stack"}], "s"))
+        self.assertFalse(spaces.settle_resize("1", ws, windows, [], "s"))
+        self.assertEqual(self.sets(niri), [])
+
+    # Settling a drag in a stack
+
+    def test_a_dragged_app_keeps_its_height_and_the_next_app_takes_the_difference(self):
+        for ident, dragged, expected in ((1, 60, [60, 15, 25]), (2, 35, [50, 35, 15]), (3, 16, [50, 34, 16]),
+                                         (1, 40, [40, 35, 25])):
+            for cell in (None, 16):
+                with self.subTest(ident=ident, dragged=dragged, cell=cell):
+                    niri = self.stack_niri(cell=cell)
+                    registry = [stack(stack_ratios={"a": 0.5, "b": 0.25, "c": 0.25})]
+                    self.drag_height(niri, ident, dragged)
+                    self.run_op(niri, "settle-resize", "3", registry)
+                    for got, want in zip(self.shares(niri), expected):
+                        self.assertLessEqual(abs(got - want), 3 if cell else 0)
+                    saved = group_store.stack_ratios(registry[0])
+                    for app, want in zip("abc", expected):
+                        self.assertLessEqual(abs(saved[app] - want / 100), 0.03 if cell else 0.006)
+                    # No window keeps a fixed height: tabs stay full height, and the shares carry to another display.
+                    self.assertEqual([i for i in (1, 2, 3) if niri.height_data.get(i, ("weight", 1))[0] == "fixed"], [])
+
+    def test_a_stack_within_a_line_of_its_heights_is_left_alone(self):
+        niri, registry = self.stack_niri(), [stack(stack_ratios={"a": 0.5, "b": 0.25, "c": 0.25})]
+        self.drag_height(niri, 1, 51)
+        ws, windows = niri.snapshot()
+        self.assertFalse(spaces.settle_resize("1", ws, windows, registry, "s"))
+        self.assertEqual(self.sets(niri), [])
+
+    def test_a_height_below_the_minimum_share_is_put_back(self):
+        niri, registry = self.stack_niri(), [stack(stack_ratios={"a": 0.5, "b": 0.25, "c": 0.25})]
+        self.drag_height(niri, 1, 68)
+        with self.assertRaisesRegex(ValueError, "shorter than 15% of the column; the Group keeps its heights"):
+            self.run_op(niri, "settle-resize", "1", registry)
+        self.assertEqual(self.shares(niri), [50, 25, 25])
+        self.assertEqual(group_store.stack_ratios(registry[0]), {"a": 0.5, "b": 0.25, "c": 0.25})
+
+    def test_a_height_an_app_refuses_is_put_back(self):
+        niri, registry = self.stack_niri(), [stack(stack_ratios={"a": 0.5, "b": 0.25, "c": 0.25})]
+        self.drag_height(niri, 1, 60)
+        niri.min_height[2] = 0.2 * HEIGHT
+        with self.assertRaisesRegex(ValueError, "size limits prevent that height; the Group keeps its heights"):
+            self.run_op(niri, "settle-resize", "1", registry)
+        self.assertEqual(self.shares(niri), [50, 25, 25])
+        self.assertEqual(group_store.stack_ratios(registry[0]), {"a": 0.5, "b": 0.25, "c": 0.25})
+
+    def test_a_stack_with_no_saved_heights_saves_those_on_screen(self):
+        niri, registry = self.stack_niri(), [stack()]
+        self.drag_height(niri, 1, 60)
+        self.run_op(niri, "settle-resize", "1", registry)
+        self.assertEqual(self.sets(niri), [])
+        self.assertEqual({k: round(v, 2) for k, v in group_store.stack_ratios(registry[0]).items()},
+                         {"a": 0.6, "b": 0.2, "c": 0.2})
+
+    def test_tabs_are_left_alone(self):
+        niri, registry = self.stack_niri(), [stack(stack_ratios={"a": 0.5, "b": 0.25, "c": 0.25})]
+        niri.toggle_tabbed([1, 2, 3])
+        ws, windows = niri.snapshot()
+        self.assertFalse(spaces.settle_resize("1", ws, windows, registry, "s"))
+        self.assertEqual(self.sets(niri), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
