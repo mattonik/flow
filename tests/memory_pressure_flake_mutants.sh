@@ -6,18 +6,19 @@
 set -u
 TREE=${1:?TREE}; WORK=${2:?WORK}; shift 2
 NIX_ARGS="$*"
+missed=0
 echo "flake module check, memory pressure assertions, each undone in a copy of $TREE; $(date -u +%FT%TZ)"
 try() {
   name=$1; file=$2; old=$3; new=$4
   rm -rf "$WORK"; cp -r "$TREE" "$WORK"
-  python3 - "$WORK/$file" "$old" "$new" <<PY || { echo "$name: no single match"; return; }
+  python3 - "$WORK/$file" "$old" "$new" <<PY || { echo "BROKEN $name: no single match"; missed=$((missed + 1)); return; }
 import sys; p, old, new = sys.argv[1:]; s = open(p).read()
 assert s.count(old) == 1, s.count(old)
 open(p, "w").write(s.replace(old, new))
 PY
   out=$(cd /tmp && sudo -n nix build --no-link $NIX_ARGS "path:$WORK#checks.aarch64-linux.module" 2>&1); rc=$?
   why=$(echo "$out" | grep -m1 -E "assertion|error: (attribute|assert)|failed with exit" | sed "s/^ *//" | cut -c1-160)
-  if [ $rc -ne 0 ]; then echo "ok   $name: the check fails: $why"; else echo "MISS $name: the check still builds"; fi
+  if [ $rc -ne 0 ]; then echo "ok   $name: the check fails: $why"; else echo "MISS $name: the check still builds"; missed=$((missed + 1)); fi
 }
 try api-scopes modules/flow.nix '        Environment = "FLOW_APP_SCOPES=1";' ''
 try api-slice modules/flow.nix 'flow-activities.json";
@@ -31,3 +32,5 @@ try session-swap modules/flow.nix '      MemorySwapMax = 0;' ''
 try oomd-off modules/flow.nix '    systemd.oomd.enable = lib.mkDefault true;' '    systemd.oomd.enable = false;'
 try root-slice modules/flow.nix '    systemd.oomd.enable = lib.mkDefault true;' '    systemd.oomd.enable = lib.mkDefault true; systemd.oomd.enableRootSlice = true;'
 rm -rf "$WORK"
+echo "$missed missed or broken"
+[ "$missed" -eq 0 ]

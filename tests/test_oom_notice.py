@@ -76,8 +76,11 @@ class NameTest(unittest.TestCase):
         self.assertEqual(oom_notice.notice(APPS + "/app-flow-org.mozilla.firefox-1a2b3c4d.scope", "memory-pressure", UID, names),
                          {"app": "Firefox", "app_id": "org.mozilla.firefox", "unit": "app-flow-org.mozilla.firefox-1a2b3c4d.scope",
                           "reason": "memory-pressure"})
-        # No desktop entry: the id itself.
-        self.assertEqual(oom_notice.notice(APPS + "/app-niri-hog-1.scope", "memory-pressure", UID, names)["app"], "hog")
+        # No desktop entry: not named by its id (a helper's id means nothing to the user); the shell says "An app".
+        self.assertEqual(oom_notice.notice(APPS + "/app-niri-hog-1.scope", "memory-pressure", UID, names),
+                         {"app": None, "app_id": "hog", "unit": "app-niri-hog-1.scope", "reason": "memory-pressure"})
+        self.assertIsNone(oom_notice.notice(APPS + "/dbus-:1.2-org.a11y.atspi.Registry@0.service", "memory-used", UID,
+                                            names)["app"])
         # Nothing to name it by: the shell says "An app".
         self.assertEqual(oom_notice.notice(APPS + "/run-p1-i2.scope", "memory-pressure", UID, names),
                          {"app": None, "app_id": None, "unit": "run-p1-i2.scope", "reason": "memory-pressure"})
@@ -131,7 +134,7 @@ class WatchTest(ControllerCase):
         self.ask({"watch": True})
         seen = self.wait_until(lambda seen: sum("oom_killed" in m for m in seen) >= 2)
         self.assertEqual([m["oom_killed"] for m in seen if "oom_killed" in m],
-                         [{"app": "hog", "app_id": "hog", "unit": "app-flow-hog-0badcafe.scope", "reason": "memory-pressure"},
+                         [{"app": None, "app_id": "hog", "unit": "app-flow-hog-0badcafe.scope", "reason": "memory-pressure"},
                           {"app": None, "app_id": None, "unit": "run-p1-i2.scope", "reason": "memory-pressure"}])
         self.assertTrue(self.controller.oom is not None and self.controller.oom.poll() is None)
         self.ask({"get": "stats"})

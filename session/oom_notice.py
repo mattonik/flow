@@ -70,7 +70,8 @@ def app_id_of(unit):
 def notice(cgroup, reason, uid, name_of=lambda app_id: None):
     """What the shell says about one kill: ``{"app", "app_id", "unit", "reason"}`` for a kill in user ``uid``'s
     app.slice, else None (another user's, the system's, or app.slice itself, which holds nothing then). ``app`` is
-    the desktop entry's name (``name_of``), else the id, else None: the shell then says "An app"."""
+    the desktop entry's name (``name_of``), else None: the shell then says "An app". A unit with no desktop entry is
+    not shown by its id (a background helper's id, such as org.a11y.atspi.Registry, means nothing to the user)."""
     prefix = f"/user.slice/user-{uid}.slice/user@{uid}.service/app.slice/"
     if not cgroup.startswith(prefix):
         return None
@@ -78,5 +79,5 @@ def notice(cgroup, reason, uid, name_of=lambda app_id: None):
     if not units:
         return None
     app_id = next((ident for unit in reversed(units) if (ident := app_id_of(unit))), None)
-    return {"app": (name_of(app_id) if app_id else None) or app_id, "app_id": app_id, "unit": units[-1],
+    return {"app": name_of(app_id) if app_id else None, "app_id": app_id, "unit": units[-1],
             "reason": reason}

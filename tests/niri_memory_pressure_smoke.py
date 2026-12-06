@@ -67,7 +67,7 @@ CONTROLLER_LIMIT_MS = 250
 SHELL_LIMIT_MS = 1500
 SHELL_CPU_LIMIT_MS = 1500
 BANNER_WAIT = 5.0
-BANNER_STAYS = 7.0  # s the banner must stay up: critical stays until the notifications are opened, normal goes at ~5.4 s
+BANNER_STAYS = 7.0  # s the banner must stay up: critical stays, normal goes after 5 s seen (5.4 s, niri_notification_banner_smoke)
 CPU_SECONDS = 40
 BURST_WORK = 90_000_000  # loop steps: about 1.6 s of one CPU in the guest
 # An even share against twice as many busy apps as CPUs takes about 2x (2.15x measured); session.slice's CPUWeight=500
@@ -444,11 +444,19 @@ class Run:
                     break
                 time.sleep(0.2)
         if banner_seen is not None:
-            # Then how long it stays up, to BANNER_STAYS (a normal banner would have gone).
+            # Then that it stays up to BANNER_STAYS (a normal banner would have gone), watched the whole time: gone is two
+            # answers in a row without it (one slow or failed `quickshell ipc` is not the banner going), and it must
+            # still be there at the end.
             shown = killed_at + banner_seen
-            while self.ipc("banner") == f"{APP_NAME} was closed" and time.monotonic() < shown + BANNER_STAYS:
+            misses = 0
+            while time.monotonic() < shown + BANNER_STAYS:
+                misses = 0 if self.ipc("banner") == f"{APP_NAME} was closed" else misses + 1
+                if misses == 2:
+                    banner_up = time.monotonic() - shown
+                    break
                 time.sleep(0.2)
-            banner_up = time.monotonic() - shown if self.ipc("banner") != f"{APP_NAME} was closed" else None
+            if banner_up is None and self.ipc("banner") != f"{APP_NAME} was closed":
+                banner_up = time.monotonic() - shown
             if banner_up is None and self.args.shots:
                 Path(self.args.shots).mkdir(parents=True, exist_ok=True)
                 run("grim", str(Path(self.args.shots) / f"memory-notice-{self.args.group}-{self.args.appearance}.png"))

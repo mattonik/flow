@@ -1,7 +1,7 @@
 # ADR-0019: The desktop stays responsive when memory runs out
 
 **Status:** Proposed, 5 December 2026. The user asked for it after the review of Omarchy 4.6.0 ("protect the desktop
-under memory pressure"); the notification's wording and behaviour are theirs to approve.
+under memory pressure"); on 6 December they chose the notice's wording and its critical urgency.
 
 ## Context
 
@@ -118,10 +118,11 @@ the shell, which posts its own notification through its own server, as the batte
 
 When nothing names the app: **An app was closed** / "Memory ran out. Unsaved work in it may be lost."
 
-Critical urgency, the user's choice: the banner stays up until the notifications are opened, as the critical battery
-warning's does, because the user may have lost work and should not miss it (a normal banner goes after 5 s, and the
+Critical urgency, the user's choice (2026-12-06): the banner stays up until the Island or the notifications are opened,
+as the critical battery warning's does, because the user may have lost work and should not miss it (a normal banner goes after 5 s, and the
 banner shows only two lines of the body, which is why it is short). The urgency is one value (`memoryNoticeUrgency` in
-`session/shell.qml`), the title and body one function each. One notice per app closed, and no button: reopening could
+`session/shell.qml`), the title and body one function each. An app is named only by its desktop entry: a unit with
+none (a background helper such as `org.a11y.atspi.Registry`) gets "An app was closed", not its id. One notice per app closed, and no button: reopening could
 fill memory again.
 
 **Why D-Bus and not the journal:** the signal is structured (the cgroup, and a reason that is a word, not a sentence),
@@ -204,6 +205,13 @@ Not switched off by any test: flow-shell's and the screenshot portal's `Slice=` 
 while the controller restarts (not announced, by design).
 
 ## Consequences
+
+- The memory notice, being critical, holds the banner: until the user opens the Island or the notifications, later
+  notifications that are not critical go to the inbox with no banner of their own, and the banner covers the top centre
+  of the screen (it takes no clicks). The battery's critical warning ends when charging starts; this one has no such end.
+  A long timeout, or letting a newer notification take the banner, would change that; neither was chosen.
+- A background helper closed by oomd (no desktop entry) also gets the critical notice, as "An app was closed". The
+  helpers that run in app.slice are started again on their next request, so its "unsaved work" may not apply.
 
 - An app can now be closed sooner than before: when memory and swap are 90% full, rather than when they are full. What is
   unsaved in it is lost, as it would have been a moment later to the kernel. The notice says so.

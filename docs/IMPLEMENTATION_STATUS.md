@@ -2169,7 +2169,7 @@ The desktop stays responsive when memory runs out, and an app closed for it is n
   starts the on-screen keyboard there.
 - `app.slice` has systemd-oomd's `ManagedOOMSwap=kill` (memory and swap both past 90%: the app using the most swap
   goes) and `ManagedOOMMemoryPressure=kill` at 60% for 10 s (an app thrashing). session.slice has no `ManagedOOM`
-  setting; the module warns if `systemd.oomd.enableUserSlices` is on.
+  setting; the module warns if `systemd.oomd.enableUserSlices` or `enableRootSlice` is on.
 - An app Flow opens from its desktop entry (Search, pins, Groups, recovery, the shell's Files, connection editor and
   Wi-Fi settings, and flow-api's FocusSpace on a closed pin) runs in `app-flow-<desktop id>-<random>.scope`, systemd's
   desktop convention, so the scope says which app it is.
@@ -2177,7 +2177,7 @@ The desktop stays responsive when memory runs out, and an app closed for it is n
   keeps this user's app.slice kills, names the app from the unit (`session/oom_notice.py`: Flow's, Niri's and Flatpak's
   scopes, D-Bus-started services; the desktop entry's `Name=`), and the shell posts "*App* was closed" ("Memory ran out.
   Unsaved work in *App* may be lost."; "An app was closed" and "…in it…" when nothing names it) at critical urgency:
-  the banner stays up until the notifications are opened, and the notice stays in the inbox. The controller's stats list the last 100 notices.
+  the banner stays up until the Island or the notifications are opened, and the notice stays in the inbox. The controller's stats list the last 100 notices.
 
 **What was checked.** In the guest (4 CPUs, 7.7 GiB, 4 GiB of zram) by `tests/niri_memory_pressure_smoke.py`, with a
 memory hog opened from its desktop entry by Flow's own launch path, the shell under test in session.slice, and a
