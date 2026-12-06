@@ -122,6 +122,8 @@ def main(installed=False, shots=None, light=False):
                 try:
                     import flow_controller
                     return flow_controller.ask({"get": "stats"})
+                except (FileNotFoundError, ConnectionRefusedError, TimeoutError):
+                    return None  # no controller serves the test's state (yet), or it is busy
                 finally:
                     os.environ["XDG_STATE_HOME"] = old if old is not None else ""
                     if old is None:
