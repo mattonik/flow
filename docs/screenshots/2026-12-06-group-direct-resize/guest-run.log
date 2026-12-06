@@ -1,0 +1,133 @@
+== 2026-12-06T21:05:23Z current system /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0
+== 2026-12-06T21:05:23Z direct resize smoke, development shell, branch ecf0e0b
+{
+ "result": "pass",
+ "niri": "Compositor version: 26.04 (Nixpkgs)\nCLI version:        26.04 (Nixpkgs)",
+ "mode": "checkout",
+ "steps": [
+  "side by side at [33.3, 33.3, 33.3] of 1280 px",
+  "Super+Equal and Super+Minus gave [43.1, 33.3, 23.0], saved as [43.1, 33.6, 23.3]",
+  "Super+Shift+Equal side by side was refused with a toast, left no error, and changed nothing",
+  "a fast drag of the first app's edge: [43.1, 33.3, 23.0] became [52.5, 24.4, 23.0], saved [52.5, 24.5, 23.0]",
+  "a slow drag of the middle app (the last app read 37 times, unmoved, and no settle until it ended): [52.5, 24.4, 23.0] became [52.5, 17.3, 29.5]",
+  "a drag that would leave the next app under 15% was put back to [52.5, 16.9, 29.5], with a toast",
+  "Super+Shift+Equal gave [33.2, 43.2, 23.2], saved; Super+Equal on a stack was refused",
+  "a fast drag of the first app's bottom edge: [33.2, 43.2, 23.2] became [43.2, 29.2, 23.2]",
+  "a slow drag of the middle app's bottom edge (the first app read 21 times, unmoved, and no settle until it ended): [43.2, 29.2, 23.2] became [43.2, 33.2, 19.2]",
+  "the same drag back while an idle inhibitor was held (no settle in 20 reads until it ended): [43.2, 33.2, 19.2] became [43.2, 27.2, 25.2]",
+  "tabs: a key was refused and a drag (1 settles started) left the saved heights at [45.2, 28.5, 26.4]",
+  "leaving tabs brought back [43.2, 27.2, 25.2], though the drag had resized the tabs",
+  "side by side and stacked again brought back [52.5, 16.9, 29.5] and [43.2, 27.2, 25.2]",
+  "Super+Minus on an app in no Group took Niri's own step (-10%)"
+ ]
+}
+exit 0
+== 2026-12-06T21:05:53Z guest mutants
+ok   shell-no-resize: RuntimeError: Timed out waiting for a wider first app ([33.3, 33.3, 33.3] became [33.3, 33.3, 33.3])
+ok   key-refusal-silent: RuntimeError: Timed out waiting for the toast 'Only apps in a stack can be made taller or shorter' ('')
+ok   key-refusal-kept: RuntimeError: Timed out waiting for the toast 'Only apps in a stack can be made taller or shorter' ('')
+ok   settle-refusal-silent: RuntimeError: Timed out waiting for the toast "An app can't be narrower than 15% of the display; the Group keeps its widths" ('')
+ok   no-settle: RuntimeError: Timed out waiting for a fast drag settled ([43.1, 33.3, 23.0] became [52.5, 33.3, 23.0], saved [43.1, 33.6, 23.3])
+ok   no-input-idle: RuntimeError: 1 settles started during a slow drag
+ok   shell-no-idle: RuntimeError: Timed out waiting for a fast drag settled ([43.1, 33.3, 23.0] became [52.5, 33.3, 23.0], saved [43.1, 33.6, 23.3])
+ok   idle-respects-inhibitors: RuntimeError: Timed out waiting for a slow drag settled while idle was inhibited ([43.2, 33.2, 19.2] became [49.2, 27.2, 21.2], saved [45.2, 34.7, 20.1])
+ok   no-focus-pick: RuntimeError: Timed out waiting for a slow drag settled while idle was inhibited ([43.2, 33.2, 19.2] became [51.2, 27.2, 19.2], saved [51.4, 28.5, 20.1])
+ok   tabs-no-restore: RuntimeError: Timed out waiting for the stack's heights back after tabs ([5.2, 89.2, 5.2] against [43.2, 27.2, 25.2], saved [45.2, 28.5, 26.4]; 2 settles started)
+0 missed or broken
+exit 0
+== 2026-12-06T21:10:18Z screenshots, dark
+{
+ "result": "pass",
+ "niri": "Compositor version: 26.04 (Nixpkgs)\nCLI version:        26.04 (Nixpkgs)",
+ "mode": "checkout",
+ "steps": [
+  "side by side at [33.3, 33.3, 33.3] of 1280 px",
+  "Super+Equal and Super+Minus gave [43.1, 33.3, 23.0], saved as [43.1, 33.6, 23.3]",
+  "Super+Shift+Equal side by side was refused with a toast, left no error, and changed nothing",
+  "a fast drag of the first app's edge: [43.1, 33.3, 23.0] became [52.5, 24.4, 23.0], saved [52.5, 24.5, 23.0]",
+  "a slow drag of the middle app (the last app read 37 times, unmoved, and no settle until it ended): [52.5, 24.4, 23.0] became [52.5, 17.3, 29.5]",
+  "a drag that would leave the next app under 15% was put back to [52.5, 16.9, 29.5], with a toast",
+  "saved resized-side-by-side-dark.png",
+  "the switcher showed no size steps; saved switcher-dark.png",
+  "Super+Shift+Equal gave [33.2, 43.2, 23.2], saved; Super+Equal on a stack was refused",
+  "a fast drag of the first app's bottom edge: [33.2, 43.2, 23.2] became [43.2, 29.2, 23.2]",
+  "a slow drag of the middle app's bottom edge (the first app read 20 times, unmoved, and no settle until it ended): [43.2, 29.2, 23.2] became [43.2, 33.2, 19.2]",
+  "the same drag back while an idle inhibitor was held (no settle in 20 reads until it ended): [43.2, 33.2, 19.2] became [43.2, 27.2, 25.2]",
+  "tabs: a key was refused and a drag (1 settles started) left the saved heights at [45.2, 28.5, 26.4]",
+  "leaving tabs brought back [43.2, 27.2, 25.2], though the drag had resized the tabs",
+  "side by side and stacked again brought back [52.5, 16.9, 29.5] and [43.2, 27.2, 25.2]",
+  "Super+Minus on an app in no Group took Niri's own step (-10%)"
+ ]
+}
+exit 0
+== 2026-12-06T21:10:50Z screenshots, light
+{
+ "result": "pass",
+ "niri": "Compositor version: 26.04 (Nixpkgs)\nCLI version:        26.04 (Nixpkgs)",
+ "mode": "checkout",
+ "steps": [
+  "side by side at [33.3, 33.3, 33.3] of 1280 px",
+  "Super+Equal and Super+Minus gave [43.1, 33.3, 23.0], saved as [43.1, 33.6, 23.3]",
+  "Super+Shift+Equal side by side was refused with a toast, left no error, and changed nothing",
+  "a fast drag of the first app's edge: [43.1, 33.3, 23.0] became [52.5, 24.4, 23.0], saved [52.5, 24.5, 23.0]",
+  "a slow drag of the middle app (the last app read 37 times, unmoved, and no settle until it ended): [52.5, 24.4, 23.0] became [52.5, 17.3, 29.5]",
+  "a drag that would leave the next app under 15% was put back to [52.5, 16.9, 29.5], with a toast",
+  "saved resized-side-by-side-light.png",
+  "the switcher showed no size steps; saved switcher-light.png",
+  "Super+Shift+Equal gave [33.2, 43.2, 23.2], saved; Super+Equal on a stack was refused",
+  "a fast drag of the first app's bottom edge: [33.2, 43.2, 23.2] became [43.2, 29.2, 23.2]",
+  "a slow drag of the middle app's bottom edge (the first app read 21 times, unmoved, and no settle until it ended): [43.2, 29.2, 23.2] became [43.2, 33.2, 19.2]",
+  "the same drag back while an idle inhibitor was held (no settle in 20 reads until it ended): [43.2, 33.2, 19.2] became [43.2, 27.2, 25.2]",
+  "tabs: a key was refused and a drag (1 settles started) left the saved heights at [45.2, 28.5, 26.4]",
+  "leaving tabs brought back [43.2, 27.2, 25.2], though the drag had resized the tabs",
+  "side by side and stacked again brought back [52.5, 16.9, 29.5] and [43.2, 27.2, 25.2]",
+  "Super+Minus on an app in no Group took Niri's own step (-10%)"
+ ]
+}
+exit 0
+== 2026-12-06T21:11:21Z stack heights smoke
+  "removing it gave back [53, 27, 17]",
+  "automatic layout stacked the Group for a 1280 px portrait output at [55, 27, 17]"
+ ]
+}
+exit 0
+== 2026-12-06T21:11:28Z group resize smoke
+  "a step below the minimum share was refused",
+  "stack and back restored [43, 33, 23]"
+ ]
+}
+exit 0
+== 2026-12-06T21:11:30Z build of branch ecf0e0b
+built /nix/store/84bl5a9q7lqm1lzavsbwxz389j3cqcq6-nixos-system-floe-test-26.11.20261107.f4a03c0
+switch exit 0
+2026-12-06T21:11:37Z direct resize: claude/group-direct-resize@ecf0e0b installed /nix/store/84bl5a9q7lqm1lzavsbwxz389j3cqcq6-nixos-system-floe-test-26.11.20261107.f4a03c0 (switch-to-configuration test, no generation)
+== 2026-12-06T21:11:37Z current system /nix/store/84bl5a9q7lqm1lzavsbwxz389j3cqcq6-nixos-system-floe-test-26.11.20261107.f4a03c0
+niri binds: 4
+== 2026-12-06T21:11:40Z direct resize smoke, installed
+{
+ "result": "pass",
+ "niri": "Compositor version: 26.04 (Nixpkgs)\nCLI version:        26.04 (Nixpkgs)",
+ "mode": "installed",
+ "steps": [
+  "side by side at [33.3, 33.3, 33.3] of 1280 px",
+  "Super+Equal and Super+Minus gave [43.1, 33.3, 23.0], saved as [43.1, 33.6, 23.3]",
+  "Super+Shift+Equal side by side was refused with a toast, left no error, and changed nothing",
+  "a fast drag of the first app's edge: [43.1, 33.3, 23.0] became [52.5, 24.4, 23.0], saved [52.5, 24.5, 23.0]",
+  "a slow drag of the middle app (the last app read 37 times, unmoved, and no settle until it ended): [52.5, 24.4, 23.0] became [52.5, 17.3, 29.5]",
+  "a drag that would leave the next app under 15% was put back to [52.5, 16.9, 29.5], with a toast",
+  "Super+Shift+Equal gave [33.2, 43.2, 23.2], saved; Super+Equal on a stack was refused",
+  "a fast drag of the first app's bottom edge: [33.2, 43.2, 23.2] became [43.2, 29.2, 23.2]",
+  "a slow drag of the middle app's bottom edge (the first app read 22 times, unmoved, and no settle until it ended): [43.2, 29.2, 23.2] became [43.2, 33.2, 19.2]",
+  "the same drag back while an idle inhibitor was held (no settle in 20 reads until it ended): [43.2, 33.2, 19.2] became [43.2, 27.2, 25.2]",
+  "tabs: a key was refused and a drag (1 settles started) left the saved heights at [45.2, 28.5, 26.4]",
+  "leaving tabs brought back [43.2, 27.2, 25.2], though the drag had resized the tabs",
+  "side by side and stacked again brought back [52.5, 16.9, 29.5] and [43.2, 27.2, 25.2]",
+  "Super+Minus on an app in no Group took Niri's own step (-10%)"
+ ]
+}
+exit 0
+== 2026-12-06T21:12:07Z main's build put back
+switch exit 0
+2026-12-06T21:12:08Z direct resize: main's build put back, /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0 (switch-to-configuration test)
+== 2026-12-06T21:12:08Z current system /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0; flow-shell active
+run exit 0
