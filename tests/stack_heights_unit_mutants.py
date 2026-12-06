@@ -35,7 +35,7 @@ M = [
  # Apps that commit slowly
  ("no-fill-wait", S, "                fill is None or sum(now) <= fill + len(now)) and (",
   "                True) and (", T),
- ("no-asked-wait", S, "                asked is None or abs(asked[2] - asked[1]) <= 1\n",
+ ("no-asked-wait", S, "                asked is None or abs(asked[2] - asked[1]) < HEIGHT_SLACK / 2\n",
   "                True\n", T),
  ("no-budget", S, "    budget = budget if budget is not None else [HEIGHT_READS]\n",
   "    budget = [10 ** 6]\n", T),
@@ -54,7 +54,7 @@ M = [
  # The step
  ("shares-of-total", S, "        before = [h / height for h in measured]\n        direction = 1 if op == \"member-taller\"",
   "        before = [h / sum(measured) for h in measured]\n        direction = 1 if op == \"member-taller\"", T),
- ("no-put-back", S, "                if not now or not heights_settled(now, before, height):\n                    apply_heights(ids, before, height)",
+ ("no-put-back", S, "                if not now or not heights_settled(now, before, height):\n                    apply_heights(ids, before, height, budget=budget)",
   "                if not now or not heights_settled(now, before, height):\n                    pass", T),
  ("put-back-always", S, "                if not now or not heights_settled(now, before, height):\n                    apply_heights",
   "                if True:\n                    apply_heights", T),
