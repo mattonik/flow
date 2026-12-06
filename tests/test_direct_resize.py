@@ -87,9 +87,10 @@ class DirectResizeTest(unittest.TestCase):
         return self.run_op(niri, "settle-resize", json.dumps({"window": ident, "before": before}), registry)
 
     def drag_height(self, niri, ident, percent):
-        """A drag of an app's edge in a stack, as Niri makes it: the app gets a fixed height, the others share the
-        rest by their weights."""
+        """A drag of an app's edge in a stack, as Niri makes it: the app is focused and gets a fixed height, the others
+        share the rest by their weights."""
         niri("action", "set-window-height", "--id", str(ident), f"{percent}%")
+        niri.active = ident
         niri.log.clear()
 
     # The keys
@@ -224,6 +225,30 @@ class DirectResizeTest(unittest.TestCase):
                     # No window keeps a fixed height: tabs stay full height, and the shares carry to another display.
                     self.assertEqual([i for i in (1, 2, 3) if niri.height_data.get(i, ("weight", 1))[0] == "fixed"], [])
 
+    def test_the_dragged_app_is_the_focused_one_even_when_another_moved_further(self):
+        """Niri focuses the window a drag resizes, and shares what it gives up among the others by their weights: the
+        middle app dragged 6% shorter can leave the first 8% taller (as Foot rounds to lines). The middle app keeps its
+        height, and the last app (its next) takes the difference; the first goes back to where it was."""
+        niri = self.stack_niri(shares=(0.43, 0.33, 0.24))
+        registry = [stack(stack_ratios={"a": 0.43, "b": 0.33, "c": 0.24})]
+        before = self.tiles(niri)
+        self.assertTrue(spaces.apply_heights([1, 2, 3], [0.51, 0.27, 0.22], HEIGHT))
+        niri.active = 2
+        niri.log.clear()
+        self.settle(niri, registry, before, ident=3)  # the window named only finds the Group
+        self.assertEqual(self.shares(niri), [43, 27, 30])
+        self.assertEqual({k: round(v, 2) for k, v in group_store.stack_ratios(registry[0]).items()},
+                         {"a": 0.43, "b": 0.27, "c": 0.30})
+        # Focus on an app the resize did not change (a resize made some other way): the one that moved furthest.
+        niri = self.stack_niri(shares=(0.43, 0.33, 0.24))
+        registry = [stack(stack_ratios={"a": 0.43, "b": 0.33, "c": 0.24})]
+        before = self.tiles(niri)
+        niri("action", "set-window-height", "--id", "1", "53%")
+        niri.active = 9
+        niri.log.clear()
+        self.settle(niri, registry, before, ident=3)
+        self.assertEqual(self.shares(niri), [53, 23, 24])
+
     def test_a_drag_is_measured_from_where_the_apps_were_not_from_their_saved_shares(self):
         """Foot leaves each app up to a line short of what it was given, so the screen can be a line or two from the
         saved shares: a drag of the middle app is a drag of the middle app, and the last app gives."""
@@ -299,6 +324,23 @@ class DirectResizeTest(unittest.TestCase):
         ws, windows = niri.snapshot()
         self.assertFalse(self.must(spaces.settle_resize, "1", ws, windows, registry, "s"))
         self.assertEqual(self.sets(niri), [])
+
+    def test_heights_a_drag_changed_while_tabs_showed_come_back_when_they_go(self):
+        """A drag while tabs show resizes them as one, leaving a height fixed: leaving tabs brings back the saved
+        heights, and a settle measured from the tabs (the controller's sizes before the view changed) does nothing."""
+        niri, registry = self.stack_niri(), [stack(stack_ratios={"a": 0.5, "b": 0.25, "c": 0.25})]
+        niri.toggle_tabbed([1, 2, 3])
+        tabs = self.tiles(niri)
+        self.drag_height(niri, 2, 85)
+        niri.active = 1
+        self.run_op(niri, "group-view", "g", registry)
+        self.assertEqual(self.shares(niri), [50, 25, 25])
+        niri("action", "set-window-height", "--id", "2", "85%")  # as if the heights had not come back
+        niri.log.clear()
+        ws, windows = niri.snapshot()
+        self.assertFalse(self.must(spaces.settle_resize, "1", ws, windows, registry, "s", tabs))
+        self.assertEqual(self.sets(niri), [])
+        self.assertEqual(group_store.stack_ratios(registry[0]), {"a": 0.5, "b": 0.25, "c": 0.25})
 
 
 if __name__ == "__main__":

@@ -560,6 +560,15 @@ def settle_arg(arg):
     return str(value.get("window")), sizes or None
 
 
+def dragged(found, shares, base, slack):
+    """The index of the app a resize changed: the focused one when it moved more than ``slack`` (a share), as Niri
+    focuses the window a drag resizes; else the app furthest from ``base``."""
+    index = next((i for i, w in enumerate(found) if w.get("is_focused")), None)
+    if index is not None and abs(shares[index] - base[index]) > slack:
+        return index
+    return max(range(len(found)), key=lambda i: abs(shares[i] - base[i]))
+
+
 def settle_resize(window_id, workspace, windows, groups, socket, before=None):
     """Settle a resize that Flow did not make (a drag with the mouse, as session/flow_controller.py sees it) in the
     Group of ``window_id``: the app that changed keeps its new size, the next app (the previous one, for the last)
@@ -567,8 +576,9 @@ def settle_resize(window_id, workspace, windows, groups, socket, before=None):
     saved, so a later move, recovery or layout change brings them back.
 
     ``before`` (window ID: [width, height]) is what the apps' tiles were before the resize began; without it, or
-    without a size for every app, their saved shares stand in. The app that changed is the one furthest from where it
-    was. A row that fills the display (less up to ``WIDTH_SNAP`` per app, as an app that snaps to cells leaves it), or
+    without a size for every app, their saved shares stand in. The app that changed is the focused one when its size
+    did (Niri focuses the window a drag resizes, and in a stack shares what it gives or takes among the others by their
+    weights), else the one furthest from where it was. A row that fills the display (less up to ``WIDTH_SNAP`` per app, as an app that snaps to cells leaves it), or
     a stack where no app moved more than a line (``SETTLE_SLACK``), is left alone: Flow made it, or nothing changed.
     In a stack the others keep where they were, which Niri changed as it shared out what the dragged app left. A size
     that would leave either app below the minimum share, or that an app's size limits refuse, is put back: the apps
@@ -589,7 +599,7 @@ def settle_resize(window_id, workspace, windows, groups, socket, before=None):
             return False
         shares = [w / display for w in measured]
         base = [before[str(w["id"])][0] / display for w in found] if known else group_store.ratios(group)
-        index = max(range(len(found)), key=lambda i: abs(shares[i] - base[i]))
+        index = dragged(found, shares, base, WIDTH_SNAP / display)
         values, neighbor = resized(shares, index, 0)
 
         def put_back():
@@ -614,6 +624,8 @@ def settle_resize(window_id, workspace, windows, groups, socket, before=None):
         return False
     shares = [h / height for h in measured]
     saved = group_store.stack_ratios(group)
+    if known and tabbed([before[str(w["id"])][1] for w in found], height):
+        return False  # tabs left for a stack: a change of view, which brings back the saved heights itself
     if known:
         base = [before[str(w["id"])][1] / height for w in found]
     elif saved:
@@ -621,7 +633,7 @@ def settle_resize(window_id, workspace, windows, groups, socket, before=None):
     else:
         group_store.set_stack_ratios(group, {w["app_id"]: s for w, s in zip(found, shares)})
         return True
-    index = max(range(len(found)), key=lambda i: abs(shares[i] - base[i]))
+    index = dragged(found, shares, base, SETTLE_SLACK / height)
     if abs(shares[index] - base[index]) * height <= SETTLE_SLACK:
         return False
     neighbor = index + 1 if index + 1 < len(found) else index - 1
@@ -1434,8 +1446,20 @@ def run(pins, op, arg, workspace, windows, socket, groups=(), display=None):
                 or not current or current["group_id"] != arg
                 or {w["id"] for w in current["members"]} != {w["id"] for w in active["members"]}):
             raise ValueError("Group or focus changed; try again")
+        group = next(g for g in groups if g["id"] == arg)
+        found = group_members(group, current_windows)
+        found = sorted(found, key=lambda w: position(w)[1]) if None not in found else []
+        heights, height = measured_heights(found), usable_height(current_workspace)
         # shortcut: Niri toggles only the focused column; use a targeted action if it becomes available.
         command("action", "toggle-column-tabbed-display")
+        if group.get("layout", "stack") == "stack" and heights and height and tabbed(heights, height):
+            # Leaving tabs: Niri keeps the stack's weights through them, but a drag while they showed resizes the tabs
+            # as one and leaves a height fixed. The saved heights come back, and the apps are waited for, so the
+            # sizes they commit are Flow's (session/flow_controller.py settles only those made outside its locks).
+            try:
+                restore_heights(group, found)
+            except (OSError, subprocess.SubprocessError, ValueError):
+                pass  # best effort, as after a move: the stack is whole, and the heights are only its look
     elif op == "move-pin-here":
         if display is None:
             raise ValueError("This display cannot be identified; pins were not moved")

@@ -11,8 +11,11 @@ files are checksummed and disposable Foot windows are closed afterward.
 The mouse is real input as far as Niri can tell: Super held on a uinput keyboard (tests/uinput.py, ``sudo -n``) and
 the right button dragged with ``flow-pointer`` (Niri's virtual pointer), which Niri turns into an interactive resize
 of the window's nearest edge (the edge of the third the pointer starts in). A fast drag moves 120 px in 10 steps;
-a slow one moves 2 px every 50 ms for two seconds, so Foot (a size per whole cell, 6 to 8 px) commits a new size
-about every 200 ms, never 0.3 s apart: its neighbour must not move until the drag ends.
+a slow one moves 2 px every 50 ms. Niri says nothing when a drag ends, so the controller settles once sizes and the
+user's input (the shell's input-idle monitor) have both been still for 0.3 s. Side by side Foot commits a size per
+cell (6 to 8 px, every 200 ms or so); stacked, a size per line (16 px, every 400 ms), longer apart than 0.3 s: the
+neighbour must not move until the drag ends either way. One stacked slow drag runs while another client holds idle
+off (a Wayland idle inhibitor, as a video player does): input still counts, so the drag is settled when it ends.
 
 By default a development shell of this checkout (the installed one stopped, and started again afterwards) runs on
 the isolated state with its own controller, and the resize keys are the shell IPC call Niri's bindings make
@@ -44,6 +47,7 @@ KEYS = {"narrower": ("super", "minus"), "wider": ("super", "equal"),
         "shorter": ("super", "leftshift", "minus"), "taller": ("super", "leftshift", "equal")}
 QUIET = 0.3  # session/flow_controller.py, RESIZE_QUIET
 HEIGHT_SLACK = 32  # session/spaces.py
+LINE = 17  # a line of Foot's text, in logical pixels
 
 
 def main(installed=False, shots=None, light=False):
@@ -160,9 +164,9 @@ def main(installed=False, shots=None, light=False):
                 """Wait for ``test`` after a drag: the settle comes RESIZE_QUIET after the last size, and its own run."""
                 return wait_for(test, label, timeout=10)
 
-            def slow_drag(start, delta, still, measure):
-                """A slow drag in a thread, while the app ``still`` is read: it must not move until the drag ends, and no
-                settle may start before then. How many times it was read."""
+            def slow_drag(start, delta, still, measure, slack=1):
+                """A slow drag in a thread, while the app ``still`` is read: it must not move (more than ``slack`` px)
+                until the drag ends, and no settle may start before then. How many times it was read."""
                 before, seen, error = measure()[still], [], []
                 settles = (stats() or {}).get("settles", 0)
 
@@ -182,7 +186,7 @@ def main(installed=False, shots=None, light=False):
                     raise error[0]
                 if started:
                     raise RuntimeError(f"{started} settles started during a slow drag")
-                if any(abs(v - before) > 1 for v in seen):
+                if any(abs(v - before) > slack for v in seen):
                     raise RuntimeError(f"An app moved during a slow drag: {before} became {sorted(set(seen))}")
                 return len(seen)
 
@@ -279,16 +283,37 @@ def main(installed=False, shots=None, light=False):
             steps.append(f"a fast drag of the first app's bottom edge: {before} became {hshares()}")
 
             # A slow drag of the middle app's bottom edge, down: the last app gives. While it moves Niri trades the
-            # height with the last app itself, so the first must not move, and no settle may start until it ends.
+            # height with the last app itself, so the first moves no more than the line Foot rounds it by, and no
+            # settle may start until it ends (sizes come a line, about 0.4 s, apart: only input says it goes on).
             before = hshares()
             h = heights()
-            reads = slow_drag((display_w // 2, round(h[0] + h[1]) - 25), (0, 40), 0, heights)
+            reads = slow_drag((display_w // 2, round(h[0] + h[1]) - 25), (0, 40), 0, heights, slack=LINE)
             settled(lambda: abs(hshares()[1] - before[1] - 100 * 40 / display_h) <= 2.5
                     and abs(hshares()[2] - before[2] + 100 * 40 / display_h) <= 2.5
                     and abs(hshares()[0] - before[0]) <= 1.5 and near(saved_heights(), hshares(), 2.5),
                     lambda: f"a slow drag in the stack settled ({before} became {hshares()}, saved {saved_heights()})")
             steps.append(f"a slow drag of the middle app's bottom edge (the first app read {reads} times, unmoved, and no "
                          f"settle until it ended): {before} became {hshares()}")
+            stack_heights = hshares()
+
+            # The same drag back while an app holds idle off: input idle still counts, so it is settled when it ends.
+            # Shrinking the middle app, Niri shares what it leaves between the other two by their weights, so the first
+            # moves while the drag goes on: only the settles counter says Flow left it alone until the end.
+            inhibitor = Inhibitor(tmp)
+            try:
+                inhibitor.check()
+                before = hshares()
+                h = heights()
+                reads = slow_drag((display_w // 2, round(h[0] + h[1]) - 25), (0, -40), 0, heights, slack=display_h)
+                settled(lambda: abs(hshares()[1] - before[1] + 100 * 40 / display_h) <= 2.5
+                        and abs(hshares()[2] - before[2] - 100 * 40 / display_h) <= 2.5
+                        and abs(hshares()[0] - before[0]) <= 1.5 and near(saved_heights(), hshares(), 2.5),
+                        lambda: f"a slow drag settled while idle was inhibited ({before} became {hshares()}, saved "
+                                f"{saved_heights()})")
+            finally:
+                inhibitor.stop()
+            steps.append(f"the same drag back while an idle inhibitor was held (no settle in {reads} reads until it "
+                         f"ended): {before} became {hshares()}")
             stack_heights = hshares()
 
             # Tabs are left alone, by the keys and by a drag.
@@ -305,7 +330,9 @@ def main(installed=False, shots=None, light=False):
                          f"started) left the saved heights at {saved_heights()}")
             spaces("group-view", group)
             wait_for(lambda: near(hshares(), stack_heights, 3),
-                     lambda: f"the stack's heights back after tabs ({hshares()}, saved {saved_heights()})")
+                     lambda: f"the stack's heights back after tabs ({hshares()} against {stack_heights}, saved "
+                             f"{saved_heights()}; {(stats() or {}).get('settles', 0) - settles} settles started)")
+            steps.append(f"leaving tabs brought back {hshares()}, though the drag had resized the tabs")
 
             # The sizes the user set come back after a change of layout.
             spaces("group-layout", group)
@@ -327,6 +354,9 @@ def main(installed=False, shots=None, light=False):
             steps.append("Super+Minus on an app in no Group took Niri's own step (-10%)")
             result = {"result": "pass", "niri": niri("version").strip(), "mode": "installed" if installed else "checkout",
                       "steps": steps}
+    except Exception:
+        print(json.dumps({"result": "fail", "steps": steps}, indent=1), file=sys.stderr)
+        raise
     finally:
         if shell:
             shell.stop()
@@ -351,6 +381,58 @@ def main(installed=False, shots=None, light=False):
     if [digest(path) for path in real_files] != real_digests:
         raise RuntimeError("A real Flow Group, pin, or session file changed")
     print(json.dumps(result, indent=1))
+
+
+class Inhibitor:
+    """A client holding idle off, as a video player does: a small surface with a Wayland idle inhibitor. Its own two
+    idle monitors, one that respects inhibitors and one that does not (as the shell's), say what Niri reports."""
+
+    QML = """import QtQuick
+import Quickshell
+import Quickshell.Wayland
+ShellRoot {
+    PanelWindow {
+        id: panel
+        anchors { bottom: true; right: true }
+        implicitWidth: 4; implicitHeight: 4
+        exclusionMode: ExclusionMode.Ignore
+        color: "#01000000"
+        IdleInhibitor { enabled: true; window: panel }
+    }
+    IdleMonitor { timeout: 0.3; onIsIdleChanged: console.info("FLOWIDLE held " + isIdle) }
+    IdleMonitor { timeout: 0.3; respectInhibitors: false; onIsIdleChanged: console.info("FLOWIDLE input " + isIdle) }
+}
+"""
+
+    def __init__(self, tmp):
+        folder = Path(tmp) / "inhibitor"
+        folder.mkdir()
+        (folder / "shell.qml").write_text(self.QML)
+        self.log = open(folder / "log", "w+")
+        self.process = subprocess.Popen(["quickshell", "-p", str(folder / "shell.qml")], stdin=subprocess.DEVNULL,
+                                        stdout=self.log, stderr=subprocess.STDOUT)
+
+    def lines(self):
+        self.log.seek(0)
+        return [line.split("FLOWIDLE ", 1)[1].strip() for line in self.log if "FLOWIDLE " in line]
+
+    def check(self):
+        """With no input for a while: the monitor that respects the inhibitor never went idle (it holds), and the one
+        that does not did."""
+        wait_for(lambda: "input true" in self.lines(), lambda: f"input idle while inhibited ({self.lines()})", timeout=15)
+        time.sleep(1.0)
+        if "held true" in self.lines():
+            raise RuntimeError(f"The idle inhibitor did not hold: {self.lines()}")
+
+    def stop(self):
+        if self.process.poll() is None:
+            self.process.terminate()
+            try:
+                self.process.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                self.process.kill()
+                self.process.wait()
+        self.log.close()
 
 
 class ShotShell(Shell):
