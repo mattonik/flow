@@ -65,16 +65,58 @@ def set_ratios(group, values):
         group["side_ratios"] = [round(v, 4) for v in values]
 
 
+def valid_stack_ratios(group):
+    """Stack proportions: ``stack_ratios``, each app's share of the column's height, keyed by app.
+
+    Keyed by app, not listed in member order, so a generation that does not know them can reorder or change
+    the members and leave them behind without moving one app's height to another: shares that no longer name
+    exactly the members are not used (``stack_ratios``), and the next change of members drops them.
+    """
+    shares = group.get("stack_ratios")
+    return "stack_ratios" not in group or (
+        isinstance(shares, dict) and 2 <= len(shares) <= MAX_MEMBERS and all(isinstance(app, str) and app for app in shares)
+        and all(_fraction(s) for s in shares.values()) and abs(sum(shares.values()) - 1) <= 0.01)
+
+
+def stack_ratios(group):
+    """Each member's saved share of the stack's height, by app, or None when the stack keeps Niri's heights."""
+    shares = group.get("stack_ratios")
+    # A saved session's Groups (recovery) are not validated as groups.json's are.
+    if not isinstance(shares, dict) or set(shares) != set(group["members"]) or not valid_stack_ratios(group):
+        return None
+    return dict(shares)
+
+
+def remapped_stack(shares, members):
+    """``shares`` carried to ``members``: each new app an even share (1/n of n apps), and the apps that stay the
+    rest, in their proportions to each other."""
+    kept = {app: shares[app] for app in members if app in shares}
+    new = [app for app in members if app not in shares]
+    rest, total = 1 - len(new) / len(members), sum(kept.values())
+    return {app: kept[app] * rest / total if app in kept else 1 / len(members) for app in members}
+
+
+def set_stack_ratios(group, shares):
+    """Save ``shares`` (app: share of the column's height) for the Group's members, scaled to sum to 1."""
+    total = sum(shares[app] for app in group["members"])
+    group["stack_ratios"] = {app: round(shares[app] / total, 4) for app in group["members"]}
+
+
 def remap_ratios(group, members):
     """Carry saved proportions to a changed membership; new members get an even share."""
     had = "side_ratio" in group or "side_ratios" in group
     old = dict(zip(group["members"], ratios(group)))
+    stack = stack_ratios(group)
     group["members"] = list(members)
     if had:
         set_ratios(group, [old.get(app, 1 / len(members)) for app in members])
     else:
         group.pop("side_ratio", None)
         group.pop("side_ratios", None)
+    if stack and any(app in stack for app in members):
+        set_stack_ratios(group, remapped_stack(stack, members))
+    else:
+        group.pop("stack_ratios", None)
 
 
 def validate(data):
@@ -87,7 +129,7 @@ def validate(data):
                   for key in ("layout", "pending_layout"))
            or ("auto_layout" in g and not isinstance(g["auto_layout"], bool))
            or ("named" in g and not isinstance(g["named"], bool))
-           or not valid_ratios(g)
+           or not valid_ratios(g) or not valid_stack_ratios(g)
            or ("last_focused_app" in g and g["last_focused_app"] not in g["members"])
            or ("pending_layout" in g and g["pending_layout"] == g.get("layout", "stack")) for g in groups):
         raise ValueError("Invalid saved Groups; state was not changed")
