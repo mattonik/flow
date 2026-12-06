@@ -57,8 +57,10 @@ expect() {  # NAME MESSAGE ARGS...
 }
 
 eval "$(systemctl --user show-environment | grep -E '^(NIRI_SOCKET|WAYLAND_DISPLAY|XDG_RUNTIME_DIR|DBUS_SESSION_BUS_ADDRESS)=' | sed 's/^/export /')"
-exec 9>/tmp/floe-screen.lock
-flock -w "${FLOW_LOCK_WAIT:-1800}" 9 || { echo "screen lock busy" >&2; exit 1; }
+if [ -z "${FLOW_SCREEN_LOCK_HELD:-}" ]; then  # unless the caller holds the guest's screen lock already
+    exec 9>/tmp/floe-screen.lock
+    flock -w "${FLOW_LOCK_WAIT:-1800}" 9 || { echo "screen lock busy" >&2; exit 1; }
+fi
 echo "installed system: $(readlink /run/current-system)"
 
 expect unchanged "" --group swap
