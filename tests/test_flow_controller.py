@@ -689,6 +689,39 @@ class ResizeSettleTest(ClockedCase):
         self.assertGreaterEqual(self.clock.now - last, fc.RESIZE_QUIET - self.STEP)
         self.assertEqual(self.settled(), [("8", {"7": [600.0, 800.0], "8": [600.0, 800.0]})])
 
+    def test_a_drag_is_not_settled_while_the_shell_says_input_is_not_still(self):
+        # A slow vertical drag: a terminal's height moves a line at a time, longer apart than RESIZE_QUIET, while
+        # the pointer keeps moving.
+        self.watching()
+        self.ask({"input_idle": False})
+        last = self.drag(7, (620, 640, 660), fc.RESIZE_QUIET + 0.2)
+        self.messages(1.0)
+        self.assertEqual(self.started, [])
+        self.ask({"input_idle": True})  # the button released, and the pointer still for RESIZE_QUIET
+        said = self.clock.now
+        self.wait_until(lambda _: self.started)
+        self.assertLessEqual(self.clock.now - said, 0.1)
+        self.assertEqual(self.settled(), [("7", {"7": [600.0, 800.0], "8": [600.0, 800.0]})])
+        # Input still while sizes still change: the quiet timer still holds it off.
+        self.started.clear()
+        last = self.drag(8, range(606, 680, 6), fc.RESIZE_QUIET - 0.05)
+        self.assertEqual(self.started, [])
+        self.wait_until(lambda _: self.started)
+        self.assertGreaterEqual(self.clock.now - last, fc.RESIZE_QUIET - self.STEP)
+
+    def test_a_shell_that_goes_while_input_is_busy_holds_nothing_up(self):
+        self.watching()
+        shell = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.addCleanup(shell.close)
+        shell.connect(str(fc.socket_path()))
+        shell.sendall(b'{"watch": true, "input_idle": false}\n')
+        self.drag(7, (650,), 0.02)
+        self.messages(fc.RESIZE_QUIET + 0.5)
+        self.assertEqual(self.started, [])
+        shell.close()
+        self.wait_until(lambda _: self.started)
+        self.assertEqual(self.settled(), [("7", {"7": [600.0, 800.0], "8": [600.0, 800.0]})])
+
     def test_sizes_a_flow_action_changes_are_its_own(self):
         self.watching()
         self.controller.state_dir.mkdir(parents=True, exist_ok=True)
@@ -717,6 +750,11 @@ class ResizeSettleTest(ClockedCase):
         self.state = self.GROUP
         self.width(8, 600)  # the size it had: nothing changed
         self.niri.send({"WindowLayoutsChanged": {"changes": [[8, {"pos_in_scrolling_layout": [2, 1]}]]}})
+        self.messages(fc.RESIZE_QUIET + 0.5)
+        self.assertEqual(self.started, [])
+        # A window's first size (one just opened, with none before it): Niri placed it, nobody resized it.
+        self.controller.niri.windows[8].pop("layout", None)
+        self.width(8, 650)
         self.messages(fc.RESIZE_QUIET + 0.5)
         self.assertEqual(self.started, [])
 

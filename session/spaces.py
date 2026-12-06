@@ -1762,15 +1762,13 @@ def display_spaces(workspace, windows, groups=(), pins=(), display=None, height=
                 selected = next((w for w in joined if w["active"]),
                                 next((w for w in joined if w["app_id"] == last), joined[0]))
                 widths = measured_ratios(found)
-                # Shares of the display's width (``display``), so a row that does not fit shows as such. The
-                # buttons are judged on the exact fractions, as the step is; only the shares shown are rounded.
+                # Shares of the display's width (``display``), so a row that does not fit shows as such.
                 exact = [w / (display or sum(widths)) for w in widths] if widths else group_store.ratios(group)
                 shares = [round(100 * f) for f in exact]
                 result.append({"id": selected["id"], "label": group["label"], "group_id": group["id"],
                                "group_layout": "side-by-side", "auto_layout": group.get("auto_layout", False),
                                "active": any(w["active"] for w in joined), "members": joined,
-                               "shares": shares, "can_widen": [can_resize(exact, i, 1) for i in range(n)],
-                               "can_narrow": [can_resize(exact, i, -1) for i in range(n)]})
+                               "shares": shares})
                 skip.update(range(index + 1, index + n))
                 break
         else:
@@ -1796,12 +1794,9 @@ def display_spaces(workspace, windows, groups=(), pins=(), display=None, height=
             heights = measured_heights([next(w for w in windows if w["id"] == m["id"]) for m in members])
             space["tabbed"] = bool(heights) and tabbed(heights, height or sum(heights))
             if heights and not space["tabbed"]:
-                # Shares of the column's usable height, top to bottom, judged as the step judges them; with no
-                # display size, shares of the column's total, as for widths.
-                exact = [h / (height or sum(heights)) for h in heights]
-                space["shares"] = [round(100 * f) for f in exact]
-                space["can_taller"] = [can_resize(exact, i, 1) for i in range(len(exact))]
-                space["can_shorter"] = [can_resize(exact, i, -1) for i in range(len(exact))]
+                # Shares of the column's usable height, top to bottom; with no display size, shares of the
+                # column's total, as for widths.
+                space["shares"] = [round(100 * h / (height or sum(heights))) for h in heights]
         result.append(space)
     for space in result:
         if space.get("group_id"):

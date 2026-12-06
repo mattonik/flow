@@ -701,7 +701,7 @@ ShellRoot {
         path: Quickshell.env("XDG_RUNTIME_DIR")
             ? Quickshell.env("XDG_RUNTIME_DIR") + "/flow-controller-" + Qt.md5(root.stateHome).slice(0, 12) + ".sock" : ""
         onConnectionStateChanged: {
-            if (connected) { write('{"watch": true, "auto_save": ' + root.autoSaveWanted + '}\n'); flush(); controllerHealthy.restart() }
+            if (connected) { write('{"watch": true, "auto_save": ' + root.autoSaveWanted + '}\n'); flush(); controllerHealthy.restart(); root.tellInputIdle() }
             else { controllerHealthy.stop(); controllerConnect.restart() }
         }
         parser: SplitParser {
@@ -721,6 +721,20 @@ ShellRoot {
                 else if (message.resize_refused) root.showToast(message.resize_refused)
             }
         }
+    }
+    // Whether the user's input has been still for the controller's RESIZE_QUIET: it settles a Group app resized with the
+    // mouse only then, as Niri says nothing when a drag ends, and a slow drag can go longer than that between sizes
+    // (a terminal's height moves a line at a time). Input counts even while an app holds idle off (a video, a call).
+    IdleMonitor {
+        id: inputIdle
+        timeout: 0.3
+        respectInhibitors: false
+        onIsIdleChanged: root.tellInputIdle()
+    }
+    function tellInputIdle() {
+        if (!controller.connected) return
+        controller.write(JSON.stringify({ input_idle: inputIdle.isIdle }) + "\n")
+        controller.flush()
     }
     // The shell connects when the controller says it listens (it starts with the shell, and again after it
     // stops). Should that line not come, or the connection drop, it tries again every second.
@@ -1435,11 +1449,15 @@ ShellRoot {
             onStreamFinished: {
                 try {
                     const result = JSON.parse(this.text)
-                    if (result.error) {
+                    if (result.error && spacesProcess.command[1] === "resize") {
+                        // A resize key's refusal is a toast, and nothing more: no line left in Desk or the switcher
+                        // for a key the user pressed by habit.
+                        root.showToast(result.error)
+                    } else if (result.error) {
                         root.spacesError = result.error
                         if (spacesProcess.command[1] !== "refresh" && spacesProcess.command[1] !== "auto-layout" && !root.switcherOpen) {
-                            // Over Overview or search, and for a resize key, the error is a toast; elsewhere Desk shows it.
-                            if (root.spacesOverviewOpen || root.searchOpen || spacesProcess.command[1] === "resize") root.showToast(result.error)
+                            // Over Overview or search the error is a toast; elsewhere Desk shows it.
+                            if (root.spacesOverviewOpen || root.searchOpen) root.showToast(result.error)
                             else root.deskOpen = true
                         }
                     } else {
@@ -1769,7 +1787,7 @@ ShellRoot {
     // (what the shell knows of the space, and the display's size). Opening Overview takes the space on screen
     // afresh (openSpacesOverview).
     readonly property int snapshotFresh: 60000
-    readonly property var snapshotIgnores: ["add_label", "can_add", "can_remove", "can_widen", "can_narrow", "can_taller", "can_shorter"]  // controls' state
+    readonly property var snapshotIgnores: ["add_label", "can_add", "can_remove"]  // controls' state
     function spaceLook(space, screen) {
         return JSON.stringify(space, (key, value) => snapshotIgnores.includes(key) ? undefined : value)
             + " " + screen.name + " " + screen.width + "x" + screen.height
@@ -4706,19 +4724,6 @@ ShellRoot {
                                                         Accessible.name: "Remove " + memberColumn.modelData.label + " from Group " + memberColumn.space.label + "; the app stays open"
                                                         onClicked: root.spaceAction("remove-from-group", String(memberColumn.modelData.id))
                                                     }
-                                                }
-                                                Text {
-                                                    // Each app's share of the display's width side by side, or of the column's height in a
-                                                    // stack (not tabs). The apps are resized with Super+Minus and Super+Equal (Shift for
-                                                    // heights) or the mouse; the others follow.
-                                                    id: memberShare
-                                                    property bool side: memberColumn.space.group_layout === "side-by-side"
-                                                    visible: memberColumn.grouped && !!memberColumn.space.shares && (side || !memberColumn.space.tabbed)
-                                                    width: 140; height: 20
-                                                    text: memberColumn.space.shares ? memberColumn.space.shares[memberColumn.index] + "%" : ""
-                                                    textFormat: Text.PlainText; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
-                                                    color: floeTheme.textSecondary; font.pixelSize: 13; font.family: floeTheme.interfaceFont; font.features: { "tnum": 1 }
-                                                    Accessible.name: memberColumn.modelData.label + " uses " + text + " of the Group's " + (side ? "width" : "height")
                                                 }
                                             }
                                         }

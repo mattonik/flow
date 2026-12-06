@@ -116,12 +116,10 @@ def main():
             steps.append(f"wider and narrower steps gave {shares()}, saved as {ratios}")
 
             space = next(s for s in spaces("refresh")["spaces"] if s.get("group_id") == group)
-            if any(abs(a - b) > 3 for a, b in zip(space["shares"], shares())) or len(space["can_widen"]) != 3:
+            if any(abs(a - b) > 3 for a, b in zip(space["shares"], shares())) or len(space["shares"]) != 3:
                 raise RuntimeError(f"The switcher projection does not show the widths: {space}")
-            if space["can_narrow"][2]:
-                raise RuntimeError("Another narrowing step was offered below the minimum share")
             spaces("member-narrower", ids["c"], expect_error="already as narrow")
-            steps.append("a step below the minimum share was not offered and was refused")
+            steps.append("a step below the minimum share was refused")
 
             before = shares()
             spaces("group-layout", group)

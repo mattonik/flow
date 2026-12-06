@@ -7,7 +7,7 @@ read Flow's state from it over a Unix socket instead of starting ``flow-spaces``
 ``flow-spaces <action>``: they wait on apps and on Niri, which a resident loop must never do. For the same
 reason, Layers to reshape after a display turned are left to a ``flow-spaces refresh`` process of its own, and a
 Group app resized by something other than Flow (a drag with the mouse) to a ``flow-spaces settle-resize`` process,
-once its size has stopped changing for ``RESIZE_QUIET``.
+once its size has stopped changing for ``RESIZE_QUIET`` and the shell says the user's input has too.
 
 Protocol, one JSON object per line on ``socket_path()``:
 
@@ -17,6 +17,8 @@ Protocol, one JSON object per line on ``socket_path()``:
   gets ``{"state": ..., "refreshed": N}`` once it has run, even if nothing changed.
 - ``{"get": "observe"}``: answered with ``{"reply": <observe state>}``, read fresh, never written.
 - ``{"get": "stats"}``: answered with ``{"reply": {...counters}}``, for tests/niri_performance_smoke.py.
+- ``{"input_idle": bool}``: from the shell, whether the user's input has been still for ``RESIZE_QUIET``. While a
+  client says it has not, no resize is settled: Niri says nothing when a drag ends.
 
 Watching clients also get ``{"resize_refused": "..."}`` when such a resize was put back (spaces.settle_resize), and
 ``{"oom_killed": {"app", "app_id", "unit", "reason"}}`` each time systemd-oomd closes an
@@ -62,7 +64,9 @@ AUTO_SAVE_EVERY = 30.0  # and never sooner than this after the previous save beg
 AUTO_SAVE_RETRY = 1.0  # while recovery or an action holds its locks, tried again this often.
 BUSY_RETRY = 0.1  # An action holding Flow's locks is waited for by trying again this often.
 # A Group app's size that changed while no Flow action held its locks (a drag with the mouse) is settled once no
-# size has changed for this long (spaces.settle_resize): the other apps follow so the row or stack fills the screen.
+# size has changed for this long, and the user's input has been still for as long (the shell's input-idle monitor,
+# ``{"input_idle": ...}``): Niri sends no event when a drag ends, and a slow one can go longer than this between sizes
+# (a terminal's height moves a line at a time). Then the other apps follow so the row or stack fills the screen.
 RESIZE_QUIET = 0.3
 INBOX_LIMIT = 1 << 20  # no request is this long
 OUTBOX_LIMIT = 16 << 20  # a client this far behind has stopped reading
@@ -138,6 +142,7 @@ class Client:
         self.asked = None  # the id of the latest refresh it asked for and waits on, which the answer names
         self.waiting = []  # [id, when the controller read it (time.monotonic())] for each ask the answer answers
         self.auto_save = False  # it asks for automatic session saving
+        self.input_busy = False  # it says the user's input has not been still for RESIZE_QUIET (the shell)
 
 
 class Controller:
@@ -281,8 +286,9 @@ class Controller:
         return False
 
     def settle_due(self):
-        """When to settle the resizes seen, or None. A size still changing (a drag in progress) puts it off."""
-        if not self.resized or self.settler is not None:
+        """When to settle the resizes seen, or None. A size still changing, or input that is not still (a drag in
+        progress), puts it off; the shell's word that input is still again wakes the loop."""
+        if not self.resized or self.settler is not None or any(c.input_busy for c in self.clients):
             return None
         return self.resized_at + RESIZE_QUIET
 
@@ -571,6 +577,8 @@ class Controller:
                 if request["auto_save"] and not client.auto_save:
                     self.refused = False  # a refusal from before the pause or the toggle is no longer the last
                 client.auto_save = bool(request["auto_save"])
+            if "input_idle" in request:
+                client.input_busy = not request["input_idle"]
             if request.get("get") == "observe":
                 self.observers.append(client)
             elif request.get("get") == "stats":

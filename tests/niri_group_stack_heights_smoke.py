@@ -199,10 +199,8 @@ def main(shots=None, light=False, band=False):
             space = projection()
             if not near(space.get("shares") or [], shares(), 1) or space.get("tabbed"):
                 raise RuntimeError(f"The switcher projection does not show the heights: {space}")
-            if space["can_shorter"][2] or not space["can_shorter"][0]:
-                raise RuntimeError(f"The switcher's steps are wrong at {space['shares']}: {space}")
             spaces("member-shorter", ids["c"], expect_error="already as short")
-            steps.append(f"the switcher showed {space['shares']}; a step below the minimum was not offered and was refused")
+            steps.append(f"the projection showed {space['shares']}; a step below the minimum was refused")
 
             if shots:
                 shell = shell or Shell(tmp, env, Path(shots), light, band)
@@ -334,29 +332,24 @@ class Shell:
             return None
 
     def shoot(self, ids, space):
-        """Open the switcher, check its −/+ against the projection, and save a screenshot."""
+        """Open the switcher, check it shows the Group's apps and no −/+ (the keys and the mouse resize them), and
+        save a screenshot."""
         self.ipc("switcher")
 
-        def steps():
-            found = [c for c in self.json("controls") or [] if c["surface"] == "switcher" and c["text"] in ("−", "+")]
-            return found if len(found) == 6 else None
+        def opened():
+            found = [c for c in self.json("controls") or [] if c["surface"] == "switcher"]
+            return found if any(c["text"] == "Rename" for c in found) else None
 
-        def seen():
-            texts = [c["text"] for c in self.json("controls") or [] if c["surface"] == "switcher"]
-            return f"the switcher's six height steps (surfaces {self.ipc('surfaces')}, switcher controls {texts})"
-
-        found = wait_for(steps, seen)
-        found.sort(key=lambda c: (c["rect"][0], c["rect"][1]))
-        shown = [c["enabled"] for c in found]
-        expected = [flag for i in range(3) for flag in (space["can_shorter"][i], space["can_taller"][i])]
-        if shown != expected:
-            raise RuntimeError(f"The switcher's steps are {shown}, the projection's {expected}")
+        found = wait_for(opened, lambda: f"the switcher's Group card (surfaces {self.ipc('surfaces')})")
+        steps = [c["text"] for c in found if c["text"] in ("−", "+")]
+        if steps:
+            raise RuntimeError(f"The switcher still shows size steps: {steps}")
         time.sleep(1)  # its opening motion
         name = f"switcher-stack-heights-{'band-' if self.band else ''}{'light' if self.light else 'dark'}.png"
         output = focus()["output"]
         subprocess.run(["grim", "-o", output, str(self.out / name)], check=True, timeout=20)
         self.ipc("switcher")
-        return f"the switcher showed six height steps, enabled as {expected}; saved {name}"
+        return f"the switcher showed no size steps; saved {name}"
 
     def stop(self):
         if self.process.poll() is None:

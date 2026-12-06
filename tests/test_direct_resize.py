@@ -61,6 +61,13 @@ class DirectResizeTest(unittest.TestCase):
         ws, windows = niri.snapshot()
         return spaces.run([], op, arg, ws, windows, "s", registry)
 
+    def must(self, call, *args):
+        """A call that must not raise: a refusal or a crash there fails the test, not errors it."""
+        try:
+            return call(*args)
+        except Exception as exc:
+            self.fail(f"{getattr(call, '__name__', call)} raised {exc!r}")
+
     def widths(self, niri):
         return [niri.widths[i] for i in (1, 2, 3)]
 
@@ -120,10 +127,12 @@ class DirectResizeTest(unittest.TestCase):
             self.assertEqual(niri.log, [("action", *action)])
         niri.floating.append(niri.columns.pop(1)[0])  # a Layer of a Group's app is not in the Group
         niri.active, niri.log = 1, []
-        self.run_op(niri, "resize", "wider", [{**side(), "members": ["a", "b"], "side_ratio": 0.5}])
+        self.must(self.run_op, niri, "resize", "wider", [{**side(), "members": ["a", "b"], "side_ratio": 0.5}])
         self.assertEqual(niri.log, [("action", "set-column-width", "+10%")])
-        with self.assertRaisesRegex(ValueError, "Choose wider"):
+        with self.assertRaises(Exception) as refused:
             self.run_op(niri, "resize", "bigger", [side()])
+        self.assertIsInstance(refused.exception, ValueError)
+        self.assertRegex(str(refused.exception), "Choose wider")
 
     # Settling a drag, side by side
 
@@ -248,7 +257,7 @@ class DirectResizeTest(unittest.TestCase):
         registry = [stack(stack_ratios={"a": 0.5, "b": 0.25, "c": 0.25})]
         partial = {k: v for k, v in self.tiles(niri).items() if k != "3"}
         self.drag_height(niri, 1, 60)
-        self.settle(niri, registry, partial)
+        self.must(self.settle, niri, registry, partial)
         self.assertEqual(self.shares(niri), [60, 15, 25])
 
     def test_a_stack_within_a_line_of_its_heights_is_left_alone(self):
@@ -280,6 +289,7 @@ class DirectResizeTest(unittest.TestCase):
         self.drag_height(niri, 1, 60)
         self.run_op(niri, "settle-resize", "1", registry)
         self.assertEqual(self.sets(niri), [])
+        self.assertIsNotNone(group_store.stack_ratios(registry[0]), "the heights on screen were not saved")
         self.assertEqual({k: round(v, 2) for k, v in group_store.stack_ratios(registry[0]).items()},
                          {"a": 0.6, "b": 0.2, "c": 0.2})
 
@@ -287,7 +297,7 @@ class DirectResizeTest(unittest.TestCase):
         niri, registry = self.stack_niri(), [stack(stack_ratios={"a": 0.5, "b": 0.25, "c": 0.25})]
         niri.toggle_tabbed([1, 2, 3])
         ws, windows = niri.snapshot()
-        self.assertFalse(spaces.settle_resize("1", ws, windows, registry, "s"))
+        self.assertFalse(self.must(spaces.settle_resize, "1", ws, windows, registry, "s"))
         self.assertEqual(self.sets(niri), [])
 
 
