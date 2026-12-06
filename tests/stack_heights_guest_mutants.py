@@ -16,6 +16,8 @@ S = "session/spaces.py"
 M = [
  ("no-unfix", S, '        ask(median, heights[median])\n        act("action", "reset-window-height", "--id", ids[median])\n',
   ""),
+ # No pause and the first read: each height request follows the last without waiting for the apps to commit.
+ ("no-commit-wait", S, "    for _ in range(22):\n        pause(0.05)\n", "    for _ in range(22):\n"),
  ("no-commit-wait", S, "        if now == last and (expected is None or all(abs(a - b) <= slack for a, b in zip(now, expected))):",
   "        if True:"),
  ("direct-shares", S, "            x = q * height * heights[k + 1] / (rest + q * heights[k + 1])", "            x = ratios[k] * height"),
@@ -34,17 +36,23 @@ src, work = Path(sys.argv[1]), Path(sys.argv[2])
 only = sys.argv[3:]
 shots = ["--shots", str(work / "shots")]
 bad = 0
-for name, path, old, new in M:
+# A mutant of several entries (one name) gets all its replacements in one copy.
+for name in dict.fromkeys(m[0] for m in M):
     if only and name not in only:
         continue
     copy = work / "mutant"
     shutil.rmtree(copy, ignore_errors=True)
     shutil.copytree(src, copy, ignore=shutil.ignore_patterns("__pycache__"))
-    f = copy / path
-    text = f.read_text()
-    if text.count(old) != 1:
+    broken = False
+    for _, path, old, new in (m for m in M if m[0] == name):
+        f = copy / path
+        text = f.read_text()
+        if text.count(old) != 1:
+            broken = True
+            break
+        f.write_text(text.replace(old, new))
+    if broken:
         print(f"BROKEN {name}: old text found {text.count(old)} times", flush=True); bad += 1; continue
-    f.write_text(text.replace(old, new))
     # The switcher's mutant is seen only by the development shell's check.
     extra = shots if path.endswith(".qml") else []
     r = subprocess.run([sys.executable, "-B", str(copy / "tests/niri_group_stack_heights_smoke.py"), *extra],

@@ -8,8 +8,8 @@ Run inside a Niri session from the Flow checkout; the focused output is rotated 
 transform is restored. Flow state is isolated under a temporary XDG_STATE_HOME; real state files are checksummed
 and disposable Foot windows are closed afterward. With ``--shots``, a development shell of this checkout (the
 installed one stopped first) shows the switcher on the stacked Group, its controls are checked, and grim saves
-``switcher-stack-heights-dark.png`` (``-light`` with ``--light``) in DIR; ``flow-spaces`` on the shell's PATH
-runs this checkout's spaces.py.
+``switcher-stack-heights-dark.png`` (``-light`` with ``--light``) in DIR; ``flow-spaces``, ``flow-controller`` and ``flow-recovery`` on the
+shell's PATH run this checkout's code.
 """
 
 import argparse
@@ -190,6 +190,9 @@ def main(shots=None, light=False):
             spaces("add-to-group", group)
             added = [round(s * 3 / 4) for s in before] + [25]
             wait_for(lambda: column("abcd") and near(shares("abcd"), added), lambda: f"an added app ({shares('abcd')})")
+            ratios = saved().get("stack_ratios") or {}
+            if not near([round(100 * ratios.get(apps[s], 0)) for s in "abcd"], shares("abcd")):
+                raise RuntimeError(f"Saved heights differ from the screen after adding: {ratios} vs {shares('abcd')}")
             steps.append(f"an added app took a quarter: {shares('abcd')}")
             spaces("remove-from-group", str(windows("abcd")["d"]["id"]))
             wait_for(lambda: near(shares(), before), lambda: f"heights after the removal ({shares()})")
@@ -253,8 +256,10 @@ class Shell:
                               if "[General]\n" in text else f"[General]\nlightMode={'true' if light else 'false'}\n" + text)
         wrappers = Path(tmp) / "bin"
         wrappers.mkdir(exist_ok=True)
-        (wrappers / "flow-spaces").write_text(f'#!/bin/sh\nexec "{sys.executable}" "{CODE / "spaces.py"}" "$@"\n')
-        (wrappers / "flow-spaces").chmod(0o755)
+        # The shell's controller refreshes what the switcher shows, so it runs this checkout's code too.
+        for name, module in (("flow-spaces", "spaces"), ("flow-controller", "flow_controller"), ("flow-recovery", "restore")):
+            (wrappers / name).write_text(f'#!/bin/sh\nPYTHONPATH="{CODE}" exec "{sys.executable}" -P -m {module} "$@"\n')
+            (wrappers / name).chmod(0o755)
         self.env = dict(env, XDG_CONFIG_HOME=str(config), PATH=f"{wrappers}:{env['PATH']}")
         self.process = subprocess.Popen(["quickshell", "-p", self.file], env=self.env, stdin=subprocess.DEVNULL,
                                         stdout=open(out / f"shell-{'light' if light else 'dark'}.log", "w"),
@@ -280,7 +285,11 @@ class Shell:
             found = [c for c in self.json("controls") or [] if c["surface"] == "switcher" and c["text"] in ("−", "+")]
             return found if len(found) == 6 else None
 
-        found = wait_for(steps, "the switcher's six height steps")
+        def seen():
+            texts = [c["text"] for c in self.json("controls") or [] if c["surface"] == "switcher"]
+            return f"the switcher's six height steps (surfaces {self.ipc('surfaces')}, switcher controls {texts})"
+
+        found = wait_for(steps, seen)
         found.sort(key=lambda c: (c["rect"][0], c["rect"][1]))
         shown = [c["enabled"] for c in found]
         expected = [flag for i in range(3) for flag in (space["can_shorter"][i], space["can_taller"][i])]
