@@ -95,6 +95,16 @@ class StackHeightsTest(unittest.TestCase):
                         # keeps the shares.
                         self.assertEqual(self.fixed(niri, ids), [])
 
+    def test_an_app_that_snaps_to_lines_gets_one_pass(self):
+        """Foot commits less than it is given, to whole lines; a second pass would not help. In the guest, this
+        column (Foot, 16 px lines, an 800 px display) came out 346/186/250 in one pass and 330/170/266 in two."""
+        niri = self.niri(cell=16)
+        niri.logical = {"width": 1280, "height": 800}
+        found = spaces.apply_heights([1, 2, 3], [0.4325, 0.235, 0.3325], 800)
+        self.assertEqual(found, [346, 186, 250])
+        asked = [args for args in niri.log if args[1] == "set-window-height"]
+        self.assertEqual(len(asked), 3)  # two in the pass, one to leave weights only
+
     def test_weights_carry_the_shares_to_a_display_of_another_height_and_tabs_are_full_height(self):
         niri = self.niri()
         spaces.apply_heights([1, 2, 3], [0.5, 0.3, 0.2], HEIGHT)

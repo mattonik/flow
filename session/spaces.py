@@ -622,9 +622,10 @@ def apply_heights(ids, ratios, height, act=None, look=None, pause=None):
     with weights only, so tabs are full height and the shares hold on a display of another height.
 
     On the way, a window can be asked for less than its share, and less than its app's minimum height; the app
-    then commits more and the shares are missed. So when a share is more than 2% of the height off (more than an
-    app snapping to whole lines of text usually leaves), a second pass starts from shares that are nearly right,
-    and its requests are nearly the shares themselves. The result is judged as widths are, within 5%.
+    then commits more than it was given and the shares are missed. When that happens, a second pass starts from
+    shares that are nearly right, and its requests are nearly the shares themselves. An app that snaps to whole
+    lines of text (Foot) commits less than it is given, which a second pass would not improve: in the guest it
+    left a window a line further off. The result is judged as widths are, within 5%.
     """
     act, look, pause = act or command, look or snapshot, pause or time.sleep
     n, total = len(ids), sum(ratios)
@@ -638,6 +639,7 @@ def apply_heights(ids, ratios, height, act=None, look=None, pause=None):
     if tabbed(heights, height):
         return None
     for _ in range(2):
+        clamped = False
         for k in range(n - 2, -1, -1):
             rest = sum(heights) - heights[k]
             q = ratios[k] / ratios[k + 1]
@@ -645,6 +647,8 @@ def apply_heights(ids, ratios, height, act=None, look=None, pause=None):
             ask(k, x)
             expected = [x if i == k else h * (height - x) / rest for i, h in enumerate(heights)]
             heights = column_heights(ids, look, pause, expected, slack)
+            # Niri rounds to whole pixels; more than that is an app's minimum.
+            clamped = clamped or any(h > e + 1 for h, e in zip(heights, expected))
         fixed = 0
         median = sorted(range(n), key=lambda i: heights[i])[n // 2]
         if median == fixed:
@@ -656,7 +660,7 @@ def apply_heights(ids, ratios, height, act=None, look=None, pause=None):
         ask(median, heights[median])
         act("action", "reset-window-height", "--id", ids[median])
         heights = column_heights(ids, look, pause)
-        if all(abs(h / height - r) <= 0.02 for h, r in zip(heights, ratios)):
+        if not clamped:
             break
     return heights if widths_settled(heights, ratios, height) else None
 

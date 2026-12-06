@@ -23,8 +23,10 @@ M = [
  ("unfix-without-conversion", S, "        if median == fixed:\n            # Giving", "        if False:\n            # Giving", T),
  ("direct-shares", S, "            x = q * height * heights[k + 1] / (rest + q * heights[k + 1])",
   "            x = ratios[k] * height", T),
- ("one-pass", S, "        if all(abs(h / height - r) <= 0.02 for h, r in zip(heights, ratios)):\n            break",
-  "        break", T),
+ ("one-pass", S, "        if not clamped:\n            break", "        break", T),
+ ("always-two-passes", S, "        if not clamped:\n            break", "        if False:\n            break", T),
+ ("clamp-not-seen", S, "            clamped = clamped or any(h > e + 1 for h, e in zip(heights, expected))",
+  "            clamped = False", T),
  ("tabs-not-seen", S, "    return len(heights) > 1 and sum(heights) > height + len(heights)", "    return False", T),
  ("no-final-check", S, "    return heights if widths_settled(heights, ratios, height) else None", "    return heights", T),
  # The step
