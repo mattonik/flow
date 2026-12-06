@@ -1,0 +1,59 @@
+hold start 2026-12-06T15:23:47Z /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0
+== smoke
+exit 0
+== guest mutants
+ok   no-unfix: Niri stacked Group heights test failed: Timed out waiting for full-height tabs ([43, 43, 43])
+ok   no-commit-wait: Niri stacked Group heights test failed: Saved heights differ from the screen: {'flow-heights-86c84e90-a': 0.4325, 'flow-heights-86c84e90-b': 0.355, 'flow-heights-86c84e90-c': 0.2125} vs [33, 39, 23]
+ok   direct-shares: Niri stacked Group heights test failed: The switcher's steps are wrong at [43, 31, 25]: {'id': 94, 'label': 'floe@floe-test: ~/work-stack-heights-20261206/branch + floe@floe-test: ~/work-stack-heights-20261206/branch + floe@floe-test: ~/work-stack-heights-20261206/branch', 'group_id': 'a18637a91b3244a7badabacdddcc26ea', 'group_layout': 'stack', 'auto_layout': False, 'active': True, 'members': [{'id': 94, 'label': 'floe@floe-test: ~/work-stack-heights-20261206/branch', 'app_id': 'flow-heights-cafd4ccb-a', 'app_name': None, 'active': True}, {'id': 95, 'label': 'floe@floe-test
+ok   tabs-not-seen: Niri stacked Group heights test failed: Tabs were shown with heights: {'id': 97, 'label': 'floe@floe-test: ~/work-stack-heights-20261206/branch + floe@floe-test: ~/work-stack-heights-20261206/branch + floe@floe-test: ~/work-stack-heights-20261206/branch', 'group_id': '6624501dbb1e4f26825a268de02ac6c8', 'group_layout': 'stack', 'auto_layout': False, 'active': True, 'members': [{'id': 97, 'label': 'floe@floe-test: ~/work-stack-heights-20261206/branch', 'app_id': 'flow-heights-001f7b0d-a', 'app_name': None, 'active': True}, {'id': 98, 'label': 'floe@floe-test: ~/work-stack-hei
+ok   not-saved: Niri stacked Group heights test failed: Saved heights differ from the screen: {} vs [43, 35, 19]
+ok   layout-no-heights: Niri stacked Group heights test failed: Timed out waiting for heights after side by side ([33, 33, 33])
+ok   add-keeps-niri: Niri stacked Group heights test failed: Saved heights differ from the screen after adding: {'flow-heights-4e3d00b8-a': 0.354, 'flow-heights-4e3d00b8-b': 0.2885, 'flow-heights-4e3d00b8-c': 0.1575, 'flow-heights-4e3d00b8-d': 0.2} vs [31, 25, 13, 25]
+ok   no-projection: Niri stacked Group heights test failed: The switcher projection does not show the heights: {'id': 110, 'label': 'floe@floe-test: ~/work-stack-heights-20261206/branch + floe@floe-test: ~/work-stack-heights-20261206/branch + floe@floe-test: ~/work-stack-heights-20261206/branch', 'group_id': 'd46cf1dcc014470da2cd5c00d6d471f1', 'group_layout': 'stack', 'auto_layout': False, 'active': True, 'members': [{'id': 110, 'label': 'floe@floe-test: ~/work-stack-heights-20261206/branch', 'app_id': 'flow-heights-6b099d3d-a', 'app_name': None, 'active': True}, {'id': 111, 'label': 'floe@flo
+0 missed or broken
+== dark
+{
+ "result": "pass",
+ "niri": "Compositor version: 26.04 (Nixpkgs)\nCLI version:        26.04 (Nixpkgs)",
+ "steps": [
+  "stacked at [33, 33, 33] of 800 px",
+  "taller and shorter steps gave [43, 35, 19], saved as {'flow-heights-fc583089-a': 0.4325, 'flow-heights-fc583089-b': 0.355, 'flow-heights-fc583089-c': 0.2125}",
+  "the switcher showed [43, 35, 19]; a step below the minimum was not offered and was refused",
+  "the switcher showed six height steps, enabled as [True, True, True, False, False, True]; saved switcher-stack-heights-dark.png",
+  "tabs were full height, had no steps, and [43, 35, 19] came back after them",
+  "side by side and back to a stack restored [43, 35, 19]",
+  "an added app took a quarter: [33, 25, 13, 23]",
+  "removing it gave back [43, 35, 17]",
+  "automatic layout stacked the Group for a 1280 px portrait output at [46, 36, 17]"
+ ]
+}
+exit 0
+== light
+{
+ "result": "pass",
+ "niri": "Compositor version: 26.04 (Nixpkgs)\nCLI version:        26.04 (Nixpkgs)",
+ "steps": [
+  "stacked at [33, 33, 33] of 800 px",
+  "taller and shorter steps gave [43, 35, 19], saved as {'flow-heights-6b97a00c-a': 0.4325, 'flow-heights-6b97a00c-b': 0.355, 'flow-heights-6b97a00c-c': 0.2125}",
+  "the switcher showed [43, 35, 19]; a step below the minimum was not offered and was refused",
+  "the switcher showed six height steps, enabled as [True, True, True, False, False, True]; saved switcher-stack-heights-light.png",
+  "tabs were full height, had no steps, and [43, 35, 19] came back after them",
+  "side by side and back to a stack restored [43, 35, 19]",
+  "an added app took a quarter: [33, 25, 13, 23]",
+  "removing it gave back [43, 35, 17]",
+  "automatic layout stacked the Group for a 1280 px portrait output at [46, 36, 17]"
+ ]
+}
+exit 0
+== switcher mutant
+ok   switcher-widths-only: Niri stacked Group heights test failed: Timed out waiting for the switcher's six height steps (surfaces {"desk":false,"overview":false,"pending":false,"search":false,"switcher":true,"quick":false,"notifications":false,"niri_overview":false}, switcher controls ['Stack with next', 'Separate stack', 'Live overview', 'Make Layer', 'Close', 'floe@floe-test: ~/work-stack-heights-20261206/branch + floe@floe-test: ~/work-stack-heights-20261206/branch + floe@floe-test: ~/work-stack-heights-20261206/branch', 'floe@floe-test', '↑', '↓', '×', 'floe@floe-test', '↑', '↓',
+0 missed or broken
+total 152
+drwxr-xr-x 2 floe users  4096 Dec  6 15:25 .
+drwxr-xr-x 6 floe users  4096 Dec  6 15:24 ..
+-rw-r--r-- 1 floe users  2030 Dec  6 15:24 shell-dark.log
+-rw-r--r-- 1 floe users  2030 Dec  6 15:25 shell-light.log
+-rw-r--r-- 1 floe users 67729 Dec  6 15:24 switcher-stack-heights-dark.png
+-rw-r--r-- 1 floe users 68278 Dec  6 15:25 switcher-stack-heights-light.png
+installed shell: active
+hold end 2026-12-06T15:25:25Z
