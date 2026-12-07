@@ -310,6 +310,24 @@ class DirectResizeTest(unittest.TestCase):
                 self.assertEqual(self.widths(niri), expected)
                 self.assertEqual(group_store.ratios(registry[0]), [e / 100 for e in expected])
 
+    def test_the_held_app_is_the_dragged_one_whatever_else_moved(self):
+        """A late commit of another app (the focused one, here) moved it too: the edges, not focus or distance, name
+        the app dragged, and the app on its held edge's side gives."""
+        niri, registry = self.side_niri(), [side()]
+        before = self.tiles(niri)
+        niri.widths.update({2: 35.0, 3: 20.0})
+        niri.active = 3
+        self.settle(niri, registry, before, edges=self.edges(2, "left"))
+        self.assertEqual(self.widths(niri), [45.0, 35.0, 20.0])
+        # Refused by the first app's size limits: the held app and its neighbour go back, the other stays as it is.
+        niri, registry = self.side_niri(minimum={1: 48.0}), [side()]
+        before = self.tiles(niri)
+        niri.widths.update({2: 35.0, 3: 20.0})
+        niri.active = 3
+        with self.assertRaisesRegex(ValueError, "size limits prevent that width"):
+            self.settle(niri, registry, before, edges=self.edges(2, "left"))
+        self.assertEqual(self.widths(niri), [50.0, 25.0, 20.0])
+
     def test_an_outer_edge_moves_the_next_app(self):
         """The first app's left edge and the last app's right edge are the display's: no app is on their side, and the
         next app gives (the previous one, for the last), as without edges."""

@@ -37,7 +37,7 @@ M = [
  # With Flow's Niri: no settle while it says a drag goes on, and the app on the held edge's side gives.
  ("drag-not-held", C, "        if not self.resized or self.settler is not None or self.dragging:",
   "        if not self.resized or self.settler is not None:", EDGES),
- ("edges-not-passed", C, '            settle["edges"] = {str(drag[0]): drag[1]}', "            pass", EDGES),
+ ("edges-not-passed", C, '            settle["edges"] = {str(held[0]): held[1]}', "            pass", EDGES),
  ("edges-ignored-side", S, '        held = held_edge(found, edges, ("left", "right"))', "        held = None", EDGES),
  ("edges-ignored-stack", S, '    held = held_edge(found, edges, ("top", "bottom"))', "    held = None", EDGES),
  # The dragged app is the focused one: in a stack Niri shares a drag among the other apps.

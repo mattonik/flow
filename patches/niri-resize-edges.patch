@@ -3,8 +3,8 @@ ipc: report the edges an interactive resize moves
 Adds WindowLayout::interactive_resize_edges, set from when an interactive resize of the window
 begins (a mouse or touch drag, or a client's resize request) until it ends. A client can then
 tell a left-edge drag from a right-edge one, and a top-edge drag from a bottom-edge one, which
-give identical sizes and (in a column) identical positions. Its start and end also come as
-WindowLayoutsChanged events, so a client knows when the drag is over.
+give identical sizes and (in a column) identical positions. Its start and end reach clients with
+the window's layout, so a client also knows when the drag is over.
 
 Flow's patch for Niri 26.04 (modules/flow.nix, programs.niri.package). Not upstream: the draft
 issue and pull request text are in docs/engineering/niri-resize-edges.md.

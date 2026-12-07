@@ -170,7 +170,8 @@ class Controller:
         self.resize_origin = {}  # each of those windows' tile size before its first change: where it was
         self.niri_edges = False  # Niri reports interactive_resize_edges (Flow's patch): it says when drags end
         self.dragging = set()  # the windows Niri says a drag is resizing now
-        self.drag_edges = None  # (window, edges) of the last drag Niri reported, until a settle takes it
+        self.drag = None  # (window, edges, when it ended or None) of the last drag Niri reported
+        self.held = None  # (window, edges): the edges of the drag that made the resizes waiting to be settled
         self.settler = None  # the flow-spaces settle-resize and the file it prints to, while it runs
         self.last_state = None  # the last state a refresh read
         self.state_line = None  # the last state pushed, as sent
@@ -212,7 +213,7 @@ class Controller:
             return
         self.stream, self.stream_buffer = stream, b""
         self.niri.reset()
-        self.niri_edges, self.dragging, self.drag_edges = False, set(), None  # another Niri may answer
+        self.niri_edges, self.dragging, self.drag, self.held = False, set(), None, None  # another Niri may answer
         self.selector.register(stream, selectors.EVENT_READ, "niri")
 
     def stream_ended(self, now):
@@ -253,6 +254,8 @@ class Controller:
         name = next(iter(event), None)
         if name == "WindowOpenedOrChanged":
             window = (event[name] or {}).get("window") or {}
+            # Niri sends a window's layout here, not in WindowLayoutsChanged, when its title or workspace changed too.
+            self.drags([(window.get("id"), window.get("layout"))], now)
             only_title = title_only(self.niri.windows.get(window.get("id")), window)
             self.niri.apply(event)
             self.stats["title_only"] += only_title
@@ -263,7 +266,7 @@ class Controller:
             changes = (event[name] or {}).get("changes") or []
             sizes = [(ident, (self.niri.windows.get(ident) or {}).get("layout", {}).get("tile_size"),
                       (layout or {}).get("tile_size")) for ident, layout in changes]
-            self.drags(changes)
+            self.drags(changes, now)
             grouped = {m.get("id") for space in (self.last_state or {}).get("spaces") or [] if space.get("group_id")
                        for m in space.get("members") or []}
             changed = [ident for ident, before, after in sizes
@@ -272,17 +275,24 @@ class Controller:
             self.coalescer.event(now)
             if changed and self.flow_busy():
                 # A Flow action changing sizes supersedes a resize waiting to be settled: it saves what it makes.
-                self.resized, self.resize_origin, self.drag_edges = set(), {}, None
+                self.resized, self.resize_origin, self.held = set(), {}, None
             elif changed:
                 for ident, before, _ in sizes:
                     if ident in changed:
                         self.resize_origin.setdefault(ident, before)
+                drag = self.drag
+                if drag and drag[0] in changed and (drag[2] is None or now - drag[2] <= RESIZE_QUIET):
+                    # A size the drag made, while it went on or the app's last commits after it ended.
+                    self.held = drag[:2]
                 self.resized.update(changed)
                 self.resized_at = now
         elif name in ("WorkspacesChanged", "WorkspaceActivated", "WorkspaceActiveWindowChanged", "WindowsChanged",
                       "WindowClosed", "WindowFocusChanged"):
             if name == "WindowClosed":
                 self.dragging.discard((event[name] or {}).get("id"))
+            elif name == "WindowsChanged":  # every window, with its layout: a drag that ends in it ends
+                windows = (event[name] or {}).get("windows") or []
+                self.drags([(w.get("id"), w.get("layout")) for w in windows if isinstance(w, dict)], now)
             self.niri.apply(event)
             self.coalescer.event(now)
         if name in FORWARDED:
@@ -290,9 +300,10 @@ class Controller:
 
     # Resizes Flow did not make ------------------------------------------------------------------------------
 
-    def drags(self, changes):
+    def drags(self, changes, now):
         """Follow the drags Flow's Niri reports in the windows' layouts (``interactive_resize_edges``): set while a drag
-        resizes the window, by the edges it holds, and unset when it ends. Niri as released has no such field."""
+        resizes the window, by the edges it holds, and unset when it ends. Niri as released has no such field.
+        ``changes`` are (window ID, layout)."""
         for ident, layout in changes:
             if not isinstance(layout, dict) or "interactive_resize_edges" not in layout:
                 continue
@@ -300,9 +311,11 @@ class Controller:
             edges = layout["interactive_resize_edges"]
             if isinstance(edges, dict):
                 self.dragging.add(ident)
-                self.drag_edges = (ident, edges)
+                self.drag = (ident, edges, None)
             else:
                 self.dragging.discard(ident)
+                if self.drag and self.drag[0] == ident and self.drag[2] is None:
+                    self.drag = (ident, self.drag[1], now)
 
     def flow_busy(self):
         """Whether a Flow action (or recovery, or a settle) holds Flow's locks: the sizes it changes are its own."""
@@ -330,7 +343,7 @@ class Controller:
         waits for the apps, which this loop never does. Windows in no Group of the last state are let go."""
         resized, self.resized = self.resized, set()
         origin, self.resize_origin = self.resize_origin, {}
-        drag, self.drag_edges = self.drag_edges, None
+        held, self.held = self.held, None
         spaces_now = (self.last_state or {}).get("spaces") or []
         group = next((space for space in spaces_now if space.get("group_id")
                       and any(m.get("id") in resized for m in space.get("members") or [])), None)
@@ -342,8 +355,8 @@ class Controller:
                   or (self.niri.windows.get(m["id"]) or {}).get("layout", {}).get("tile_size")
                   for m in group["members"]}
         settle = {"window": ident, "before": before}
-        if drag and drag[0] in resized and any(m.get("id") == drag[0] for m in group["members"]):
-            settle["edges"] = {str(drag[0]): drag[1]}  # the edges the drag held, for the app on their side to give
+        if held:
+            settle["edges"] = {str(held[0]): held[1]}  # the edges the drag held, for the app on their side to give
         argument = json.dumps(settle)
         output = tempfile.TemporaryFile()  # the state it prints can outgrow a pipe this loop does not read meanwhile
         try:

@@ -833,6 +833,43 @@ class ResizeSettleTest(ClockedCase):
         self.wait_until(lambda _: self.started)
         self.assertIsNone(self.edges_of(self.started[0]))
 
+    def test_a_drag_of_the_same_app_that_changed_no_size_lends_its_edges_only_to_its_last_commits(self):
+        """Super and the right button pressed and let go without a move (or the first click of Niri's double-click
+        reset): a later resize of that app made otherwise carries no edges. A size the app commits just after the drag
+        ended is the drag's."""
+        self.watching()
+        self.edged(7, 600, self.LEFT)
+        self.edged(7, 600, None)
+        self.messages(fc.RESIZE_QUIET + 0.2)
+        self.edged(7, 650, None)
+        self.wait_until(lambda _: self.started)
+        self.assertIsNone(self.edges_of(self.started[0]))
+        self.started.clear()
+        self.edged(7, 650, self.LEFT)
+        self.edged(7, 650, None)
+        self.messages(0.1)
+        self.edged(7, 700, None)  # the app's commit, a moment after the button came up
+        self.wait_until(lambda _: self.started)
+        self.assertEqual(self.edges_of(self.started[0]), {"7": self.LEFT})
+
+    def test_a_drag_ends_whichever_event_carries_the_layout(self):
+        """Niri sends a window's layout in WindowOpenedOrChanged when its title changed too, and every window's in
+        WindowsChanged: a drag that ends in either ends."""
+        self.watching()
+        self.edged(7, 600, self.LEFT)
+        self.edged(7, 640, self.LEFT)
+        self.niri.send({"WindowOpenedOrChanged": {"window": {**window(7, "done", 1), "layout": {
+            "pos_in_scrolling_layout": [1, 1], "tile_size": [640.0, 800.0], "interactive_resize_edges": None}}}})
+        self.wait_until(lambda _: self.started)
+        self.assertEqual(self.edges_of(self.started[0]), {"7": self.LEFT})
+        self.started.clear()
+        self.messages(0.5)
+        self.edged(8, 600, self.LEFT)
+        self.edged(8, 560, self.LEFT)
+        self.niri.send({"WindowsChanged": {"windows": [window(7, "one", 1), {**window(8, "two", 2), "layout": {
+            "pos_in_scrolling_layout": [2, 1], "tile_size": [560.0, 800.0], "interactive_resize_edges": None}}]}})
+        self.wait_until(lambda _: self.started)
+
     def test_a_window_closed_mid_drag_holds_nothing_up(self):
         self.watching()
         self.niri.send({"WindowOpenedOrChanged": {"window": {"id": 9, "layout": {"tile_size": [500.0, 800.0]}}}})

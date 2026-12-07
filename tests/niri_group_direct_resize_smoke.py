@@ -14,8 +14,8 @@ of the window's nearest edge (the edge of the third the pointer starts in). A fa
 a slow one moves 2 px every 50 ms. Niri as released says nothing when a drag ends, so the controller settles once
 sizes and the user's input (the shell's input-idle monitor) have both been still for 0.3 s; Flow's Niri
 (patches/niri-resize-edges.patch) says when it ends and which edge it held, and a drag of the middle app's left or
-top edge must move the app on that side, the dragged edge staying put. Without the patch the next app gives, as
-before, and that is what is checked (the result says which Niri ran). Side by side Foot commits a size per
+top edge must move the app on that side, the dragged edge staying put. Without the patch the next app gives, and
+that is what is checked (the result says which Niri ran). Side by side Foot commits a size per
 cell (6 to 8 px, every 200 ms or so); stacked, a size per line (16 px, every 400 ms), longer apart than 0.3 s: the
 neighbour must not move until the drag ends either way. One stacked slow drag runs while another client holds idle
 off (a Wayland idle inhibitor, as a video player does): input still counts, so the drag is settled when it ends.
@@ -283,7 +283,7 @@ def main(installed=False, shots=None, light=False):
                          f"it ended): {before} became {wshares()}")
 
             # A fast drag of the middle app's left edge, left: with Flow's Niri the first app gives and the last keeps
-            # its width, so the edge stays where it was let go; without it the last app gives, as before.
+            # its width, so the edge stays where it was let go; without it the last app gives.
             before = wshares()
             w = widths()
             drag((round(w[0]) + 30, display_h // 2), (-80, 0))
@@ -373,10 +373,9 @@ def main(installed=False, shots=None, light=False):
                 inhibitor.stop()
             steps.append(f"the same drag back while an idle inhibitor was held (no settle in {reads} reads until it "
                          f"ended): {before} became {hshares()}")
-
             # A fast drag of the middle app's top edge, up: Niri shares what the middle app takes among the others by
-            # their weights; with Flow's Niri the first app gives it all and the last goes back to where it was, without
-            # it the last app gives, as before.
+            # their weights; with Flow's Niri the first app gives it all and the last goes back to where it was; without
+            # it the last app gives.
             before = hshares()
             h = heights()
             drag((display_w // 2, round(h[0]) + 25), (0, -40))

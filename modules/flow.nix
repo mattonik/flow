@@ -310,10 +310,12 @@ in {
     services.xserver.videoDrivers = lib.mkIf cfg.displaylink.enable (lib.mkAfter [ "modesetting" "displaylink" ]);
     programs.niri.enable = true;
     # Flow's Niri patch: Niri says which edges a resize drag moves, so a drag of a Group app's left or top edge moves
-    # the app on that side (docs/engineering/niri-resize-edges.md). Not upstream yet; its draft issue and pull request
-    # are in that file. Drop this line once nixpkgs' Niri has it: Flow reads the field when Niri sends it, and without
-    # it the next app gives, as before. A machine's own programs.niri.package wins over it.
-    programs.niri.package = lib.mkDefault (pkgs.niri.overrideAttrs (old: { patches = (old.patches or [ ]) ++ [ ../patches/niri-resize-edges.patch ]; }));
+    # the app on that side (docs/engineering/niri-resize-edges.md, with the draft upstream issue and pull request).
+    # Drop this line once nixpkgs' Niri has it. Flow reads the field when Niri sends it; without it the next app gives
+    # (the previous one, for the last). The patch is for Niri 26.04 only, so a machine whose nixpkgs has another Niri
+    # gets that one unpatched rather than a failed build (the flake's module check fails then, for Flow's own pin).
+    # A machine's own programs.niri.package wins over it.
+    programs.niri.package = lib.mkDefault (if pkgs.niri.version == "26.04" then pkgs.niri.overrideAttrs (old: { patches = (old.patches or [ ]) ++ [ ../patches/niri-resize-edges.patch ]; }) else pkgs.niri);
     # Screenshot: Flow's own backend, above; the rest stays as Niri's module chose it. The broker reads this when
     # it starts: after the first switch to it, Screenshot reaches Flow's backend from the next login.
     xdg.portal.extraPortals = [ screenshotPortalFiles ];

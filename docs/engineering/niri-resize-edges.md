@@ -30,7 +30,9 @@ Candidates, smallest first:
 2. **Report the edges themselves** (this patch). One optional field, filled from the layout's own
    `InteractiveResize` state (the scrolling and the floating layout each keep one), and printed by
    `niri msg windows`. It is set exactly while Niri's resize grab runs, so a client also learns when a drag begins
-   and ends from the `WindowLayoutsChanged` events it already reads. 56 lines and a layout test. No upstream issue
+   and ends from the layouts it already reads: in `WindowLayoutsChanged`, or in `WindowOpenedOrChanged` when the
+   window's title, workspace or floating state changed in the same refresh (`src/ipc/server.rs` sends the whole
+   window then). 57 lines and a layout test. No upstream issue
    or pull request asks for it: searched 2026-12-07 for "interactive resize", "resize edge", "resizing" and
    "WindowLayoutsChanged".
 3. **Interactive-resize begin and end events** (`WindowResizeStarted`/`Ended`). New event variants are more surface
@@ -46,9 +48,11 @@ client commits after the drag, which Firefox and Chromium can put off for a whil
 
 ## How Flow uses it
 
-- The controller (`session/flow_controller.py`) follows drags from the field: a window is being dragged while its
-  layout has edges. It keeps the edges of the last drag that changed a Group app's size, and passes them to
-  `flow-spaces settle-resize` as `"edges"`. On a Niri that sends the field, nothing is settled while a drag goes on,
+- The controller (`session/flow_controller.py`) follows drags from the field, in every event that carries a
+  layout (`WindowLayoutsChanged`, `WindowOpenedOrChanged`, `WindowsChanged`): a window is being dragged while its
+  layout has edges. A size a Group app commits while its drag goes on, or within 0.3 s after it ended (the app's
+  last commits), is the drag's; the controller passes that drag's edges to `flow-spaces settle-resize` as
+  `"edges"`. A drag that changed no size (a click without a move) lends its edges to nothing. On a Niri that sends the field, nothing is settled while a drag goes on,
   and the shell's input-idle is not waited for: the settle comes 0.3 s after the drag ended and sizes were still.
   A Niri that sends no such field (as released) is waited on through the input, as before; the controller asks
   again after its event stream reconnects, since another build may answer.
@@ -59,10 +63,18 @@ client commits after the drag, which Firefox and Chromium can put off for a whil
 
 ## Building it
 
-Niri is Rust; the guest (4 cores, 7 GB) built the patched package in 454 s, including Niri's own tests (194 passed,
+The module applies the patch only to Niri 26.04. A machine whose nixpkgs has another Niri gets it unpatched rather
+than a failed build, and Flow falls back to the next app; the flake's module check, which builds Flow's own pin,
+fails then (it looks for the field in the binary), so a nixpkgs update shows the patch needs rebasing or dropping.
+
+**Every machine that runs Flow's module compiles Niri**, as no binary cache has the patched package: on each
+nixpkgs update that changes Niri or anything it builds from (rustc, mesa, libinput). Niri is Rust; the guest (4 cores, 7 GB) built the patched package in 454 s, including Niri's own tests (194 passed,
 among them the new `interactive_resize_edges_in_ipc_layout`) and the download of the Rust toolchain. The cargo
 dependencies come from the cache, as `Cargo.lock` is unchanged. The build used about 6 GB of the guest's disk while it
-ran, and the host had 15 GB free. The CI job that builds the module check now builds Niri as well.
+ran, and the host had 15 GB free. On a device with 1 GB of memory (docs/performance.md) nobody has tried it: it may
+not finish, even with swap. The CI job that builds the module check now builds Niri as well, uncached, on each run.
+Two ways out, for the user to choose: publish the patched Niri to a binary cache from CI, or make the patch an
+option that is off by default.
 
 When nixpkgs moves to a Niri that the patch no longer applies to, the build fails at the patch phase: rebase it (the
 hunk for upstream main is below), or drop it once upstream has the field.
@@ -88,8 +100,9 @@ hunk for upstream main is below), or drop it once upstream has the field.
 >
 > Adds `WindowLayout::interactive_resize_edges: Option<ResizeEdges>`, set from when an interactive resize of the
 > window begins (mod+drag, touch, or a client's `xdg_toplevel.resize`) until it ends, from the scrolling and
-> floating layouts' own interactive resize state. Its start and end come as `WindowLayoutsChanged`, as any layout
-> change does. `niri msg windows` prints it.
+> floating layouts' own interactive resize state. Its start and end reach clients as any layout change does
+> (`WindowLayoutsChanged`, or `WindowOpenedOrChanged` when more of the window changed). `niri msg windows`
+> prints it.
 >
 > Motivation in #<issue>. Tested with a layout test (begin, update, end, for a tiled and a floating window) and
 > on a VM: a left-edge and a right-edge mod+drag now differ, and the field clears when the button is released.

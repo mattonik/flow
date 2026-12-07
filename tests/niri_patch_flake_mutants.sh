@@ -25,8 +25,10 @@ PY
   else echo "MISS $name: the check still builds"; missed=$((missed + 1)); fi
 }
 try patch-dropped modules/flow.nix \
-  '    programs.niri.package = lib.mkDefault (pkgs.niri.overrideAttrs (old: { patches = (old.patches or [ ]) ++ [ ../patches/niri-resize-edges.patch ]; }));
+  '    programs.niri.package = lib.mkDefault (if pkgs.niri.version == "26.04" then pkgs.niri.overrideAttrs (old: { patches = (old.patches or [ ]) ++ [ ../patches/niri-resize-edges.patch ]; }) else pkgs.niri);
 ' '' "Niri lacks Flow's patch"
+# Flow's pin is Niri 26.04: a gate that names another version leaves it unpatched, and the check says so.
+try version-gate-misses modules/flow.nix 'if pkgs.niri.version == "26.04" then' 'if pkgs.niri.version == "26.05" then' "Niri lacks Flow's patch"
 try tiled-edges-none patches/niri-resize-edges.patch \
   '+                            .map(|resize| resize.data.edges.into()),' \
   '+                            .and(None::<niri_ipc::ResizeEdges>),' \
