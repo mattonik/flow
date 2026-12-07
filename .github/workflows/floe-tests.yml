@@ -34,9 +34,20 @@ jobs:
       - name: Check Python names with pyflakes
         if: ${{ !cancelled() && steps.python.outcome == 'success' }}
         run: python3 -m pip install pyflakes==4.1.0 && python3 -m pyflakes session design/scripts tests
+      # A socket or file a test leaves open is closed only when the garbage collector gets to it, so the
+      # descriptor numbers later tests get depend on its timing (a stand-in script once failed on one above 9).
+      # A ResourceWarning is raised in a finalizer, where -W error only prints it ("Exception ignored ..."), so
+      # the step fails on any ResourceWarning in its output.
       - name: Run Python unit tests and WCAG color regression tests
         if: ${{ !cancelled() && steps.python.outcome == 'success' }}
-        run: python3 -m unittest discover -s tests -v
+        shell: bash
+        run: |
+          log=$(mktemp)
+          python3 -W error::ResourceWarning -m unittest discover -s tests -v 2>&1 | tee "$log"
+          if grep -n ResourceWarning "$log"; then
+            echo "::error::A test left a socket or file open (the ResourceWarning above): close it"
+            exit 1
+          fi
 
   module:
     name: NixOS module evaluation and Niri config

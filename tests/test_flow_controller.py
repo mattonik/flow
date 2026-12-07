@@ -196,7 +196,7 @@ class ControllerCase(unittest.TestCase):
         self.addCleanup(lock.close)
         self.addCleanup(server.close)
         self.controller = fc.Controller(self.tmp / "state", str(self.tmp / "niri.sock"), server)
-        self.addCleanup(lambda: self.controller.stream and self.controller.stream.close())
+        self.addCleanup(self.controller.close)
         self.client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         self.client.connect(str(fc.socket_path()))
         self.addCleanup(self.client.close)
@@ -379,7 +379,7 @@ class ControllerTest(ControllerCase):
     def test_a_failing_refresh_is_an_error_state_and_the_loop_goes_on(self):
         self.watching()
         with patch.object(spaces, "run_locked", side_effect=TypeError("a bug")), \
-             patch("sys.stderr", new_callable=lambda: open(os.devnull, "w")):
+             patch("sys.stderr", new_callable=io.StringIO):
             self.ask({"refresh": 5})
             seen = self.wait_until(lambda seen: any(m.get("refreshed") == 5 for m in seen))
             self.assertIn("TypeError", next(m for m in seen if m.get("refreshed") == 5)["state"]["error"])
@@ -407,7 +407,7 @@ class ControllerTest(ControllerCase):
 
     def test_a_malformed_niri_event_is_logged_and_the_loop_goes_on(self):
         self.watching()
-        with patch("sys.stderr", new_callable=lambda: open(os.devnull, "w")):
+        with patch("sys.stderr", new_callable=io.StringIO):
             self.niri.send({"WindowOpenedOrChanged": {"window": 5}})
             self.niri.windows = [window(7, "one", 1), window(8, "two", 2), window(9, "three", 3)]
             self.niri.send({"WindowOpenedOrChanged": {"window": self.niri.windows[-1]}})
@@ -463,7 +463,7 @@ class ControllerTest(ControllerCase):
 
     def test_a_second_controller_waits_until_the_first_has_gone(self):
         taken = []
-        with patch("sys.stderr", new_callable=lambda: open(os.devnull, "w")):
+        with patch("sys.stderr", new_callable=io.StringIO):
             waiting = threading.Thread(target=lambda: taken.append(fc.listen(self.tmp / "runtime")))
             waiting.start()
             time.sleep(0.3)

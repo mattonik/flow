@@ -692,6 +692,24 @@ class Controller:
         while True:
             timeout = self.turn(timeout)
 
+    def close(self):
+        """Close what the loop opened: the clients' connections, Niri's event stream, the oomd watcher's pipe and a
+        running settle's output (the processes are left to end, as a controller that exits leaves them). The
+        server socket is the caller's. The tests close it after each test; the controller's own exit closes all of it."""
+        for client in list(self.clients):
+            self.drop(client)
+        if self.stream is not None:
+            self.selector.unregister(self.stream)
+            self.stream.close()
+            self.stream = None
+        if self.oom is not None:
+            self.selector.unregister(self.oom.stdout)
+            self.oom.stdout.close()
+        if self.settler is not None:
+            self.settler[1].close()
+            self.settler = None
+        self.selector.close()
+
 
 def ask(request, timeout=5.0):
     """The controller's reply to one ``{"get": ...}`` request.
