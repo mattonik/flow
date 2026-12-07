@@ -51,11 +51,13 @@ jobs:
 
   module:
     name: NixOS module evaluation and Niri config
-    # The test configuration is aarch64-linux, so its Flow pieces build natively here. Nothing big is
-    # compiled: everything but Flow's own small derivations comes from cache.nixos.org, about 0.7 GB
-    # each run (Quickshell's Qt, and gnome-control-center for flow-wifi-settings).
+    # The test configuration is aarch64-linux, so its Flow pieces build natively here. Everything but
+    # Flow's own derivations comes from cache.nixos.org, about 0.7 GB each run (Quickshell's Qt, and
+    # gnome-control-center for flow-wifi-settings). Niri is compiled, with Flow's patch
+    # (patches/niri-resize-edges.patch) and its own tests, because the test system turns on
+    # services.flow.niriResizeEdges.enable (off by default): the job took 9 min 49 s on 2026-12-07.
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: cachix/install-nix-action@v31

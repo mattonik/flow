@@ -1,0 +1,14 @@
+{
+ "result": "fail",
+ "steps": [
+  "side by side at [33.3, 33.3, 33.3] of 1280 px"
+ ]
+}
+Traceback (most recent call last):
+  File "/home/floe/work-niri-edges-20261207/flow/tests/niri_group_direct_resize_smoke.py", line 553, in <module>
+    main(options.installed, options.shots, options.light)
+    ~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/floe/work-niri-edges-20261207/flow/tests/niri_group_direct_resize_smoke.py", line 257, in main
+    raise RuntimeError("Niri reports no interactive_resize_edges: a build of this checkout runs Flow's "
+                       "patched Niri once the session has started again")
+RuntimeError: Niri reports no interactive_resize_edges: a build of this checkout runs Flow's patched Niri once the session has started again

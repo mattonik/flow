@@ -1,0 +1,5 @@
+flake module check, Flow's Niri patch, each undone in a copy of /home/floe/work-niri-edges-20261207/flow; 2026-12-07T16:12:15Z
+ok   patch-dropped: the check fails: flow-module-check> Niri lacks Flow's patch: no interactive_resize_edges in its IPC
+ok   version-gate-misses: the check fails: flow-module-check> Niri lacks Flow's patch: no interactive_resize_edges in its IPC
+ok   tiled-edges-none: the check fails: niri> test layout::tests::interactive_resize_edges_in_ipc_layout ... FAILED
+0 missed or broken
