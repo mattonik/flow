@@ -22,4 +22,6 @@ SimplyLuma publishes an [ARM porting guide](https://simplyluma.com/download/mobi
 
 ## Next decision gate
 
+[ADR-0020](ADR-0020-floe-or-omarchy-trial.md) turns this into a timed trial of Floe against Omarchy on one real machine, with the MVP bar and the rules for deciding.
+
 On disposable environments, reproduce the same three places in Floe, Omarchy, SimplyLuma and Singularity: open and resize the three communication apps, swipe away and back, change focus, close and reopen an app, and test session recovery and touchpad gestures. Record exact versions, hardware and renderer. Follow with tablet touch, rotation and memory tests on the iPad once the kernel and Mesa fixes and the app-renderer workaround are in its image and hold beyond one run. Judge workflow comfort and reliability before choosing an OS or implementing a broad rewrite.
