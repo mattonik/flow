@@ -491,14 +491,21 @@ def measured_ratios(found):
     return widths if all(isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0 for v in widths) else None
 
 
-def resized(shares, index, step):
-    """Shares of the display after app ``index`` takes ``step`` of it from its neighbor: the next app, or the
-    previous one for the last. Returns the shares and the neighbor's index.
+def next_app(index, count):
+    """The app that gives or takes what app ``index`` of ``count`` gains or loses: the next one, or the previous one
+    for the last."""
+    return index + 1 if index + 1 < count else index - 1
+
+
+def resized(shares, index, step, neighbor=None):
+    """Shares of the display after app ``index`` takes ``step`` of it from ``neighbor``: by default the next app, or
+    the previous one for the last. Returns the shares and the neighbor's index.
 
     The app moves by exactly ``step``; the neighbor also takes any gap or overflow, so the row fills the display
     when the neighbor can take it (see ``can_resize``).
     """
-    neighbor = index + 1 if index + 1 < len(shares) else index - 1
+    if neighbor is None:
+        neighbor = next_app(index, len(shares))
     new = list(shares)
     new[index] += step
     new[neighbor] += 1 - sum(new)
@@ -541,22 +548,49 @@ WIDTH_SNAP = 8
 SETTLE_SLACK = 16
 
 
+EDGES = ("top", "bottom", "left", "right")
+
+
 def settle_arg(arg):
-    """``settle-resize``'s argument: a window ID, or ``{"window": ID, "before": {ID: [width, height], ...}}`` with the
-    tile sizes the Group's apps had before the resize began, as the controller saw them. Returns (ID, before or None);
-    sizes that are not two positive numbers are dropped, and then all of them."""
+    """``settle-resize``'s argument: a window ID, or ``{"window": ID, "before": {ID: [width, height], ...}, "edges":
+    {ID: {"top": bool, "bottom": bool, "left": bool, "right": bool}}}`` with the tile sizes the Group's apps had before
+    the resize began, as the controller saw them, and the edges a drag held, as Flow's Niri reports them
+    (``interactive_resize_edges``, patches/niri-resize-edges.patch). Returns (ID, before or None, edges or None);
+    sizes that are not two positive numbers are dropped, and then all of them; so are edges that are not four
+    booleans."""
     try:
         value = json.loads(arg or "")
     except ValueError:
-        return arg, None
+        return arg, None, None
     if not isinstance(value, dict):
-        return str(value), None
+        return str(value), None, None
     before = value.get("before")
     sizes = {str(k): v for k, v in before.items()} if isinstance(before, dict) else {}
     if not all(isinstance(v, list) and len(v) == 2 and all(isinstance(x, (int, float)) and not isinstance(x, bool)
                                                             and x > 0 for x in v) for v in sizes.values()):
         sizes = {}
-    return str(value.get("window")), sizes or None
+    edges = value.get("edges")
+    edges = {str(k): v for k, v in edges.items()} if isinstance(edges, dict) else {}
+    if not all(isinstance(v, dict) and all(isinstance(v.get(e), bool) for e in EDGES) for v in edges.values()):
+        edges = {}
+    return str(value.get("window")), sizes or None, edges or None
+
+
+def held_edge(found, edges, across):
+    """The app a drag held by an edge across the row (``across`` "left"/"right") or the stack ("top"/"bottom"), and the
+    app on that edge's side, which gives or takes: (index, neighbor), or None when ``edges`` (window ID: the edges Niri
+    reported for its drag) has no such edge for an app of ``found``. An outer edge (the first app's left or top, the
+    last app's right or bottom) has no app on its side: the next app gives, as without edges."""
+    first, second = across
+    for index, window in enumerate(found):
+        held = (edges or {}).get(str(window["id"])) or {}
+        if held.get(first) and index > 0:
+            return index, index - 1
+        if held.get(second) and index + 1 < len(found):
+            return index, index + 1
+        if held.get(first) or held.get(second):
+            return index, next_app(index, len(found))
+    return None
 
 
 def dragged(found, shares, base, slack):
@@ -568,11 +602,16 @@ def dragged(found, shares, base, slack):
     return max(range(len(found)), key=lambda i: abs(shares[i] - base[i]))
 
 
-def settle_resize(window_id, workspace, windows, groups, socket, before=None):
+def settle_resize(window_id, workspace, windows, groups, socket, before=None, edges=None):
     """Settle a resize that Flow did not make (a drag with the mouse, as session/flow_controller.py sees it) in the
-    Group of ``window_id``: the app that changed keeps its new size, the next app (the previous one, for the last)
-    takes or gives the difference so the row or stack fills the display again, as a step would, and the sizes are
-    saved, so a later move, recovery or layout change brings them back.
+    Group of ``window_id``: the app that changed keeps its new size, its neighbour takes or gives the difference so
+    the row or stack fills the display again, as a step would, and the sizes are saved, so a later move, recovery or
+    layout change brings them back.
+
+    ``edges`` (window ID: {"left": bool, ...}) are the edges the drag held, as Flow's Niri reports them: the app on
+    the held edge's side is the neighbour, so the edge the user dragged stays where it was let go (``held_edge``).
+    Without them (Niri as released says nothing of edges) the neighbour is the next app, or the previous one for the
+    last: a drag of a middle app's left or top edge then moves its other edge.
 
     ``before`` (window ID: [width, height]) is what the apps' tiles were before the resize began; without it, or
     without a size for every app, their saved shares stand in. The app that changed is the focused one when its size
@@ -605,8 +644,9 @@ def settle_resize(window_id, workspace, windows, groups, socket, before=None):
             return False  # the row did not fill the display before (a display of another width): a drag keeps it
         shares = [w / display for w in measured]
         base = [before[str(w["id"])][0] / display for w in found] if known else group_store.ratios(group)
-        index = dragged(found, shares, base, WIDTH_SNAP / display)
-        values, neighbor = resized(shares, index, 0)
+        held = held_edge(found, edges, ("left", "right"))
+        index = held[0] if held else dragged(found, shares, base, WIDTH_SNAP / display)
+        values, neighbor = resized(shares, index, 0, held[1] if held else None)
 
         def put_back():
             for member in (found[index], found[neighbor]):
@@ -642,10 +682,11 @@ def settle_resize(window_id, workspace, windows, groups, socket, before=None):
     else:
         group_store.set_stack_ratios(group, {w["app_id"]: s for w, s in zip(found, shares)})
         return True
-    index = dragged(found, shares, base, SETTLE_SLACK / height)
+    held = held_edge(found, edges, ("top", "bottom"))
+    index = held[0] if held else dragged(found, shares, base, SETTLE_SLACK / height)
     if abs(shares[index] - base[index]) * height <= SETTLE_SLACK:
         return False
-    neighbor = index + 1 if index + 1 < len(found) else index - 1
+    neighbor = held[1] if held else next_app(index, len(found))
     values = list(base)
     values[neighbor] += base[index] - shares[index]
     values[index] = shares[index]
@@ -1228,8 +1269,8 @@ def run(pins, op, arg, workspace, windows, socket, groups=(), display=None):
         if step:
             return run(pins, *step, workspace, windows, socket, groups, display)
     elif op == "settle-resize":
-        ident, before = settle_arg(arg)
-        settle_resize(ident, workspace, windows, groups, socket, before)
+        ident, before, edges = settle_arg(arg)
+        settle_resize(ident, workspace, windows, groups, socket, before, edges)
     elif op in ("member-wider", "member-narrower"):
         group, found, index = group_of_window(groups, arg, workspace, windows, socket)
         if group.get("layout") != "side-by-side":

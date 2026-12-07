@@ -785,6 +785,90 @@ class ResizeSettleTest(ClockedCase):
         self.messages(fc.RESIZE_QUIET + 0.5)
         self.assertEqual(self.started, [])
 
+    # Flow's Niri (patches/niri-resize-edges.patch) reports the edges a drag holds, from its start to its end.
+
+    LEFT = {"top": False, "bottom": False, "left": True, "right": False}
+
+    def edged(self, ident, px, edges):
+        """A layout from Flow's Niri: ``edges`` while a drag resizes the window, None otherwise."""
+        self.niri.send({"WindowLayoutsChanged": {"changes": [[ident, {
+            "pos_in_scrolling_layout": [1, 1], "tile_size": [float(px), 800.0], "interactive_resize_edges": edges}]]}})
+
+    def edges_of(self, args):
+        return json.loads(args[2]).get("edges")
+
+    def test_with_flow_niri_a_drag_is_settled_once_it_ends_whatever_the_input(self):
+        """While Niri says a drag goes on, nothing is settled however long sizes and input are still (the button held
+        with the pointer at rest); once it ends, the settle comes RESIZE_QUIET after the last size, though the shell
+        says input is busy (the pointer moving on), and it carries the edge the drag held."""
+        self.watching()
+        self.ask({"input_idle": True})
+        self.edged(7, 600, self.LEFT)  # the drag begins: no size has changed yet
+        for px in (620, 640):
+            self.edged(7, px, self.LEFT)
+            self.messages(0.02)
+        self.messages(fc.RESIZE_QUIET + 1.0)
+        self.assertEqual(self.started, [])
+        self.ask({"input_idle": False})
+        self.edged(7, 640, None)  # the button released
+        ended = self.clock.now
+        self.edged(7, 646, None)  # the app's last commit, after the end
+        last = self.clock.now
+        self.wait_until(lambda _: self.started)
+        self.assertGreaterEqual(self.clock.now - last, fc.RESIZE_QUIET - self.STEP)
+        self.assertLessEqual(self.clock.now - ended, fc.RESIZE_QUIET + 0.1)
+        self.assertEqual(self.settled(), [("7", {"7": [600.0, 800.0], "8": [600.0, 800.0]})])
+        self.assertEqual(self.edges_of(self.started[0]), {"7": self.LEFT})
+        # The next resize of the same app, made some other way than a drag, carries no edges.
+        self.started.clear()
+        self.edged(7, 660, None)
+        self.wait_until(lambda _: self.started)
+        self.assertIsNone(self.edges_of(self.started[0]))
+
+    def test_a_drag_that_changed_no_size_lends_its_edges_to_nothing(self):
+        self.watching()
+        self.edged(8, 600, self.LEFT)
+        self.edged(8, 600, None)
+        self.edged(7, 650, None)  # a resize of another app, not by a drag
+        self.wait_until(lambda _: self.started)
+        self.assertIsNone(self.edges_of(self.started[0]))
+
+    def test_a_window_closed_mid_drag_holds_nothing_up(self):
+        self.watching()
+        self.niri.send({"WindowOpenedOrChanged": {"window": {"id": 9, "layout": {"tile_size": [500.0, 800.0]}}}})
+        self.edged(9, 500, self.LEFT)
+        self.niri.send({"WindowClosed": {"id": 9}})
+        self.edged(7, 650, None)
+        self.wait_until(lambda _: self.started)
+
+    def test_a_niri_started_again_is_asked_afresh(self):
+        """A drag that a Niri of Flow's had begun when its stream ended holds nothing up after, and a Niri as released
+        answering the new stream (a switch to another build) is waited on through the input again."""
+        self.watching()
+        self.edged(7, 600, self.LEFT)
+        with patch.object(fc, "RECONNECT", 0.2):
+            self.niri.end_streams()
+            self.wait_until(lambda _: self.controller.stream is not None)
+        self.messages(0.5)
+        self.ask({"input_idle": False})
+        self.drag(7, (620, 640), 0.02)
+        self.messages(fc.RESIZE_QUIET + 1.0)
+        self.assertEqual(self.started, [])
+        self.ask({"input_idle": True})
+        self.wait_until(lambda _: self.started)
+
+    def test_niri_as_released_still_waits_for_the_input(self):
+        """With no interactive_resize_edges in Niri's layouts the shell's input-idle is what holds a drag."""
+        self.watching()
+        self.ask({"input_idle": False})
+        self.drag(7, (620, 640), 0.02)
+        self.messages(fc.RESIZE_QUIET + 1.0)
+        self.assertEqual(self.started, [])
+        self.assertFalse(self.controller.niri_edges)
+        self.ask({"input_idle": True})
+        self.wait_until(lambda _: self.started)
+        self.assertIsNone(self.edges_of(self.started[0]))
+
     def test_a_refused_settle_is_told_to_watchers_and_sizes_changed_meanwhile_are_its_own(self):
         self.watching()
         self.answer = b'{"error": "An app can\'t be narrower than 15% of the display; the Group keeps its widths"}'

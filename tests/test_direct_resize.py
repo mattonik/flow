@@ -82,8 +82,11 @@ class DirectResizeTest(unittest.TestCase):
         _, windows = niri.snapshot()
         return {str(w["id"]): list(w["layout"]["tile_size"]) for w in windows if w["id"] in (1, 2, 3)}
 
-    def settle(self, niri, registry, before, ident=1):
-        return self.run_op(niri, "settle-resize", json.dumps({"window": ident, "before": before}), registry)
+    def settle(self, niri, registry, before, ident=1, edges=None):
+        settle = {"window": ident, "before": before}
+        if edges:
+            settle["edges"] = edges
+        return self.run_op(niri, "settle-resize", json.dumps(settle), registry)
 
     def drag_height(self, niri, ident, percent):
         """A drag of an app's edge in a stack, as Niri makes it: the app is focused and gets a fixed height, the others
@@ -271,11 +274,15 @@ class DirectResizeTest(unittest.TestCase):
         self.assertEqual(self.widths(niri), [50.0, 25.0, 25.0])
 
     def test_the_settle_argument(self):
-        self.assertEqual(spaces.settle_arg("7"), ("7", None))
+        self.assertEqual(spaces.settle_arg("7"), ("7", None, None))
         self.assertEqual(spaces.settle_arg('{"window": 7, "before": {"7": [600.0, 800], "8": [10, 20]}}'),
-                         ("7", {"7": [600.0, 800], "8": [10, 20]}))
+                         ("7", {"7": [600.0, 800], "8": [10, 20]}, None))
         for bad in ('{"7": [600, 0]}', '{"7": [600]}', '{"7": "600x800"}', '{"7": [true, 800]}', '[]'):
-            self.assertEqual(spaces.settle_arg(f'{{"window": 7, "before": {bad}}}'), ("7", None), bad)
+            self.assertEqual(spaces.settle_arg(f'{{"window": 7, "before": {bad}}}'), ("7", None, None), bad)
+        left = {"top": False, "bottom": False, "left": True, "right": False}
+        self.assertEqual(spaces.settle_arg(json.dumps({"window": 7, "edges": {"8": left}})), ("7", None, {"8": left}))
+        for bad in ({"8": {**left, "top": 1}}, {"8": {"left": True}}, {"8": True}, ["left"]):
+            self.assertEqual(spaces.settle_arg(json.dumps({"window": 7, "edges": bad})), ("7", None, None), bad)
         # A size for only some apps stands for none of them: the saved shares do.
         niri = self.stack_niri()
         registry = [stack(stack_ratios={"a": 0.5, "b": 0.25, "c": 0.25})]
@@ -283,6 +290,95 @@ class DirectResizeTest(unittest.TestCase):
         self.drag_height(niri, 1, 60)
         self.must(self.settle, niri, registry, partial)
         self.assertEqual(self.shares(niri), [60, 15, 25])
+
+    # The edge a drag held, as Flow's Niri reports it
+
+    def edges(self, ident, *held):
+        return {str(ident): {e: e in held for e in ("top", "bottom", "left", "right")}}
+
+    def test_a_drag_of_a_middle_apps_left_edge_moves_the_app_on_its_left(self):
+        """Niri widens the middle app by its left edge (and keeps its right edge on screen): the first app gives, the
+        last keeps its width, and the dragged edge stays where it was let go. Its right edge: the last app gives."""
+        for held, dragged, expected in (("left", 35.0, [40.0, 35.0, 25.0]), ("left", 15.0, [60.0, 15.0, 25.0]),
+                                        ("right", 35.0, [50.0, 35.0, 15.0]), ("right", 15.0, [50.0, 15.0, 35.0])):
+            with self.subTest(held=held, dragged=dragged):
+                niri, registry = self.side_niri(), [side()]
+                before = self.tiles(niri)
+                niri.widths[2] = dragged
+                niri.active = 3  # focus says nothing: the edges name the app
+                self.settle(niri, registry, before, ident=3, edges=self.edges(2, held, "top"))
+                self.assertEqual(self.widths(niri), expected)
+                self.assertEqual(group_store.ratios(registry[0]), [e / 100 for e in expected])
+
+    def test_an_outer_edge_moves_the_next_app(self):
+        """The first app's left edge and the last app's right edge are the display's: no app is on their side, and the
+        next app gives (the previous one, for the last), as without edges."""
+        for ident, held, dragged, expected in ((1, "left", 60.0, [60.0, 15.0, 25.0]),
+                                               (3, "right", 20.0, [50.0, 30.0, 20.0])):
+            with self.subTest(ident=ident, held=held):
+                niri, registry = self.side_niri(), [side()]
+                before = self.tiles(niri)
+                niri.widths[ident] = dragged
+                self.settle(niri, registry, before, edges=self.edges(ident, held))
+                self.assertEqual(self.widths(niri), expected)
+        # In a stack, the last app's bottom edge, with focus on the middle app, which Niri's sharing moved too: the edge
+        # names the app dragged, and the middle app gives.
+        niri = self.stack_niri()
+        registry = [stack(stack_ratios={"a": 0.5, "b": 0.25, "c": 0.25})]
+        before = self.tiles(niri)
+        self.drag_height(niri, 3, 15)
+        niri.active = 2
+        self.settle(niri, registry, before, edges=self.edges(3, "bottom"))
+        self.assertEqual(self.shares(niri), [50, 35, 15])
+
+    def test_edges_across_the_layout_or_of_another_window_are_not_the_drags(self):
+        """A side-by-side drag that holds only a top or bottom edge, or edges of a window outside the Group, say
+        nothing about the row: the app that changed is found, and the next app gives, as without edges."""
+        for edges in (self.edges(2, "top"), self.edges(9, "left"), self.edges(2)):
+            with self.subTest(edges=edges):
+                niri, registry = self.side_niri(), [side()]
+                before = self.tiles(niri)
+                niri.widths[2] = 35.0
+                niri.active = 2
+                self.settle(niri, registry, before, edges=edges)
+                self.assertEqual(self.widths(niri), [50.0, 35.0, 15.0])
+
+    def test_a_left_edge_drag_below_the_minimum_is_put_back(self):
+        niri, registry = self.side_niri(), [side()]
+        before = self.tiles(niri)
+        niri.widths[2] = 70.0  # the first app would be 5%
+        with self.assertRaisesRegex(ValueError, "narrower than 15%"):
+            self.settle(niri, registry, before, edges=self.edges(2, "left"))
+        self.assertEqual(self.widths(niri), [50.0, 25.0, 25.0])
+        self.assertEqual(group_store.ratios(registry[0]), [0.5, 0.25, 0.25])
+
+    def test_a_drag_of_a_middle_apps_top_edge_moves_the_app_above(self):
+        """Niri shares what a stacked app takes among all the others by their weights, whichever edge: by its top edge
+        the first app gives the difference and the last goes back to where it was; by its bottom edge, the last."""
+        for held, dragged, expected in (("top", 35, [40, 35, 25]), ("top", 16, [59, 16, 25]),
+                                        ("bottom", 35, [50, 35, 15]), ("bottom", 16, [50, 16, 34])):
+            for cell in (None, 16):
+                with self.subTest(held=held, dragged=dragged, cell=cell):
+                    niri = self.stack_niri(cell=cell)
+                    registry = [stack(stack_ratios={"a": 0.5, "b": 0.25, "c": 0.25})]
+                    before = self.tiles(niri)
+                    self.drag_height(niri, 2, dragged)
+                    niri.active = 1
+                    self.settle(niri, registry, before, ident=3, edges=self.edges(2, held, "right"))
+                    for got, want in zip(self.shares(niri), expected):
+                        self.assertLessEqual(abs(got - want), 3 if cell else 0)
+                    saved = group_store.stack_ratios(registry[0])
+                    for app, want in zip("abc", expected):
+                        self.assertLessEqual(abs(saved[app] - want / 100), 0.03 if cell else 0.006)
+
+    def test_a_top_edge_drag_below_the_minimum_is_put_back(self):
+        niri, registry = self.stack_niri(), [stack(stack_ratios={"a": 0.5, "b": 0.25, "c": 0.25})]
+        before = self.tiles(niri)
+        self.drag_height(niri, 2, 65)  # the first app would be 10%
+        with self.assertRaisesRegex(ValueError, "shorter than 15% of the column"):
+            self.settle(niri, registry, before, edges=self.edges(2, "top"))
+        self.assertEqual(self.shares(niri), [50, 25, 25])
+        self.assertEqual(group_store.stack_ratios(registry[0]), {"a": 0.5, "b": 0.25, "c": 0.25})
 
     def test_a_stack_within_a_line_of_its_heights_is_left_alone(self):
         niri, registry = self.stack_niri(), [stack(stack_ratios={"a": 0.5, "b": 0.25, "c": 0.25})]
