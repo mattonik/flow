@@ -21,7 +21,7 @@ jobs:
         run: python3 design/scripts/generate_theme.py --check
       - name: Check Python syntax
         if: ${{ !cancelled() && steps.python.outcome == 'success' }}
-        run: python3 -m compileall -q session design/scripts tests
+        run: python3 -m compileall -q session design/scripts tests packages
       # compileall only parses. Four unit tests import some tests/niri_*.py smokes and call a few
       # helpers; main() and everything else in the smokes and probes runs only inside the NixOS guest,
       # so a bad name there would reach the guest before anything noticed. pyflakes catches an undefined
@@ -33,7 +33,7 @@ jobs:
       # in strings and heredocs.
       - name: Check Python names with pyflakes
         if: ${{ !cancelled() && steps.python.outcome == 'success' }}
-        run: python3 -m pip install pyflakes==4.1.0 && python3 -m pyflakes session design/scripts tests
+        run: python3 -m pip install pyflakes==4.1.0 && python3 -m pyflakes session design/scripts tests packages
       # A socket or file a test leaves open is closed only when the garbage collector gets to it, so the
       # descriptor numbers later tests get depend on its timing (a stand-in script once failed on one above 9).
       # A ResourceWarning is raised in a finalizer, where -W error only prints it ("Exception ignored ..."), so
