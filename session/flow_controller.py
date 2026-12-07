@@ -308,7 +308,8 @@ class Controller:
             return
         ident = next(m["id"] for m in group["members"] if m.get("id") in resized)
         # Where each app was before the resize: the apps it did not change are where they are.
-        before = {str(m["id"]): origin.get(m["id"]) or (self.niri.windows.get(m["id"]) or {}).get("layout", {}).get("tile_size")
+        before = {str(m["id"]): origin.get(m["id"])
+                  or (self.niri.windows.get(m["id"]) or {}).get("layout", {}).get("tile_size")
                   for m in group["members"]}
         argument = json.dumps({"window": ident, "before": before})
         output = tempfile.TemporaryFile()  # the state it prints can outgrow a pipe this loop does not read meanwhile
@@ -695,7 +696,8 @@ class Controller:
     def close(self):
         """Close what the loop opened: the clients' connections, Niri's event stream, the oomd watcher's pipe and a
         running settle's output (the processes are left to end, as a controller that exits leaves them). The
-        server socket is the caller's. The tests close it after each test; the controller's own exit closes all of it."""
+        server socket is the caller's. The tests close it after each test; the controller's own exit closes all
+        of it."""
         for client in list(self.clients):
             self.drop(client)
         if self.stream is not None:
