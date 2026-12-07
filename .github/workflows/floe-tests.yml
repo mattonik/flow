@@ -66,4 +66,7 @@ jobs:
       - name: Evaluate the test system with DisplayLink on
         run: nix eval .#nixosConfigurations.test-displaylink.config.system.build.toplevel.drvPath
       - name: Build Flow's wrappers and validate the rendered Niri config
-        run: nix build -L --no-link .#checks.aarch64-linux.module .#checks.aarch64-linux.displaylink .#packages.aarch64-linux.flow-pointer
+        run: nix build -L --no-link .#checks.aarch64-linux.module .#checks.aarch64-linux.displaylink .#packages.aarch64-linux.flow-pointer .#packages.aarch64-linux.helium
+      # Helium's x86_64 package can't run on this runner; evaluating it checks its source and arguments.
+      - name: Evaluate Helium for x86_64
+        run: nix eval .#packages.x86_64-linux.helium.drvPath

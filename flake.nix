@@ -199,6 +199,10 @@
         '';
         meta.mainProgram = "flow-pointer";
       };
+    # Helium from its upstream binary (packages/helium.nix), to try as a Figma browser beside Chromium and Brave Origin.
+    # Nothing installs it. CI builds the aarch64 one, whose install check runs it, and evaluates the x86_64 one.
+    packages.aarch64-linux.helium = nixpkgs.legacyPackages.aarch64-linux.callPackage ./packages/helium.nix { };
+    packages.x86_64-linux.helium = nixpkgs.legacyPackages.x86_64-linux.callPackage ./packages/helium.nix { };
     # services.flow.displaylink.enable, off (the test system) and on (test-displaylink): on turns on nixpkgs' DisplayLink
     # support (EVDI, dlm.service, its udev rule) and no X server; off adds none of it. Either way the status reader's
     # wrapper passes the switch. Evaluated only: the driver itself needs the file a user downloads (requireFile).
