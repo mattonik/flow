@@ -1,0 +1,31 @@
+name: Helium package
+
+# Only when the package, its inputs or this workflow change: the build downloads a 119 MB release from
+# github.com/imputnet, and other PRs shouldn't wait on it or fail when that download does.
+on:
+  pull_request:
+    paths: [packages/helium.nix, packages/helium-update.py, flake.nix, flake.lock, .github/workflows/helium.yml]
+  push:
+    branches: [main]
+    paths: [packages/helium.nix, packages/helium-update.py, flake.nix, flake.lock, .github/workflows/helium.yml]
+
+jobs:
+  helium:
+    name: Helium build and hashes
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      # The aarch64 build checks its own hash; nothing here builds the x86_64 one, so both are checked against the
+      # SHA-256 digests GitHub publishes for the release.
+      - name: Check both hashes against the release
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 packages/helium-update.py --check
+      - uses: cachix/install-nix-action@v31
+      # The install check runs the patched binary (helium --version).
+      - name: Build Helium for aarch64
+        run: nix build -L --no-link .#packages.aarch64-linux.helium
+      # Catches a missing argument or a dependency nixpkgs dropped on x86_64.
+      - name: Evaluate Helium for x86_64
+        run: nix eval .#packages.x86_64-linux.helium.drvPath

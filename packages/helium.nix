@@ -3,6 +3,11 @@
 # Hydra would not cache. This repacks the prebuilt binary the way nixpkgs' google-chrome does: the executables get
 # NixOS's loader and library path, and the bundled Vulkan loader is replaced by nixpkgs'. A candidate Figma browser for
 # laptops (docs/engineering/BROWSER_RESEARCH_2026-12.md); the module does not install it.
+#
+# Nothing but a manual bump brings Chromium's security fixes here, and Helium releases every week or two:
+# packages/helium-update.py moves the version and both hashes to a release, and CI checks the hashes against GitHub's
+# digests. The release's .asc signature is not checked. Delete this package when nixpkgs packages Helium, or when the
+# Figma test ends without Floe choosing it.
 {
   lib, stdenvNoCC, fetchurl, makeWrapper, patchelf, bintools,
   alsa-lib, at-spi2-atk, at-spi2-core, atk, cairo, cups, dbus, expat, fontconfig, freetype, gcc-unwrapped, gdk-pixbuf,
@@ -38,8 +43,8 @@ stdenvNoCC.mkDerivation {
   buildInputs = [ adwaita-icon-theme glib gtk3 gtk4 gsettings-desktop-schemas ];
   dontBuild = true;
   dontConfigure = true;
-  # The binaries are patched by hand below; stripping or patching them again would only risk Chromium's own layout.
-  dontStrip = true;
+  # patchelf's setup hook would shrink every rpath in the output to the libraries the ELF file links, dropping the
+  # ones Chromium dlopens (EGL, Vulkan, VA-API, PulseAudio). The strip hook doesn't reach share/, so needs no switch.
   dontPatchELF = true;
 
   installPhase = ''
@@ -74,13 +79,18 @@ stdenvNoCC.mkDerivation {
     runHook postInstall
   '';
 
-  # The patched binary must load: --version runs no renderer and needs no display, only its libraries.
+  # The patched binary must load: --version runs no renderer and needs no display, only the libraries it links. The
+  # ones it dlopens (EGL, Vulkan, VA-API, PulseAudio, PipeWire) load only when a window opens, which a build can't do;
+  # the guest start in docs/screenshots/2026-12-07-helium covers EGL and Vulkan.
   doInstallCheck = true;
   installCheckPhase = ''
     out_v=$(HOME=$TMPDIR $out/bin/helium --version)
     echo "$out_v"
-    case $out_v in *Helium*) ;; *) echo "helium --version did not name Helium"; exit 1;; esac
-    grep -q "Exec=$out/bin/helium %U" $out/share/applications/helium.desktop
+    case $out_v in "Helium ${version} "*) ;; *) echo "helium --version did not say Helium ${version}"; exit 1;; esac
+    test -e $out/share/helium/libvulkan.so.1 || { echo "libvulkan.so.1 is a dangling link"; exit 1; }
+    # The main entry and its two actions (new window, incognito).
+    n=$(grep -c "^Exec=$out/bin/helium" $out/share/applications/helium.desktop)
+    [ "$n" = 3 ] || { echo "$n of 3 Exec lines start Helium from the store"; exit 1; }
   '';
 
   meta = {
