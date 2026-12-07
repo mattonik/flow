@@ -1,0 +1,13 @@
+== 2026-12-06T21:05:53Z guest mutants
+ok   shell-no-resize: RuntimeError: Timed out waiting for a wider first app ([33.3, 33.3, 33.3] became [33.3, 33.3, 33.3])
+ok   key-refusal-silent: RuntimeError: Timed out waiting for the toast 'Only apps in a stack can be made taller or shorter' ('')
+ok   key-refusal-kept: RuntimeError: Timed out waiting for the toast 'Only apps in a stack can be made taller or shorter' ('')
+ok   settle-refusal-silent: RuntimeError: Timed out waiting for the toast "An app can't be narrower than 15% of the display; the Group keeps its widths" ('')
+ok   no-settle: RuntimeError: Timed out waiting for a fast drag settled ([43.1, 33.3, 23.0] became [52.5, 33.3, 23.0], saved [43.1, 33.6, 23.3])
+ok   no-input-idle: RuntimeError: 1 settles started during a slow drag
+ok   shell-no-idle: RuntimeError: Timed out waiting for a fast drag settled ([43.1, 33.3, 23.0] became [52.5, 33.3, 23.0], saved [43.1, 33.6, 23.3])
+ok   idle-respects-inhibitors: RuntimeError: Timed out waiting for a slow drag settled while idle was inhibited ([43.2, 33.2, 19.2] became [49.2, 27.2, 21.2], saved [45.2, 34.7, 20.1])
+ok   no-focus-pick: RuntimeError: Timed out waiting for a slow drag settled while idle was inhibited ([43.2, 33.2, 19.2] became [51.2, 27.2, 19.2], saved [51.4, 28.5, 20.1])
+ok   tabs-no-restore: RuntimeError: Timed out waiting for the stack's heights back after tabs ([5.2, 89.2, 5.2] against [43.2, 27.2, 25.2], saved [45.2, 28.5, 26.4]; 2 settles started)
+0 missed or broken
+exit 0

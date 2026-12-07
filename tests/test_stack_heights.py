@@ -298,7 +298,6 @@ class StackHeightsTest(unittest.TestCase):
         self.assertEqual(self.heights(niri), before)
         space = self.space(niri, registry)
         self.assertEqual(space["shares"], [33, 23, 43])
-        self.assertEqual((space["can_taller"], space["can_shorter"]), ([False, True, False], [True, False, True]))
         self.assertFalse(space["tabbed"])
 
     def test_a_refused_step_puts_both_apps_back(self):
@@ -312,30 +311,31 @@ class StackHeightsTest(unittest.TestCase):
             self.assertLessEqual(abs(now - then), 1)
         self.assertEqual(group_store.stack_ratios(registry[0]), {"a": 0.3333, "b": 0.3334, "c": 0.3333})
 
-    def test_the_buttons_and_the_steps_agree_on_columns_with_a_gap(self):
+    def test_steps_on_columns_with_a_gap(self):
         """Apps that snap to cells leave a gap at the foot of the column. The app moves by exactly one step and
-        the app it trades with takes the gap; a disabled step is the one that is refused."""
+        the app it trades with takes the gap; a step that is refused changes nothing."""
         for ratios in ([0.34, 0.33, 0.33], [0.5, 0.25, 0.25], [0.6, 0.25, 0.15], [0.25, 0.35, 0.4]):
             for index in range(3):
-                for op, flag, step in (("member-taller", "can_taller", 70), ("member-shorter", "can_shorter", -70)):
+                for op, step in (("member-taller", 70), ("member-shorter", -70)):
                     with self.subTest(ratios=ratios, app=index + 1, op=op):
                         niri, registry = self.niri(cell=16), [trio()]
                         niri.cell = None
                         spaces.apply_heights([1, 2, 3], ratios, HEIGHT)
                         niri.cell = 16
                         before = self.heights(niri)
-                        space = self.space(niri, registry)
-                        if space[flag][index]:
-                            self.step(niri, op, str(index + 1), registry)
+                        # The switcher's shares are of the column's height, gap and all, not of the apps' total.
+                        self.assertEqual(self.space(niri, registry)["shares"], [round(100 * h / HEIGHT) for h in before])
+                        try:
+                            self.run_op(niri, op, str(index + 1), registry)
+                        except ValueError as refused:
+                            self.assertRegex(str(refused), "already as")
+                            self.assertEqual(self.heights(niri), before)
+                        else:
                             saved = group_store.stack_ratios(registry[0])
                             self.assertIsNotNone(saved, "the step's heights were not saved")
                             values = [saved[app] for app in "abc"]
                             self.assertAlmostEqual(values[index] * HEIGHT, before[index] + step, delta=1)
                             self.assertAlmostEqual(sum(values), 1, places=3)
-                        else:
-                            with self.assertRaisesRegex(ValueError, "already as"):
-                                self.run_op(niri, op, str(index + 1), registry)
-                            self.assertEqual(self.heights(niri), before)
 
     def test_tabs_show_no_heights_and_are_not_resized(self):
         niri, registry = self.niri(), [trio()]

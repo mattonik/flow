@@ -82,7 +82,6 @@ class MemberResizeTest(unittest.TestCase):
         ws, windows = niri.snapshot()
         space = next(s for s in spaces.display_spaces(ws, windows, registry) if s["group_id"])
         self.assertEqual(space["shares"], [60, 15, 25])
-        self.assertEqual((space["can_widen"], space["can_narrow"]), ([False, True, False], [True, False, True]))
 
     def test_a_refused_step_puts_both_apps_back(self):
         """b keeps at least 22%, so a 60/15/25 step leaves a row of 107%; both apps go back to 50/25."""
@@ -92,17 +91,17 @@ class MemberResizeTest(unittest.TestCase):
         self.assertEqual((niri.widths[1], niri.widths[2], niri.widths[3]), (50.0, 25.0, 25.0))
         self.assertEqual(group_store.ratios(registry[0]), [0.5, 0.25, 0.25])
 
-    def test_the_buttons_and_the_steps_agree_on_rows_that_do_not_fill_the_display(self):
+    def test_steps_on_rows_that_do_not_fill_the_display(self):
         """The switcher's shares and a step are both of the display. The app moves by exactly one step and its
-        neighbor takes the rest, so the row fills the display; a disabled step is the one that is refused."""
-        # Rows that are not whole percentages, as real displays and apps give, are judged on the same exact
-        # shares by the buttons and the step: 25% of 1366 is 341.5 px, and an app at 24.6% shows as 25.
+        neighbor takes the rest, so the row fills the display; a step that is refused changes nothing."""
+        # Rows that are not whole percentages, as real displays and apps give: 25% of 1366 is 341.5 px, and an app
+        # at 24.6% shows as 25.
         rows = [(row, 1000) for row in ((50.0, 25.0, 25.0), (40.0, 20.0, 20.0), (60.0, 30.0, 30.0),
                                         (50.0, 15.0, 25.0), (35.0, 30.0, 25.0), (44.4, 24.9, 30.7),
                                         (45.5, 25.0, 29.5), (50.4, 25.0, 24.6))] + [((50.0, 25.0, 24.96), 1366)]
         for row, width in rows:
             for index in range(3):
-                for op, flag in (("member-wider", "can_widen"), ("member-narrower", "can_narrow")):
+                for op in ("member-wider", "member-narrower"):
                     with self.subTest(row=row, width=width, app=index + 1, op=op):
                         niri, registry = self.niri(), [self.trio()]
                         niri.logical = {"width": width, "height": 768}
@@ -110,16 +109,16 @@ class MemberResizeTest(unittest.TestCase):
                         ws, windows = niri.snapshot()
                         space = next(s for s in spaces.display_spaces(ws, windows, registry, (), width) if s["group_id"])
                         self.assertEqual(space["shares"], [round(w) for w in row])
-                        if space[flag][index]:
+                        try:
                             self.run_op(niri, op, str(index + 1), registry)
+                        except ValueError as refused:
+                            self.assertRegex(str(refused), "already as")
+                            self.assertEqual(tuple(niri.widths[i] for i in (1, 2, 3)), row)
+                        else:
                             widths = [niri.widths[i] for i in (1, 2, 3)]
                             step = 10.0 if op == "member-wider" else -10.0
                             self.assertAlmostEqual(widths[index], row[index] + step, places=1)
                             self.assertAlmostEqual(sum(widths), 100.0, places=1)
-                        else:
-                            with self.assertRaisesRegex(ValueError, "already as"):
-                                self.run_op(niri, op, str(index + 1), registry)
-                            self.assertEqual(tuple(niri.widths[i] for i in (1, 2, 3)), row)
 
     def test_a_refused_step_on_a_row_wider_than_the_display_puts_back_its_widths(self):
         niri, registry = self.niri(minimum={2: 32.0}), [self.trio()]

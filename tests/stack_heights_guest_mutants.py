@@ -29,14 +29,11 @@ M = [
  ("no-band", S, '    return logical_height - reserved_height(workspace.get("output"))', "    return logical_height"),
  ("no-projection", S, '            if heights and not space["tabbed"]:\n                # Shares',
   '            if False:\n                # Shares'),
- ("switcher-widths-only", "session/shell.qml",
-  'visible: memberColumn.grouped && !!memberColumn.space.shares && (side || !memberColumn.space.tabbed)',
-  'visible: memberColumn.grouped && !!memberColumn.space.shares && side'),
 ]
 src, work = Path(sys.argv[1]), Path(sys.argv[2])
 only = sys.argv[3:]
 shots = ["--shots", str(work / "shots")]
-EXTRA = {"switcher-widths-only": shots, "no-band": shots + ["--band"]}
+EXTRA = {"no-band": shots + ["--band"]}
 bad = 0
 # A mutant of several entries (one name) gets all its replacements in one copy.
 for name in dict.fromkeys(m[0] for m in M):
@@ -55,7 +52,7 @@ for name in dict.fromkeys(m[0] for m in M):
         f.write_text(text.replace(old, new))
     if broken:
         print(f"BROKEN {name}: old text found {text.count(old)} times", flush=True); bad += 1; continue
-    # The switcher's mutant is seen only by the development shell's check, the band's only with its band.
+    # The band's mutant is seen only with the development shell keeping one.
     extra = EXTRA.get(name, [])
     r = subprocess.run([sys.executable, "-B", str(copy / "tests/niri_group_stack_heights_smoke.py"), *extra],
                        capture_output=True, text=True, timeout=600)

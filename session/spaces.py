@@ -508,11 +508,161 @@ def resized(shares, index, step):
 def can_resize(shares, index, direction):
     """Whether one Narrower (-1) or Wider (+1) step leaves both apps at the minimum share or more.
 
-    ``shares`` are exact fractions of the display. The switcher's buttons and the step itself both ask this,
-    on the same fractions, so a button that is enabled is a step that is taken.
+    ``shares`` are exact fractions of the display, as the step measures them.
     """
     new, neighbor = resized(shares, index, direction * RESIZE_STEP)
     return min(new[index], new[neighbor]) >= MIN_SHARE - 1e-6
+
+
+# The resize keys (session/niri.kdl, through the shell): Super+Minus and Super+Equal, with Shift for heights. Outside
+# a Group they take Niri's own default steps.
+NIRI_RESIZE = {"narrower": ("set-column-width", "-10%"), "wider": ("set-column-width", "+10%"),
+               "shorter": ("set-window-height", "-10%"), "taller": ("set-window-height", "+10%")}
+
+
+def resize_focused(direction, workspace, windows, groups):
+    """What a resize key does to the focused window: for an app in a Group, the switcher's step, returned as
+    ``("member-<direction>", window id)`` for ``run`` to take; for any other window (none in a Group, a Layer),
+    Niri's own step, taken here, and None is returned."""
+    if direction not in NIRI_RESIZE:
+        raise ValueError("Choose wider, narrower, taller or shorter")
+    window = next((w for w in windows if w["id"] == workspace.get("active_window_id")), None)
+    if window and not window.get("is_floating") and group_of(window, groups, windows):
+        return f"member-{direction}", str(window["id"])
+    command("action", *NIRI_RESIZE[direction])
+    return None
+
+
+# How much narrower than it was asked an app that snaps to whole cells (Foot) may commit, in logical pixels: a row
+# Flow made can fall short of the display by this much per app, and is not taken for a resize.
+WIDTH_SNAP = 8
+# How far a stacked app's height may be from its saved share and still count as where Flow left it, in logical
+# pixels: a line of text, which an app that snaps to lines (Foot, 16 px) may keep of what it was given.
+SETTLE_SLACK = 16
+
+
+def settle_arg(arg):
+    """``settle-resize``'s argument: a window ID, or ``{"window": ID, "before": {ID: [width, height], ...}}`` with the
+    tile sizes the Group's apps had before the resize began, as the controller saw them. Returns (ID, before or None);
+    sizes that are not two positive numbers are dropped, and then all of them."""
+    try:
+        value = json.loads(arg or "")
+    except ValueError:
+        return arg, None
+    if not isinstance(value, dict):
+        return str(value), None
+    before = value.get("before")
+    sizes = {str(k): v for k, v in before.items()} if isinstance(before, dict) else {}
+    if not all(isinstance(v, list) and len(v) == 2 and all(isinstance(x, (int, float)) and not isinstance(x, bool)
+                                                            and x > 0 for x in v) for v in sizes.values()):
+        sizes = {}
+    return str(value.get("window")), sizes or None
+
+
+def dragged(found, shares, base, slack):
+    """The index of the app a resize changed: the focused one when it moved more than ``slack`` (a share), as Niri
+    focuses the window a drag resizes; else the app furthest from ``base``."""
+    index = next((i for i, w in enumerate(found) if w.get("is_focused")), None)
+    if index is not None and abs(shares[index] - base[index]) > slack:
+        return index
+    return max(range(len(found)), key=lambda i: abs(shares[i] - base[i]))
+
+
+def settle_resize(window_id, workspace, windows, groups, socket, before=None):
+    """Settle a resize that Flow did not make (a drag with the mouse, as session/flow_controller.py sees it) in the
+    Group of ``window_id``: the app that changed keeps its new size, the next app (the previous one, for the last)
+    takes or gives the difference so the row or stack fills the display again, as a step would, and the sizes are
+    saved, so a later move, recovery or layout change brings them back.
+
+    ``before`` (window ID: [width, height]) is what the apps' tiles were before the resize began; without it, or
+    without a size for every app, their saved shares stand in. The app that changed is the focused one when its size
+    did (Niri focuses the window a drag resizes, and in a stack shares what it gives or takes among the others by
+    their weights), else the one furthest from where it was. A row that fills the display (less up to
+    ``WIDTH_SNAP`` per app, as an app that snaps to cells leaves it), or a stack where no app moved more than a line
+    (``SETTLE_SLACK``), is left alone: Flow made it, or nothing changed. So is a change no drag makes: a row or
+    column whose total ``before`` was not the display's (another display size, tabs left for a stack), and an app
+    full width (fullscreen or maximized).
+    In a stack the others keep where they were, which Niri changed as it shared out what the dragged app left. A size
+    that would leave either app below the minimum share, or that an app's size limits refuse, is put back: the apps
+    return to where they were, and a ValueError says so. A window in no Group here, tabs, and a change across the
+    layout (a height side by side, a width in a stack) are left alone; a stack with nothing to compare with saves the
+    heights on screen. Returns True when it changed sizes or saved them."""
+    try:
+        group, found, _ = group_of_window(groups, window_id, workspace, windows, socket)
+    except ValueError:
+        return False  # it left the Group, or the Group is not whole here: nothing to settle
+    known = before and all(str(w["id"]) in before for w in found)
+    if group.get("layout", "stack") == "side-by-side":
+        measured = measured_ratios(found)
+        if not measured:
+            return False
+        display, n = display_width(workspace), len(measured)
+        if -n <= display - sum(measured) <= WIDTH_SNAP * n:
+            return False
+        if any(w >= display - WIDTH_SNAP for w in measured):
+            return False  # an app full width (fullscreen, or maximized): not a drag, and it gives the row back
+        if known and abs(display - sum(before[str(w["id"])][0] for w in found)) > WIDTH_SNAP * n:
+            return False  # the row did not fill the display before (a display of another width): a drag keeps it
+        shares = [w / display for w in measured]
+        base = [before[str(w["id"])][0] / display for w in found] if known else group_store.ratios(group)
+        index = dragged(found, shares, base, WIDTH_SNAP / display)
+        values, neighbor = resized(shares, index, 0)
+
+        def put_back():
+            for member in (found[index], found[neighbor]):
+                command("action", "set-window-width", "--id", member["id"],
+                        f"{round(base[found.index(member)] * 100, 2)}%")
+        if min(values[index], values[neighbor]) < MIN_SHARE - 1e-6:
+            put_back()
+            raise ValueError(f"An app can't be narrower than {round(MIN_SHARE * 100)}% of the display; "
+                             "the Group keeps its widths")
+        for member in (found[index], found[neighbor]):
+            command("action", "set-window-width", "--id", member["id"],
+                    f"{round(values[found.index(member)] * 100, 2)}%")
+        if not settled_ratios([w["id"] for w in found], values, workspace, display):
+            put_back()
+            raise ValueError("An app's size limits prevent that width; the Group keeps its widths")
+        group_store.set_ratios(group, values)
+        return True
+    found = sorted(found, key=lambda w: position(w)[1])
+    height, measured = usable_height(workspace), measured_heights(found)
+    if not height or not measured or tabbed(measured, height):
+        return False
+    shares = [h / height for h in measured]
+    saved = group_store.stack_ratios(group)
+    if known and abs(height - sum(before[str(w["id"])][1] for w in found)) > SETTLE_SLACK * len(found):
+        # The column was not this tall before: a display of another height (turned, rescaled, the band), whose
+        # change Niri's weights follow, or tabs left for a stack, which brings back the saved heights itself. A drag
+        # within a column keeps its total.
+        return False
+    if known:
+        base = [before[str(w["id"])][1] / height for w in found]
+    elif saved:
+        base = [saved[w["app_id"]] for w in found]
+    else:
+        group_store.set_stack_ratios(group, {w["app_id"]: s for w, s in zip(found, shares)})
+        return True
+    index = dragged(found, shares, base, SETTLE_SLACK / height)
+    if abs(shares[index] - base[index]) * height <= SETTLE_SLACK:
+        return False
+    neighbor = index + 1 if index + 1 < len(found) else index - 1
+    values = list(base)
+    values[neighbor] += base[index] - shares[index]
+    values[index] = shares[index]
+    ids = [w["id"] for w in found]
+    budget = [HEIGHT_READS]
+    if min(values[index], values[neighbor]) < MIN_SHARE - 1e-6 or not apply_heights(ids, values, height,
+                                                                                   budget=budget):
+        try:
+            apply_heights(ids, base, height, budget=budget)
+        except (OSError, subprocess.SubprocessError, ValueError):
+            pass
+        if min(values[index], values[neighbor]) < MIN_SHARE - 1e-6:
+            raise ValueError(f"An app can't be shorter than {round(MIN_SHARE * 100)}% of the column; "
+                             "the Group keeps its heights")
+        raise ValueError("An app's size limits prevent that height; the Group keeps its heights")
+    group_store.set_stack_ratios(group, {w["app_id"]: v for w, v in zip(found, values)})
+    return True
 
 
 def display_width(workspace):
@@ -653,6 +803,10 @@ def column_heights(ids, look, pause, expected=None, slack=0, fill=None, asked=No
 HEIGHT_SLACK = 32
 # The reads (50 ms apart) one change of heights may wait for apps to commit: about three seconds.
 HEIGHT_READS = 60
+# The passes apply_heights may make while an app commits more than it was asked for (its minimum height). A
+# column far from its shares, such as one put back after a drag below an app's minimum, can need three; the reads
+# above still bound the time.
+HEIGHT_PASSES = 3
 
 
 def heights_settled(heights, ratios, height):
@@ -674,9 +828,10 @@ def apply_heights(ids, ratios, height, act=None, look=None, pause=None, budget=N
     with weights only, so tabs are full height and the shares hold on a display of another height.
 
     On the way, a window can be asked for less than its share, and less than its app's minimum height; the app
-    then commits more than it was given and the shares are missed. When that happens, a second pass starts from
-    shares that are nearly right, and its requests are nearly the shares themselves. An app that snaps to whole
-    lines of text (Foot) commits less than it is given, which a second pass would not improve, so it gets none.
+    then commits more than it was given and the shares are missed. When that happens, another pass starts from
+    shares nearer the target, up to ``HEIGHT_PASSES``, and its requests are nearly the shares themselves; a pass
+    that comes no nearer ends them. An app that snaps to whole lines of text (Foot) commits less than it is given,
+    which a second pass would not improve, so it gets none.
     Each height must be within about a line of its share (``heights_settled``).
     """
     act, look, pause = act or command, look or snapshot, pause or time.sleep
@@ -695,7 +850,8 @@ def apply_heights(ids, ratios, height, act=None, look=None, pause=None, budget=N
     heights = column_heights(ids, look, pause, fill=height)
     if tabbed(heights, height):
         return None
-    for _ in range(2):
+    nearest = float("inf")  # the furthest any app was from its share after the last pass
+    for _ in range(HEIGHT_PASSES):
         clamped = False
         for k in range(n - 2, -1, -1):
             rest = sum(heights) - heights[k]
@@ -717,6 +873,10 @@ def apply_heights(ids, ratios, height, act=None, look=None, pause=None, budget=N
         ask(median, heights[median])
         act("action", "reset-window-height", "--id", ids[median])
         heights = column_heights(ids, look, pause)
+        error = max(abs(h - r * height) for h, r in zip(heights, ratios))
+        if error > nearest - 1:
+            break  # a pass that came no nearer (shares an app refuses, or an app that does not answer): no other
+        nearest = error
         if not clamped:
             break
     return heights if heights_settled(heights, ratios, height) else None
@@ -1063,10 +1223,17 @@ def run(pins, op, arg, workspace, windows, socket, groups=(), display=None):
         group_store.remap_ratios(group, [w["app_id"] for w in moved])
         update_group_pins(pins, group, live_moved, socket)
         remember_focus({"group_id": group["id"]}, member)
+    elif op == "resize":
+        step = resize_focused(arg, workspace, windows, groups)
+        if step:
+            return run(pins, *step, workspace, windows, socket, groups, display)
+    elif op == "settle-resize":
+        ident, before = settle_arg(arg)
+        settle_resize(ident, workspace, windows, groups, socket, before)
     elif op in ("member-wider", "member-narrower"):
         group, found, index = group_of_window(groups, arg, workspace, windows, socket)
         if group.get("layout") != "side-by-side":
-            raise ValueError("Only apps side by side can be resized")
+            raise ValueError("Only apps side by side can be made wider or narrower")
         measured = measured_ratios(found)
         display = display_width(workspace) if measured else None
         # Shares of the display, as the switcher shows them.
@@ -1290,8 +1457,20 @@ def run(pins, op, arg, workspace, windows, socket, groups=(), display=None):
                 or not current or current["group_id"] != arg
                 or {w["id"] for w in current["members"]} != {w["id"] for w in active["members"]}):
             raise ValueError("Group or focus changed; try again")
+        group = next(g for g in groups if g["id"] == arg)
+        found = group_members(group, current_windows)
+        found = sorted(found, key=lambda w: position(w)[1]) if None not in found else []
+        heights, height = measured_heights(found), usable_height(current_workspace)
         # shortcut: Niri toggles only the focused column; use a targeted action if it becomes available.
         command("action", "toggle-column-tabbed-display")
+        if group.get("layout", "stack") == "stack" and heights and height and tabbed(heights, height):
+            # Leaving tabs: Niri keeps the stack's weights through them, but a drag while they showed resizes the tabs
+            # as one and leaves a height fixed. The saved heights come back, and the apps are waited for, so the
+            # sizes they commit are Flow's (session/flow_controller.py settles only those made outside its locks).
+            try:
+                restore_heights(group, found)
+            except (OSError, subprocess.SubprocessError, ValueError):
+                pass  # best effort, as after a move: the stack is whole, and the heights are only its look
     elif op == "move-pin-here":
         if display is None:
             raise ValueError("This display cannot be identified; pins were not moved")
@@ -1406,8 +1585,8 @@ def run(pins, op, arg, workspace, windows, socket, groups=(), display=None):
     if op not in ("focus", "focus-window", "focus-member", "navigate", "stack", "unstack", "group-view", "create-group",
                   "dissolve-group", "open-group-member", "rejoin-group", "add-to-group", "remove-from-group",
                   "member-left", "member-right", "adopt-group-order", "member-wider", "member-narrower",
-                  "member-taller", "member-shorter", "make-layer", "open-layer", "layer-to-space", "close-layer", "choose-member",
-                  "layer-to-group", "observe", "forget-choice"):
+                  "member-taller", "member-shorter", "resize", "settle-resize", "make-layer", "open-layer", "layer-to-space",
+                  "close-layer", "choose-member", "layer-to-group", "observe", "forget-choice"):
         reconcile(here, workspace, windows, socket, groups)
     return [describe(p) for p in here]
 
@@ -1618,15 +1797,13 @@ def display_spaces(workspace, windows, groups=(), pins=(), display=None, height=
                 selected = next((w for w in joined if w["active"]),
                                 next((w for w in joined if w["app_id"] == last), joined[0]))
                 widths = measured_ratios(found)
-                # Shares of the display's width (``display``), so a row that does not fit shows as such. The
-                # buttons are judged on the exact fractions, as the step is; only the shares shown are rounded.
+                # Shares of the display's width (``display``), so a row that does not fit shows as such.
                 exact = [w / (display or sum(widths)) for w in widths] if widths else group_store.ratios(group)
                 shares = [round(100 * f) for f in exact]
                 result.append({"id": selected["id"], "label": group["label"], "group_id": group["id"],
                                "group_layout": "side-by-side", "auto_layout": group.get("auto_layout", False),
                                "active": any(w["active"] for w in joined), "members": joined,
-                               "shares": shares, "can_widen": [can_resize(exact, i, 1) for i in range(n)],
-                               "can_narrow": [can_resize(exact, i, -1) for i in range(n)]})
+                               "shares": shares})
                 skip.update(range(index + 1, index + n))
                 break
         else:
@@ -1652,12 +1829,9 @@ def display_spaces(workspace, windows, groups=(), pins=(), display=None, height=
             heights = measured_heights([next(w for w in windows if w["id"] == m["id"]) for m in members])
             space["tabbed"] = bool(heights) and tabbed(heights, height or sum(heights))
             if heights and not space["tabbed"]:
-                # Shares of the column's usable height, top to bottom, judged as the step judges them; with no
-                # display size, shares of the column's total, as for widths.
-                exact = [h / (height or sum(heights)) for h in heights]
-                space["shares"] = [round(100 * f) for f in exact]
-                space["can_taller"] = [can_resize(exact, i, 1) for i in range(len(exact))]
-                space["can_shorter"] = [can_resize(exact, i, -1) for i in range(len(exact))]
+                # Shares of the column's usable height, top to bottom; with no display size, shares of the
+                # column's total, as for widths.
+                space["shares"] = [round(100 * h / (height or sum(heights))) for h in heights]
         result.append(space)
     for space in result:
         if space.get("group_id"):
@@ -2262,7 +2436,7 @@ def _run_locked(state, op, arg, reshape=True):
             result = run(pins, op, arg, workspace, windows, socket, groups, display)
         if op in ("dissolve-group", "open-group-member", "rejoin-group", "add-to-group", "remove-from-group",
                   "member-left", "member-right", "member-wider", "member-narrower", "member-taller",
-                  "member-shorter", "make-layer", "open-layer", "layer-to-space", "close-layer", "layer-to-group"):
+                  "member-shorter", "resize", "settle-resize", "make-layer", "open-layer", "layer-to-space", "close-layer", "layer-to-group"):
             workspace, windows = snapshot()
         # Groups recognized here are bound to their windows, so other windows of their apps stay apart.
         for space in display_spaces(workspace, windows, groups, pins):

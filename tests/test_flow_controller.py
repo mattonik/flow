@@ -196,7 +196,7 @@ class ControllerCase(unittest.TestCase):
         self.addCleanup(lock.close)
         self.addCleanup(server.close)
         self.controller = fc.Controller(self.tmp / "state", str(self.tmp / "niri.sock"), server)
-        self.addCleanup(lambda: self.controller.stream and self.controller.stream.close())
+        self.addCleanup(self.controller.close)
         self.client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         self.client.connect(str(fc.socket_path()))
         self.addCleanup(self.client.close)
@@ -379,7 +379,7 @@ class ControllerTest(ControllerCase):
     def test_a_failing_refresh_is_an_error_state_and_the_loop_goes_on(self):
         self.watching()
         with patch.object(spaces, "run_locked", side_effect=TypeError("a bug")), \
-             patch("sys.stderr", new_callable=lambda: open(os.devnull, "w")):
+             patch("sys.stderr", new_callable=io.StringIO):
             self.ask({"refresh": 5})
             seen = self.wait_until(lambda seen: any(m.get("refreshed") == 5 for m in seen))
             self.assertIn("TypeError", next(m for m in seen if m.get("refreshed") == 5)["state"]["error"])
@@ -407,7 +407,7 @@ class ControllerTest(ControllerCase):
 
     def test_a_malformed_niri_event_is_logged_and_the_loop_goes_on(self):
         self.watching()
-        with patch("sys.stderr", new_callable=lambda: open(os.devnull, "w")):
+        with patch("sys.stderr", new_callable=io.StringIO):
             self.niri.send({"WindowOpenedOrChanged": {"window": 5}})
             self.niri.windows = [window(7, "one", 1), window(8, "two", 2), window(9, "three", 3)]
             self.niri.send({"WindowOpenedOrChanged": {"window": self.niri.windows[-1]}})
@@ -463,7 +463,7 @@ class ControllerTest(ControllerCase):
 
     def test_a_second_controller_waits_until_the_first_has_gone(self):
         taken = []
-        with patch("sys.stderr", new_callable=lambda: open(os.devnull, "w")):
+        with patch("sys.stderr", new_callable=io.StringIO):
             waiting = threading.Thread(target=lambda: taken.append(fc.listen(self.tmp / "runtime")))
             waiting.start()
             time.sleep(0.3)
@@ -627,6 +627,181 @@ class TimingTest(ClockedCase):
         self.wait_for_labels(["renamed", "two"])
         self.assertIsNotNone(self.controller.stream)
 
+
+
+class ResizeSettleTest(ClockedCase):
+    """A Group app resized by something other than Flow (a drag with the mouse): settled once its size stops changing."""
+
+    GROUP = {"pins": [], "windows": [], "action": "refresh",
+             "spaces": [{"id": 7, "group_id": "g", "group_layout": "side-by-side", "members": [{"id": 7}, {"id": 8}]}]}
+
+    def setUp(self):
+        super().setUp()
+        patcher = patch.object(spaces, "run_locked", side_effect=lambda *a, **k: json.loads(json.dumps(self.state)))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.state = self.GROUP
+        self.started = []  # the settle processes started: their command lines
+        self.answer = b'{"pins": []}'  # what a settle prints
+        self.running = False
+
+        def popen(args, stdin=None, stdout=None):
+            self.started.append(args)
+            stdout.write(self.answer)
+            process = unittest.mock.Mock()
+            process.poll.side_effect = lambda: None if self.running else 0
+            return process
+        patcher = patch.object(fc.subprocess, "Popen", side_effect=popen)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def settled(self):
+        """The settles started: the window each names and where the Group's apps were before."""
+        return [(str(json.loads(args[2])["window"]), json.loads(args[2])["before"]) for args in self.started]
+
+    def width(self, ident, px):
+        self.niri.send({"WindowLayoutsChanged": {"changes": [[ident, {"pos_in_scrolling_layout": [1, 1],
+                                                                       "tile_size": [float(px), 800.0]}]]}})
+
+    def drag(self, ident, widths, gap):
+        """A drag: one size every ``gap`` s of the controller's clock. When the last size came."""
+        for px in widths:
+            self.width(ident, px)
+            self.messages(gap)
+        return self.clock.now - gap
+
+    def test_a_drag_is_settled_once_its_size_has_stopped_changing(self):
+        self.watching()
+        last = self.drag(7, range(606, 700, 6), 0.02)
+        self.wait_until(lambda _: self.started)
+        self.assertEqual(self.settled(), [("7", {"7": [600.0, 800.0], "8": [600.0, 800.0]})])
+        settled = self.clock.now
+        self.assertGreaterEqual(settled - last, fc.RESIZE_QUIET - self.STEP)
+        self.assertLessEqual(settled - last, fc.RESIZE_QUIET + 0.1)
+        self.messages(1.0)
+        self.assertEqual(len(self.started), 1)  # once
+
+    def test_the_loop_sleeps_until_the_refresh_a_drag_waits_for(self):
+        """A settle waits for the refresh its resize asked for, which can come up to MIN_INTERVAL after the last one:
+        until then the loop sleeps, rather than turning without a pause from RESIZE_QUIET on."""
+        self.watching()  # a refresh has just run
+        self.width(7, 650)
+        self.messages(0.01)
+        refresh = self.controller.coalescer.due()
+        self.assertIsNotNone(refresh)
+        self.assertGreater(refresh, self.controller.resized_at + fc.RESIZE_QUIET)  # the case at hand
+        self.assertGreaterEqual(self.controller.settle_due(), refresh)
+        self.assertGreater(self.controller.next_deadline(), self.clock.now + fc.RESIZE_QUIET)
+        self.wait_until(lambda _: self.started)
+
+    def test_a_slow_drag_is_not_settled_while_its_size_keeps_changing(self):
+        self.watching()
+        last = self.drag(8, range(606, 680, 6), fc.RESIZE_QUIET - 0.05)  # a cell every quarter of a second
+        self.assertEqual(self.started, [])
+        self.wait_until(lambda _: self.started)
+        self.assertGreaterEqual(self.clock.now - last, fc.RESIZE_QUIET - self.STEP)
+        self.assertEqual(self.settled(), [("8", {"7": [600.0, 800.0], "8": [600.0, 800.0]})])
+
+    def test_a_drag_is_not_settled_while_the_shell_says_input_is_not_still(self):
+        # A slow vertical drag: a terminal's height moves a line at a time, longer apart than RESIZE_QUIET, while
+        # the pointer keeps moving.
+        self.watching()
+        self.ask({"input_idle": False})
+        last = self.drag(7, (620, 640, 660), fc.RESIZE_QUIET + 0.2)
+        self.messages(1.0)
+        self.assertEqual(self.started, [])
+        self.ask({"input_idle": True})  # the button released, and the pointer still for RESIZE_QUIET
+        said = self.clock.now
+        self.wait_until(lambda _: self.started)
+        self.assertLessEqual(self.clock.now - said, 0.1)
+        self.assertEqual(self.settled(), [("7", {"7": [600.0, 800.0], "8": [600.0, 800.0]})])
+        # Input still while sizes still change: the quiet timer still holds it off.
+        self.started.clear()
+        last = self.drag(8, range(606, 680, 6), fc.RESIZE_QUIET - 0.05)
+        self.assertEqual(self.started, [])
+        self.wait_until(lambda _: self.started)
+        self.assertGreaterEqual(self.clock.now - last, fc.RESIZE_QUIET - self.STEP)
+
+    def test_a_shell_that_goes_while_input_is_busy_holds_nothing_up(self):
+        self.watching()
+        shell = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.addCleanup(shell.close)
+        shell.connect(str(fc.socket_path()))
+        shell.sendall(b'{"watch": true, "input_idle": false}\n')
+        self.drag(7, (650,), 0.02)
+        self.messages(fc.RESIZE_QUIET + 0.5)
+        self.assertEqual(self.started, [])
+        shell.close()
+        self.wait_until(lambda _: self.started)
+        self.assertEqual(self.settled(), [("7", {"7": [600.0, 800.0], "8": [600.0, 800.0]})])
+
+    def test_sizes_a_flow_action_changes_are_its_own(self):
+        self.watching()
+        self.controller.state_dir.mkdir(parents=True, exist_ok=True)
+        with (self.controller.state_dir / "session.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            self.drag(7, (650, 700), 0.02)
+            self.messages(0.5)
+        self.messages(fc.RESIZE_QUIET + 0.5)
+        self.assertEqual(self.started, [])
+        # A drag waiting to be settled when a Flow action changes sizes: the action saves what it makes.
+        self.drag(8, (650,), 0.02)
+        with (self.controller.state_dir / "session.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            self.drag(7, (606,), 0.02)
+        self.messages(fc.RESIZE_QUIET + 0.5)
+        self.assertEqual(self.started, [])
+        self.drag(8, (700, 640), 0.02)  # and the next drag is measured from where the last left the apps
+        self.wait_until(lambda _: self.started)
+        self.assertEqual(self.settled(), [("8", {"7": [606.0, 800.0], "8": [650.0, 800.0]})])
+
+    def test_only_group_apps_sizes_are_watched(self):
+        """A window in no Group resized while a Flow action runs (a Layer it shapes) neither costs a look at the locks
+        nor drops a Group app's drag waiting to be settled."""
+        self.watching()
+        self.controller.niri.windows[9] = {"id": 9, "layout": {"tile_size": [500.0, 800.0]}}
+        self.drag(8, (650,), 0.02)
+        self.controller.state_dir.mkdir(parents=True, exist_ok=True)
+        with (self.controller.state_dir / "session.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            self.width(9, 520)
+            self.messages(0.02)
+        self.wait_until(lambda _: self.started)
+        self.assertEqual(self.settled(), [("8", {"7": [600.0, 800.0], "8": [600.0, 800.0]})])
+
+    def test_windows_in_no_group_and_unchanged_sizes_are_let_go(self):
+        self.watching()
+        self.state = {**self.GROUP, "spaces": [{"id": 9, "group_id": None, "members": [{"id": 7}]}]}
+        self.drag(7, (650,), 0.02)
+        self.messages(fc.RESIZE_QUIET + 0.5)
+        self.state = self.GROUP
+        self.width(8, 600)  # the size it had: nothing changed
+        self.niri.send({"WindowLayoutsChanged": {"changes": [[8, {"pos_in_scrolling_layout": [2, 1]}]]}})
+        self.messages(fc.RESIZE_QUIET + 0.5)
+        self.assertEqual(self.started, [])
+        # A window's first size (one just opened, with none before it): Niri placed it, nobody resized it.
+        self.controller.niri.windows[8].pop("layout", None)
+        self.width(8, 650)
+        self.messages(fc.RESIZE_QUIET + 0.5)
+        self.assertEqual(self.started, [])
+
+    def test_a_refused_settle_is_told_to_watchers_and_sizes_changed_meanwhile_are_its_own(self):
+        self.watching()
+        self.answer = b'{"error": "An app can\'t be narrower than 15% of the display; the Group keeps its widths"}'
+        self.running = True
+        self.drag(7, (650,), 0.02)
+        self.wait_until(lambda _: self.started)
+        self.drag(7, (606,), 0.02)  # the settle putting it back
+        self.messages(fc.RESIZE_QUIET + 0.2)
+        refreshes = self.controller.stats["refreshes"]
+        self.running = False
+        seen = self.wait_until(lambda seen: any("resize_refused" in m for m in seen))
+        self.assertEqual([m["resize_refused"] for m in seen if "resize_refused" in m],
+                         ["An app can't be narrower than 15% of the display; the Group keeps its widths"])
+        self.wait_until(lambda _: self.controller.stats["refreshes"] > refreshes)  # what it changed is read
+        self.messages(fc.RESIZE_QUIET + 0.5)
+        self.assertEqual(len(self.started), 1)
+        self.assertEqual(self.controller.stats["settles_refused"], 1)
 
 
 class AutoSaveTest(ClockedCase):

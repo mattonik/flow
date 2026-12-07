@@ -30,7 +30,7 @@ BTN_TOOL_DOUBLETAP, BTN_TOOL_TRIPLETAP, BTN_TOOL_QUADTAP, BTN_TOOL_QUINTTAP = 0x
 INPUT_PROP_POINTER, INPUT_PROP_DIRECT, INPUT_PROP_BUTTONPAD = 0x00, 0x01, 0x02
 TOOLS = {1: BTN_TOOL_FINGER, 2: BTN_TOOL_DOUBLETAP, 3: BTN_TOOL_TRIPLETAP, 4: BTN_TOOL_QUADTAP, 5: BTN_TOOL_QUINTTAP}
 
-KEYS = {"esc": 1, "tab": 15, "enter": 28, "leftctrl": 29, "leftshift": 42, "leftalt": 56, "home": 102, "up": 103,
+KEYS = {"esc": 1, "minus": 12, "equal": 13, "tab": 15, "enter": 28, "leftctrl": 29, "leftshift": 42, "leftalt": 56, "home": 102, "up": 103,
         "left": 105, "right": 106, "end": 107, "down": 108, "leftmeta": 125, "super": 125}
 KEYS.update({str(n): 1 + n for n in range(1, 10)}, **{"0": 11})
 KEYS.update({c: code for c, code in zip("qwertyuiop", range(16, 26))})
@@ -111,6 +111,13 @@ class Server:
         time.sleep(hold_ms / 1000)
         self.release()
 
+    def press(self, names):
+        """Press the keys in order and keep them held, for a gesture made meanwhile (Super held through a drag)."""
+        for name in names:
+            self.keyboard.emit((EV_KEY, KEYS[name], 1))
+            self.held.append(KEYS[name])
+            time.sleep(0.01)
+
     def release(self):
         while self.held:
             self.keyboard.emit((EV_KEY, self.held.pop(), 0))
@@ -164,6 +171,10 @@ def serve(touchscreen=False):
             request = json.loads(line)
             if "keys" in request:
                 server.keys(request["keys"], request.get("hold_ms", 40))
+            elif "press" in request:
+                server.press(request["press"])
+            elif "release" in request:
+                server.release()
             elif "swipe" in request:
                 server.swipe(**request["swipe"])
             elif "touchscreen" in request:
@@ -194,6 +205,14 @@ class Devices:
     def keys(self, *names, hold_ms=40):
         """``keys("super", "h")``: Super+H, pressed and released on the test keyboard."""
         self.ask({"keys": list(names), "hold_ms": hold_ms})
+
+    def press(self, *names):
+        """``press("super")``: hold the keys until ``release()``, as a hand holds Super through a drag."""
+        self.ask({"press": list(names)})
+
+    def release(self):
+        """Release every key ``press`` holds, in reverse."""
+        self.ask({"release": True})
 
     def touchscreen(self, on):
         """Plug the touchscreen in, or take it out."""

@@ -58,6 +58,12 @@ binds {
     Super+WheelScrollLeft cooldown-ms=150 { spawn "@shell@" "ipc" "-p" "@shellConfig@" "call" "desk" "navigate" "left"; }
     Super+Up { spawn "@spaces@" "focus-member" "up"; }
     Super+Down { spawn "@spaces@" "focus-member" "down"; }
+    // Resizing: in a Group the app trades with the next one so the row or stack still fills the screen; elsewhere
+    // Niri's own steps. Through the running shell, which drops a press while a step is still running.
+    Super+Minus { spawn "@shell@" "ipc" "-p" "@shellConfig@" "call" "desk" "resize" "narrower"; }
+    Super+Equal { spawn "@shell@" "ipc" "-p" "@shellConfig@" "call" "desk" "resize" "wider"; }
+    Super+Shift+Minus { spawn "@shell@" "ipc" "-p" "@shellConfig@" "call" "desk" "resize" "shorter"; }
+    Super+Shift+Equal { spawn "@shell@" "ipc" "-p" "@shellConfig@" "call" "desk" "resize" "taller"; }
     Super+Shift+Left { move-column-left; }
     Super+Shift+Right { move-column-right; }
     Super+Q { close-window; }
