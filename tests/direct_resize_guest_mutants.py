@@ -10,7 +10,6 @@ Some mutants matter only with one Niri: the input-idle wait only where Niri says
 edges only where it reports them (Flow's patch, patches/niri-resize-edges.patch). Each is run where it matters and
 listed as skipped elsewhere, so run this once on each Niri.
 """
-import json
 import shutil
 import subprocess
 import sys
@@ -49,11 +48,10 @@ M = [
 ]
 src, work = Path(sys.argv[1]), Path(sys.argv[2])
 only = sys.argv[3:]
-windows = json.loads(subprocess.run(["niri", "msg", "--json", "windows"], capture_output=True, text=True,
-                                    check=True).stdout)
-if not windows:
-    sys.exit("Open a window first: the Niri running is told by a window's layout")
-edges = "interactive_resize_edges" in windows[0].get("layout", {})
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from niri_group_direct_resize_smoke import niri_reports_edges  # noqa: E402
+
+edges = niri_reports_edges()
 print(f"Niri {'with' if edges else 'without'} interactive_resize_edges", flush=True)
 bad = 0
 for name, path, old, new, *needs in M:

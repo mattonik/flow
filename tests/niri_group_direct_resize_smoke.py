@@ -34,6 +34,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import socket
 import subprocess
 import sys
 import tempfile
@@ -55,6 +56,20 @@ HEIGHT_SLACK = 32  # session/spaces.py
 LINE = 17  # a line of Foot's text, in logical pixels
 
 
+def niri_reports_edges():
+    """Whether the running Niri reports ``interactive_resize_edges`` (Flow's patch), asked on its own socket as the
+    controller asks it: ``niri msg`` is the installed CLI, and a patched CLI fills the field in for a Niri that never
+    sent it (a build switched to before the session was started again)."""
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as niri_socket:
+        niri_socket.connect(os.environ["NIRI_SOCKET"])
+        niri_socket.sendall(b'"Windows"\n')
+        with niri_socket.makefile("rb") as replies:
+            found = json.loads(replies.readline())["Ok"]["Windows"]
+    if not found:
+        raise RuntimeError("Open a window first: the Niri running is told by a window's layout")
+    return "interactive_resize_edges" in found[0]["layout"]
+
+
 def main(installed=False, shots=None, light=False):
     workspace = focus()
     output = workspace["output"]
@@ -65,7 +80,7 @@ def main(installed=False, shots=None, light=False):
     apps = {s: f"flow-resize-{token}-{s}" for s in "abcd"}
     processes, steps, result, shell, restarted = [], [], None, None, False
     logical = read("outputs")[output]["logical"]
-    edges = None  # whether Niri reports interactive_resize_edges (Flow's patch), from the first window read
+    edges = None  # whether the running Niri reports interactive_resize_edges (Flow's patch), once windows are open
     display_w, display_h = logical["width"], logical["height"]
 
     def windows(names="abc"):
@@ -74,7 +89,7 @@ def main(installed=False, shots=None, light=False):
         if any(s not in found or found[s]["workspace_id"] != workspace["id"] for s in names):
             raise RuntimeError("A test window is missing or left the workspace")
         if edges is None:
-            edges = "interactive_resize_edges" in next(iter(found.values()))["layout"]
+            edges = niri_reports_edges()
         return found
 
     def widths(names="abc"):
