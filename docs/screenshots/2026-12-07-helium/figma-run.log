@@ -1,0 +1,9 @@
+hold start 2026-12-07T15:10:19Z /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0
+Running as unit: browser-smoke.service; invocation ID: db4944a539924bb29a60f4cc94826a69
+Figma Community | Explore Free Design Files, Plugins &amp; More – Figma | https://www.figma.com/community
+community: memory.current 786 MiB, anon 640 MiB, processes 11
+Login | Figma | https://www.figma.com/login?is_not_gen_0=true
+Figma Community | Explore Free Design Files, Plugins &amp; More – Figma | https://www.figma.com/community
+two figma tabs: memory.current 534 MiB, anon 388 MiB, processes 12
+inactive
+hold end 2026-12-07T15:11:36Z /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0

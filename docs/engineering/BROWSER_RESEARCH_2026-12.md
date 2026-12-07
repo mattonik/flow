@@ -349,7 +349,7 @@ and said Figma can't fix it
 | NVIDIA 535.183.01+ | yes on Wayland, since 147 ([2026-04-22](https://developer.chrome.com/blog/new-in-webgpu-147-148)) | Nightly only |
 | AMD (RADV) | no; Chrome 144 called it a "tentative plan" | Nightly only; the AMD meta bug is fixed |
 | Apple M1/M2 under Asahi | no (inference from entry 186) | Nightly only. In a comment on an Asahi power-management issue, one M1 Pro user reports `dom.webgpu.enabled` "rendering very smoothly", while Chromium fell back to software ([AsahiLinux/linux#459](https://github.com/AsahiLinux/linux/issues/459), 2026-02-27; anecdotal) |
-| virgl (the test guest) | no (inference from entry 186) | not reported |
+| virgl (the test guest) | no; no WebGL either, [measured](#measured-in-the-test-guest-2026-12-07) | no WebGPU; WebGL works, [measured](#measured-in-the-test-guest-2026-12-07) |
 
 The table's Firefox column rests on these:
 - The [gpuweb status page](https://github.com/gpuweb/gpuweb/wiki/Implementation-Status) (edited 2026-10-02) says
@@ -375,8 +375,39 @@ Other graphics notes:
 - **SwiftShader:** the blink-dev intent removed the automatic WebGL fallback to SwiftShader, planned for Chrome 137
   ([intent](https://groups.google.com/a/chromium.org/g/blink-dev/c/yhFguWS_3pM), 2025-02-13). Chromium's
   [doc](https://chromium.googlesource.com/chromium/src/+/main/docs/gpu/swiftshader.md) still says the fallback is
-  "deprecated" and that WebGL "will soon fail", so its state on Linux is unverified. It matters only if the GPU
-  process rejects virgl or a driver; then Figma won't open in Blink at all.
+  "deprecated" and that WebGL "will soon fail". In the test guest the fallback is off by default and
+  `--enable-unsafe-swiftshader` turns it back on ([measured](#measured-in-the-test-guest-2026-12-07)). It matters
+  whenever the GPU process rejects the driver, as it rejects the guest's virgl: then Figma won't open in Blink
+  without that flag.
+
+### Measured in the test guest (2026-12-07)
+
+The aarch64 UTM guest, main's build, Niri, with Helium 0.22.7.1 from [`packages/helium.nix`](../../packages/helium.nix),
+nixpkgs' Chromium 157 and the installed Firefox, each started alone in `app.slice` with a fresh profile. The page
+asked for WebGL, WebGL 2 and a WebGPU adapter. Scripts, logs and screenshots:
+[`2026-12-07-helium`](../screenshots/2026-12-07-helium).
+
+| Browser | WebGL | WebGL 2 | WebGPU adapter |
+|---|---|---|---|
+| Helium | no | no | none |
+| Chromium 157 (nixpkgs) | no | no | none |
+| Helium, `--use-angle=gles`, or `--use-angle=vulkan` with Vulkan on | no | no | none |
+| Helium, `--enable-unsafe-swiftshader` | yes, SwiftShader on the CPU | yes | none |
+| Firefox | yes, Mesa | yes | no `navigator.gpu` |
+
+- **The guest's virgl offers OpenGL 2.1 and OpenGL ES 3.0 only** (`eglinfo`, Mesa 26.2.6), not the OpenGL 4.3 that
+  [QEMU's docs](https://www.qemu.org/docs/master/system/devices/virtio/virtio-gpu.html) give for virgl. Chromium's GPU process asks for an ES 3.0 context, gets `EGL_BAD_ATTRIBUTE`, gives up and
+  falls back to software compositing. Every Blink browser behaves the same here, so this is the guest, not Helium.
+- **So in the guest Figma runs only in Firefox,** or in a Blink browser with `--enable-unsafe-swiftshader`, which
+  renders WebGL on the CPU. Neither applies to a laptop with a real GPU.
+- **Helium itself works.** It runs native Wayland under Niri with app ID `helium`. Its uBlock Origin blocked 51
+  requests on Figma Community, which rendered with software WebGL. Memory, per the unit's cgroup:
+  - three tabs (the test page, `helium://gpu`, Figma Community), no WebGL: 411 MiB, 189 MiB anonymous, 13 processes;
+  - Figma Community with software WebGL: 786 MiB, 640 MiB anonymous, 11 processes;
+  - with figma.com's sign-in page added: 534 MiB, 388 MiB anonymous.
+- **A fresh home asks for a keyring.** Helium, like any Chromium, asked GNOME Keyring to create a "Default keyring"
+  with a password. The later run passed `--password-store=basic`. Whether a Floe login already has an unlocked
+  keyring wasn't checked.
 - **Asahi:**
   - The GPU driver is conformant for OpenGL 4.6 and Vulkan 1.4
     ([Alyssa Rosenzweig](https://alyssarosenzweig.ca/blog/asahi-gpu-part-n.html), 2025-08-26).
@@ -413,7 +444,7 @@ The fix is to turn Shields off for figma.com:
 | **Brave Origin** | Blink 158 | `brave-origin` 1.100.62 (Brave's `.deb`); Hydra's latest is 1.100.59, both | yes | Shields, plus uBO as a hosted MV2 extension | Shields off for figma.com | **test against Chromium** |
 | **Firefox** | Gecko 161 | `firefox` 161.0.1, both | yes | uBO (full) | supported; extra Paste click | **keep**: the possible shader route on AMD and Asahi |
 | Brave | Blink 158 | `brave` 1.100.62, both | yes | as Origin | as Origin | Origin minus Rewards, Wallet, VPN, Leo |
-| Helium | Blink 158, from ungoogled-chromium | not in nixpkgs; [PR](https://github.com/NixOS/nixpkgs/pull/498572) open since 2026-03, still at 0.20.3 | yes (0.22.7.1, 2026-12-04) | uBO built in | figma-agent works | watch: beta |
+| Helium | Blink 158, from ungoogled-chromium | not in nixpkgs ([PR](https://github.com/NixOS/nixpkgs/pull/498572) open since 2026-03, still at 0.20.3); Floe packages the upstream binary, [`packages/helium.nix`](../../packages/helium.nix) | yes (0.22.7.1, 2026-12-04) | uBO built in | figma-agent works | test beside Brave Origin: beta |
 | ungoogled-chromium | Blink 158 | `ungoogled-chromium`; aarch64 lags (.88) | yes | none | as Chromium | no gain for Figma |
 | Google Chrome | Blink 158 | `google-chrome` 158, unfree, not cached | yes, since 2026 | none | named by Figma | the baseline to beat |
 | Vivaldi | Blink | `vivaldi` 8.3, unfree | yes | built in | not named | heavier than Chrome in two tests |
@@ -488,8 +519,10 @@ itself in different browsers.
   Mozilla doesn't support that on Linux yet, so it stays a per-machine opt-in until the laptop test shows no device
   loss.
 
-**Watch Helium.** It has the right shape: ungoogled-chromium, uBO built in, arm64 builds. It is beta, and it isn't in
-nixpkgs.
+**Test Helium beside Brave Origin.** It has the right shape: ungoogled-chromium, uBO built in, arm64 builds. It is
+beta, and it isn't in nixpkgs, so Floe packages its upstream binary
+([`packages/helium.nix`](../../packages/helium.nix)); nothing installs it yet. In the guest it runs under Niri, but
+gets no WebGL there, like every Blink browser ([measured](#measured-in-the-test-guest-2026-12-07)).
 
 **Not now:**
 - Edge: no arm64.
@@ -581,10 +614,11 @@ eight tabs, with ties going to the lower `full total`.
 
 ### Laptops: which Figma browser
 
-**In the guest (aarch64, virgl): a smoke test only.** Build one system with `brave-origin`, `chromium`, `firefox` and
-`figma-agent`, then:
-- Save `chrome://gpu`, `brave://gpu` and `about:support`, and record whether WebGL is hardware or unavailable. If it
-  is unavailable in Blink, stop and record it.
+**In the guest (aarch64, virgl): a smoke test only.** Blink gets no WebGL there, so every Blink browser needs
+`--enable-unsafe-swiftshader` in the guest, and its Figma numbers say nothing about a laptop
+([measured](#measured-in-the-test-guest-2026-12-07)). Build one system with `brave-origin`, `chromium`, `helium`,
+`firefox` and `figma-agent`, then:
+- Pass `--password-store=basic` in a fresh home, or the keyring prompt covers the page.
 - On figma.com in Brave, with the Shields policy on and off:
   - read `(await navigator.gpu?.requestAdapter())?.info`;
   - count the WebGL extensions.
@@ -632,8 +666,10 @@ Bare metal also answers what the guest can't:
   running it.
 - Does Brave Origin read `/etc/brave/policies`, and does `BraveShieldsDisabledForUrls` undo the GPU fingerprinting
   changes for figma.com?
-- Does Blink accelerate WebGL under virgl, and on Asahi?
+- Does Blink accelerate WebGL on Asahi? Under the guest's virgl it doesn't
+  ([measured](#measured-in-the-test-guest-2026-12-07)).
+- Does a Floe login have an unlocked keyring, or does every Chromium ask for one on first start?
 - Does `--ignore-gpu-blocklist` alone give Blink WebGPU under native Wayland on AMD or Asahi?
 - When does Firefox ship WebGPU on Linux?
 - Does Figma's editor use WebAssembly threads? This wasn't checked behind the login.
-- Will Helium and vimb 4.0 land in nixpkgs?
+- Will Helium and vimb 4.0 land in nixpkgs? Until Helium does, Floe's package has to follow its releases by hand.
