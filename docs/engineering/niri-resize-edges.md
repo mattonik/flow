@@ -4,8 +4,8 @@ Flow carries one patch to Niri 26.04, `patches/niri-resize-edges.patch`. It adds
 `WindowLayout` that Niri's IPC reports for each window: which edges an interactive resize holds, from when the drag
 begins until it ends, and nothing otherwise. Flow needs it so that a drag of a Group app's left or top edge moves the
 app on that side (`docs/IMPLEMENTATION_STATUS.md`, *Direct resizing*). The module installs it through
-`programs.niri.package` with `lib.mkDefault` (`modules/flow.nix`). Dropping it is one line; Flow then falls back to
-the next app, as before. Nothing has been sent upstream: the draft issue and pull request below are for the user to
+`programs.niri.package` with `lib.mkDefault` (`modules/flow.nix`). Dropping it is that line and the module check's test for the field
+(`flake.nix`); Flow then falls back to the next app, as before. Nothing has been sent upstream: the draft issue and pull request below are for the user to
 approve.
 
 ## Why this change, and not another

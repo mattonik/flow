@@ -389,6 +389,18 @@ class DirectResizeTest(unittest.TestCase):
                     for app, want in zip("abc", expected):
                         self.assertLessEqual(abs(saved[app] - want / 100), 0.03 if cell else 0.006)
 
+    def test_the_app_above_is_the_one_above_on_screen(self):
+        """A stack whose apps are on screen in another order than the Group lists them (c, b, a from the top): a drag
+        of the middle app's top edge moves the app above it on screen."""
+        niri = self.niri([[9], [3, 2, 1]], widths={9: 100.0, 1: 100.0, 2: 100.0, 3: 100.0})
+        self.assertTrue(spaces.apply_heights([3, 2, 1], [0.5, 0.25, 0.25], HEIGHT))
+        niri.log.clear()
+        registry = [stack(stack_ratios={"a": 0.25, "b": 0.25, "c": 0.5})]
+        before = self.tiles(niri)
+        self.drag_height(niri, 2, 35)
+        self.settle(niri, registry, before, edges=self.edges(2, "top"))
+        self.assertEqual(self.shares(niri), [25, 35, 40])
+
     def test_a_top_edge_drag_below_the_minimum_is_put_back(self):
         niri, registry = self.stack_niri(), [stack(stack_ratios={"a": 0.5, "b": 0.25, "c": 0.25})]
         before = self.tiles(niri)

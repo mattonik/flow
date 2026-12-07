@@ -369,7 +369,6 @@ def main(installed=False, shots=None, light=False):
             steps.append(f"a slow drag of the middle app's bottom edge (the first app read {reads} times, unmoved, and no "
                          f"settle until it ended): {before} became {hshares()}")
 
-
             # The same drag back while an app holds idle off: input idle still counts, so it is settled when it ends.
             # Shrinking the middle app, Niri shares what it leaves between the other two by their weights, so the first
             # moves while the drag goes on: only the settles counter says Flow left it alone until the end.

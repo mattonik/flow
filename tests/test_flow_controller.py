@@ -825,6 +825,39 @@ class ResizeSettleTest(ClockedCase):
         self.wait_until(lambda _: self.started)
         self.assertIsNone(self.edges_of(self.started[0]))
 
+    def test_with_flow_niri_the_settle_waits_for_the_apps_last_commits_after_a_drag_held_still(self):
+        """The button held still before it comes up: the drag's sizes are long quiet when it ends, and the settle still
+        waits RESIZE_QUIET after the end, the time in which the app's last commits are the drag's (a slow app's)."""
+        self.watching()
+        self.edged(7, 600, self.LEFT)
+        self.edged(7, 640, self.LEFT)
+        self.messages(1.0)
+        self.edged(7, 640, None)
+        ended = self.clock.now
+        self.wait_until(lambda _: self.started)
+        self.assertGreaterEqual(self.clock.now - ended, fc.RESIZE_QUIET - self.STEP)
+        self.assertEqual(self.edges_of(self.started[0]), {"7": self.LEFT})
+
+    def test_a_flow_action_drops_the_edges_of_a_drag_waiting_to_be_settled(self):
+        """A drag that ends and a Flow action that changes sizes before it is settled (a key): the action saves what
+        it makes, and a later resize made otherwise carries none of the drag's edges."""
+        self.watching()
+        self.edged(7, 600, self.LEFT)
+        self.edged(7, 640, self.LEFT)
+        self.edged(7, 640, None)
+        self.messages(0.02)  # the drag read: it waits to be settled
+        self.assertEqual(self.started, [])
+        self.controller.state_dir.mkdir(parents=True, exist_ok=True)
+        with (self.controller.state_dir / "session.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            self.width(8, 560)
+            self.messages(0.02)
+        self.messages(fc.RESIZE_QUIET + 0.5)
+        self.assertEqual(self.started, [])
+        self.width(8, 580)  # a late commit, made by no drag
+        self.wait_until(lambda _: self.started)
+        self.assertIsNone(self.edges_of(self.started[0]))
+
     def test_a_drag_that_changed_no_size_lends_its_edges_to_nothing(self):
         self.watching()
         self.edged(8, 600, self.LEFT)

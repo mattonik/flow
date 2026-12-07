@@ -311,7 +311,7 @@ in {
     programs.niri.enable = true;
     # Flow's Niri patch: Niri says which edges a resize drag moves, so a drag of a Group app's left or top edge moves
     # the app on that side (docs/engineering/niri-resize-edges.md, with the draft upstream issue and pull request).
-    # Drop this line once nixpkgs' Niri has it. Flow reads the field when Niri sends it; without it the next app gives
+    # Drop this line, and the module check's test for the field in flake.nix, once nixpkgs' Niri has it. Flow reads the field when Niri sends it; without it the next app gives
     # (the previous one, for the last). The patch is for Niri 26.04 only, so a machine whose nixpkgs has another Niri
     # gets that one unpatched rather than a failed build (the flake's module check fails then, for Flow's own pin).
     # A machine's own programs.niri.package wins over it.

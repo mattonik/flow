@@ -336,7 +336,9 @@ class Controller:
         if not self.niri_edges and any(c.input_busy for c in self.clients):
             return None  # only the input says whether a drag goes on
         refresh = self.coalescer.due()  # it waits for the refresh the resize asked for (step), and so does its time
-        return max(self.resized_at + RESIZE_QUIET, refresh if refresh is not None else 0.0)
+        # And for the app's last commits after a drag Flow's Niri says has ended, however long its sizes were still.
+        ended = self.drag[2] if self.drag and self.drag[2] is not None else 0.0
+        return max(self.resized_at + RESIZE_QUIET, ended + RESIZE_QUIET, refresh if refresh is not None else 0.0)
 
     def settle(self, now):
         """Settle the resizes seen, in a ``flow-spaces settle-resize`` of its own for the first Group they touch: it
