@@ -140,7 +140,8 @@
       # PipeWire must still load the bell module only on that setting, or the drop-in above turns nothing off.
       grep -qF 'module.x11.bell = !false' ${config.services.pipewire.package}/share/pipewire/pipewire.conf
       ${lib.getExe config.programs.niri.package} validate -c ${niriConfig}
-      # The Niri the module installs carries Flow's patch (patches/niri-resize-edges.patch): its IPC field is in the binary.
+      # The test system turns on services.flow.niriResizeEdges.enable: its Niri carries Flow's patch
+      # (patches/niri-resize-edges.patch), whose IPC field is in the binary.
       grep -q interactive_resize_edges ${lib.getExe config.programs.niri.package} \
         || { echo "Niri lacks Flow's patch: no interactive_resize_edges in its IPC" >&2; exit 1; }
       # One grep per line: in `a && b` a failing `a` does not stop a build that runs under set -e.
@@ -225,6 +226,9 @@
       assert builtins.any (p: lib.getName p == "evdi") on.boot.extraModulePackages;
       assert !on.services.xserver.enable && !off.services.xserver.enable;
       assert !(builtins.elem "evdi" off.boot.kernelModules) && !(off.systemd.services ? dlm) && !(hasDriver off);
+      # services.flow.niriResizeEdges.enable is off by default: a system that leaves it unset (test-displaylink) gets
+      # nixpkgs' own Niri, not one compiled with Flow's patch. (The test system turns it on, for the module check.)
+      assert on.programs.niri.package.drvPath == self.nixosConfigurations.test-displaylink.pkgs.niri.drvPath;
       nixpkgs.legacyPackages.aarch64-linux.runCommand "flow-displaylink-check" { } ''
         grep -qx 'export FLOW_DISPLAYLINK=1' ${reader on}/bin/flow-displays
         grep -qx 'export FLOW_DISPLAYLINK=0' ${reader off}/bin/flow-displays

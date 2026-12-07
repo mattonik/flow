@@ -1,17 +1,27 @@
-Niri with services.flow.niriResizeEdges off and on, evaluated in the guest (optin.sh), 2026-12-07T16:50Z
-nixpkgs niri:                  /nix/store/9by44fgcgx44k996jzg72ww5g4a2v9ds-niri-26.04.drv
-main, test system:             /nix/store/9by44fgcgx44k996jzg72ww5g4a2v9ds-niri-26.04.drv
-branch, test system (on):      /nix/store/v7kmwcb7qhzxxdhm0g4ih86wpav9lsi5-niri-26.04.drv
-branch, test-displaylink (off): /nix/store/9by44fgcgx44k996jzg72ww5g4a2v9ds-niri-26.04.drv
-main, test-displaylink:        /nix/store/9by44fgcgx44k996jzg72ww5g4a2v9ds-niri-26.04.drv
-guest system, main:            /nix/store/xvp35f9gay35fqk847zc6bcnd42r9hf9-niri-26.04
-guest system, branch (off):    /nix/store/xvp35f9gay35fqk847zc6bcnd42r9hf9-niri-26.04
-running Niri:                  /nix/store/xvp35f9gay35fqk847zc6bcnd42r9hf9-niri-26.04/bin/niri
-module check exit 0 after 5 s
-
-The flake mutants that build no Niri (cheap-mutants.sh: tests/niri_patch_flake_mutants.sh without tiled-edges-none):
-flake module check, Flow's Niri patch, each undone in a copy of /home/floe/work-niri-edges-optin-20261207/flow; 2026-12-07T16:51:42Z
+opt-in.sh, 2026-12-07T17:02:30Z
+nixpkgs niri:                       /nix/store/9by44fgcgx44k996jzg72ww5g4a2v9ds-niri-26.04.drv
+main, test system:                  /nix/store/9by44fgcgx44k996jzg72ww5g4a2v9ds-niri-26.04.drv
+branch, test-displaylink (unset):   /nix/store/9by44fgcgx44k996jzg72ww5g4a2v9ds-niri-26.04.drv
+main, test-displaylink:             /nix/store/9by44fgcgx44k996jzg72ww5g4a2v9ds-niri-26.04.drv
+3dc447f, test system (on by default): /nix/store/v7kmwcb7qhzxxdhm0g4ih86wpav9lsi5-niri-26.04.drv
+branch, test system (on):           /nix/store/v7kmwcb7qhzxxdhm0g4ih86wpav9lsi5-niri-26.04.drv
+guest system, main:                 /nix/store/xvp35f9gay35fqk847zc6bcnd42r9hf9-niri-26.04
+guest system, branch (unset):       /nix/store/xvp35f9gay35fqk847zc6bcnd42r9hf9-niri-26.04
+warnings, test system:              []
+warnings, own programs.niri.package: ["services.flow.niriResizeEdges.enable: this machine sets its own programs.niri.package, which is installed instead of Flow's patched Niri."]
+warnings, a Niri 26.05:             ["services.flow.niriResizeEdges.enable: Niri 26.05 is installed without Flow's patch, which is for Niri 26.04; a drag of a Group app's edge moves the next app."]
+module check: exit 0 after 3 s
+flow-module-check>    `----
+flow-module-check> 
+displaylink check: exit 0 after 2 s
+building '/nix/store/m7sv1icam3mgh5264wkb3sa0vr8l2shf-flow-displays.drv'...
+building '/nix/store/4wyda7pkcbq8jxa6d19xaxsj0jjp038r-flow-displaylink-check.drv'...
+flake module check, Flow's Niri patch, each undone in a copy of /home/floe/work-niri-edges-optin-20261207/flow; 2026-12-07T17:02:49Z
 ok   patch-dropped: the check fails: flow-module-check> Niri lacks Flow's patch: no interactive_resize_edges in its IPC
 ok   enable-dropped: the check fails: flow-module-check> Niri lacks Flow's patch: no interactive_resize_edges in its IPC
+ok   default-on: the check fails: … while evaluating the condition of the assertion '((on).programs.niri.package.drvPath == (self).nixosConfigurations.test-displaylink.pkgs.niri.drvPath)'
+ok   gate-dropped: the check fails: … while evaluating the condition of the assertion '((on).programs.niri.package.drvPath == (self).nixosConfigurations.test-displaylink.pkgs.niri.drvPath)'
 ok   version-gate-misses: the check fails: flow-module-check> Niri lacks Flow's patch: no interactive_resize_edges in its IPC
+skip tiled-edges-none (SKIP)
 0 missed or broken
+guest disk: /dev/vda2        31G   24G  5.5G  82% /

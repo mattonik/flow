@@ -821,6 +821,7 @@ class ResizeSettleTest(ClockedCase):
         self.assertEqual(self.edges_of(self.started[0]), {"7": self.LEFT})
         # The next resize of the same app, made some other way than a drag, carries no edges.
         self.started.clear()
+        self.wait_until(lambda _: self.controller.settler is None)  # a size during a settle is the settle's
         self.edged(7, 660, None)
         self.wait_until(lambda _: self.started)
         self.assertIsNone(self.edges_of(self.started[0]))
@@ -878,6 +879,7 @@ class ResizeSettleTest(ClockedCase):
         self.wait_until(lambda _: self.started)
         self.assertIsNone(self.edges_of(self.started[0]))
         self.started.clear()
+        self.wait_until(lambda _: self.controller.settler is None)  # a size during a settle is the settle's
         self.edged(7, 650, self.LEFT)
         self.edged(7, 650, None)
         self.messages(0.1)

@@ -1,4 +1,4 @@
-{ config, lib, pkgs, ... }:
+{ config, lib, pkgs, options, ... }:
 let
   cfg = config.services.flow;
   # Flow's Python, compiled once into the store. Each helper runs its module with `python3 -P -m`, which loads
@@ -327,8 +327,9 @@ in {
     programs.niri.enable = true;
     # Flow's Niri patch, opt-in (services.flow.niriResizeEdges.enable): Niri says which edges a resize drag moves, so a
     # drag of a Group app's left or top edge moves the app on that side (docs/engineering/niri-resize-edges.md, with
-    # the draft upstream issue and pull request; not upstream). Off, Niri's module keeps its own package. Drop this
-    # line, the option and the flake's test of the field once nixpkgs' Niri has it. Flow reads the field when Niri
+    # the draft upstream issue and pull request; not upstream). Off, Niri's module keeps its own package. Once
+    # nixpkgs' Niri has the field, drop this line, the option, its warnings below, and in flake.nix the test system's
+    # setting, the module check's test of the field and the DisplayLink check's Niri assert. Flow reads the field when Niri
     # sends it; without it the next app gives (the previous one, for the last). The patch is for Niri 26.04 only, so
     # another Niri is installed unpatched rather than failing the build (the flake's module check fails then, for
     # Flow's own pin). A machine's own programs.niri.package wins over it.
@@ -397,7 +398,12 @@ in {
     };
     # oomd watching every user's whole slice, or the root slice, would put the desktop among its candidates.
     warnings = lib.optional (config.systemd.oomd.enableUserSlices || config.systemd.oomd.enableRootSlice)
-      "systemd.oomd.enableUserSlices and enableRootSlice let systemd-oomd close Flow's desktop (Niri, the shell) under memory pressure; Flow's own policy on app.slice closes only apps (ADR-0019).";
+      "systemd.oomd.enableUserSlices and enableRootSlice let systemd-oomd close Flow's desktop (Niri, the shell) under memory pressure; Flow's own policy on app.slice closes only apps (ADR-0019)."
+      # services.flow.niriResizeEdges.enable on, and Niri without the patch all the same: say why the next app gives.
+      ++ lib.optional (cfg.niriResizeEdges.enable && pkgs.niri.version != "26.04")
+        "services.flow.niriResizeEdges.enable: Niri ${pkgs.niri.version} is installed without Flow's patch, which is for Niri 26.04; a drag of a Group app's edge moves the next app."
+      ++ lib.optional (cfg.niriResizeEdges.enable && options.programs.niri.package.highestPrio < 1000)
+        "services.flow.niriResizeEdges.enable: this machine sets its own programs.niri.package, which is installed instead of Flow's patched Niri.";
     # PipeWire's X11 bell module connects to the X display when PipeWire starts, so Niri started Xwayland at every
     # login, for no X app. Without it Xwayland starts when the first X app connects.
     services.pipewire.extraConfig.pipewire."90-flow-no-x11-bell"."context.properties"."module.x11.bell" = false;

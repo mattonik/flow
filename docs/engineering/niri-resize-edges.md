@@ -6,8 +6,9 @@ begins until it ends, and nothing otherwise. Flow needs it so that a drag of a G
 app on that side (`docs/IMPLEMENTATION_STATUS.md`, *Direct resizing*). It is opt-in: with
 `services.flow.niriResizeEdges.enable` (off by default) the module installs it through `programs.niri.package` with
 `lib.mkDefault` (`modules/flow.nix`); off, Niri is nixpkgs' own, the same derivation as without Flow's change, and
-Flow falls back to the next app, as before. The flake's test system turns it on. Dropping it is that line, the option,
-and the test system's setting and the module check's test for the field (`flake.nix`). Nothing has been sent upstream: the draft issue and pull request below are for the user to
+Flow falls back to the next app, as before. The flake's test system turns it on. Dropping it is that line, the option
+and its warnings; in `flake.nix` the test system's setting, the module check's test for the field and the DisplayLink
+check's Niri assert; `tests/niri_patch_flake_mutants.sh`; and the CI module job's comment and timeout. Nothing has been sent upstream: the draft issue and pull request below are for the user to
 approve.
 
 ## Why this change, and not another
