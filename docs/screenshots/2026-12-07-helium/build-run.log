@@ -1,0 +1,58 @@
+hold start 2026-12-07T15:05:51Z /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0
+=== build
+built in 30 s: /nix/store/ybha4lfy71fahvy8jwf4wpva2wg1jzzv-helium-0.22.7.1
+helium> Helium 0.22.7.1 (Chromium 158.0.8127.107)
+=== certificates for this HOME only
+imported 174 certificates
+=== start
+Running as unit: helium-smoke.service; invocation ID: 76462561281a489fb4010f82d972a881
+Chrome/158.0.8127.107
+Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36
+--- gl page
+GL {&quot;webgl&quot;:false,&quot;webgl2&quot;:false,&quot;navigatorGpu&quot;:true,&quot;adapter&quot;:null}
+failed to create display
+--- window
+Error: error connecting to the niri socket
+
+Caused by:
+    NIRI_SOCKET is not set, are you running this within niri?
+--- memory, gl page only
+memory.current 490 MiB, anon 226 MiB, processes 12
+--- chrome://gpu
+chrome://gpu/
+failed to create display
+--- figma community
+https://www.figma.com/community
+ | https://www.figma.com/community
+GPU Internals | chrome://gpu/
+GL {&quot;webgl&quot;:false,&quot;webgl2&quot;:false,&quot;navigatorGpu&quot;:true,&quot;adapter&quot;:null} | file:///home/floe/work-helium-20261207/gl.html
+failed to create display
+memory.current 460 MiB, anon 191 MiB, processes 14
+--- log
+[32229:32229:1207/150625.988948:ERROR:gpu/config/gpu_info_collector.cc:98] gl::init::CreateGLContext failed
+[32229:32229:1207/150625.989052:ERROR:gpu/config/gpu_info_collector.cc:602] Could not create context for info collection.
+[32229:32229:1207/150625.989104:ERROR:gpu/ipc/service/gpu_init.cc:124] CollectGraphicsInfo failed.
+[32229:32229:1207/150625.989876:ERROR:components/viz/service/main/viz_main_impl.cc:192] Exiting GPU process due to errors during initialization
+[32231:32240:1207/150626.041284:ERROR:net/url_request/url_request.cc:677] Block URL in URLRequest: https://helium-services-are-disabled.qjz9zk/en-US-10-2.bdic
+[32231:32240:1207/150626.041316:ERROR:net/url_request/trk_protocol_handler.cc:17] Blocked URL in TrkProtocolHandler: trk:https://helium-services-are-disabled.qjz9zk/en-US-10-2.bdic
+[32307:32307:1207/150626.077565:ERROR:ui/gl/egl_util.cc:92] EGL Driver message (Error) eglCreateContext: Requested version is not supported
+[32307:32307:1207/150626.077616:ERROR:ui/gl/gl_context_egl.cc:371] eglCreateContext ES 3.0 failed with error EGL_BAD_ATTRIBUTE
+[32307:32307:1207/150626.080578:ERROR:ui/gl/egl_util.cc:92] EGL Driver message (Error) eglCreateContext: Requested version is not supported
+[32307:32307:1207/150626.080607:ERROR:ui/gl/gl_context_egl.cc:360] eglCreateContext ES 3.0 failed with error EGL_BAD_ATTRIBUTE. ES version fallback is disabled.
+[32307:32307:1207/150626.080621:ERROR:gpu/config/gpu_info_collector.cc:98] gl::init::CreateGLContext failed
+[32307:32307:1207/150626.080630:ERROR:gpu/config/gpu_info_collector.cc:602] Could not create context for info collection.
+[32307:32307:1207/150626.080641:ERROR:gpu/ipc/service/gpu_init.cc:124] CollectGraphicsInfo failed.
+[32307:32307:1207/150626.087618:ERROR:components/viz/service/main/viz_main_impl.cc:192] Exiting GPU process due to errors during initialization
+[32330:32344:1207/150626.510557:ERROR:components/viz/service/display/display.cc:271] Frame latency is negative: -0.266 ms
+[32330:32344:1207/150626.519677:ERROR:components/viz/service/display/display.cc:271] Frame latency is negative: -0.068 ms
+Warning: vkCreateInstance: Found no drivers!
+Warning: vkCreateInstance failed with VK_ERROR_INCOMPATIBLE_DRIVER
+    at CheckVkSuccessImpl (../../third_party/dawn/src/dawn/native/vulkan/VulkanError.cpp:106)
+Warning: Couldn't get proc eglChooseConfig
+ - While trying to discover a BackendType::OpenGLES adapter.
+    at LoadClientProcs (../../third_party/dawn/src/dawn/native/opengl/EGLFunctions.cpp:121)
+Warning: Couldn't get proc eglChooseConfig
+ - While trying to discover a BackendType::OpenGL adapter.
+    at LoadClientProcs (../../third_party/dawn/src/dawn/native/opengl/EGLFunctions.cpp:121)
+inactive
+hold end 2026-12-07T15:07:06Z /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0
