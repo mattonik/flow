@@ -385,7 +385,7 @@ Flow is meant to run on devices with as little as 1 GB of memory. To see how far
 4. two more tabs, GitHub's `torvalds/linux` and BBC News (a new profile also opens Firefox's privacy notice), then 30 s and 60 s;
 5. a new terminal, timed from the spawn until Niri lists its window.
 
-The second run had 512 MiB of zram (zstd) turned on by hand after boot; that module set up no swap. On this Mac, Firefox's profile was given the network's TLS-inspection certificates, without which no HTTPS page loads in the guest; that has nothing to do with Flow. *Available* is `MemAvailable`, and *stall* is the share of the last 10 s in which every task was waiting for memory (`full avg10` in `/proc/pressure/memory`).
+The second run had 512 MiB of zram (zstd) turned on by hand after boot; that module set up no swap. *Available* is `MemAvailable`, and *stall* is the share of the last 10 s in which every task was waiting for memory (`full avg10` in `/proc/pressure/memory`).
 
 | Stage | No swap: available | No swap: stall | zram: available | zram: stall | zram: swap used |
 |---|---|---|---|---|---|
@@ -400,7 +400,7 @@ Without swap, the Wikipedia page was still blank after 60 s ([`noswap-firefox-1-
 
 At idle, both runs used about 540 MB. Quickshell held 81–86 MiB (proportional set size) and Niri 63–64 MiB. Next came Xwayland (36–39 MiB), WirePlumber (30–31), the GNOME desktop portal (28–35), nm-applet (28–29), Flow's screenshot portal (Python, 21–23), the GTK desktop portal (17–21) and Flow's controller (15). With zram and Firefox open, Quickshell and Niri fell to about 10 MiB each, because their pages had moved into zram. A new terminal still appeared in 178 ms, but how long Overview or Desk take to open under that load was not measured. The 8 GiB guest, after 10 hours that day, used about 860 MB; 82 MiB of that was 15 copies of `at-spi2-registryd`, where one is expected. That is being fixed separately.
 
-**Recovery at login.** In an earlier run, the clone still held the previous run's saved session, and automatic recovery reopened Firefox and five terminals at login. Before anything was started, Firefox already held 249 MiB, 25 MiB was available, and the stall was at 34% ([`recovery-reopen-idle.log`](screenshots/2026-12-03-1gb-memory/recovery-reopen-idle.log); Firefox loaded no pages in that run, because its certificates were not set up yet). On a small device, reopening every saved window at once can by itself push the system into the out-of-memory killer.
+**Recovery at login.** In an earlier run, the clone still held the previous run's saved session, and automatic recovery reopened Firefox and five terminals at login. Before anything was started, Firefox already held 249 MiB, 25 MiB was available, and the stall was at 34% ([`recovery-reopen-idle.log`](screenshots/2026-12-03-1gb-memory/recovery-reopen-idle.log); Firefox loaded no pages in that run). On a small device, reopening every saved window at once can by itself push the system into the out-of-memory killer.
 
 **What this does not show.**
 - Graphics memory: virgl keeps the GPU's memory on the Mac, but an integrated GPU takes it from the same RAM.
