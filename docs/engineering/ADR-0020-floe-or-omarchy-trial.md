@@ -1,24 +1,26 @@
 # ADR-0020: Keep building Floe, or move to another desktop: a timed trial decides
 
 **Status:** Proposed, 7 December 2026. The user asked whether to drop Floe for one of the researched systems or keep
-building a simple MVP. This records the recommendation and the trial that decides it. The numbers marked *proposed*
-are the user's to change before the trial starts.
+building a simple MVP. This records the recommendation and the trial that decides it. Numbers marked *proposed* are
+the user's to change before the trial starts. It replaces the four-system "Next decision gate" of the
+[desktop options review](DESKTOP_OPTIONS_WORKFLOW_REVIEW_2026-12.md) with two systems on one real laptop.
 
 ## Context
 
 **The workflow.** macOS Spaces: swipe between a full-screen Figma place, a full-screen browser place, and one place
 holding several smaller apps, such as Teams, Messages and ChatGPT
 ([desktop options](DESKTOP_OPTIONS_WORKFLOW_REVIEW_2026-12.md)). No constant window management, and not every app
-tiled onto one screen. Touch is a later goal.
+tiled onto one screen. Touch is a later goal. The spec also names external monitors, docks, suspend and battery
+(§1, *Mobility*).
 
 **What the research found.** None of the December notes tested an alternative by hand; they compare documentation.
-- SimplyLuma calls itself alpha.
+- SimplyLuma calls itself [alpha](https://simplyluma.com/blog/alpha).
 - Sinty's latest OS image is an x86_64 nightly of 2026-07-26, and its ARM image release does not exist
   ([Sinty review](SINTY_SINGULARITY_REVIEW_2026-12.md)).
-- Neither shows a Spaces workflow better than the others'. So neither is a daily-driver candidate now.
+- Neither documents a Spaces workflow better than the others'. So neither is a daily-driver candidate now.
 - **Omarchy** (Arch, Hyprland, Quickshell) is the one established alternative:
-  - Its [Mac support](https://omarchy.org/manual/mac-support/) lists M1 to M3 MacBooks; M4 and newer are not yet
-    supported.
+  - Its [Mac support](https://omarchy.org/manual/mac-support/) lists M1 to M3 MacBooks (and the MacBook Neo); M4 and
+    newer are in testing on its edge channel.
   - Omarchy A, a derivative, already runs on the iPad Air 2.
   - Hyprland's workspaces with touchpad swipes should cover most of the workflow: one full-screen app per workspace,
     and a workspace of three tiled apps. That is from its documentation, not tested here.
@@ -28,16 +30,16 @@ tiled onto one screen. Touch is a later goal.
 - Pinned places that come back after a real reboot (for a stacked Group).
 - A lock screen, Search, Quick Settings and the Overview.
 
-F-003, F-007, F-012 and F-018 pass. All of it ran in the UTM guest only.
+F-003, F-007, F-012 and F-018 pass; most other rows are Partial or Open. All of it ran in the UTM guest only.
 
 **What Floe has never shown** (*What needs bare metal* in the status):
 - A boot on a real machine.
 - Real Wi-Fi, battery, suspend and resume.
+- A real touchpad: F-007's swipes used a uinput touchpad.
 - Side-by-side Groups after a real reboot.
 - Touch.
 
-The [README](../../README.md) still says "foundation only, not a working MVP", and the reason is that missing evidence,
-not missing features.
+The [README](../../README.md) still says "foundation only, not a working MVP".
 
 **What only Floe would give:**
 - Groups as named places that are restored as one.
@@ -49,7 +51,7 @@ If those don't matter day to day, Omarchy already does the job.
 ## Decision (proposed)
 
 Keep Floe for now, narrowed to one MVP, and settle the question with a timed trial against Omarchy on one real
-machine. Don't move to SimplyLuma or Sinty.
+laptop. Don't move to SimplyLuma or Sinty.
 
 Until the trial ends, freeze work off the MVP path:
 - the Niri patches;
@@ -58,86 +60,97 @@ Until the trial ends, freeze work off the MVP path:
 - the iOS app idea;
 - new research notes.
 
-Fixes needed to pass the MVP bar are on the path.
+Fixes and features the MVP bar needs are on the path.
 
 ## The trial
 
 ### 0. Before it starts
 
-1. **The machine.** One laptop that runs both Floe and Omarchy natively.
-   - The spec lists the M4 Pro MacBook as "not an immediate replacement target" (§17.1), and Omarchy doesn't support
-     M4 Macs yet.
-   - So the machine is an M1 to M3 MacBook on Asahi Linux, or an x86-64 laptop (the spec's first daily-driver class).
-   - Record its model, memory, Asahi or kernel version, and GPU driver.
-2. **The apps.** Name each app and how it runs on Linux.
+1. **The machine.** One laptop that runs both Floe and Omarchy natively, and that the user can give two work weeks.
+   - The spec lists the M4 Pro MacBook as "not an immediate replacement target" (§17.1), and Omarchy's M4 support is
+     still in testing.
+   - So the machine is an M1 to M3 MacBook or an x86-64 laptop (the spec's first daily-driver class).
+   - On a Mac, Floe would need NixOS's Apple Silicon support, which this project has never tried. Omarchy's Mac page
+     also notes limits of its own, such as hibernation.
+   - Which machine is available is the user's answer. Record its model, memory, kernel and GPU driver.
+2. **The apps.** Name each app, and how it runs on Linux; use the same ones on both systems.
    - Teams and ChatGPT have no native Linux apps, so they run as web apps.
    - If "Messages" means Apple's Messages, it doesn't exist on Linux under either system. Choose its stand-in, or
      record it as a loss that no Linux desktop fixes.
-   - Figma runs in Chromium, per the [browser research](BROWSER_RESEARCH_2026-12.md).
-3. **A fallback.** Keep a second boot entry or a fallback session, and the work data off the trial install.
+   - **Figma's browser depends on the machine.** The [browser research](BROWSER_RESEARCH_2026-12.md) finds Figma
+     needs WebGL and only its shaders need WebGPU. On an Asahi MacBook or an AMD laptop no Blink browser gets Figma's
+     shaders, and Firefox may be the only route. On Intel Gen12+ or NVIDIA, Chromium. Use the same browser on both
+     systems.
+3. **A fallback.** A second boot entry or a fallback session, and the work data kept off the trial install.
 
-### 1. Omarchy baseline: five workdays (proposed)
+### 1. The bar, for both systems
 
-Set up the three places with Omarchy's own features:
-- Workspace 1: Figma full screen.
-- Workspace 2: the browser full screen.
-- Workspace 3: the three communication apps tiled or floating.
+The same checks for Floe and Omarchy, each with the system's own features (Floe's pinned places and Groups; Omarchy's
+workspaces). Each line passes or fails; the log says which, and why.
 
-Use them for real work. Meanwhile, Floe's MVP work happens on the same machine's second install, or in the guest.
+| # | Check | How it's shown | Floe today |
+|---|---|---|---|
+| 1 | Installs and boots to the session, with a fallback | The install log; for Floe `readlink /run/current-system` | Guest only |
+| 2 | Three places: Figma, the browser, the three communication apps together | A screenshot of each | Exists in the guest |
+| 3 | One touchpad swipe lands on the next place, and a side-by-side Group isn't stopped in the middle of; a key goes straight to place N | Ten swipes each way, counting landings off target | **Unproven.** Floe binds no gestures; swipes are Niri's defaults, and a pinned place is a column, so a side-by-side Group is several columns a swipe may stop between |
+| 4 | Lock and unlock, lid-close suspend and resume, and a reboot each bring all three places back, the Group in its layout and sizes | The places before and after, for a stacked and a side-by-side Group | Lock and reboot of a stacked Group in the guest; suspend and the side-by-side reboot are **new work** |
+| 5 | Real Wi-Fi joins; the battery level and the low-battery warning are right | Quick Settings or the bar, at a known battery level | Simulated Wi-Fi and a mock battery only: **new work** |
+| 6 | A Teams call with audio, microphone, camera and screen sharing | One real call | Portal screen casting passed in the guest; the rest is **new work** |
+| 7 | Figma opens a real file, its fonts show, and it is usable | The file, at a normal zoom and pan | **Open** (F-014) |
+| 8 | A second monitor plugged in and out keeps the places | Before and after | A virtual output in the guest (F-011, partial) |
+| 9 | A workday with no session-ending crash; a shell or app crash recovers with the places intact | The daily log | Guest only |
 
-### 2. Floe MVP: timebox of four weeks of work (proposed)
+### 2. Schedule
 
-Floe reaches the bar below on the trial machine within the timebox, or the trial records that it didn't.
+1. **Floe build-up:** up to four weeks of work (proposed) to make Floe pass checks 1 to 9 on the machine. The rows
+   marked *new work* above count against it. If it doesn't pass within the timebox, the log records which checks
+   failed, and the decision rules below apply.
+2. **The two weeks of use:** alternate the systems, Monday to Wednesday on one and Thursday to Friday on the other,
+   swapping the order the second week, so each gets five workdays (proposed) of the same kind of work. Run checks 1 to
+   9 on Omarchy at the start, as on Floe.
 
-**The MVP bar.** Floe meets it when every line holds on the trial machine:
+### 3. The daily log
 
-| # | Check | How it's shown |
-|---|---|---|
-| 1 | Installs from this repo's flake and boots to Flow's session, with a fallback session | The install log and `readlink /run/current-system` |
-| 2 | The three places exist: Figma pinned 1, the browser pinned 2, a Group of the three communication apps pinned 3 | A screenshot of each |
-| 3 | Moving between them by touchpad swipe and by Super+1 to 3, with no window management | A count of manual rearrangements per day (target 0) |
-| 4 | Lock and unlock, lid-close suspend and resume, and a reboot each bring all three places back, the Group in its layout and sizes | The places before and after each, for both a stacked and a side-by-side Group |
-| 5 | Real Wi-Fi joins and roams; the battery level and low-battery warning are right | Quick Settings screenshots, and the battery at a known level |
-| 6 | A Teams call with audio, microphone and screen sharing through the portal | One real call |
-| 7 | A workday with no session-ending crash; a shell or app crash recovers with the places intact | The daily log |
-
-Then five workdays (proposed) on Floe with the same daily log as Omarchy.
-
-### The daily log, for both
-
-One line per day, kept in `docs/screenshots/<date>-direction-trial/log.md`, with nothing private in it: no message
-content, documents or account names.
+One line per day per system, committed in `docs/screenshots/<date>-direction-trial/log.md`, with nothing private in
+it: no message content, documents or account names.
 
 | Field | Meaning |
 |---|---|
 | Date, system, build | Omarchy version, or Floe's generation |
 | Rearrangements | Times a window had to be moved or resized by hand to get a place back |
-| Lost places | A place that didn't come back after lock, suspend or reboot |
+| Lost places | Places that didn't come back after lock, suspend or reboot |
 | Crashes | The session, shell or app that crashed, and what came back |
-| Missed | Things the other system did that this one didn't, in the user's words |
+| Missed | Yes or no: did the day need something only the other system has; if yes, which, in a few words |
 | Comfort | 1 to 5: did the day's work flow |
 
-### Decision rules
+### 4. Decision rules
 
-- **Keep Floe** if it passes the MVP bar within the timebox, and its week's *Missed* column for Omarchy names at least
-  one of Floe's distinct parts (Groups restored as one, recovery, the shell) that mattered on more than one day.
-  Phase 2 of the spec (daily-driver baseline) then starts from that machine.
-- **Move to Omarchy** if Floe misses the bar within the timebox, or if the Omarchy week's *Missed* column names none of
-  Floe's distinct parts. Floe's code stays in the repository. Its parts that don't depend on Niri could be offered to
-  Omarchy as Quickshell modules or Hyprland scripts: for example the lock screen and the Island's rows. This
-  ADR would then record what is kept.
-- **Hold the decision** if both pass and neither week misses anything from the other. Use Omarchy daily, keep Floe as
-  a research project, and revisit when touch hardware arrives (spec Phase 3).
+Over each system's five days, compute: the bar (passed or failed), mean Comfort, total Rearrangements, total Lost
+places, and *Missed days*, the number of days its Missed field says yes.
+
+| Floe's bar | Omarchy's Missed days (days on Omarchy that needed Floe) | Decision |
+|---|---|---|
+| Failed | any | **Move to Omarchy** |
+| Passed | 0 or 1 | **Move to Omarchy**: Floe works, but nothing it alone does mattered |
+| Passed | 2 or more, and Floe's mean Comfort no more than 0.5 below Omarchy's (proposed) | **Keep Floe**: start the spec's Phase 2 (daily-driver baseline) on this machine |
+| Passed | 2 or more, but Floe's mean Comfort more than 0.5 below Omarchy's | **Hold**: use Omarchy daily; fix what the Floe log's Rearrangements, Lost places and Missed list, then repeat the two weeks once |
+
+If Omarchy fails its own bar, record the failing checks; the decision rows above still apply, since Omarchy failing
+doesn't make Floe pass.
+
+On **Move to Omarchy**, Floe's code stays in the repository, and this ADR records what is kept. Parts that don't depend
+on Niri could be offered to Omarchy as Quickshell modules, for example the lock screen and the Island's rows.
 
 SimplyLuma and Sinty come back into the comparison only if one publishes an image for the trial machine and its
 workspace behaviour matches the workflow in a hands-on test.
 
 ## Consequences
 
-- The trial needs a real laptop that Asahi or x86-64 Linux supports, and the user's time for two work weeks. Until the
-  machine is named, nothing here can start.
-- Freezing off-path work leaves PR-sized research and packaging threads open. They can resume after the decision.
-- Every MVP check is on real hardware, which the project has never had. The first run will find problems the guest
-  can't show. That is what the trial is for.
+- The trial needs a laptop that runs both systems natively, and the user's time for two work weeks. Until the machine
+  is named, nothing here can start.
+- Freezing off-path work leaves research and packaging threads open; they can resume after the decision.
+- Several bar checks are new work, not proof of existing features: touchpad landing, suspend, battery, Wi-Fi, calls,
+  Figma. The four-week timebox is a guess at that work. The first real-hardware run will find problems the guest
+  can't show, which is what the trial is for.
 - The tablet (iPad Air 2) is out of scope. Its GPU desktop runs on Omarchy A, which is evidence for Omarchy on that
   device, not a test of Floe.
