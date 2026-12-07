@@ -62,8 +62,8 @@ step=$(head -n 1 "$dir/swaylock.plan"); sed -i.bak 1d "$dir/swaylock.plan"
 fd=
 while [ $# -gt 0 ]; do [ "$1" = --ready-fd ] && fd=$2; shift; done
 case $step in
-    ready0) [ -n "$fd" ] && eval "echo >&$fd"; exit 0 ;;
-    readykill) [ -n "$fd" ] && eval "echo >&$fd"; kill -9 $$ ;;
+    ready0) [ -n "$fd" ] && echo > "/dev/fd/$fd"; exit 0 ;;
+    readykill) [ -n "$fd" ] && echo > "/dev/fd/$fd"; kill -9 $$ ;;
     fail2) exit 2 ;;
     exit0) exit 0 ;;
     hang) echo $$ > "$dir/swaylock-hang.pid"; trap '' TERM; exec sleep 60 ;;
