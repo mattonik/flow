@@ -66,21 +66,27 @@ Fixes and features the MVP bar needs are on the path.
 
 ### 0. Before it starts
 
-1. **The machine.** One laptop that runs both Floe and Omarchy natively, and that the user can give two work weeks.
-   - The spec lists the M4 Pro MacBook as "not an immediate replacement target" (§17.1), and Omarchy's M4 support is
+1. **The machine: an M1 to M3 MacBook** (the user's choice, 7 December 2026), which the user can give two work weeks.
+   - Not the M4 Pro: the spec lists it as "not an immediate replacement target" (§17.1), and Omarchy's M4 support is
      still in testing.
-   - So the machine is an M1 to M3 MacBook or an x86-64 laptop (the spec's first daily-driver class).
-   - On a Mac, Floe would need NixOS's Apple Silicon support, which this project has never tried. Omarchy's Mac page
-     also notes limits of its own, such as hibernation.
-   - Which machine is available is the user's answer. Record its model, memory, kernel and GPU driver.
+   - **Floe on it is new ground.** Floe would install through
+     [nixos-apple-silicon](https://github.com/nix-community/nixos-apple-silicon), which packages Asahi's kernel, m1n1,
+     U-Boot and Mesa for NixOS. Nothing in this repository has tried it, and Floe's flake has no Apple Silicon
+     configuration. That install is the first piece of the build-up and counts against its timebox.
+   - **Check the chip first.** Asahi keeps a feature page per series
+     ([overview](https://asahilinux.org/docs/platform/feature-support/overview/)). Read the chosen machine's page for
+     suspend, the touchpad, Wi-Fi, the camera, the microphone and external displays before the trial, since bar checks
+     4 to 8 depend on them. The [browser research](BROWSER_RESEARCH_2026-12.md)'s Asahi evidence is for M1 and M2.
+   - Omarchy's Mac page notes limits of its own, such as hibernation.
+   - Record the model, chip, memory, kernel and GPU driver.
 2. **The apps.** Name each app, and how it runs on Linux; use the same ones on both systems.
    - Teams and ChatGPT have no native Linux apps, so they run as web apps.
    - If "Messages" means Apple's Messages, it doesn't exist on Linux under either system. Choose its stand-in, or
      record it as a loss that no Linux desktop fixes.
-   - **Figma's browser depends on the machine.** The [browser research](BROWSER_RESEARCH_2026-12.md) finds Figma
-     needs WebGL and only its shaders need WebGPU. On an Asahi MacBook or an AMD laptop no Blink browser gets Figma's
-     shaders, and Firefox may be the only route. On Intel Gen12+ or NVIDIA, Chromium. Use the same browser on both
-     systems.
+   - **Figma in Firefox.** The [browser research](BROWSER_RESEARCH_2026-12.md) finds Figma needs WebGL and only its
+     shaders need WebGPU. On an Asahi MacBook no Blink browser gets Figma's shaders, and Firefox, with a WebGPU pref
+     Mozilla doesn't support on Linux yet, may be the only route. Use Firefox on both systems, and record whether the
+     shaders work.
 3. **A fallback.** A second boot entry or a fallback session, and the work data kept off the trial install.
 
 ### 1. The bar, for both systems
@@ -90,7 +96,7 @@ workspaces). Each line passes or fails; the log says which, and why.
 
 | # | Check | How it's shown | Floe today |
 |---|---|---|---|
-| 1 | Installs and boots to the session, with a fallback | The install log; for Floe `readlink /run/current-system` | Guest only |
+| 1 | Installs and boots to the session, with a fallback | The install log; for Floe `readlink /run/current-system` | Guest only; no Apple Silicon configuration: **new work** |
 | 2 | Three places: Figma, the browser, the three communication apps together | A screenshot of each | Exists in the guest |
 | 3 | One touchpad swipe lands on the next place, and a side-by-side Group isn't stopped in the middle of; a key goes straight to place N | Ten swipes each way, counting landings off target | **Unproven.** Floe binds no gestures; swipes are Niri's defaults, and a pinned place is a column, so a side-by-side Group is several columns a swipe may stop between |
 | 4 | Lock and unlock, lid-close suspend and resume, and a reboot each bring all three places back, the Group in its layout and sizes | The places before and after, for a stacked and a side-by-side Group | Lock and reboot of a stacked Group in the guest; suspend and the side-by-side reboot are **new work** |
@@ -146,8 +152,8 @@ workspace behaviour matches the workflow in a hands-on test.
 
 ## Consequences
 
-- The trial needs a laptop that runs both systems natively, and the user's time for two work weeks. Until the machine
-  is named, nothing here can start.
+- The trial needs an M1 to M3 MacBook and the user's time for two work weeks. Its exact model isn't recorded yet, and
+  Floe has never been installed on Apple Silicon.
 - Freezing off-path work leaves research and packaging threads open; they can resume after the decision.
 - Several bar checks are new work, not proof of existing features: touchpad landing, suspend, battery, Wi-Fi, calls,
   Figma. The four-week timebox is a guess at that work. The first real-hardware run will find problems the guest
