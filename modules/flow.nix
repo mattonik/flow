@@ -309,6 +309,11 @@ in {
     # first; "modesetting" is there for a machine that defines none, whose default list this definition replaces.
     services.xserver.videoDrivers = lib.mkIf cfg.displaylink.enable (lib.mkAfter [ "modesetting" "displaylink" ]);
     programs.niri.enable = true;
+    # Flow's Niri patch: Niri says which edges a resize drag moves, so a drag of a Group app's left or top edge moves
+    # the app on that side (docs/engineering/niri-resize-edges.md). Not upstream yet; its draft issue and pull request
+    # are in that file. Drop this line once nixpkgs' Niri has it: Flow reads the field when Niri sends it, and without
+    # it the next app gives, as before. A machine's own programs.niri.package wins over it.
+    programs.niri.package = lib.mkDefault (pkgs.niri.overrideAttrs (old: { patches = (old.patches or [ ]) ++ [ ../patches/niri-resize-edges.patch ]; }));
     # Screenshot: Flow's own backend, above; the rest stays as Niri's module chose it. The broker reads this when
     # it starts: after the first switch to it, Screenshot reaches Flow's backend from the next login.
     xdg.portal.extraPortals = [ screenshotPortalFiles ];

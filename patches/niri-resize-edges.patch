@@ -1,0 +1,241 @@
+ipc: report the edges an interactive resize moves
+
+Adds WindowLayout::interactive_resize_edges, set from when an interactive resize of the window
+begins (a mouse or touch drag, or a client's resize request) until it ends. A client can then
+tell a left-edge drag from a right-edge one, and a top-edge drag from a bottom-edge one, which
+give identical sizes and (in a column) identical positions. Its start and end also come as
+WindowLayoutsChanged events, so a client knows when the drag is over.
+
+Flow's patch for Niri 26.04 (modules/flow.nix, programs.niri.package). Not upstream: the draft
+issue and pull request text are in docs/engineering/niri-resize-edges.md.
+
+diff --git a/niri-ipc/src/lib.rs b/niri-ipc/src/lib.rs
+index 0aa3cb4..7a7d229 100644
+--- a/niri-ipc/src/lib.rs
++++ b/niri-ipc/src/lib.rs
+@@ -1390,6 +1390,29 @@ pub struct WindowLayout {
+     /// the distance from the corner of the black backdrop to the corner of the (centered) window
+     /// contents.
+     pub window_offset_in_tile: (f64, f64),
++    /// Edges of the window that an ongoing interactive resize is moving.
++    ///
++    /// Set from when an interactive resize of this window begins (a mouse or touch drag, or a
++    /// client's resize request, as from a client-side decoration's border) until it ends, and
++    /// unset otherwise.
++    #[serde(default)]
++    pub interactive_resize_edges: Option<ResizeEdges>,
++}
++
++/// Window edges that an interactive resize is moving.
++///
++/// A corner sets two edges. A resize may also set no edges in a direction it does not resize.
++#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
++#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
++pub struct ResizeEdges {
++    /// The top edge.
++    pub top: bool,
++    /// The bottom edge.
++    pub bottom: bool,
++    /// The left edge.
++    pub left: bool,
++    /// The right edge.
++    pub right: bool,
+ }
+ 
+ /// Output configuration change result.
+diff --git a/src/ipc/client.rs b/src/ipc/client.rs
+index 40a58ef..a244360 100644
+--- a/src/ipc/client.rs
++++ b/src/ipc/client.rs
+@@ -709,6 +709,7 @@ fn print_window(window: &Window) {
+         window_size,
+         tile_pos_in_workspace_view,
+         window_offset_in_tile,
++        interactive_resize_edges,
+     } = window.layout;
+ 
+     println!("  Layout:");
+@@ -730,6 +731,18 @@ fn print_window(window: &Window) {
+         );
+     }
+ 
++    if let Some(edges) = interactive_resize_edges {
++        let niri_ipc::ResizeEdges {
++            top,
++            bottom,
++            left,
++            right,
++        } = edges;
++        let names = [(top, "top"), (bottom, "bottom"), (left, "left"), (right, "right")];
++        let names: Vec<_> = names.iter().filter(|(on, _)| *on).map(|(_, name)| *name).collect();
++        println!("    Interactive resize edges: {}", names.join(", "));
++    }
++
+     println!("    Window size: {} x {}", window_size.0, window_size.1);
+     println!(
+         "    Window offset in tile: {} x {}",
+diff --git a/src/layout/floating.rs b/src/layout/floating.rs
+index d102f40..fc4e650 100644
+--- a/src/layout/floating.rs
++++ b/src/layout/floating.rs
+@@ -326,6 +326,7 @@ impl<W: LayoutElement> FloatingSpace<W> {
+ 
+     pub fn tiles_with_ipc_layouts(&self) -> impl Iterator<Item = (&Tile<W>, WindowLayout)> {
+         let scale = self.scale;
++        let resize = self.interactive_resize.as_ref();
+         self.tiles_with_offsets().map(move |(tile, offset)| {
+             // Do not include animated render offset here to avoid IPC spam.
+             let pos = offset;
+@@ -334,6 +335,9 @@ impl<W: LayoutElement> FloatingSpace<W> {
+ 
+             let layout = WindowLayout {
+                 tile_pos_in_workspace_view: Some(pos.into()),
++                interactive_resize_edges: resize
++                    .filter(|resize| tile.window().id() == &resize.window)
++                    .map(|resize| resize.data.edges.into()),
+                 ..tile.ipc_layout_template()
+             };
+             (tile, layout)
+diff --git a/src/layout/scrolling.rs b/src/layout/scrolling.rs
+index 007bcaf..cf7193b 100644
+--- a/src/layout/scrolling.rs
++++ b/src/layout/scrolling.rs
+@@ -2418,6 +2418,8 @@ impl<W: LayoutElement> ScrollingSpace<W> {
+     }
+ 
+     pub fn tiles_with_ipc_layouts(&self) -> impl Iterator<Item = (&Tile<W>, WindowLayout)> {
++        let resize = self.interactive_resize.as_ref();
++
+         self.columns
+             .iter()
+             .enumerate()
+@@ -2426,6 +2428,9 @@ impl<W: LayoutElement> ScrollingSpace<W> {
+                     let layout = WindowLayout {
+                         // Our indices are 1-based, consistent with the actions.
+                         pos_in_scrolling_layout: Some((col_idx + 1, tile_idx + 1)),
++                        interactive_resize_edges: resize
++                            .filter(|resize| tile.window().id() == &resize.window)
++                            .map(|resize| resize.data.edges.into()),
+                         ..tile.ipc_layout_template()
+                     };
+                     (tile, layout)
+diff --git a/src/layout/tests.rs b/src/layout/tests.rs
+index 31265dd..c03c462 100644
+--- a/src/layout/tests.rs
++++ b/src/layout/tests.rs
+@@ -3085,6 +3085,81 @@ fn interactive_resize_to_negative() {
+     check_ops(ops);
+ }
+ 
++#[track_caller]
++fn ipc_resize_edges(layout: &Layout<TestWindow>) -> Vec<(usize, Option<niri_ipc::ResizeEdges>)> {
++    let mut edges = Vec::new();
++    layout.with_windows(|win, _, _, ipc| edges.push((*win.id(), ipc.interactive_resize_edges)));
++    edges.sort_by_key(|(id, _)| *id);
++    edges
++}
++
++#[test]
++fn interactive_resize_edges_in_ipc_layout() {
++    let left = niri_ipc::ResizeEdges {
++        top: false,
++        bottom: false,
++        left: true,
++        right: false,
++    };
++    let top_right = niri_ipc::ResizeEdges {
++        top: true,
++        bottom: false,
++        left: false,
++        right: true,
++    };
++
++    for floating in [false, true] {
++        let mut ops = vec![
++            Op::AddOutput(1),
++            Op::AddWindow {
++                params: TestWindowParams::new(1),
++            },
++            Op::AddWindow {
++                params: TestWindowParams::new(2),
++            },
++        ];
++        if floating {
++            ops.push(Op::ToggleWindowFloating { id: Some(2) });
++        }
++        let mut layout = check_ops(ops);
++        assert_eq!(ipc_resize_edges(&layout), [(1, None), (2, None)]);
++
++        check_ops_on_layout(
++            &mut layout,
++            [Op::InteractiveResizeBegin {
++                window: 2,
++                edges: ResizeEdge::LEFT,
++            }],
++        );
++        assert_eq!(ipc_resize_edges(&layout), [(1, None), (2, Some(left))]);
++
++        check_ops_on_layout(
++            &mut layout,
++            [
++                Op::InteractiveResizeUpdate {
++                    window: 2,
++                    dx: -50.,
++                    dy: 0.,
++                },
++                Op::Communicate(2),
++            ],
++        );
++        assert_eq!(ipc_resize_edges(&layout), [(1, None), (2, Some(left))]);
++
++        check_ops_on_layout(&mut layout, [Op::InteractiveResizeEnd { window: 2 }]);
++        assert_eq!(ipc_resize_edges(&layout), [(1, None), (2, None)]);
++
++        check_ops_on_layout(
++            &mut layout,
++            [Op::InteractiveResizeBegin {
++                window: 1,
++                edges: ResizeEdge::TOP_RIGHT,
++            }],
++        );
++        assert_eq!(ipc_resize_edges(&layout), [(1, Some(top_right)), (2, None)]);
++    }
++}
++
+ #[test]
+ fn windows_on_other_workspaces_remain_activated() {
+     let ops = [
+diff --git a/src/layout/tile.rs b/src/layout/tile.rs
+index 86c7eba..7e804dc 100644
+--- a/src/layout/tile.rs
++++ b/src/layout/tile.rs
+@@ -868,6 +868,7 @@ impl<W: LayoutElement> Tile<W> {
+             window_size: self.window().size().into(),
+             tile_pos_in_workspace_view: None,
+             window_offset_in_tile: self.window_loc().into(),
++            interactive_resize_edges: None,
+         }
+     }
+ 
+diff --git a/src/utils/mod.rs b/src/utils/mod.rs
+index bbeac5b..68e34fe 100644
+--- a/src/utils/mod.rs
++++ b/src/utils/mod.rs
+@@ -124,6 +124,17 @@ impl From<xdg_toplevel::ResizeEdge> for ResizeEdge {
+     }
+ }
+ 
++impl From<ResizeEdge> for niri_ipc::ResizeEdges {
++    fn from(x: ResizeEdge) -> Self {
++        Self {
++            top: x.contains(ResizeEdge::TOP),
++            bottom: x.contains(ResizeEdge::BOTTOM),
++            left: x.contains(ResizeEdge::LEFT),
++            right: x.contains(ResizeEdge::RIGHT),
++        }
++    }
++}
++
+ impl ResizeEdge {
+     pub fn cursor_icon(self) -> CursorIcon {
+         match self {
