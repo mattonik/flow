@@ -6,6 +6,8 @@
 
 **Scope:** local spatial work, Group layout, cross-device continuity, shared work, desktop design and application compatibility.
 
+**Updated 2026-12-07:** the Group baseline (§2, §3.2 and step 3 of §8) now includes stack heights and direct resizing, §4 the state of Niri's input-capture and remote-desktop work, and §10 the December notes on browsers and an iOS app.
+
 **Architecture:** NixOS, Niri and Quickshell remain the committed platform; Floe's Platform API remains toolkit-independent. The [Flow Master Specification](../Flow_MASTER_SPEC_v1.1.md) is authoritative if this paper differs from it.
 
 ## Abstract
@@ -20,7 +22,7 @@ The synthesis combines the user's stated preferences, Floe's repository and the 
 
 At the reviewed repository revision, [implementation status](../IMPLEMENTATION_STATUS.md) records the following:
 
-- Groups support two to four applications, stack and side-by-side arrangements, member actions, stored proportions and orientation-related reflow, with guest evidence and remaining edge cases. A stacked Group is one Niri column, built with Niri's consume and expel actions, and can be tabbed; a side-by-side Group gives each app its own column. No Group mixes the two, so a 2D grid inside one logical Group is not established (see 3.2).
+- Groups support two to four applications, stack and side-by-side arrangements, member actions, stored proportions and orientation-related reflow, with guest evidence and remaining edge cases. Since 2026-12-06 a stacked Group's apps have heights of their own, and a Group's apps are resized directly with the keys and with a mouse drag, the next app following (*Stack heights* and *Direct resizing* in the implementation status); with Flow's opt-in Niri patch (2026-12-07) the app on the held edge's side follows. Neither has touch. A stacked Group is one Niri column, built with Niri's consume and expel actions, and can be tabbed; a side-by-side Group gives each app its own column. No Group mixes the two, so a 2D grid inside one logical Group is not established (see 3.2).
 - F-003 pinned recovery, F-007 Desk/Overview, F-012 the specified portals and F-018 shell restart passed their named guest acceptance journeys. Those passes do not cover every hardware, input, display or recovery condition. F-005 Groups and F-017 Platform API remain partial; F-016 real touch and F-021 sync/conflicts remain open.
 - [ADR-0012](ADR-0012-semantic-snapshot.md) defines local semantic export, preview and confirmed import. It transports app identities, Group layout intent and pin order rather than session window IDs. It has no network transport, trusted devices, document restoration or conflict resolution. A Group name is user-supplied text and may itself be sensitive.
 - Layers provide a path for temporary floating work over a space. Niri remains the compositor; Floe uses and orchestrates its actual windows rather than inventing application surfaces.
@@ -55,7 +57,7 @@ Niri's geometry answers part of this. Its scrolling layout is a row of columns, 
 
 No tiled window can span two columns, so one wide app above two side by side is outside Niri's layout and would need upstream work.
 
-Neither feasible arrangement exists in Floe's Group model today. A Group's layout is stack or side-by-side; `split_of` in `session/spaces.py` reads any mix of the two as an interrupted layout change; recovery (`group_column_matches` in `session/restore.py`) expects a stacked Group in one column; and [ADR-0012](ADR-0012-semantic-snapshot.md) stores proportions only as widths of a side-by-side Group. Each arrangement needs a new layout value, a split inside a column (Niri's `set-window-height`), recovery and a snapshot format change. Only then do the Group questions apply: whether it stays one logical destination with stable focus when a member closes, a column is consumed or expelled, or the display rotates, and whether other windows of the same apps stay outside it.
+Neither feasible arrangement exists in Floe's Group model today. A Group's layout is stack or side-by-side; `split_of` in `session/spaces.py` reads any mix of the two as an interrupted layout change; recovery (`group_column_matches` in `session/restore.py`) expects a stacked Group in one column; and [ADR-0012](ADR-0012-semantic-snapshot.md) stores proportions only as widths of a side-by-side Group. A split inside a column exists since 2026-12-06: a stacked Group keeps a height per app, set with Niri's `set-window-height`. Each arrangement still needs a new layout value that mixes stack and side-by-side, recovery, and a snapshot format change (snapshots carry neither the new layout nor, yet, stack heights). Only then do the Group questions apply: whether it stays one logical destination with stable focus when a member closes, a column is consumed or expelled, or the display rotates, and whether other windows of the same apps stay outside it.
 
 ### 3.3 Navigation and visual language
 
@@ -76,7 +78,7 @@ For Floe, keep four services conceptually independent:
 
 A snapshot cannot restore unsaved documents or arbitrary app-internal state. Syncing secrets or Wi-Fi credentials is not implied by semantic workspace transfer. Offline changes, stale versions, conflicts, different screen sizes and missing apps need explicit policies.
 
-**Niri gate:** Luma Glide calls Mutter's input-capture and remote-desktop D-Bus interfaces directly. Niri's [input-capture issue](https://github.com/niri-wm/niri/issues/823) was open at the time of review. Capture and input injection must be tested independently on Floe's pinned versions; file/screen portal tests do not establish either. Compare an existing candidate such as [Deskflow](https://github.com/deskflow/deskflow) and any narrowly scoped injection backend before building a transport. No candidate has yet passed Floe's two-device, touch or security tests. The [Luma source review](LUMA_GLIDE_SYNC_SOURCE_REVIEW.md) records concrete candidates, licenses, effort and proposed tests.
+**Niri gate:** Luma Glide calls Mutter's input-capture and remote-desktop D-Bus interfaces directly. Niri's [input-capture issue](https://github.com/niri-wm/niri/issues/823) was still open on 2026-12-07, as was a [remote-desktop portal pull request](https://github.com/niri-wm/niri/pull/1966); a [Mutter RemoteDesktop pull request](https://github.com/niri-wm/niri/pull/4228) was closed unmerged on 2026-10-27. Capture and input injection must be tested independently on Floe's pinned versions; file/screen portal tests do not establish either. Compare an existing candidate such as [Deskflow](https://github.com/deskflow/deskflow) and any narrowly scoped injection backend before building a transport. No candidate has yet passed Floe's two-device, touch or security tests. The [Luma source review](LUMA_GLIDE_SYNC_SOURCE_REVIEW.md) records concrete candidates, licenses, effort and proposed tests.
 
 ## 5. Findings: shared work as a future layer
 
@@ -117,7 +119,7 @@ Compositor features are not automatically transferable through IPC. Likewise, an
 |---|---|---|
 | 1 | **Local Group journey:** create, resize, navigate away from and return to 2/3/4 real apps; include minimum-size apps and dialogs. | Named app and version, expected/actual geometry, focus, identity, correction count, failure/recovery, pointer and keyboard results. Repeat with real touch when hardware is available. |
 | 2 | **2D feasibility:** build a 2×2 (two columns of two) and a primary-plus-two (a wide column beside a column of two) from Niri columns; this needs a new Group layout in Floe, its recovery and an ADR-0012 change (see 3.2). A window spanning two columns is outside Niri's layout and out of scope. | Real independent app surfaces, stable logical Group, no unexpected moves of neighbors, and focus, sizes and recovery that hold when a member closes, a column is consumed or expelled, or the display rotates. If either fails, record the limit rather than fake it. |
-| 3 | **Discoverability:** compare explicit Group creation, placement preview and divider manipulation. | Observe task completion, unexpected actions, reversal and legibility on portrait/landscape; use reduced-motion and accessibility paths. |
+| 3 | **Discoverability:** compare explicit Group creation, placement preview and a visible divider against the keys and drag resize Floe has had since 2026-12-06. | Observe task completion, unexpected actions, reversal and legibility on portrait/landscape; use reduced-motion and accessibility paths. |
 | 4 | **Continue:** carry ADR-0012 fixture snapshots between two isolated devices through an established provider. | Explicit preview/confirmation, unchanged destination work on refusal, missing-app reporting, offline/conflict behavior, no secrets. This is not live collaboration. |
 | 5 | **Glide:** run a known working upstream control setup, then probe Niri capture and injection separately. | Consent, active indicator, emergency release, lock/disconnect/revoke behavior and measurable latency. No claim of touch support without a real-device test. |
 | 6 | **Shared Group:** test a local mock with simulated participants and permissions before any network or live-app implementation. | People correctly identify shared content, controller, stop action and offline behavior. A future real version requires a separate security and protocol review. |
@@ -138,6 +140,8 @@ Compositor features are not automatically transferable through IPC. Likewise, an
 - [Remote apps and shared Canvas](REMOTE_APPS_AND_SHARED_CANVAS_RESEARCH.md): one host serving selected app views to a TV or tablet, possible streaming baselines, permission boundaries and proposed tests.
 - [Android Auto projection](ANDROID_AUTO_PROJECTION_RESEARCH.md): Sinty Auto as a lead for projecting a future mobile Floe onto a car head unit; research only, after mobile support.
 - [Luma Glide and Sync source review](LUMA_GLIDE_SYNC_SOURCE_REVIEW.md) and [Luma Sync/Wi-Fi notes](LUMA_SYNC_AND_WIFI_NOTES.md): pinned source evidence, candidate implementations and test limits.
+- [Browser research](BROWSER_RESEARCH_2026-12.md): a lighter everyday browser and a Figma browser for Floe, with Helium measured in the guest.
+- [ExpanseOS and a Floe iOS app](EXPANSEOS_IOS_APP_RESEARCH_2026-12.md): Floe's model as an iPhone or iPad app on an external display, and the App Review and platform facts that decide it.
 - [macOS compatibility research](MACOS_COMPATIBILITY_RESEARCH_2026-11.md): PureDarwin and Darling with specific source and build boundaries; [Kido upstream](https://github.com/kido-sh/kido) and its [guest licensing](https://github.com/kido-sh/darwin/blob/main/LICENSING.md).
 - [Sinty desktop documentation](https://sinty.dev/docs/getting-started/) and [ush runtime](https://sinty.dev/docs/ush/).
 

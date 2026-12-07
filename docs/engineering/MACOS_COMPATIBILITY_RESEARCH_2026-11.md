@@ -32,7 +32,7 @@ Darling identifies its repository as GPL-3.0 and maintains [third-party notices]
 
 ## Reproducible evaluation, once available
 
-1. Record project revision, source/license, build flags, hashes, host CPU and exposed instructions, kernel, NixOS generation, architecture, and whether graphics use Wayland or XWayland. Check free space first; the prior Flow UTM VM is archived and is not available locally.
+1. Record project revision, source/license, build flags, hashes, host CPU and exposed instructions, kernel, NixOS generation, architecture, and whether graphics use Wayland or XWayland. Check free space first. Flow's UTM ARM64 guest (see the [implementation status](../IMPLEMENTATION_STATUS.md)) is a shared test machine; use a disposable environment rather than installing a compatibility runtime there.
 2. Use a disposable VM or isolated test machine, test account and test data. Start with no network or personal-home access; record actual isolation and security limitations. Use self-authored or explicitly redistributable fixtures and avoid copying proprietary OS frameworks into the repository.
 3. First run a minimal matching-architecture Mach-O CLI fixture with known output, arguments, exit status, filesystem and thread/IPC behavior. Record failures as well as passes. If translation is needed, identify and measure it separately.
 4. Next use a small redistributable GUI app and test launch, render, input, focus/close, accessibility, clipboard/portal behavior and a clean exit. Check Niri window identity, Group interactions and touch targets; test GPU use and resource consumption against a baseline.
