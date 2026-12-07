@@ -397,14 +397,21 @@ asked for WebGL, WebGL 2 and a WebGPU adapter. Scripts, logs and screenshots:
 
 - **The guest's virgl offers OpenGL 2.1 and OpenGL ES 3.0 only** (`eglinfo`, Mesa 26.2.6), not the OpenGL 4.3 that
   [QEMU's docs](https://www.qemu.org/docs/master/system/devices/virtio/virtio-gpu.html) give for virgl. Chromium's GPU process asks for an ES 3.0 context, gets `EGL_BAD_ATTRIBUTE`, gives up and
-  falls back to software compositing. Every Blink browser behaves the same here, so this is the guest, not Helium.
-- **So in the guest Figma runs only in Firefox,** or in a Blink browser with `--enable-unsafe-swiftshader`, which
-  renders WebGL on the CPU. Neither applies to a laptop with a real GPU.
-- **Helium itself works.** It runs native Wayland under Niri with app ID `helium`. Its uBlock Origin blocked 51
-  requests on Figma Community, which rendered with software WebGL. Memory, per the unit's cgroup:
+  falls back to software compositing. nixpkgs' Chromium fails the same way, so this is the guest, not Helium; Brave
+  Origin wasn't tried; it shares Chromium's GPU code.
+- **So in the guest WebGL works only in Firefox,** or in Helium with `--enable-unsafe-swiftshader`, which renders it
+  on the CPU (the flag is Chromium's, so other Blink browsers should take it too). Neither applies to a laptop with a
+  real GPU.
+- **Helium itself works.** It runs as a native Wayland client under Niri, app ID `helium`: Niri gives the window
+  the browser's own pid, no xwayland-satellite was running, and the wrapper passed `--ozone-platform-hint=auto`
+  because Floe sets `NIXOS_OZONE_WL=1` ([`package-mutants.log`](../screenshots/2026-12-07-helium/package-mutants.log)).
+  Its uBlock Origin blocked 51
+  requests on Figma Community. Whether that page made a WebGL context wasn't checked; the run that loaded it had
+  SwiftShader on. Memory, per the unit's cgroup, from two separate starts:
   - three tabs (the test page, `helium://gpu`, Figma Community), no WebGL: 411 MiB, 189 MiB anonymous, 13 processes;
-  - Figma Community with software WebGL: 786 MiB, 640 MiB anonymous, 11 processes;
-  - with figma.com's sign-in page added: 534 MiB, 388 MiB anonymous.
+  - a second start, SwiftShader on, Figma Community alone: 786 MiB, 640 MiB anonymous, 11 processes;
+  - the same start after figma.com's sign-in page opened in a second tab: 534 MiB, 388 MiB anonymous, 12 processes.
+    Memory fell with a tab more, so these are snapshots of a page still loading, not a cost per tab.
 - **A fresh home asks for a keyring.** Helium, like any Chromium, asked GNOME Keyring to create a "Default keyring"
   with a password. The later run passed `--password-store=basic`. Whether a Floe login already has an unlocked
   keyring wasn't checked.
@@ -522,7 +529,7 @@ itself in different browsers.
 **Test Helium beside Brave Origin.** It has the right shape: ungoogled-chromium, uBO built in, arm64 builds. It is
 beta, and it isn't in nixpkgs, so Floe packages its upstream binary
 ([`packages/helium.nix`](../../packages/helium.nix)); nothing installs it yet. In the guest it runs under Niri, but
-gets no WebGL there, like every Blink browser ([measured](#measured-in-the-test-guest-2026-12-07)).
+gets no WebGL there, like nixpkgs' Chromium ([measured](#measured-in-the-test-guest-2026-12-07)).
 
 **Not now:**
 - Edge: no arm64.
@@ -614,8 +621,8 @@ eight tabs, with ties going to the lower `full total`.
 
 ### Laptops: which Figma browser
 
-**In the guest (aarch64, virgl): a smoke test only.** Blink gets no WebGL there, so every Blink browser needs
-`--enable-unsafe-swiftshader` in the guest, and its Figma numbers say nothing about a laptop
+**In the guest (aarch64, virgl): a smoke test only.** Helium and Chromium get no WebGL there, so a Blink browser
+needs `--enable-unsafe-swiftshader` in the guest, and its Figma numbers say nothing about a laptop
 ([measured](#measured-in-the-test-guest-2026-12-07)). Build one system with `brave-origin`, `chromium`, `helium`,
 `firefox` and `figma-agent`, then:
 - Pass `--password-store=basic` in a fresh home, or the keyring prompt covers the page.
@@ -672,4 +679,5 @@ Bare metal also answers what the guest can't:
 - Does `--ignore-gpu-blocklist` alone give Blink WebGPU under native Wayland on AMD or Asahi?
 - When does Firefox ship WebGPU on Linux?
 - Does Figma's editor use WebAssembly threads? This wasn't checked behind the login.
-- Will Helium and vimb 4.0 land in nixpkgs? Until Helium does, Floe's package has to follow its releases by hand.
+- Will Helium and vimb 4.0 land in nixpkgs? Until Helium does, someone has to run `packages/helium-update.py` for
+  each release, or Floe's copy misses Chromium's security fixes.

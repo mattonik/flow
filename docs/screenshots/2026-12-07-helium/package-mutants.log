@@ -1,5 +1,15 @@
-caught no-interpreter:        > /nix/store/1wcwf8f2c3kjdkyr76p08bf6nk7gi79j-helium-0.22.7.1/bin/helium: line 881: /nix/store/1wcwf8f2c3kjdkyr76p08bf6nk7gi79j-heliu
-SURVIVED no-library-path
-caught no-library-path-anywhere:        > /nix/store/314d91bgna8ks1b676jhvdwsnv8xcf25-helium-0.22.7.1/share/helium/helium: error while loading shared libraries: libglib-2.0.
-caught desktop-exec-unpatched: 
-unmutated: builds
+hold start 2026-12-07T15:23:00Z /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0
+caught no-interpreter:        > /nix/store/zj656c6vswzbvqd52zi2cs7c353g468n-helium-0.22.7.1/bin/helium: line 881: /nix/store/zj656c6vswzbvqd52zi2cs7c353g468n-helium-0.22.7.1/share/hel
+SURVIVED rpath-only-dropped
+caught no-library-path-anywhere:        > /nix/store/df2jxq4fwdain2h824ckgj53kvhna20d-helium-0.22.7.1/share/helium/helium: error while loading shared libraries: libglib-2.0.so.0: cannot open sh
+caught vulkan-link-dangling:        > libvulkan.so.1 is a dangling link
+caught desktop-exec-unpatched:        > 0 of 3 Exec lines start Helium from the store
+caught desktop-actions-unpatched:        > 1 of 3 Exec lines start Helium from the store
+unmutated: builds; helium> Helium 0.22.7.1 (Chromium 158.0.8127.107)
+=== Wayland or X11
+NIXOS_OZONE_WL in the user manager: NIXOS_OZONE_WL=1
+Running as unit: helium-wl.service; invocation ID: 7f1b4e2b1d9b426f8aa6adefa14bdfd4
+browser pid 39351: --ozone-platform-hint=auto --enable-features=WaylandWindowDecorations --enable-wayland-ime=true 
+{"app_id":"helium","pid":39351}
+xwayland-satellite pid: none
+hold end 2026-12-07T15:23:41Z /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0

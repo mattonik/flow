@@ -89,7 +89,8 @@ stdenvNoCC.mkDerivation {
     case $out_v in "Helium ${version} "*) ;; *) echo "helium --version did not say Helium ${version}"; exit 1;; esac
     test -e $out/share/helium/libvulkan.so.1 || { echo "libvulkan.so.1 is a dangling link"; exit 1; }
     # The main entry and its two actions (new window, incognito).
-    n=$(grep -c "^Exec=$out/bin/helium" $out/share/applications/helium.desktop)
+    # grep -c exits 1 on no match, which would end the phase before the message.
+    n=$(grep -c "^Exec=$out/bin/helium" $out/share/applications/helium.desktop || true)
     [ "$n" = 3 ] || { echo "$n of 3 Exec lines start Helium from the store"; exit 1; }
   '';
 
