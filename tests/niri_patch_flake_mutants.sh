@@ -1,10 +1,11 @@
 #!/bin/sh
-# Flow's Niri patch (patches/niri-resize-edges.patch) must reach the Niri the module installs, and Niri's own test of it
+# Flow's Niri patch (patches/niri-resize-edges.patch) must reach the Niri the test system installs (it turns on
+# services.flow.niriResizeEdges.enable, off by default), and Niri's own test of it
 # must fail when the patch reports no edges for tiled windows: each mutant is a copy of the tree with one text undone,
 # and the flake's module check must fail to build. Run in the test guest (Nix, aarch64):
 #   sh tests/niri_patch_flake_mutants.sh TREE WORK [NIX_ARGS...]
 # TREE is the repository (copied again for each mutant, never changed), WORK a scratch folder (deleted at the end).
-# The second mutant compiles Niri again (about 6 minutes in the guest).
+# The last mutant compiles Niri again (about 6 minutes in the guest).
 set -u
 TREE=${1:?TREE}; WORK=${2:?WORK}; shift 2
 NIX_ARGS="$*"
@@ -25,8 +26,10 @@ PY
   else echo "MISS $name: the check still builds"; missed=$((missed + 1)); fi
 }
 try patch-dropped modules/flow.nix \
-  '    programs.niri.package = lib.mkDefault (if pkgs.niri.version == "26.04" then pkgs.niri.overrideAttrs (old: { patches = (old.patches or [ ]) ++ [ ../patches/niri-resize-edges.patch ]; }) else pkgs.niri);
+  '    programs.niri.package = lib.mkIf cfg.niriResizeEdges.enable (lib.mkDefault (if pkgs.niri.version == "26.04" then pkgs.niri.overrideAttrs (old: { patches = (old.patches or [ ]) ++ [ ../patches/niri-resize-edges.patch ]; }) else pkgs.niri));
 ' '' "Niri lacks Flow's patch"
+# The patch is opt-in: the test system turns it on, and without that the check must fail too.
+try enable-dropped flake.nix ' { services.flow.niriResizeEdges.enable = true; } ];' ' ];' "Niri lacks Flow's patch"
 # Flow's pin is Niri 26.04: a gate that names another version leaves it unpatched, and the check says so.
 try version-gate-misses modules/flow.nix 'if pkgs.niri.version == "26.04" then' 'if pkgs.niri.version == "26.05" then' "Niri lacks Flow's patch"
 try tiled-edges-none patches/niri-resize-edges.patch \

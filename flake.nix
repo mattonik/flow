@@ -231,9 +231,10 @@
         touch $out
       '';
     nixosModules.default = import ./modules/flow.nix;
+    # The test system, with Flow's Niri patch on (off by default) so the module check guards it.
     nixosConfigurations.test = nixpkgs.lib.nixosSystem {
       system = "aarch64-linux";
-      modules = [ ./tests/configuration.nix ./modules/flow.nix ];
+      modules = [ ./tests/configuration.nix ./modules/flow.nix { services.flow.niriResizeEdges.enable = true; } ];
     };
     # The test system with DisplayLink on. Its unfree driver is allowed here, as a user's own configuration would.
     nixosConfigurations.test-displaylink = nixpkgs.lib.nixosSystem {

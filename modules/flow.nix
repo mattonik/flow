@@ -282,6 +282,22 @@ let
   };
 in {
   options.services.flow.enable = lib.mkEnableOption "the experimental Flow session";
+  options.services.flow.niriResizeEdges.enable = lib.mkOption {
+    type = lib.types.bool;
+    default = false;
+    description = ''
+      Whether to install Niri with Flow's patch (patches/niri-resize-edges.patch), which makes Niri's IPC say which
+      edges a resize drag holds. With it, a drag of a Group app's left or top edge moves the app on that side, and a
+      drag is settled once Niri says it has ended. Without it, the app after the dragged one gives the difference
+      (the one before it, for the last), whichever edge was dragged, and the input going still says when a drag has
+      ended.
+
+      No binary cache has the patched Niri, so turning this on compiles Niri from source on this machine, and again
+      on each nixpkgs update that changes Niri or what it is built from: 454 s and about 6 GB of disk on a 4-core
+      test VM with 7 GB of memory, untried on a device with 1 GB. The patch is for Niri 26.04; with another Niri
+      this installs it unpatched. A machine's own programs.niri.package wins over it.
+    '';
+  };
   options.services.flow.displaylink.enable = lib.mkOption {
     type = lib.types.bool;
     default = false;
@@ -309,13 +325,14 @@ in {
     # first; "modesetting" is there for a machine that defines none, whose default list this definition replaces.
     services.xserver.videoDrivers = lib.mkIf cfg.displaylink.enable (lib.mkAfter [ "modesetting" "displaylink" ]);
     programs.niri.enable = true;
-    # Flow's Niri patch: Niri says which edges a resize drag moves, so a drag of a Group app's left or top edge moves
-    # the app on that side (docs/engineering/niri-resize-edges.md, with the draft upstream issue and pull request).
-    # Drop this line, and the module check's test for the field in flake.nix, once nixpkgs' Niri has it. Flow reads the field when Niri sends it; without it the next app gives
-    # (the previous one, for the last). The patch is for Niri 26.04 only, so a machine whose nixpkgs has another Niri
-    # gets that one unpatched rather than a failed build (the flake's module check fails then, for Flow's own pin).
-    # A machine's own programs.niri.package wins over it.
-    programs.niri.package = lib.mkDefault (if pkgs.niri.version == "26.04" then pkgs.niri.overrideAttrs (old: { patches = (old.patches or [ ]) ++ [ ../patches/niri-resize-edges.patch ]; }) else pkgs.niri);
+    # Flow's Niri patch, opt-in (services.flow.niriResizeEdges.enable): Niri says which edges a resize drag moves, so a
+    # drag of a Group app's left or top edge moves the app on that side (docs/engineering/niri-resize-edges.md, with
+    # the draft upstream issue and pull request; not upstream). Off, Niri's module keeps its own package. Drop this
+    # line, the option and the flake's test of the field once nixpkgs' Niri has it. Flow reads the field when Niri
+    # sends it; without it the next app gives (the previous one, for the last). The patch is for Niri 26.04 only, so
+    # another Niri is installed unpatched rather than failing the build (the flake's module check fails then, for
+    # Flow's own pin). A machine's own programs.niri.package wins over it.
+    programs.niri.package = lib.mkIf cfg.niriResizeEdges.enable (lib.mkDefault (if pkgs.niri.version == "26.04" then pkgs.niri.overrideAttrs (old: { patches = (old.patches or [ ]) ++ [ ../patches/niri-resize-edges.patch ]; }) else pkgs.niri));
     # Screenshot: Flow's own backend, above; the rest stays as Niri's module chose it. The broker reads this when
     # it starts: after the first switch to it, Screenshot reaches Flow's backend from the next login.
     xdg.portal.extraPortals = [ screenshotPortalFiles ];

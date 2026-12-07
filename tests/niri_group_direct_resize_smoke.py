@@ -3,7 +3,7 @@
 stacked, and check that the other apps follow, the sizes are saved, a drag is not settled while it moves, and tabs
 are left alone.
 
-    python3 tests/niri_group_direct_resize_smoke.py [--installed] [--shots DIR [--light]]
+    python3 tests/niri_group_direct_resize_smoke.py [--installed] [--edges] [--shots DIR [--light]]
 
 Run inside a Niri session from the Flow checkout. Flow state is isolated under a temporary XDG_STATE_HOME; real state
 files are checksummed and disposable Foot windows are closed afterward.
@@ -25,7 +25,8 @@ the isolated state with its own controller, and the resize keys are the shell IP
 (``resize narrower`` and so on). With ``--installed`` the installed shell is restarted on the isolated state
 (``systemctl --user set-environment XDG_STATE_HOME``, unset afterwards) and the keys are pressed on the uinput
 keyboard, through the installed Niri bindings: run it on a build of this checkout, in a session started after the
-switch, as it requires Flow's Niri. With ``--shots`` grim saves the
+switch. ``--edges`` requires Flow's Niri (``services.flow.niriResizeEdges.enable``, off by default): it fails on a
+Niri that reports no edges, so a build with the option shows it runs its Niri. With ``--shots`` grim saves the
 resized Group, the Group after a drag of the middle app's left edge, and the switcher on it in DIR (``-light`` with
 ``--light``), from the development shell.
 """
@@ -70,7 +71,7 @@ def niri_reports_edges():
     return "interactive_resize_edges" in found[0]["layout"]
 
 
-def main(installed=False, shots=None, light=False):
+def main(installed=False, shots=None, light=False, require_edges=False):
     workspace = focus()
     output = workspace["output"]
     real_state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "flow"
@@ -253,9 +254,10 @@ def main(installed=False, shots=None, light=False):
             niri("action", "focus-window", "--id", windows()["c"]["id"])
             niri("action", "focus-window", "--id", windows()["a"]["id"])
             steps.append(f"side by side at {wshares()} of {display_w} px")
-            if installed and not edges:
-                raise RuntimeError("Niri reports no interactive_resize_edges: a build of this checkout runs Flow's "
-                                   "patched Niri once the session has started again")
+            if require_edges and not edges:
+                raise RuntimeError("Niri reports no interactive_resize_edges: a build with "
+                                   "services.flow.niriResizeEdges.enable runs Flow's patched Niri once the session has "
+                                   "started again")
 
             # The keys: Super+Equal on the first app, Super+Minus on the last; the next (previous) app follows.
             start = wshares()
@@ -546,7 +548,8 @@ if __name__ == "__main__":
     parser.add_argument("--installed", action="store_true")
     parser.add_argument("--shots")
     parser.add_argument("--light", action="store_true")
+    parser.add_argument("--edges", action="store_true", help="require Flow's patched Niri")
     options = parser.parse_args()
     if options.shots and options.installed:
         parser.error("--shots uses a development shell; leave out --installed")
-    main(options.installed, options.shots, options.light)
+    main(options.installed, options.shots, options.light, options.edges)

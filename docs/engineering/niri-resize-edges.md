@@ -3,9 +3,11 @@
 Flow carries one patch to Niri 26.04, `patches/niri-resize-edges.patch`. It adds `interactive_resize_edges` to the
 `WindowLayout` that Niri's IPC reports for each window: which edges an interactive resize holds, from when the drag
 begins until it ends, and nothing otherwise. Flow needs it so that a drag of a Group app's left or top edge moves the
-app on that side (`docs/IMPLEMENTATION_STATUS.md`, *Direct resizing*). The module installs it through
-`programs.niri.package` with `lib.mkDefault` (`modules/flow.nix`). Dropping it is that line and the module check's test for the field
-(`flake.nix`); Flow then falls back to the next app, as before. Nothing has been sent upstream: the draft issue and pull request below are for the user to
+app on that side (`docs/IMPLEMENTATION_STATUS.md`, *Direct resizing*). It is opt-in: with
+`services.flow.niriResizeEdges.enable` (off by default) the module installs it through `programs.niri.package` with
+`lib.mkDefault` (`modules/flow.nix`); off, Niri is nixpkgs' own, the same derivation as without Flow's change, and
+Flow falls back to the next app, as before. The flake's test system turns it on. Dropping it is that line, the option,
+and the test system's setting and the module check's test for the field (`flake.nix`). Nothing has been sent upstream: the draft issue and pull request below are for the user to
 approve.
 
 ## Why this change, and not another
@@ -67,16 +69,16 @@ The module applies the patch only to Niri 26.04. A machine whose nixpkgs has ano
 than a failed build, and Flow falls back to the next app; the flake's module check, which builds Flow's own pin,
 fails then (it looks for the field in the binary), so a nixpkgs update shows the patch needs rebasing or dropping.
 
-**Every machine that runs Flow's module compiles Niri**, as no binary cache has the patched package: on each
+**Every machine that turns the option on compiles Niri**, as no binary cache has the patched package: on each
 nixpkgs update that changes Niri or anything it builds from (rustc, mesa, libinput). Niri is Rust; the guest (4 cores, 7 GB) built the patched package in 454 s, including Niri's own tests (194 passed,
 among them the new `interactive_resize_edges_in_ipc_layout`) and the download of the Rust toolchain. The cargo
 dependencies come from the cache, as `Cargo.lock` is unchanged. The build used about 6 GB of the guest's disk while it
 ran, and the host had 15 GB free. On a device with 1 GB of memory (docs/performance.md) nobody has tried it: it may
-not finish, even with swap. The CI job that builds the module check now builds Niri as well, uncached, on each run.
-Two ways out, for the user to choose: publish the patched Niri to a binary cache from CI, or make the patch an
-option that is off by default.
+not finish, even with swap. The CI job that builds the module check now builds Niri as well, uncached, on each run,
+as the test system turns the option on. The user chose (2026-12-07) to make the patch opt-in, off by default, over
+on by default or a binary cache published from CI; a cache would let it be on by default later.
 
-A switch to a build with the patch reaches the running Niri only once the session starts again (log out and in):
+A switch to a build with the option on reaches the running Niri only once the session starts again (log out and in):
 until then the installed `niri msg` is patched but the compositor is not, and the CLI fills the field in (`null`)
 for a Niri that never sent it. The controller reads Niri's socket, so it sees the compositor's own answer and keeps
 to the next app until then. In the test guest, starting the session again means `niri msg action quit` and then a
