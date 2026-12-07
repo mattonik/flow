@@ -1,427 +1,612 @@
-# A lighter, Chromium-compatible browser for Floe (2026-12-07)
+# Browsers for Floe: one for 1 GB, one for Figma (2026-12-07)
 
-**Status:** research input. Nothing here was installed, built or run. Every number comes from a linked source, and
-the platform it was measured on is given. Sources were read on 2026-12-07 unless a date says otherwise.
+**Status:** research input. Nothing here was installed, built or run. Every fact comes from a linked source, and every
+number gives its platform and method. **Inference** marks a conclusion that no source states. Sources were read on
+2026-12-07 unless a date says otherwise. "nixpkgs" means `NixOS/nixpkgs` master on 2026-12-07. "Hydra" means the
+latest finished build at `hydra.nixos.org/job/nixpkgs/unstable/<attr>.<system>`, checked the same day. Floe's
+`flake.lock` pins nixpkgs from 2026-11-07, so some versions here are newer than what Floe builds today.
 
-**Question.** Floe ships Firefox (`environment.systemPackages` in `modules/flow.nix`). Memory is tight: on a 1 GiB
-guest, zram half the memory's size was full at one Firefox tab, and only twice the memory kept Firefox alive past
-four tabs ([performance](../performance.md), "One gigabyte of memory"). The user works in Figma in the browser and
-wants a browser that is lighter than Firefox and compatible with Chromium-based browsers.
+**The two questions.** Floe ships Firefox (`environment.systemPackages` in `modules/flow.nix`).
+1. **Everyday browsing on a 1 GB device.** News, Wikipedia, GitHub, webmail, YouTube and docs sites, lighter on
+   memory than Firefox. Figma is not needed here. On a 1 GiB guest without swap, one Firefox tab left 48 MiB available
+   and a 37% memory stall, and the kernel killed Firefox. With zram twice the memory's size, eight tabs ran
+   ([performance](../performance.md), "One gigabyte of memory").
+2. **Figma on a laptop.** A full-featured browser, still light and fast, that runs Figma with all its requirements,
+   on 8–32 GB laptops: x86_64 with Intel, AMD or NVIDIA graphics, and M1 or M2 MacBooks under Asahi.
 
 ## Summary
 
-- **Omaweb, Tarn and Hermes are all real, all new, and none is a fit today.** Two projects are called Omaweb; one of
-  them runs on Chromium (through QtWebEngine), but it is an Arch-only alpha. Tarn and Hermes don't run Chromium on
-  Linux at all. Details in [the three named browsers](#the-three-named-browsers).
-- **No published measurement shows that Chromium is lighter than Firefox on Linux.** The one 2026 Linux test puts
-  them level (Chrome 4.67 GB, Firefox 4.83 GB averaged over benchmarks). Tests on Windows and macOS disagree with
-  each other. Brave comes out lightest in every third-party test that includes it, but none of those tests ran on
-  Linux. See [weight](#weight-what-is-published).
-- **The browsers that are clearly lighter can't run Figma.** WebKitGTK, Ladybird and Servo are not Figma browsers.
-- **Recommendation:** make nixpkgs' `chromium` the default, with policies set in the NixOS module. Keep
-  `brave-origin` as the fallback, and let the guest decide between them. Watch Helium until it is in nixpkgs.
-  Measure all three against Firefox on the guest before Firefox goes (see the [test plan](#test-plan-for-the-guest)).
-- **The task's premise about Google Chrome is out of date.** Google Chrome now has a Linux arm64 build. Google
-  [announced it for Q2 2026](https://blog.google/chromium/bringing-chrome-to-arm64-linux-devices/) (2026-03-12), and
-  nixpkgs' [`google-chrome`](https://github.com/NixOS/nixpkgs/blob/master/pkgs/by-name/go/google-chrome/package.nix)
-  fetches the arm64 `.deb` from Google's repository, version 158.0.8127.107, for `aarch64-linux`.
+**1 GB, everyday:**
+- **How an engine reacts to low memory matters more at 1 GB than how much it weighs.** On desktop Linux, by default:
+  - Firefox detects low memory, but its tab unloader is switched off on Linux only. Even when it's on, it skips any
+    tab used in the last 10 minutes. That is why the 1 GiB runs saw Firefox killed rather than unloaded.
+  - Chromium's source gets no low-memory signal from desktop Linux at all.
+  - WebKit (WebKitGTK and WPE) is the only engine that watches memory on Linux and reacts by default, and it reads the
+    process's cgroup limit as well. See [near the limit](#how-each-engine-behaves-near-the-memory-limit).
+- **On one page, the small WebKitGTK browsers use about a third of Firefox's memory.** The only 2026 side-by-side
+  numbers are summed RSS on a Raspberry Pi 5: luakit 589 MB, surf 601, Epiphany 1.1 GB, Chromium 1.3, Firefox 1.6. They
+  rank browsers, but they don't predict behaviour at 1 GiB. See [measurements](#measurements).
+- **Nobody with 1–3 GB devices ships a lighter engine as the default.**
+  - Raspberry Pi OS offers Chromium or Firefox on every board.
+  - Mobian ships Firefox ESR with uBlock Origin.
+  - Nura (formerly postmarketOS) ships Firefox.
+- **Recommendation:**
+  1. Keep Firefox, with a low-memory profile and uBlock Origin: unloading on, fewer processes, and Android's
+     site-isolation setting.
+  2. Measure Epiphany against it on a 1 GiB clone.
+  3. If Epiphany wins, or a tab-capped WebKit browser is wanted, a small Floe-owned WebKitGTK 6.0 shell is the
+     option with the most control.
 
-## What Figma needs
+  See [recommendation for 1 GB](#recommendation-for-1-gb).
 
-- **Supported browsers.** Figma lists Chrome 122+, Firefox 128 ESR+ (141+ for shaders), Safari 17.4+ (26 for
-  shaders) and Edge 122+. For Linux it lists "any Linux OS that supports the browsers mentioned above". Other
-  Chromium browsers are not named, either as supported or as unsupported
-  ([browser requirements](https://help.figma.com/hc/en-us/articles/360039827194-Figma-s-browser-requirements),
-  undated). So Firefox is supported; the move to Chromium is about how well Figma runs, not whether it runs.
-- **WebGL is the floor.** Figma needs WebGL 1.0. Shaders need WebGPU, and not WebGPU's compatibility mode (same
-  page). Figma's renderer starts on WebGPU, falls back to WebGL during a session, and keeps a device blocklist of
-  its own ([Figma blog](https://www.figma.com/blog/figma-rendering-powered-by-webgpu/), 2025-09-18). Without WebGL, a
-  file doesn't open ([forum](https://forum.figma.com/report-a-problem-6/unable-to-open-figma-files-due-to-webgl-error-popup-53250),
-  2026-04-23).
-- **Software rendering no longer saves a VM.** Chrome 137 removed the automatic WebGL fallback to SwiftShader. When
-  the GPU process can't do WebGL, WebGL context creation fails, so Figma can't open a file.
-  `--enable-unsafe-swiftshader` turns the fallback back on
-  ([blink-dev intent](https://groups.google.com/a/chromium.org/g/blink-dev/c/yhFguWS_3pM), 2025-02-13).
-- **Memory.** Figma allows one tab 2 GB of active memory and locks the file at 100%
-  ([help](https://help.figma.com/hc/en-us/articles/360040523973), undated;
-  [reduce memory](https://help.figma.com/hc/en-us/articles/360040528173-Reduce-memory-usage-in-design-files)).
-  So a 1 GiB device can't hold a real Figma file in any browser, and 4–8 GB is the realistic target.
-- **WebAssembly threads and SharedArrayBuffer.** Not verified. The public figma.com pages send no
-  `Cross-Origin-Opener-Policy` or `Cross-Origin-Embedder-Policy` headers, which SharedArrayBuffer needs. The
-  logged-in editor page was not checked.
-- **Fonts on Linux.**
-  - Figma says it "does not support additional fonts" on Linux and ChromeOS
-    ([local fonts](https://help.figma.com/hc/en-us/articles/360039956894-Access-local-fonts-on-your-computer)).
-  - The community [figma-agent-linux](https://github.com/neetly/figma-agent-linux) fills the gap. It is Rust and MIT,
-    and its latest release is 0.4.4 (2026-10-02), with x86_64 and aarch64 builds. A spoofed user agent is no longer
-    needed ([#147](https://github.com/neetly/figma-agent-linux/issues/147), 2026-10-02).
-  - Chrome asks for its "Apps on device" permission, called "Local network access" in Chrome 142–144
-    ([help](https://help.figma.com/hc/en-us/articles/34458998159511-Local-network-access-in-Figma)).
-  - nixpkgs has [`figma-agent`](https://github.com/NixOS/nixpkgs/blob/master/pkgs/by-name/fi/figma-agent/package.nix)
-    0.4.3 for Linux. It ships no systemd units and NixOS has no module for it, so Floe would write the user service
-    and socket itself.
-  - With Brave, Shields must be off for figma.com
-    ([#230](https://github.com/neetly/figma-agent-linux/issues/230), 2026-01-08).
-  - No evidence was found that Figma uses the Local Font Access API (`queryLocalFonts`, Chromium only).
-- **Clipboard.** Firefox shows an extra "Paste" prompt when pasting images into Figma. Figma staff say Firefox's
-  security model causes it and they can't fix it
-  ([forum](https://forum.figma.com/ask-the-community-7/how-to-hide-paste-button-in-figma-firefox-browser-25429),
-  2024-07 to 2025-06). Chromium uses a `clipboard-read` permission instead. No Wayland-specific Figma clipboard bug was
-  found.
-- **Windows and pop-outs.** Tab pinning, split view, multiple windows and notifications are described only for
-  Figma's desktop app, which exists for macOS and Windows only
-  ([desktop app](https://help.figma.com/hc/en-us/articles/5601429983767)). Plugin development needs the desktop app
-  ([plugin quickstart](https://developers.figma.com/docs/plugins/plugin-quickstart-guide/)). No evidence was found that
-  the browser editor uses Document Picture-in-Picture.
-- **Known problems by engine.**
-  - Firefox: Figma staff acknowledged slower scrolling in Firefox and suggested another browser
-    ([forum](https://forum.figma.com/t/figma-on-firefox-linux-is-slow/91879), 2024-11, old).
-  - Chromium on Linux: the old reports are Mesa driver bugs worked around with Chrome flags
-    ([2023-12](https://forum.figma.com/t/graphical-glitches-chunking-on-chrome/60398), old). Tool cursors are tiny on
-    KDE Wayland in both Chrome and Firefox
-    ([2026-01-04](https://forum.figma.com/report-a-problem-6/figma-tool-cursor-pen-line-crosshair-is-tiny-on-fedora-43-kde-plasma-6-5-4-wayland-49209)).
-  - WebKitGTK, QtWebEngine and Servo: no reports at all.
-  - Ladybird: it could load Figma in January 2025 ([newsletter](https://ladybird.org/newsletter/2025-01-31/)), but it
-    did not claim editing.
-- **The unofficial desktop app.** [figma-linux](https://github.com/Figma-Linux/figma-linux) (Electron, nixpkgs
-  `figma-linux` 0.11.5) last released on 2024-10-10, and an open issue asks whether it is still maintained. It isn't an
-  option.
+**Laptop, Figma:**
+- **Figma needs WebGL. Only its shaders need WebGPU.** By default, Chrome's WebGPU on Linux works only on Intel Gen12+
+  and NVIDIA. So AMD laptops, Asahi MacBooks and the virgl guest get no Figma shaders in any Blink browser. See
+  [what Figma needs](#what-figma-needs).
+- **Firefox is a supported Figma browser.** On AMD and Asahi it may be the only route to shaders under native Wayland,
+  through an opt-in pref that Mozilla doesn't support yet on Linux.
+- **Recommendation:**
+  - Make `brave-origin` the Figma browser. It is stable, not beta; it is cached by Hydra for both architectures; it
+    blocks ads itself; and it was the lightest Blink browser in every published test that included it, though none ran
+    on Linux.
+  - Turn Shields off for figma.com by policy. Brave's 2026 GPU fingerprinting defaults hide the GPU details Figma
+    checks.
+  - Keep `chromium` as the fallback, and keep Firefox installed.
 
-## Graphics on Floe's targets
+  See [recommendation for laptops](#recommendation-for-laptops).
 
-**Asahi (M1 and M2).**
-- The GPU driver is conformant for OpenGL 4.6, OpenGL ES 3.2 and Vulkan 1.4 (honeykrisp), and "fully upstream in
-  Mesa" ([Alyssa Rosenzweig](https://alyssarosenzweig.ca/blog/asahi-gpu-part-n.html), 2025-08-26).
-- M3 is in the installer, but its 3D is not performant yet. M4 and M5 boot to a text console only
-  ([7.3 report](https://asahilinux.org/2026/11/progress-report-7-3/), 2026-11-07).
-- [nixos-apple-silicon](https://github.com/nix-community/nixos-apple-silicon/blob/main/docs/release-notes.md) dropped
-  its Mesa override and uses nixpkgs' Mesa; only the kernel and U-Boot are its own.
-- **Chromium on the 16K-page kernel.** Chromium has handled 16K pages since version 102, and the last listed crash
-  (cppgc) was fixed in 133.0.6943.141 ([broken software](https://asahilinux.org/docs/sw/broken-software/)).
-- **One known Chromium bug on Asahi.** Chromium and Electron apps can stop drawing after an update until their
-  `GPUCache` directory is deleted. Asahi calls it an upstream bug
-  ([FAQ](https://asahilinux.org/docs/project/faq/)).
-- **WebGL should be accelerated.** Chromium's
-  [`software_rendering_list.json`](https://chromium.googlesource.com/chromium/src/+/main/gpu/config/software_rendering_list.json)
-  has no entry for the Asahi driver, so WebGL and GPU raster should be on. No first-hand `chrome://gpu` report from
-  Asahi was found to confirm it.
-- **WebGPU is off by default.** Chrome enables WebGPU on Linux only for Intel Gen12+
-  ([Chrome 144](https://developer.chrome.com/blog/new-in-webgpu-144), 2026-01-07) and for NVIDIA on Wayland
-  ([147–148](https://developer.chrome.com/blog/new-in-webgpu-147-148), 2026-04-22). Blocklist entry 186
-  (`webgpu_on_vk_via_gl_interop`) disables it on every other Linux GPU. So Figma's shaders won't work on Asahi without
-  flags (inferred, untested).
-- **Video decode is software for now.** Asahi's video decoder driver handles H.264, HEVC and VP9 on M1 and M2. It
-  reaches VA-API through a wrapper that Fedora Asahi Remix doesn't ship by default
-  ([7.2 report](https://asahilinux.org/2026/08/progress-report-7-2/), 2026-08-26). nixos-apple-silicon's unreleased
-  notes enable the driver and an optional `asahi-va-driver`. Chromium builds VA-API on arm64
-  ([`args.gni`](https://chromium.googlesource.com/chromium/src/+/main/media/gpu/args.gni)), but nobody has reported
-  Chromium decoding through that wrapper.
+**Omaweb, Tarn and Hermes** are real, new and not a fit for either target. Details are in
+[the three named browsers](#the-three-named-browsers).
 
-**The UTM guest (virgl).**
-- QEMU's virgl gives the guest OpenGL 4.3, or 4.6 with blob resources
-  ([QEMU docs](https://www.qemu.org/docs/master/system/devices/virtio/virtio-gpu.html)).
-- Chromium has no blocklist entry for virgl, so it should accelerate WebGL there (inferred, not seen in a guest). If
-  it doesn't, Figma won't open at all (see SwiftShader above).
-- UTM 5 adds Vulkan through Venus, but its notes say Linux desktop rendering on Vulkan "doesn't work" and recommend
-  virgl ([v5.0.9 notes](https://newreleases.io/project/github/utmapp/UTM/release/v5.0.9-1)). WebGPU would be blocked
-  there anyway, by entry 186.
-- Figma itself warns that a VM without a GPU performs poorly (browser requirements page).
+**Two tests decide it:**
+- a 1 GiB run that extends the earlier ones;
+- a laptop run on Intel, AMD and Asahi hardware, with a smoke test first in the guest.
 
-**Wayland, scaling, screencast.**
-- Chrome 140 made native Wayland the default in a Wayland session
-  ([OMG! Ubuntu](https://omgubuntu.co.uk/2025/08/chrome-140-wayland-auto-detection-linux), 2025-08). So
-  `NIXOS_OZONE_WL` only matters for nixpkgs' wrapper flags, such as the IME.
-- Fractional scaling (`wp_fractional_scale_v1`) is enabled by default
-  ([features.cc](https://chromium.googlesource.com/chromium/src/+/main/ui/ozone/common/features.cc)).
-- Niri screencasts through xdg-desktop-portal-gnome and PipeWire, and it names Firefox, Chromium and Electron as
-  working ([Niri wiki](https://github.com/YaLTeR/niri/wiki/Screencasting)). Chrome's PipeWire capturer has been the
-  default since Chrome 110 ([Red Hat KB](https://access.redhat.com/solutions/6712111), 2023, old).
+See [tests](#tests).
 
-## Weight: what is published
+---
 
-| Source | Platform | Method | Result |
+## Target 1: everyday browsing at 1 GB
+
+### How each engine behaves near the memory limit
+
+This decides whether a 1 GiB device slows down gracefully, or whether systemd-oomd or the kernel kills the browser.
+
+**Gecko (Firefox, ESR, LibreWolf, Mullvad Browser).**
+- **It detects low memory on Linux.**
+  [`AvailableMemoryWatcherLinux.cpp`](https://github.com/mozilla-firefox/firefox/blob/main/xpcom/base/AvailableMemoryWatcherLinux.cpp)
+  polls `/proc/meminfo`, every 5 s and then every 1 s under pressure. Memory counts as low when MemAvailable is at or
+  below 5% of MemTotal (`browser.low_commit_space_threshold_percent`), or below 200 MB
+  (`browser.low_commit_space_threshold_mb`).
+- **The unloader is off on Linux.**
+  [`firefox.js`](https://github.com/mozilla-firefox/firefox/blob/main/browser/app/profile/firefox.js) sets
+  `browser.tabs.unloadOnLowMemory` to true only on macOS and Windows.
+  - The reason is [bug 1780058](https://bugzilla.mozilla.org/show_bug.cgi?id=1780058): ZFS caches make the signal fire
+    spuriously. The bug is still NEW, last changed 2026-10-02.
+  - Floe doesn't use ZFS (inference: the cause doesn't apply).
+- **Recently used tabs are never unloaded.**
+  [`TabUnloader.sys.mjs`](https://github.com/mozilla-firefox/firefox/blob/main/browser/components/tabbrowser/TabUnloader.sys.mjs)
+  skips tabs used in the last `browser.tabs.min_inactive_duration_before_unload` ms, 10 minutes by default. Floe's runs
+  opened every tab within minutes, so the unloader wouldn't have fired even if it had been on (inference).
+- **The process knobs, from
+  [`all.js`](https://github.com/mozilla-firefox/firefox/blob/main/modules/libpref/init/all.js) and
+  [`StaticPrefList.yaml`](https://github.com/mozilla-firefox/firefox/blob/main/modules/libpref/init/StaticPrefList.yaml):**
+  - `dom.ipc.processCount`: 8 shared web processes.
+  - `dom.ipc.processCount.webIsolated`: 4 per site on desktop, 1 on Android.
+  - `dom.ipc.processPrelaunch.fission.number`: 3 on desktop, 1 on Android.
+  - `fission.webContentIsolationStrategy`: 1, isolating every site. Android uses 2, which isolates only high-value
+    sites: those you're logged in to, and those that send COOP headers.
+  - `browser.sessionhistory.max_total_viewers` and `browser.cache.memory.capacity` are sized automatically.
+- **Recent memory work hasn't changed this.** Firefox 141, 156, 159 and 161.0.1 each cut memory in a specific case
+  ([141](https://www.omgubuntu.co.uk/2025/07/firefox-141-release-ai-tabs-linux-memory),
+  [156](https://www.phoronix.com/news/Firefox-156), [159](https://phoronix.com/news/Firefox-159-Released)). None turns
+  tab unloading on for Linux.
+
+**Blink (Chromium, Brave, and QtWebEngine browsers).**
+- **A 1 GiB desktop counts as low-end automatically.** `LOW_MEMORY_DEVICE_THRESHOLD_MB` is 2048 on desktop
+  ([`base/features.cc`](https://chromium.googlesource.com/chromium/src/+/main/base/features.cc),
+  [`sys_info.cc`](https://chromium.googlesource.com/chromium/src/+/main/base/system/sys_info.cc)). What low-end mode
+  changes on desktop isn't documented in one place.
+- **The renderer limit is soft.** It is half the RAM in MiB divided by 85, so 6 at 1024 MB
+  ([`render_process_host_impl.cc`](https://chromium.googlesource.com/chromium/src/+/main/content/browser/renderer_host/render_process_host_impl.cc)).
+  With site isolation, Chromium goes past it whenever more sites are open.
+- **Site isolation stays on.** Android turns site isolation off below about 2 GB, but desktop always isolates every
+  site ([process model](https://chromium.googlesource.com/chromium/src/+/main/docs/process_model_and_site_isolation.md)).
+  Only `--disable-site-isolation-trials` turns it off, at a security cost.
+- **No low-memory signal on desktop Linux.**
+  [`system_memory_pressure_evaluator.cc`](https://chromium.googlesource.com/chromium/src/+/main/components/memory_pressure/system_memory_pressure_evaluator.cc)
+  creates an evaluator only for Fuchsia, Apple and Windows; ChromeOS has its own.
+  - Inference, unverified at runtime: Chromium on desktop Linux discards tabs only through Memory Saver's inactivity
+    timer, never because memory is low.
+- **Ad blocking.**
+  - The Chrome Web Store removed the last Manifest V2 extensions on 2026-08-31
+    ([gHacks](https://www.ghacks.net/2026/09/01/manifest-v2-is-dead-as-chrome-web-store-permanently-purges-legacy-extensions/)),
+    so Chromium gets uBlock Origin Lite only.
+  - Brave's built-in blocker uses 104 MB, down from 162 MB in May 2025
+    ([The Register](https://www.theregister.com/2026/01/06/brave_refurbishes_rust_adblocking_engine/), 2026-01-06,
+    macOS).
+
+**WebKit (WebKitGTK 6.0 and 4.1, WPE; all 2.54).**
+- **A system-wide monitor on Linux.**
+  [`MemoryPressureMonitor.cpp`](https://github.com/WebKit/WebKit/blob/main/Source/WebKit/UIProcess/linux/MemoryPressureMonitor.cpp)
+  reads MemAvailable *and* the process's cgroup memory files. It signals pressure at 90% used and critical pressure at
+  95%. If Floe sets `MemoryHigh` on the browser's unit, WebKit reacts to that limit (inference from the code).
+- **Each web process tightens its own caches.**
+  [`MemoryPressureHandler.cpp`](https://github.com/WebKit/WebKit/blob/main/Source/WTF/wtf/MemoryPressureHandler.cpp)
+  sets the base at min(3 GB, RAM), with a conservative policy at 33% of it and a strict one at 50%.
+  - At 929 MiB that is about 300 MiB and 465 MiB per process (inference).
+  - The default kill thresholds are 7 GB or more on 64-bit, so by default WebKit never kills.
+- **The app can set a hard limit.**
+  [`WebKitMemoryPressureSettings`](https://webkitgtk.org/reference/webkitgtk/stable/struct.MemoryPressureSettings.html)
+  (since 2.34) sets a per-process memory limit and kill threshold.
+  - Epiphany doesn't expose it.
+  - A Floe-owned shell could cap each web process and kill a runaway tab instead of the whole browser (inference).
+- **2.54.2 frees suspended pages and idle processes under pressure,** and fixes a leak of prewarmed web processes
+  ([notes](https://webkitgtk.org/2026/10/23/webkitgtk2.54.2-released.html), 2026-10-23).
+- **The 6.0 API keeps every app sandboxed.** It gives one web process per web view, swaps processes on cross-site
+  navigation, and always turns on the web-process sandbox
+  ([migrating to 6.0](https://webkitgtk.org/reference/webkitgtk/stable/migrating-to-webkitgtk-6.0.html)). The GTK3
+  (4.1) API keeps the sandbox opt-in for each app.
+
+**Ladybird.** 2026.48.0 (2026-11-26) unloads background tabs when memory runs low and can share one process per site
+([release](https://github.com/LadybirdBrowser/ladybird/releases/tag/2026.48.0)). How it detects low memory on Linux
+wasn't checked.
+
+### Measurements
+
+None of these was taken on a 1 GB device running current browsers.
+
+| Source (date) | Platform | Method | Result |
 |---|---|---|---|
-| [Phoronix](https://www.phoronix.com/review/firefox-chrome-2026) (2026-04-10) | Ubuntu 26.04, Intel Panther Lake | memory, CPU and power averaged over benchmark runs; RSS or PSS not stated | Chrome 147: 4.67 GB, 8.13% CPU, 11.44 W. Firefox 149: 4.83 GB, 8.35%, 11.74 W |
-| [MakeUseOf](https://www.makeuseof.com/opened-same-10-tabs-in-chrome-edge-firefox-brave-this-one-uses-the-least/) (2026-04-21) | Windows 11, 32 GB | 10 heavy tabs, after 2 minutes; tool not named | Brave 2.2 GB, Chrome 2.7, Vivaldi 3.0, Firefox 3.4, Edge 3.5 |
-| [Brave](https://brave.com/blog/brave-outperforms-other-browsers/) (vendor, 2026-09-02) | macOS, M2, 8 GB | top 50 sites with Playwright, RSS summed with `ps` | Brave ~1,200 MB, Firefox ~1,650, Chrome ~1,750 |
-| [CleanMyMac](https://cleanmymac.com/blog/firefox-vs-chrome-ram-usage) (vendor, 2026-11-24) | macOS, M1, 16 GB | Activity Monitor, median of 3 runs | 1 tab: Chrome 1.97 GB, Firefox 1.16. 10 tabs: 4.31 against 2.56 |
-| [Notebookcheck](https://www.notebookcheck.net/Checking-how-much-RAM-popular-Web-browsers-use.975889.0.html) (2025-03) | Windows 10, 16 GB | 4 tabs, Task Manager | Brave 860 MB, Firefox 1,327, Chrome 1,516, Vivaldi 1,536 |
+| Floe, [performance](../performance.md) (2026-12-03/04) | 1 GiB aarch64 UTM guest, virgl, Niri | MemAvailable, PSI `full`, cgroup | Firefox 159, one tab, no swap: 48 MiB available, 37% stall, killed. zram 2×: eight tabs, 186–252 MiB available |
+| [Raspberry Pi forum](https://forums.raspberrypi.com/viewtopic.php?t=396205) (2026-03-04) | Pi 5, 8 GB | `top` RES plus swap, summed over a browser's processes; one page | Dillo 17 MB, NetSurf 132, Basilisk 332, Cog (WPE) 498, luakit 589, surf 601, qutebrowser 633, Falkon 820, Epiphany 1.1 GB, Chromium 1.3, Firefox 1.6 |
+| [Same thread](https://forums.raspberrypi.com/viewtopic.php?p=2366313) (2026-02-19) | x86_64 ex-Chromebook, 8 GB | same | NetSurf 137 MB, Pale Moon 486, luakit 767, Falkon 940, qutebrowser 1.1 GB, Epiphany 1.2, Chromium 1.3, Firefox 1.9 |
+| [RaspberryTips](https://raspberrytips.com/best-web-browsers-raspberry-pi/) (2026-10-22) | Raspberry Pi OS, board not stated | home page loading; tool not named | Brave 540 MB, Chromium 548, Vivaldi 653, Firefox 776 |
+| [Phoronix](https://www.phoronix.com/review/firefox-chrome-2026) (2026-04-10) | Ubuntu 26.04, Intel Panther Lake | averaged over benchmark runs | Chrome 147: 4.67 GB, Firefox 149: 4.83 GB |
+| [Mozilla](https://wiki.mozilla.org/Project_Fission/Memory) (2018–2019, old) | Linux CI | unique memory per content process | 34.3 MB (2018) to 19.5 MB (2019) |
+| [Brave](https://brave.com/memory-savings-in-brave/) (2019, vendor) | desktop | browser total with and without its blocker | "33%–66%" less |
 
-- **What these tables show.**
-  - Brave is lightest wherever it is tested. Much of that is its built-in ad blocking, which loads less of each page.
-  - Chrome and Firefox swap places from test to test. On Linux they are level.
-  - Vivaldi is a little heavier than Chrome.
-  - No 2025–2026 test with numbers was found for qutebrowser, Falkon, Epiphany, Helium, Thorium, Cromite, ungoogled-chromium,
-    LibreWolf or Zen on Linux.
-  - No 2025–2026 measurement of idle power with tabs open, or of startup time, was found for Linux. Tarn publishes
-    launch and idle-power figures, but for macOS only ([README](https://github.com/Quavon-dev/tarn-browser)).
-- **How Chromium's processes scale.**
-  - Desktop Chromium gives every site its own renderer
-    ([process model](https://chromium.googlesource.com/chromium/src/+/main/docs/process_model_and_site_isolation.md)).
-    Its soft renderer limit is half the RAM in MiB divided by 85; the source gives 6 renderers at 1 GB and 24 at 4 GB.
-    `--renderer-process-limit` overrides it.
-  - Chromium treats a desktop with 2048 MB or less as a low-end device (`base/features.cc`), which matters for a 1 GiB
-    device.
-  - Memory Saver discards idle tabs and exists on Linux ([Chrome help](https://support.google.com/chrome/answer/12929150)).
-- **How Firefox compares.**
-  - Firefox's Fission also isolates by site
-    ([process model](https://firefox-source-docs.mozilla.org/dom/ipc/process_model.html)).
-  - Its automatic tab unloading under low memory is off on Linux
-    ([bug 1780058](https://bugzilla.mozilla.org/show_bug.cgi?id=1780058), open). Floe's own runs bear that out:
-    Firefox was killed, not unloaded.
-- **What it means for Floe.** Switching to Chromium is justified by Figma, not by weight. Whether it saves memory on
-  Floe has to be measured, and Brave is the candidate most likely to.
+**What they show (inference):**
+- **Summed RSS double-counts shared pages,** which flatters single-process browsers such as Basilisk and Pale Moon.
+- **The 8 GB Pi sizes its caches for 8 GB.** So the ranking holds, but the absolute numbers don't carry over to
+  1 GiB.
+- **Epiphany is about twice as heavy as the other WebKitGTK browsers.** No source says why.
+- **On Linux, Chromium sits between the WebKitGTK shells and Firefox, and is lighter than Firefox in every Pi
+  number.** The x86 desktop test puts Chrome and Firefox level.
+- **WPE, the WebKit port built for embedded devices, was no lighter than surf or luakit.**
+
+### What 1–3 GB Linux devices ship
+
+- **Raspberry Pi OS** stopped preinstalling a browser on 2026-11-30. Its first-boot wizard offers Chromium or Firefox
+  on every board, including those under 1 GB. The reason given is security, not memory
+  ([Raspberry Pi](https://www.raspberrypi.com/news/a-new-approach-to-raspberry-pi-os-releases/)).
+- **Mobian** ships `firefox-esr` with `webext-ublock-origin-firefox` and zram for both Phosh and Plasma Mobile
+  ([recipes](https://salsa.debian.org/Mobian-team/mobian-recipes), 2026-10-21).
+- **Nura**, renamed from postmarketOS on 2026-09-27
+  ([Linuxiac](https://linuxiac.com/postmarketos-is-now-nura-after-major-project-rebrand/)), ships Firefox with
+  [mobile-config-firefox](https://docs.postmarketos.org/mobile-config-firefox/main/index.html). Its Plasma Mobile
+  default is Angelfish, which runs on QtWebEngine.
+- **PinePhone users** call Epiphany faster than Firefox "until it encounters badly-coded advertising javascript and
+  OOMs itself" ([fosstonaut](https://fosstonaut.gitlab.io/posts/pinephone-browsers), undated, anecdotal).
+- **Orchard Linux**, for iPhones and iPads with 1 GB or less, is writing its own WPE browser because Firefox is "too
+  heavy to be usable" ([Omaweb](https://github.com/OrchardLinux/omaweb)). To stay light it has no tabs, and it hasn't
+  run on a device yet.
+
+**Inference:** the distributions with the most small-memory users rely on a mainstream engine, an ad blocker and zram.
+
+### Candidates for 1 GB
+
+| Browser | Engine | nixpkgs, Hydra (aarch64 / x86_64) | Wayland | Ad blocking | Sandbox | Everyday sites | For 1 GB |
+|---|---|---|---|---|---|---|---|
+| **Firefox, tuned** | Gecko 161 | `firefox` 161.0.1, both | native | uBlock Origin (full) | yes | all | **1st**: the failure seen was policy, not the engine |
+| **Epiphany** (GNOME Web) | WebKitGTK 6.0, 2.54.3 | `epiphany` 51.2, both | native, GTK4 | built in (WebKit content filters) | always on | expected to work (Safari's engine; inference) | **2nd**: measure it |
+| **vimb** | WebKitGTK 6.0 (4.0.0, 2026-08-10) | `vimb` 3.7.1, still the GTK3 version | native | none | 4.0: always on | as Epiphany | a stand-in for a minimal shell |
+| luakit | WebKitGTK 4.1 | `luakit` 2.4.0, both | native | Lua module | opt-in | as Epiphany | no commits since 2026-06 |
+| surf | WebKitGTK 4.1 | `surf` 2025-04-19 snapshot, both | native | none | opt-in | as Epiphany | no release since 2021 |
+| **Chromium, tuned** | Blink 158 | `chromium` 158.0.8127.107, both | native | uBO Lite only | yes | all | 3rd: no low-memory reaction on Linux |
+| Brave Origin | Blink 158 | `brave-origin` 1.100.62, both | native | built in | yes | all | 540 MB in the one Pi test |
+| qutebrowser, Falkon | QtWebEngine (Chromium 140) | `qutebrowser` 3.7.0, `kdePackages.falkon` 26.08.3 | native | host lists, plug-in | yes | most | Chromium 140's feature level |
+| Ladybird | its own | `ladybird` 2026-11-01 snapshot, both | Qt | basic | "no security promises" | crashes | watch: nixpkgs predates the memory work |
+| Servo (servoshell) | Servo 0.8.0 | `servo` 0.8.0, both | native | none | opt-in | "tech demo" | no |
+| Cog (WPE) | WPE WebKit | not packaged (nixpkgs' `cog` is a Grafana tool; [WPE PR](https://github.com/NixOS/nixpkgs/pull/449108) open) | WPE | none | yes | kiosk, no interface | no |
+| Pale Moon, Basilisk | Goanna | Pale Moon removed 2026-09-21; Basilisk not packaged | XWayland | own | single process | mixed YouTube and Gmail reports | no |
+| Mullvad Browser | Gecko ESR 153 | `mullvad-browser` 16.0.3, both | native | uBO, NoScript | yes | logins suffer (inference) | wrong defaults for daily use |
+| NetSurf | its own, minimal JS | `netsurf-browser` 3.11, both | GTK3 | none | none | Wikipedia and news only | a reader at best |
+| Dillo | its own, no JS | `dillo` 3.3.0, both | X11 (FLTK 1.3 build) | none | none | static pages | a reader at best |
+
+**Since the last survey:**
+- Nyxt 5 moved to Chromium through CEF ([5.0.0](https://github.com/atlas-engineer/nyxt/releases/tag/5.0.0)).
+- Verso was archived on 2025-10-08.
+- Kagi stopped Orion for Linux on 2026-10-02 ([Kagi](https://blog.kagi.com/update-orion-linux-windows)).
+- nixpkgs removed Floorp (2026-11-27), Pale Moon (2026-09-21), Midori and Cromite (`pkgs/top-level/aliases.nix`).
+- Gmail's basic HTML view went in January 2024
+  ([TechCrunch](https://techcrunch.com/2023/09/25/google-is-killing-gmails-basic-html-view-in-2024/)), so no browser
+  without JavaScript can do webmail.
+
+### Recommendation for 1 GB
+
+**First, Firefox with a low-memory profile.** It costs no compatibility, and it fixes the failure Floe measured:
+Firefox was killed, not unloaded. Set it through `programs.firefox.preferences` and `programs.firefox.policies`. Every
+value below is to be measured, not shipped blind:
+- `browser.tabs.unloadOnLowMemory = true`;
+- `browser.tabs.min_inactive_duration_before_unload = 60000` (one minute);
+- `fission.webContentIsolationStrategy = 2` (Android's: logged-in sites stay isolated);
+- `dom.ipc.processCount = 2`, `dom.ipc.processCount.webIsolated = 1`, `dom.ipc.processPrelaunch.fission.number = 1`;
+- `browser.sessionhistory.max_total_viewers = 0`, `browser.cache.memory.capacity = 16384`;
+- uBlock Origin installed by policy, since loading less of each page is the largest saving any source reports.
+
+Turning Fission off altogether (`fission.autostart = false`) saves more, but also drops isolation for logged-in sites.
+
+**Second, Epiphany.** It is the most complete lighter browser:
+- native GTK4;
+- a built-in blocker;
+- an always-on sandbox;
+- the only Linux memory-pressure handling that reads cgroups.
+
+The open question is whether its weight on Floe is closer to the other WebKit shells or to Firefox. Only the 1 GiB run
+can tell.
+
+**Later, if WebKit wins: a small Floe-owned WebKitGTK 6.0 shell.** It is the only design that can use
+`WebKitMemoryPressureSettings`:
+- cap each tab;
+- kill a runaway tab and reload it when it is focused again;
+- take Floe's theme.
+
+vimb 4.0 is the nearest existing shell, but nixpkgs still has 3.7.1. This costs engineering time (inference).
+
+**Not for 1 GB:**
+- Chromium and Brave: no low-memory reaction on Linux, and full site isolation even at 1 GiB. Measure them only as a
+  control.
+- Ladybird: watch.
+- NetSurf or Dillo: at most a separate "reader" app, not the browser.
+
+---
+
+## Target 2: Figma on a laptop
+
+### What Figma needs
+
+- **Supported browsers.** Figma lists Chrome 122+, Firefox 128 ESR+ ("minimum 141 for shaders"), Safari 17.4+ (26 for
+  shaders) and Edge 122+. Edge also needs its Strict privacy mode off for figma.com. For Linux it says "Any Linux OS
+  that supports the browsers mentioned above"
+  ([browser requirements](https://help.figma.com/hc/en-us/articles/360039827194-Figma-s-browser-requirements),
+  undated).
+  - No other Chromium browser is named, as supported or as unsupported, and no browser is blocked by name.
+  - For VMs, the page warns of "sub-optimal performance" without a GPU.
+- **WebGL 1.0 is the floor.** WebGPU is needed only for shaders, and "cannot be in compatibility mode" (same page;
+  [shaders](https://help.figma.com/hc/en-us/articles/41175721167767), undated).
+  - Figma's renderer starts on WebGPU, can fall back to WebGL mid-session, and keeps a device blocklist of its own
+    ([Figma blog](https://www.figma.com/blog/figma-rendering-powered-by-webgpu/), 2025-09-18).
+- **2 GB per tab.** Figma gives each tab 2 GB of active memory and locks the file at 100%, in the desktop app too
+  ([reduce memory](https://help.figma.com/hc/en-us/articles/360040528173-Reduce-memory-usage-in-design-files)).
+  - Inference: the cap comes from a 32-bit WebAssembly heap, so it is the same in every browser. A 32 GB laptop runs
+    more tabs, not larger files.
+- **Local fonts.**
+  - Figma "does not support additional fonts" on Linux
+    ([local fonts](https://help.figma.com/hc/en-us/articles/360039956894-Access-local-fonts-on-your-computer)).
+  - The community [figma-agent-linux](https://github.com/neetly/figma-agent-linux) fills the gap:
+    - It listens on `127.0.0.1:18412`.
+    - Release 0.4.4 (2026-10-02) has x86_64 and aarch64 builds, and nixpkgs has `figma-agent` 0.4.3, built by Hydra
+      for both.
+    - It needs no user-agent change, but ad blockers can block it, so figma.com needs an exception.
+    - Floe would write its user service itself: the package ships no units, and NixOS has no module.
+  - It works in Helium ([#294](https://github.com/neetly/figma-agent-linux/issues/294)). In Brave it needed Shields
+    off ([#230](https://github.com/neetly/figma-agent-linux/issues/230), 2026-01-08).
+- **Local Network Access.** Figma uses it for local fonts, some spell-check languages and "Open in Desktop".
+  - Chrome labels the permission "Local network access" in 142–144 and "Apps on device" from 145
+    ([Figma](https://help.figma.com/hc/en-us/articles/34458998159511-Local-network-access-in-Figma)).
+  - Firefox prompts from 151, with a `LocalNetworkAccess` policy
+    ([policy](https://firefox-admin-docs.mozilla.org/reference/policies/localnetworkaccess/)).
+  - Floe can preset it in Firefox. The Chromium policy key wasn't verified.
+- **Clipboard.** Firefox shows a "Paste" button on Ctrl+V into Figma. Figma's staff say it's Firefox's security model;
+  it costs a click and doesn't block the paste
+  ([forum](https://forum.figma.com/ask-the-community-7/how-to-hide-paste-button-in-figma-firefox-browser-25429),
+  2024–2025). No Wayland-specific clipboard problem was found in any engine.
+- **No Linux desktop app.**
+  - Figma has made no commitment
+    ([forum](https://forum.figma.com/report-a-problem-6/when-will-the-figma-team-make-a-native-linux-app-58905),
+    2026-10-12).
+  - Plugin development needs the desktop app
+    ([quickstart](https://developers.figma.com/docs/plugins/plugin-quickstart-guide/)).
+  - The remote MCP server needs no desktop app
+    ([Figma](https://help.figma.com/hc/en-us/articles/35281385065751)).
+  - `figma-linux` (Electron) last released in 2024-10. A repackaging of the official Windows app was archived on
+    2026-11-07, and it was x86_64 only ([repo](https://github.com/IliyaBrook/figma-linux)).
+
+### Graphics: WebGPU by GPU on Linux
+
+Chromium's [`software_rendering_list.json`](https://chromium.googlesource.com/chromium/src/+/main/gpu/config/software_rendering_list.json)
+entry 186, "Disable webgpu on vk via gl interop", covers all of Linux. It has two exceptions: Intel Gen12+ on Mesa 22 or
+later, and NVIDIA 535.183.01 or later. Figma's staff traced a "Shaders require WebGPU support" report to this entry
+and said Figma can't fix it
+([forum](https://forum.figma.com/report-a-problem-6/figma-shaders-require-webgpu-support-on-hp-chromebook-56922),
+2026-08).
+
+| GPU | Blink (Chromium, Brave, Chrome) by default | Firefox |
+|---|---|---|
+| Intel Gen12+ (Tiger Lake on) | yes, since Chrome 144 ([2026-01-07](https://developer.chrome.com/blog/new-in-webgpu-144)) | Nightly only |
+| NVIDIA 535.183.01+ | yes on Wayland, since 147 ([2026-04-22](https://developer.chrome.com/blog/new-in-webgpu-147-148)) | Nightly only |
+| AMD (RADV) | no; Chrome 144 called it a "tentative plan" | Nightly only; the AMD meta bug is fixed |
+| Apple M1/M2 under Asahi | no | Nightly only. One M1 Pro user reports `dom.webgpu.enabled` "rendering very smoothly", while Chromium fell back to software ([AsahiLinux/linux#459](https://github.com/AsahiLinux/linux/issues/459), 2026-02-27) |
+| virgl (the test guest) | no | not reported |
+
+The table's Firefox column rests on these:
+- The [gpuweb status page](https://github.com/gpuweb/gpuweb/wiki/Implementation-Status) (edited 2026-10-02) says
+  Mozilla expects to ship WebGPU on Linux in 2026. Firefox 159–162's release notes don't mention it.
+- A Mozilla engineer called the presentation problems a blocker for shipping
+  ([bug 2028252](https://bugzilla.mozilla.org/show_bug.cgi?id=2028252)).
+
+The flags don't help on Niri as written:
+- The documented route around the blocklist,
+  `--enable-unsafe-webgpu --ozone-platform=x11 --use-angle=vulkan --enable-features=Vulkan,VulkanFromANGLE`,
+  needs X11, so on Niri it runs through XWayland (gpuweb page).
+- Chrome 148 refuses Vulkan with native Wayland
+  ([NVIDIA forum](https://forums.developer.nvidia.com/t/chrome-chromium-wayland-performance-regression-and-dma-buf-failure-on-rtx-4060-laptop-gpu-with-driver-580-126-09-kde-plasma-6/371832),
+  2026-05-31).
+- Whether `--ignore-gpu-blocklist` alone enables WebGPU under Wayland is untested. It also lifts every other driver
+  block, so it is a test idea, not a default.
+
+Other graphics notes:
+- **WebKitGTK:** no release note mentions WebGPU
+  ([2.55.1 news](https://webkitgtk.org/releases/webkitgtk-2.55.1.tar.xz.news), 2026-12-02). No source shows Figma
+  editing working in any WebKitGTK browser.
+- **SwiftShader:** the blink-dev intent removed the automatic WebGL fallback to SwiftShader, planned for Chrome 137
+  ([intent](https://groups.google.com/a/chromium.org/g/blink-dev/c/yhFguWS_3pM), 2025-02-13). Chromium's
+  [doc](https://chromium.googlesource.com/chromium/src/+/main/docs/gpu/swiftshader.md) still says the fallback is
+  "deprecated" and that WebGL "will soon fail", so its state on Linux is unverified. It matters only if the GPU
+  process rejects virgl or a driver; then Figma won't open in Blink at all.
+- **Asahi:**
+  - The GPU driver is conformant for OpenGL 4.6 and Vulkan 1.4
+    ([Alyssa Rosenzweig](https://alyssarosenzweig.ca/blog/asahi-gpu-part-n.html), 2025-08-26).
+  - Chromium has handled 16K pages since 102
+    ([broken software](https://asahilinux.org/docs/sw/broken-software/)).
+  - Chromium-based apps can stop drawing after an update until their `GPUCache` is deleted
+    ([FAQ](https://asahilinux.org/docs/project/faq/)).
+- **Wayland:** Chrome 140 made native Wayland the default
+  ([Arch wiki](https://wiki.archlinux.org/title/Chromium)). Niri screencasts Chromium and Firefox windows through the
+  portal ([Niri wiki](https://github.com/YaLTeR/niri/wiki/Screencasting)).
+
+### Brave's GPU fingerprinting defaults
+
+Since Brave 1.93, rolled out in stages, Brave by default:
+- gives every user the same generic WebGL vendor and renderer;
+- empties WebGPU's adapter `vendor`, `architecture` and `device`;
+- randomizes the list of WebGL extensions for each site and session.
+
+Source: [Brave](https://brave.com/privacy-updates/38-webgl-webgpu-fingerprinting-protections), 2026-08-13.
+
+Inference: this works against Figma's device blocklist and capability checks.
+
+The fix is to turn Shields off for figma.com:
+- The `BraveShieldsDisabledForUrls` policy does it ([brave-browser#25394](https://github.com/brave/brave-browser/issues/25394)).
+  Brave's own help page labels that key's list the other way round, so check the result on `brave://policy`.
+- NixOS's [`programs.chromium`](https://github.com/NixOS/nixpkgs/blob/master/nixos/modules/programs/chromium.nix)
+  writes `/etc/brave/policies/managed`. Whether the Origin build reads that path is unverified.
+
+### Candidates for laptops
+
+| Browser | Engine | nixpkgs, Hydra (x86_64 / aarch64) | Linux arm64 | Ad blocking | Figma | Verdict |
+|---|---|---|---|---|---|---|
+| **Brave Origin** | Blink 158 | `brave-origin` 1.100.62, both (Brave's `.deb`) | yes | Shields, plus uBO as a hosted MV2 extension | Shields off for figma.com | **1st** |
+| **Chromium** | Blink 158 | `chromium` 158.0.8127.107, both | yes | uBO Lite only | reference engine | **2nd** |
+| **Firefox** | Gecko 161 | `firefox` 161.0.1, both | yes | uBO (full) | supported; extra Paste click | **keep**: the possible shader route on AMD and Asahi |
+| Brave | Blink 158 | `brave` 1.100.62, both | yes | as Origin | as Origin | Origin minus Rewards, Wallet, VPN, Leo |
+| Helium | Blink 158, from ungoogled-chromium | not in nixpkgs; [PR](https://github.com/NixOS/nixpkgs/pull/498572) open since 2026-03, still at 0.20.3 | yes (0.22.7.1, 2026-12-04) | uBO built in | figma-agent works | watch: beta |
+| ungoogled-chromium | Blink 158 | `ungoogled-chromium`; aarch64 lags (.88) | yes | none | as Chromium | no gain for Figma |
+| Google Chrome | Blink 158 | `google-chrome` 158, unfree, not cached | yes, since 2026 | none | named by Figma | the baseline to beat |
+| Vivaldi | Blink | `vivaldi` 8.3, unfree | yes | built in | not named | heavier than Chrome in two tests |
+| Microsoft Edge | Blink 158 | `microsoft-edge`, x86_64 only | **no** | none | named; Strict mode off | not on Asahi |
+| Opera, Opera GX | Blink | removed from nixpkgs 2025-05 | no (GX for Linux is x86_64 only, since 2026-03) | built in | not named | no |
+| Thorium | Blink 158 | no | a collaborator's fork | none | — | upkeep in flux |
+| Zen | Gecko | not in nixpkgs | yes | none | as Firefox | not lighter than Firefox |
+| LibreWolf | Gecko | `librewolf` 161.0.1-1, both | yes | uBO | **WebGL off by default** ([settings](https://librewolf.net/docs/settings/)) | no |
+| Arc, Dia, Comet, Supermium | Blink | no | no Linux builds (Supermium is Windows only) | — | — | no |
+| Orion (Kagi) | WebKitGTK | macOS only | Linux beta stopped 2026-10-02 | — | — | no |
+| Epiphany | WebKitGTK 2.54 | `epiphany` 51.2 | yes | built in | no WebGPU, no evidence of editing | no |
+
+Sources for the table:
+- **nixpkgs:**
+  - [`brave`](https://github.com/NixOS/nixpkgs/tree/master/pkgs/applications/networking/browsers/brave),
+    [`chromium/info.json`](https://github.com/NixOS/nixpkgs/blob/master/pkgs/applications/networking/browsers/chromium/info.json),
+    [`microsoft-edge`](https://github.com/NixOS/nixpkgs/blob/master/pkgs/by-name/mi/microsoft-edge/package.nix);
+  - removals in [`aliases.nix`](https://github.com/NixOS/nixpkgs/blob/master/pkgs/top-level/aliases.nix).
+- **Brave Origin:**
+  - It is stable: `brave-origin_1.100.62` `.deb` files for amd64 and arm64 sit in Brave's non-prerelease GitHub
+    release of 2026-12-02.
+  - Its first stable release was reported in June 2026
+    ([PiunikaWeb](https://piunikaweb.com/2026/06/01/brave-origin-stable-channel-desktop/)).
+  - It is free on Linux ([Brave](https://brave.com/blog/brave-origin/)).
+- **Arm64 builds:** Google Chrome arm64 ([Google](https://blog.google/chromium/bringing-chrome-to-arm64-linux-devices/),
+  2026-03-12); Edge has none ([Arm guide](https://learn.arm.com/install-guides/browsers/edge/), 2026-07-27).
+- **Opera GX:** [GamingOnLinux](https://www.gamingonlinux.com/2026/03/opera-gx-is-now-available-for-linux/).
+- **Arc:** sunsets on 2026-12-22
+  ([TechCrunch](https://techcrunch.com/2026/10/22/arc-browser-sunsets-december-22-as-the-browser-company-doubles-down-on-dia/)).
+
+Published weight for these, none of it measured on Linux except Phoronix:
+- Brave on macOS M2: about 1.2 GB, against Chrome 1.75 and Firefox 1.65
+  ([vendor](https://brave.com/blog/brave-outperforms-other-browsers/), 2026-09-02);
+- Windows 11: Brave 2.2 GB, Chrome 2.7, Firefox 3.4
+  ([MakeUseOf](https://www.makeuseof.com/opened-same-10-tabs-in-chrome-edge-firefox-brave-this-one-uses-the-least/),
+  2026-04-21);
+- Linux: Chrome and Firefox level, with Firefox ahead on MotionMark (Phoronix, above).
+
+No published test measures Figma itself in different browsers.
+
+### Recommendation for laptops
+
+**Default Figma browser: `brave-origin`.**
+- It is the only Blink build cached by Hydra with published memory savings, though none were measured on Linux.
+- It blocks ads without an extension and still hosts uBlock Origin.
+- It drops Rewards, Wallet, VPN and Leo.
+- It is free and stable on Linux, for both architectures.
+
+Settings through `programs.chromium.extraOpts`:
+- `BraveShieldsDisabledForUrls = [ "https://www.figma.com" ]`, for the GPU fingerprinting changes and the font agent;
+- Memory Saver on;
+- sync off.
+
+Also ship:
+- Figma as an app-mode window (`brave-origin --app=https://www.figma.com/files`), so it gets its own Niri window and
+  identity;
+- `figma-agent`, with a user service.
+
+**Fallback: `chromium`.**
+- It is the reference engine, built from source, with no vendor quirks.
+- It is not lighter than Chrome: it is the same engine without Google's services.
+- If Brave's policy can't undo the fingerprinting changes for figma.com, Chromium becomes the default.
+
+**Keep Firefox installed.**
+- Figma supports it.
+- On Linux it is level with Chrome on memory.
+- On AMD and Asahi laptops, `dom.webgpu.enabled` may be the only way to get Figma's shaders under native Wayland.
+  Mozilla doesn't support that on Linux yet, so it stays a per-machine opt-in until the laptop test shows no device
+  loss.
+
+**Watch Helium.** It has the right shape: ungoogled-chromium, uBO built in, arm64 builds. It is beta, and it isn't in
+nixpkgs.
+
+**Not now:**
+- Edge: no arm64.
+- Vivaldi: unfree and heavier.
+- Opera: x86_64 only, not in nixpkgs.
+- LibreWolf: WebGL is off.
+- Zen: not packaged, and no lighter.
+- Thorium: its upkeep.
+- WebKit browsers: no WebGPU, and no evidence of Figma editing.
+
+---
 
 ## The three named browsers
 
-### Omaweb
+**Omaweb.** The name belongs to two unrelated projects, and neither is part of Omarchy
+([omacom/omarchy](https://github.com/omacom/omarchy)):
+- **[villekivela/omaweb](https://github.com/villekivela/omaweb)**
+  ([omaweb.app](https://omaweb.app)) is a keyboard-driven browser:
+  - It has a tab sidebar, Spaces, a built-in blocker, Omarchy theme import, and a CLI and MCP server for coding
+    agents.
+  - It runs on its own patched QtWebEngine 6.140 (Chromium 140, with security fixes up to 157) and carries 36 patches
+    ([engine](https://github.com/villekivela/omaweb/releases/tag/engine-6.140.0-6)).
+  - It is alpha by its own README, with v0.26.1 a pre-release (2026-12-06).
+  - It is packaged for Arch only, x86_64 and aarch64.
+  - For NixOS it means building Chromium with 36 extra patches, which Hydra wouldn't cache.
+  - Like every QtWebEngine browser, it stays on Chromium 140 ([Qt wiki](https://wiki.qt.io/QtWebEngine/ChromiumVersions)).
+- **[OrchardLinux/omaweb](https://github.com/OrchardLinux/omaweb)** is a WPE WebKit browser with one page per window,
+  for 1 GB iPhones and iPads:
+  - It was created on 2026-12-07 and hasn't run on a device.
+  - It is the same idea as Floe's 1 GB work. Worth watching for target 1, but it has no tabs.
 
-The name belongs to two unrelated projects. Neither is part of Omarchy: neither is under
-[omacom](https://github.com/omacom/omarchy), and Omarchy's repository has no issue about Omaweb. One Omarchy pull
-request uses it only as a test case ([#14277](https://github.com/omacom/omarchy/pull/14277), open).
+**Tarn** ([Quavon-dev/tarn-browser](https://github.com/Quavon-dev/tarn-browser)) is a Rust browser pitched as an
+open-source Arc:
+- It is pre-1.0, with v0.1.9 released on 2026-11-30.
+- On Linux it uses WebKitGTK 6.0. Chromium is used on Windows only, and is optional on macOS.
+- It is built for x86_64 only, and it isn't in nixpkgs.
+- It is not a Figma browser, and it has no aarch64 build for target 1.
 
-| | **Omaweb** (villekivela) | **Omaweb** (Orchard Linux) |
-|---|---|---|
-| Project | [omaweb.app](https://omaweb.app), [villekivela/omaweb](https://github.com/villekivela/omaweb) | [OrchardLinux/omaweb](https://github.com/OrchardLinux/omaweb) |
-| What it is | keyboard-driven browser with a tab sidebar, isolated Spaces, a built-in content blocker, Omarchy theme import and an `omaweb` CLI and MCP server for coding agents | one page per window, no tabs, for Orchard Linux's "Omarchy A" on 32-bit iPhones and iPads with 1 GB or less |
-| Engine | QtWebEngine 6.140.0 (Chromium 140.0.7339.264, with security fixes up to 157) plus 36 patches of its own, installed beside the system engine ([engine-6.140.0-6](https://github.com/villekivela/omaweb/releases/tag/engine-6.140.0-6)) | WPE WebKit with Qt |
-| Maturity | alpha, by its own README; repository created 2026-08-28 | created 2026-12-07, no release, "not yet tried on a device" |
-| Latest release | v0.26.1 (pre-release, 2026-12-06) | none |
-| Licence | MPL-2.0 (the engine: LGPL-3.0) | MIT |
-| Linux packages | Arch and Arch Linux ARM pacman repository, x86_64 and aarch64 | aarch64 and armv7h CI packages |
-| nixpkgs, Flathub | neither | neither |
+**Hermes.** The only Linux web browser by that name found is
+[KaykCaputo/hermes-browser](https://github.com/KaykCaputo/hermes-browser):
+- It is Rust and Slint on Servo 0.8.0, by one developer.
+- v0.2.1 (2026-11-23) is x86_64 only.
+- Its README calls it "an early technical preview" with no OS sandbox.
 
-The Orchard Linux Omaweb is the same idea as Floe's 1 GiB work. Its README says it exists because Firefox is "too heavy to
-be usable" on 1 GB devices. It is WebKit, though, and has no tabs, so it is no Figma browser.
+Two other things share the name: a Windows-only "Hermes Browser" with no source, and Nous Research's Hermes Agent,
+which isn't a browser. If a different Hermes was meant, it wasn't found.
 
-villekivela's Omaweb is the only one of the three named browsers that runs Chromium on Linux. For Floe, it has three
-problems:
-- It is alpha.
-- It is packaged for Arch only.
-- It runs on a patched QtWebEngine, so packaging it for NixOS means building Chromium from source with 36 extra
-  patches. Hydra would not cache that build.
+---
 
-QtWebEngine browsers also lag Chromium. Qt WebEngine has stayed on Chromium 140 since 6.11
-([Qt wiki](https://wiki.qt.io/QtWebEngine/ChromiumVersions)) and gets only security fixes from newer versions. Chrome
-Web Store extensions don't install as they do in Chrome; the same author keeps patches so that password-manager
-extensions can run ([omaweb-qtwebengine-patches](https://github.com/villekivela/omaweb-qtwebengine-patches)).
+## Tests
 
-### Tarn
+The earlier 1 GiB clone was removed to free disk on 2026-12-07. A new one is an APFS copy of the test guest's disk with
+1024 MiB of memory, made the same way as before ([performance](../performance.md)).
 
-- **Project:** [tarnbrowser.com](https://tarnbrowser.com), [Quavon-dev/tarn-browser](https://github.com/Quavon-dev/tarn-browser).
-  It is written in Rust, licensed GPL-3.0-or-later, and pitched as an open-source Arc or Dia: vertical tabs, Spaces,
-  split view, its own blocker and no telemetry.
-- **Who:** the GitHub account Quavon-dev. No company or person is named.
-- **Maturity:** pre-1.0, and stored data can change between releases. The repository was created on 2026-11-15.
-  Latest release v0.1.9 (2026-11-30), with a nightly.
-- **Engine on Linux:** WebKitGTK 6.0. Chromium is used only on Windows, and is optional on macOS (README).
-- **Packages:** x86_64 only, as `.deb`, `.rpm` and an Arch package
-  ([v0.1.9 assets](https://github.com/Quavon-dev/tarn-browser/releases/tag/v0.1.9)). There is no aarch64 Linux build, and
-  it is in neither nixpkgs nor Flathub.
-- **Extensions:** from its own catalog only, not the Chrome Web Store.
-- **For Floe:** not Chromium on Linux, no aarch64 build, and WebKitGTK isn't a Figma browser. Not a candidate.
+### 1 GiB: which everyday browser
 
-### Hermes
+This extends the 2026-12-04 tabs run.
 
-"Hermes" is ambiguous. Three things go by the name:
-- **[KaykCaputo/hermes-browser](https://github.com/KaykCaputo/hermes-browser)** is the only Linux web browser called
-  Hermes that I found.
-  - It is Rust with a Slint interface, on Servo 0.8.0, licensed MPL-2.0, and written by one developer.
-  - Latest release v0.2.1 (2026-11-23), with x86_64 `.deb` and tarball only.
-  - Its README calls it "an early technical preview" and says its content processes have no OS sandbox yet.
-  - It isn't Chromium, has no aarch64 build, and no evidence was found that Servo runs Figma.
-- **[wzy1991/hermes-releases](https://github.com/wzy1991/hermes-releases)** publishes a Windows-only installer called
-  "Hermes Browser" (v0.2.10, 2026-11-17). It has no source, no description and no Linux build.
-- **Hermes Agent** (Nous Research) is an AI agent, not a browser. Its browser tools drive a Chromium of their own
-  ([docs](https://hermes-agent.nousresearch.com/docs/plugins/hermes-plugin-chrome-profiles)).
+**Setup:**
+- Use the same build and zram at twice the memory, with a fresh profile and an empty saved session for each run.
 
-If the user meant something else by Hermes, I could not find it.
+**Configurations,** three runs each, in rotated order, within one hour:
+1. Firefox with defaults.
+2. Firefox with the low-memory profile and uBlock Origin.
+3. Epiphany.
+4. Chromium with uBO Lite, then the same with `--renderer-process-limit=3`.
+5. vimb 3.7.1, as a stand-in for a minimal shell.
 
-## Other candidates
+**Stages:**
+1. Open Wikipedia's "Linux", GitHub's `torvalds/linux`, BBC News, The Guardian, MDN's JavaScript page, YouTube
+   (playing for 60 s) and Wikipedia's "Firefox".
+2. Wait 11 minutes, past Firefox's 10-minute rule.
+3. Open three more tabs.
 
-nixpkgs versions are from master on 2026-12-07; Floe's `flake.lock` pins nixpkgs from 2026-11-07. "Hydra" means
-the NixOS build farm built it and the binary cache has it, checked at `hydra.nixos.org/job/nixpkgs/unstable/<name>.<system>`.
+**After each stage, record:**
+- the browser unit's `memory.current`, `memory.swap.current`, and `anon` from `memory.stat`;
+- MemAvailable, `full total` from `/proc/pressure/memory`, and zram's `mm_stat`;
+- the process count;
+- which tabs were unloaded or discarded: `about:unloads`, `chrome://discards`, and Epiphany's "web process
+  terminated";
+- any systemd-oomd or kernel kill;
+- a screenshot;
+- the Mac's load and memory pressure, since the 1 GiB runs showed results change with the time of day.
 
-| Browser | Engine | nixpkgs (aarch64 / x86_64) | Flathub | Latest | Notes |
-|---|---|---|---|---|---|
-| **Chromium** | Blink | `chromium` 158.0.8127.107; Hydra builds both (158.0.8127.88 succeeded 2026-12-01) | `org.chromium.Chromium`, both | follows Chrome stable within days | BSD; Chrome Web Store; no Google sync |
-| **ungoogled-chromium** | Blink | `ungoogled-chromium` 158.0.8127.107; Hydra builds both | yes, both | [158.0.8127.107-1](https://github.com/ungoogled-software/ungoogled-chromium/releases) (2026-12-02) | no Google services; Web Store extensions need manual installs |
-| **Google Chrome** | Blink | `google-chrome` 158, both (unfree) | `com.google.Chrome`, both | stable | Google's binary; Google sync |
-| **Brave** | Blink | `brave` 1.100.62, both (MPL-2.0, Brave's `.deb`) | `com.brave.Browser`, both | 1.100.62 in nixpkgs (2026-12-03) | Shields blocker; hosts uBlock Origin and a few other MV2 extensions as best effort ([Neowin](https://www.neowin.net/amp/forget-google-chrome-brave-makes-new-official-bypass-to-support-ublock-origin-and-more/)) |
-| **Brave Origin** | Blink | `brave-origin` 1.100.62, both | not checked | beta | Brave without Rewards, Wallet, Leo, News, VPN and Tor; free on Linux, $59.99 elsewhere ([It's FOSS](https://itsfoss.com/news/brave-origin-linux/), [Brave](https://brave.com/blog/brave-origin/)) |
-| **Vivaldi** | Blink | `vivaldi` 8.3.4191.47, both (unfree) | yes, both | stable | proprietary interface; heavier than Chrome in both tests above |
-| **Helium** | Blink (from ungoogled-chromium) | not in nixpkgs; the [init PR](https://github.com/NixOS/nixpkgs/pull/498572) has been open since 2026-03 | not found (`net.imput.helium`) | [0.22.7.1](https://github.com/imputnet/helium-linux/releases) (2026-12-04), Chromium 158; beta | GPL-3.0; arm64 and x86_64 AppImage, tarball and `.deb`; uBlock Origin built in; Web Store requests go through Helium's proxy ([helium.computer](https://helium.computer/)) |
-| **Thorium** | Blink | no | no | the original author's builds stop at M138 (2026-02-18, x64 only); a collaborator's fork has M158 with arm64 ([gz83/thorium](https://github.com/gz83/thorium/releases), 2026-11-19) | upkeep in flux; no |
-| **Cromite** | Blink | no | no | [v153.0.8010.37](https://github.com/uazo/cromite/releases) (2026-09-15) | Linux x64 only, five Chrome versions behind; no |
-| **qutebrowser** | QtWebEngine (Chromium 140) | `qutebrowser` 3.7.0; Hydra builds both | stale (Qt 5.15 runtime) | [v3.7.0](https://github.com/qutebrowser/qutebrowser/releases) (2026-04-03) | keyboard-driven; no Chrome extensions; no Figma reports |
-| **Falkon** | QtWebEngine | `falkon` 26.08.3 (KDE Gear) | `org.kde.falkon`, both | KDE Gear | no Chrome extensions; no Figma reports |
-| **GNOME Web** | WebKitGTK 6.0 | `epiphany` 51.2; Hydra builds both | `org.gnome.Epiphany`, both | 51.2 | light, but not a Figma browser |
-| **Ladybird** | Ladybird's own | `ladybird` 0-unstable-2026-11-01; Hydra builds both | not found | [2026.49.1](https://github.com/LadybirdBrowser/ladybird/releases) (alpha, 2026-12-04); first alpha 2026-11-23 | loaded Figma in 2025-01; editing unclaimed |
-| **Firefox** (today) | Gecko | `firefox` 161.0.1, both | yes, both | monthly | the baseline |
-| **LibreWolf** | Gecko | `librewolf` 161.0.1-1, both | `io.gitlab.librewolf-community`, both | follows Firefox | hardened Firefox; no lighter than Firefox |
-| **Zen** | Gecko | not in nixpkgs (PRs [open](https://github.com/NixOS/nixpkgs/pull/363992) or closed) | `app.zen_browser.zen`, both | [1.25.1b](https://github.com/zen-browser/desktop/releases) (2026-12-05) | Arc-like Firefox; aarch64 tarball upstream |
+**Then** rerun the best two with 512 MiB of zram to find where each one gets killed.
 
-Flathub availability comes from `flathub.org/api/v2/summary/<id>`.
+**Decision:** pick the configuration that renders every tab with the fewest kills and the least anonymous memory at
+eight tabs, with ties going to the lower `full total`.
 
-**Extensions.** Chrome 150 removed the last switch for Manifest V2 extensions, and the Chrome Web Store deleted the
-remaining ones on 2026-08-31 ([gHacks](https://www.ghacks.net/2026/09/01/manifest-v2-is-dead-as-chrome-web-store-permanently-purges-legacy-extensions/)).
-So in Chromium the full uBlock Origin is gone, and uBlock Origin Lite (MV3) is what remains. Brave and Helium block
-ads themselves.
+### Laptops: which Figma browser
 
-**App mode and PWAs.** Every Blink browser above (not the QtWebEngine ones) runs a site in its own window with `--app=URL` and installs PWAs.
-That gives Figma its own Niri window and app identity, separate from the browser.
+**In the guest (aarch64, virgl): a smoke test only.** Build one system with `brave-origin`, `chromium`, `firefox` and
+`figma-agent`, then:
+- Save `chrome://gpu`, `brave://gpu` and `about:support`, and record whether WebGL is hardware or unavailable. If it
+  is unavailable in Blink, stop and record it.
+- On figma.com in Brave, with the Shields policy on and off:
+  - read `(await navigator.gpu?.requestAdapter())?.info`;
+  - count the WebGL extensions.
 
-**Portals.** Chromium, Brave and Firefox use the ScreenCast portal for screen sharing (above). Whether Chromium 158
-opens its file dialogs through the FileChooser portal under Niri, or through GTK directly, was not verified; check it
-in the guest.
+  The policy works if both are stable and complete.
+- In each browser, check that:
+  - Figma's "Apps on device" shows the font agent connected;
+  - image paste works;
+  - export goes through the portal's file chooser.
+- The user signs in to Figma by hand, once per profile.
 
-**NixOS integration.** [`programs.chromium`](https://github.com/NixOS/nixpkgs/blob/master/nixos/modules/programs/chromium.nix)
-writes enterprise policies for Chromium, Chrome and Brave: force-installed extensions, the homepage, the default
-search and arbitrary policy keys (`extraOpts`). Floe can set its defaults there, as `programs.firefox.preferences`
-does for Firefox.
+**On bare metal: the decider.**
+- **Machines:** an Intel Gen12+ laptop, an AMD Ryzen laptop on RADV, and an M1 or M2 under Asahi, each with 8 GB or
+  more.
+- **Files:** the same large public Community file and one file with a Figma shader.
+- **In each browser, record:**
+  1. cold and warm start to Niri's window-opened event, five times each (never timed with a child process's
+     timeout);
+  2. 60 s after opening the file: Figma's memory percentage, and the unit's `memory.current`, anonymous memory and
+     process count;
+  3. frame stats and CPU over 30 s of scripted pan and zoom (Perfetto in Blink, the Firefox Profiler);
+  4. whether the shader renders or Figma says "Shaders require WebGPU";
+  5. CPU and battery draw (`power_now`) over 5 minutes idle;
+  6. a second Figma tab and three ordinary pages: sample again.
+- **Runs:** three rotations on the same day.
+- **Decision:**
+  - Brave Origin stays the default if Figma works with Shields off by policy, and its anonymous memory and idle power
+    are no higher than Chromium's on all three machines.
+  - On any machine where only Firefox renders shaders, Firefox is that machine's Figma app.
 
-## Recommendation
-
-**Default: nixpkgs `chromium`.**
-- It is the engine Figma names ("Chrome 122 or later"), though Figma doesn't name Chromium itself. It is open source, not marked unfree, and built by Hydra for both
-  `aarch64-linux` and `x86_64-linux`, so Floe downloads it rather than builds it.
-- It follows Chrome stable within days.
-- It is native Wayland, does fractional scaling, and has screencast through the portal.
-- It installs from the Chrome Web Store, and the NixOS module sets its policies.
-- Set the policies:
-  - force-install uBlock Origin Lite;
-  - turn on Memory Saver;
-  - leave sync off;
-  - point the default browser and MIME types at it.
-- Offer Figma as an app-mode window (`chromium --app=https://www.figma.com/files`).
-- Ship `figma-agent` with a user socket and service.
-
-**Fallback: `brave-origin`.**
-- It is the lightest Chromium in every third-party test that includes Brave, though none ran on Linux. It is in
-  nixpkgs for both architectures and needs no ad-block extension.
-- Origin drops Rewards, Wallet, Leo and the VPN, which plain Brave turns on.
-- Costs:
-  - It is a vendor binary, repackaged rather than built from source.
-  - Origin is in beta.
-  - Figma's font agent needs Shields off for figma.com.
-- If the guest shows Brave clearly lighter than Chromium with Figma open, swap the two.
-
-**Watch: Helium.**
-- It has the right shape: ungoogled-chromium, uBlock Origin built in, no telemetry, and arm64 builds.
-- It is beta, not in nixpkgs, and its extension installs depend on Helium's proxy.
-- Revisit when its nixpkgs package lands.
-
-**Not now:**
-- Omaweb (Arch-only alpha on a patched QtWebEngine).
-- Tarn and Hermes (not Chromium on Linux, and no aarch64 build).
-- qutebrowser and Falkon (Chromium 140 feature level, no Web Store extensions, no Figma evidence).
-- Vivaldi (heavier, unfree).
-- Thorium and Cromite (upkeep, no arm64 or behind).
-- Epiphany and Ladybird (not Figma browsers).
-- Zen and LibreWolf (Gecko, no lighter than Firefox).
-
-**The trade-offs.**
-- Chromium's site-per-process model can use more memory than Firefox with many tabs. The published tests disagree, and
-  only the guest can say which way it goes on Floe.
-- WebGPU, and with it Figma's shaders, is off on Asahi and virgl in every Chromium, by Chrome's own blocklist.
-- If the guest's GPU process can't do WebGL under virgl, Figma won't open in Chromium at all, while Firefox may still
-  work. That is the first thing to test.
-- Keeping Firefox installable for a release, but not as the default, would cover that case.
-
-## Test plan for the guest
-
-**Setup.**
-- Use the aarch64 UTM guest (virgl, Niri), at 8 GiB, then 4 GiB.
-- Build one test system with `chromium`, `brave-origin` and `figma-agent` beside Firefox, so the system is the same
-  for each browser. Run Helium from its arm64 tarball.
-- Give each run a fresh profile.
-- The guest's TLS-inspection certificates have to reach each browser. For Chromium and Brave that is the NSS
-  database in `~/.pki/nssdb`; check whether `security.pki.certificateFiles` is enough.
-- The user signs in to Figma by hand, once per profile. No one types credentials for them.
-- Follow the guest's usual smoke rules:
-  - work on an occupied, focused workspace;
-  - close browsers with Niri's close action or by stopping their unit, never `pkill -f`;
-  - delete the work folder at the end.
-
-**First, does Figma run?** Open `chrome://gpu` and save it. Record:
-- the GL renderer, which should be virgl;
-- WebGL and WebGL2: hardware or unavailable;
-- GPU rasterization and compositing;
-- WebGPU, expected blocklisted.
-
-If WebGL is unavailable, stop there and record it. Try `--enable-unsafe-swiftshader` only to see how a CPU-rendered
-Figma behaves; it isn't a fix. In Firefox, record the same from `about:support`.
-
-**What to measure.** Flow starts each app in a unit of its own in `app.slice`, so a browser's memory and CPU are
-its cgroup's:
-- **Memory:** `memory.current` and `anon` from `memory.stat` of the browser's unit, read 30 s after each step. Also
-  record each process's proportional set size from `/proc/<pid>/smaps_rollup`, and the process count. Anonymous
-  memory is the one that stays; see the performance notes' "Which memory counts".
-- **The system:** `MemAvailable`, `full avg10` in `/proc/pressure/memory`, zram's `mm_stat`, and whether
-  systemd-oomd or the kernel killed anything. These are the same as the 1 GiB runs in `docs/performance.md`, so the
-  results compare.
-- **Idle CPU:** the change in `usage_usec` in the unit's `cpu.stat` over 120 s with Figma open and untouched.
-- **Startup:** from the launch to Niri's window-opened event, taken from timestamps in
-  `niri msg --json event-stream`. Never time it with a child process's timeout. Measure it cold (after dropping
-  caches as root) and warm, five times each.
-- **Smoothness:** in Chromium, DevTools' Rendering panel, Frame Rendering Stats, while panning. In Firefox, the
-  Firefox Profiler. Note visible tile redraws.
-
-**Steps.** Run each stage in each browser.
-1. Idle session: sample.
-2. Start the browser on a blank page: startup time, then sample.
-3. The three pages from the 1 GiB runs (Wikipedia's "Linux", GitHub's `torvalds/linux`, BBC News): sample. This
-   ties the results to the Firefox numbers already recorded.
-4. Open a large public Community file, the same one every time (for example a full design-system kit), and wait
-   until Figma's memory indicator settles. Sample, and note Figma's own memory percentage.
-5. Figma actions, in this order:
-   1. Pan and zoom for 30 s (Shift+1, Shift+2, Ctrl+scroll). Record frame stats and CPU.
-   2. Select every layer on a page with 1,000 or more layers, move them, undo and redo.
-   3. Duplicate one frame 20 times, change auto layout on one, and watch the copies update.
-   4. Edit text in a Google font, then in a local font through `figma-agent`: does the local font appear in the
-      font list?
-   5. Clipboard:
-      - Copy as PNG, then check `wl-paste --list-types` and paste into another app.
-      - Copy an image in Nautilus and paste it into Figma.
-      - Copy and paste between two Figma tabs.
-      - Note any paste prompt.
-   6. Export a frame as PNG, SVG and PDF, and import an image through the file picker. Is the dialog the portal's?
-   7. Present a prototype, which opens a new tab or window: where does Niri place it?
-   8. Open Dev Mode on a frame, and run one community plugin.
-   9. Try a shader effect, expecting the WebGPU message, and record what Figma says.
-   10. Share a Figma window, then the whole display, in a browser video call (for example Jitsi Meet) through the
-       ScreenCast portal.
-   11. Leave the file idle for 5 min: idle CPU and memory.
-6. Open a second Figma file in another tab beside the three pages: sample, then note any kill.
-7. At 4 GiB, repeat steps 4–6.
-
-**Runs.** Run three times per browser, in rotated order, on the same build and close together in time. The 1 GiB
-runs showed stall figures change with the time of day. Keep the logs and `chrome://gpu` pages beside the
-screenshots, as the 1 GiB runs did.
-
-**Decision.** A browser replaces Firefox if it meets all four:
-- Figma's actions all work with hardware WebGL under virgl.
-- Its memory with Figma and the three pages is no higher than Firefox's, in runs made the same day.
-- Nothing is killed at 4 GiB.
-- The file chooser and screencast work through the portals.
-
-If Chromium and Brave Origin both pass, pick the one with less anonymous memory at step 6.
-
-## What needs bare metal
-
-The guest can't show the following; a MacBook under Asahi has to:
-- whether Chromium's GPU process accelerates WebGL on the Asahi driver;
+Bare metal also answers what the guest can't:
+- whether Blink accelerates WebGL on the Asahi driver;
 - whether the `GPUCache` bug appears after an update;
-- whether WebGPU works there with flags (`--enable-unsafe-webgpu`, `--ignore-gpu-blocklist`);
-- whether video decodes through `asahi-va-driver`;
-- battery use with Figma open.
+- whether video decodes in hardware;
+- battery life with Figma open.
+
+---
 
 ## Open questions
 
-- Does Chromium accelerate WebGL under virgl in this guest? Nothing published says so either way.
-- Does Figma's editor use WebAssembly threads (it would need cross-origin isolation)? Not checked behind login.
-- Is Chromium actually lighter than Firefox on Floe? No published Linux test says so; only the guest can tell.
-- Does nixpkgs' Chromium 158 use the file chooser portal under Niri without extra settings?
-- Is Brave Origin's beta stable enough for a default?
-- Will Helium land in nixpkgs?
-- Did the user mean one of these Omaweb, Tarn or Hermes projects, or a different one?
+- Does Firefox's unloader, once on, act before systemd-oomd at 1 GiB?
+- Is Epiphany's weight on Floe nearer the WebKit shells (about 600 MB on the Pi) or Firefox (1.6 GB)?
+- Does Chromium on desktop Linux really never react to low memory? This comes from reading the source, not from
+  running it.
+- Does Brave Origin read `/etc/brave/policies`, and does `BraveShieldsDisabledForUrls` undo the GPU fingerprinting
+  changes for figma.com?
+- Does Blink accelerate WebGL under virgl, and on Asahi?
+- Does `--ignore-gpu-blocklist` alone give Blink WebGPU under native Wayland on AMD or Asahi?
+- When does Firefox ship WebGPU on Linux?
+- Does Figma's editor use WebAssembly threads? This wasn't checked behind the login.
+- Will Helium and vimb 4.0 land in nixpkgs?
