@@ -1,0 +1,16 @@
+Niri with interactive_resize_edges
+ok   shell-no-resize: RuntimeError: Timed out waiting for a wider first app ([33.3, 33.3, 33.3] became [33.3, 33.3, 33.3])
+ok   key-refusal-silent: RuntimeError: Timed out waiting for the toast 'Only apps in a stack can be made taller or shorter' ('')
+ok   key-refusal-kept: RuntimeError: Timed out waiting for the toast 'Only apps in a stack can be made taller or shorter' ('')
+ok   settle-refusal-silent: RuntimeError: Timed out waiting for the toast "An app can't be narrower than 15% of the display; the Group keeps its widths" ('')
+ok   no-settle: RuntimeError: Timed out waiting for a fast drag settled ([43.1, 33.3, 23.0] became [52.5, 33.3, 23.0], saved [43.1, 33.6, 23.3])
+skip no-input-idle: for a Niri without interactive_resize_edges
+skip shell-no-idle: for a Niri without interactive_resize_edges
+skip idle-respects-inhibitors: for a Niri without interactive_resize_edges
+ok   drag-not-held: RuntimeError: 1 settles started during a slow drag
+ok   edges-not-passed: RuntimeError: Timed out waiting for a left-edge drag settled, app 1 giving ([52.5, 17.3, 29.5] became [52.5, 23.4, 23.9], saved [52.5, 23.4, 24.1])
+ok   edges-ignored-side: RuntimeError: Timed out waiting for a left-edge drag settled, app 1 giving ([52.5, 17.3, 29.5] became [52.5, 23.4, 23.9], saved [52.5, 23.4, 24.1])
+ok   edges-ignored-stack: RuntimeError: Timed out waiting for a top-edge drag settled, app 1 giving ([43.2, 27.2, 25.2] became [43.2, 31.2, 21.2], saved [45.2, 32.6, 22.2])
+skip no-focus-pick: for a Niri without interactive_resize_edges
+ok   tabs-no-restore: RuntimeError: Timed out waiting for the stack's heights back after tabs ([5.2, 89.2, 5.2] against [39.2, 31.2, 25.2], saved [41.0, 32.6, 26.4]; 2 settles started)
+0 missed or broken

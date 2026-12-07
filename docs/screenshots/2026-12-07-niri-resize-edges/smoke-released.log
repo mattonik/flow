@@ -1,0 +1,25 @@
+system: /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0
+{
+ "result": "pass",
+ "niri": "Compositor version: 26.04 (Nixpkgs)\nCLI version:        26.04 (Nixpkgs)",
+ "niri_edges": false,
+ "mode": "checkout",
+ "steps": [
+  "side by side at [33.3, 33.3, 33.3] of 1280 px",
+  "Super+Equal and Super+Minus gave [43.1, 33.3, 23.0], saved as [43.1, 33.6, 23.3]",
+  "Super+Shift+Equal side by side was refused with a toast, left no error, and changed nothing",
+  "a fast drag of the first app's edge: [43.1, 33.3, 23.0] became [52.5, 24.4, 23.0], saved [52.5, 24.5, 23.0]",
+  "a slow drag of the middle app (the last app read 38 times, unmoved, and no settle until it ended): [52.5, 24.4, 23.0] became [52.5, 17.3, 29.5]",
+  "a fast drag of the middle app's left edge (the last app gave): [52.5, 17.3, 29.5] became [52.5, 23.4, 23.9], saved [52.5, 23.4, 24.1]",
+  "a drag that would leave the next app under 15% was put back to [52.5, 23.4, 23.9], with a toast",
+  "Super+Shift+Equal gave [33.2, 43.2, 23.2], saved; Super+Equal on a stack was refused",
+  "a fast drag of the first app's bottom edge: [33.2, 43.2, 23.2] became [43.2, 29.2, 23.2]",
+  "a slow drag of the middle app's bottom edge (the first app read 21 times, unmoved, and no settle until it ended): [43.2, 29.2, 23.2] became [43.2, 33.2, 19.2]",
+  "the same drag back while an idle inhibitor was held (no settle in 20 reads until it ended): [43.2, 33.2, 19.2] became [43.2, 27.2, 25.2]",
+  "a fast drag of the middle app's top edge (the last app gave): [43.2, 27.2, 25.2] became [43.2, 31.2, 21.2]",
+  "tabs: a key was refused and a drag (1 settles started) left the saved heights at [45.2, 32.6, 22.2]",
+  "leaving tabs brought back [45.2, 31.2, 21.2], though the drag had resized the tabs",
+  "side by side and stacked again brought back [52.5, 23.4, 23.9] and [43.2, 31.2, 21.2]",
+  "Super+Minus on an app in no Group took Niri's own step (-10%)"
+ ]
+}

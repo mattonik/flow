@@ -76,6 +76,13 @@ not finish, even with swap. The CI job that builds the module check now builds N
 Two ways out, for the user to choose: publish the patched Niri to a binary cache from CI, or make the patch an
 option that is off by default.
 
+A switch to a build with the patch reaches the running Niri only once the session starts again (log out and in):
+until then the installed `niri msg` is patched but the compositor is not, and the CLI fills the field in (`null`)
+for a Niri that never sent it. The controller reads Niri's socket, so it sees the compositor's own answer and keeps
+to the next app until then. In the test guest, starting the session again means `niri msg action quit` and then a
+display-manager restart: a display-manager restart alone leaves the old Niri running without a logind session, and
+it gets no more input from devices.
+
 When nixpkgs moves to a Niri that the patch no longer applies to, the build fails at the patch phase: rebase it (the
 hunk for upstream main is below), or drop it once upstream has the field.
 

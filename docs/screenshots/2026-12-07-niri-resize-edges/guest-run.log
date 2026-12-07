@@ -1,0 +1,12 @@
+2026-12-07T13:56:18Z system at start: /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0
+2026-12-07T13:56:20Z niri resize edges: claude/niri-resize-edges@b3a33d2 installed /nix/store/37vqz81g17yach0mii2ia3wfjiajm0n4-nixos-system-floe-test-26.11.20261107.f4a03c0 (switch-to-configuration test, no generation; session started again for its Niri)
+2026-12-07T13:56:33Z running niri: /nix/store/rk008hqcnd9z2nair0fjryhf01gxmgl2-niri-26.04/bin/niri 3
+2026-12-07T13:57:06Z smoke (checkout) exit 0
+2026-12-07T13:57:37Z smoke (installed) exit 0
+2026-12-07T14:02:13Z mutants exit 0
+2026-12-07T14:02:51Z shots dark exit 0
+2026-12-07T14:03:28Z shots light exit 0
+2026-12-07T14:03:30Z niri resize edges: main's build put back, /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0 (switch-to-configuration test; session started again for its Niri)
+2026-12-07T14:03:43Z running niri: /nix/store/xvp35f9gay35fqk847zc6bcnd42r9hf9-niri-26.04/bin/niri 0
+2026-12-07T14:03:48Z smoke (installed, main) exit 1
+2026-12-07T14:03:49Z system at end: /nix/store/lr8kz4q8y60m3hqbwky7g06z5x2ww0wq-nixos-system-floe-test-26.11.20261107.f4a03c0
