@@ -140,6 +140,9 @@
       # PipeWire must still load the bell module only on that setting, or the drop-in above turns nothing off.
       grep -qF 'module.x11.bell = !false' ${config.services.pipewire.package}/share/pipewire/pipewire.conf
       ${lib.getExe config.programs.niri.package} validate -c ${niriConfig}
+      # The Niri the module installs carries Flow's patch (patches/niri-resize-edges.patch): its IPC field is in the binary.
+      grep -q interactive_resize_edges ${lib.getExe config.programs.niri.package} \
+        || { echo "Niri lacks Flow's patch: no interactive_resize_edges in its IPC" >&2; exit 1; }
       # One grep per line: in `a && b` a failing `a` does not stop a build that runs under set -e.
       grep -qxF 'export FLOW_BATTERY_LOW=20' ${launcher}
       grep -qxF 'export FLOW_BATTERY_CRITICAL=5' ${launcher}

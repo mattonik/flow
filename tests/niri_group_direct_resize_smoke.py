@@ -11,8 +11,11 @@ files are checksummed and disposable Foot windows are closed afterward.
 The mouse is real input as far as Niri can tell: Super held on a uinput keyboard (tests/uinput.py, ``sudo -n``) and
 the right button dragged with ``flow-pointer`` (Niri's virtual pointer), which Niri turns into an interactive resize
 of the window's nearest edge (the edge of the third the pointer starts in). A fast drag moves 120 px in 10 steps;
-a slow one moves 2 px every 50 ms. Niri says nothing when a drag ends, so the controller settles once sizes and the
-user's input (the shell's input-idle monitor) have both been still for 0.3 s. Side by side Foot commits a size per
+a slow one moves 2 px every 50 ms. Niri as released says nothing when a drag ends, so the controller settles once
+sizes and the user's input (the shell's input-idle monitor) have both been still for 0.3 s; Flow's Niri
+(patches/niri-resize-edges.patch) says when it ends and which edge it held, and a drag of the middle app's left or
+top edge must move the app on that side, the dragged edge staying put. Without the patch the next app gives, as
+before, and that is what is checked (the result says which Niri ran). Side by side Foot commits a size per
 cell (6 to 8 px, every 200 ms or so); stacked, a size per line (16 px, every 400 ms), longer apart than 0.3 s: the
 neighbour must not move until the drag ends either way. One stacked slow drag runs while another client holds idle
 off (a Wayland idle inhibitor, as a video player does): input still counts, so the drag is settled when it ends.
@@ -21,8 +24,10 @@ By default a development shell of this checkout (the installed one stopped, and 
 the isolated state with its own controller, and the resize keys are the shell IPC call Niri's bindings make
 (``resize narrower`` and so on). With ``--installed`` the installed shell is restarted on the isolated state
 (``systemctl --user set-environment XDG_STATE_HOME``, unset afterwards) and the keys are pressed on the uinput
-keyboard, through the installed Niri bindings: run it on a build of this checkout. With ``--shots`` grim saves the
-resized Group and the switcher on it in DIR (``-light`` with ``--light``), from the development shell.
+keyboard, through the installed Niri bindings: run it on a build of this checkout, in a session started after the
+switch, as it requires Flow's Niri. With ``--shots`` grim saves the
+resized Group, the Group after a drag of the middle app's left edge, and the switcher on it in DIR (``-light`` with
+``--light``), from the development shell.
 """
 
 import argparse
@@ -60,12 +65,16 @@ def main(installed=False, shots=None, light=False):
     apps = {s: f"flow-resize-{token}-{s}" for s in "abcd"}
     processes, steps, result, shell, restarted = [], [], None, None, False
     logical = read("outputs")[output]["logical"]
+    edges = None  # whether Niri reports interactive_resize_edges (Flow's patch), from the first window read
     display_w, display_h = logical["width"], logical["height"]
 
     def windows(names="abc"):
+        nonlocal edges
         found = {w["app_id"][-1]: w for w in read("windows") if w.get("app_id") in apps.values()}
         if any(s not in found or found[s]["workspace_id"] != workspace["id"] for s in names):
             raise RuntimeError("A test window is missing or left the workspace")
+        if edges is None:
+            edges = "interactive_resize_edges" in next(iter(found.values()))["layout"]
         return found
 
     def widths(names="abc"):
@@ -229,6 +238,9 @@ def main(installed=False, shots=None, light=False):
             niri("action", "focus-window", "--id", windows()["c"]["id"])
             niri("action", "focus-window", "--id", windows()["a"]["id"])
             steps.append(f"side by side at {wshares()} of {display_w} px")
+            if installed and not edges:
+                raise RuntimeError("Niri reports no interactive_resize_edges: a build of this checkout runs Flow's "
+                                   "patched Niri once the session has started again")
 
             # The keys: Super+Equal on the first app, Super+Minus on the last; the next (previous) app follows.
             start = wshares()
@@ -269,6 +281,23 @@ def main(installed=False, shots=None, light=False):
                     lambda: f"a slow drag settled ({before} became {wshares()}, saved {saved_widths()})")
             steps.append(f"a slow drag of the middle app (the last app read {reads} times, unmoved, and no settle until "
                          f"it ended): {before} became {wshares()}")
+
+            # A fast drag of the middle app's left edge, left: with Flow's Niri the first app gives and the last keeps
+            # its width, so the edge stays where it was let go; without it the last app gives, as before.
+            before = wshares()
+            w = widths()
+            drag((round(w[0]) + 30, display_h // 2), (-80, 0))
+            moved = 100 * 80 / display_w
+            gives, keeps = (0, 2) if edges else (2, 0)
+            settled(lambda: abs(wshares()[1] - before[1] - moved) <= 1.5
+                    and abs(wshares()[gives] - before[gives] + moved) <= 1.5
+                    and abs(wshares()[keeps] - before[keeps]) <= 0.2 and fills() and near(saved_widths(), wshares(), 1),
+                    lambda: f"a left-edge drag settled, app {gives + 1} giving ({before} became {wshares()}, saved "
+                            f"{saved_widths()})")
+            steps.append(f"a fast drag of the middle app's left edge ({'the first' if edges else 'the last'} app gave): "
+                         f"{before} became {wshares()}, saved {saved_widths()}")
+            if shots:
+                steps.append(shell.shoot_work(f"left-edge-{'light' if light else 'dark'}.png", output))
 
             # A drag that would leave the next app under 15% is put back.
             before, refused = wshares(), (stats() or {}).get("settles_refused", 0)
@@ -324,7 +353,7 @@ def main(installed=False, shots=None, light=False):
                     lambda: f"a slow drag in the stack settled ({before} became {hshares()}, saved {saved_heights()})")
             steps.append(f"a slow drag of the middle app's bottom edge (the first app read {reads} times, unmoved, and no "
                          f"settle until it ended): {before} became {hshares()}")
-            stack_heights = hshares()
+
 
             # The same drag back while an app holds idle off: input idle still counts, so it is settled when it ends.
             # Shrinking the middle app, Niri shares what it leaves between the other two by their weights, so the first
@@ -344,6 +373,22 @@ def main(installed=False, shots=None, light=False):
                 inhibitor.stop()
             steps.append(f"the same drag back while an idle inhibitor was held (no settle in {reads} reads until it "
                          f"ended): {before} became {hshares()}")
+
+            # A fast drag of the middle app's top edge, up: Niri shares what the middle app takes among the others by
+            # their weights; with Flow's Niri the first app gives it all and the last goes back to where it was, without
+            # it the last app gives, as before.
+            before = hshares()
+            h = heights()
+            drag((display_w // 2, round(h[0]) + 25), (0, -40))
+            moved = 100 * 40 / display_h
+            gives, keeps = (0, 2) if edges else (2, 0)
+            settled(lambda: abs(hshares()[1] - before[1] - moved) <= 2.5
+                    and abs(hshares()[gives] - before[gives] + moved) <= 2.5
+                    and abs(hshares()[keeps] - before[keeps]) <= 1.5 and near(saved_heights(), hshares(), 2.5),
+                    lambda: f"a top-edge drag settled, app {gives + 1} giving ({before} became {hshares()}, saved "
+                            f"{saved_heights()})")
+            steps.append(f"a fast drag of the middle app's top edge ({'the first' if edges else 'the last'} app gave): "
+                         f"{before} became {hshares()}")
             stack_heights = hshares()
 
             # Tabs are left alone, by the keys and by a drag.
@@ -382,8 +427,8 @@ def main(installed=False, shots=None, light=False):
             wait_for(lambda: abs(windows("abcd")["d"]["layout"]["tile_size"][0] - (width - 0.1 * display_w)) <= 16,
                      lambda: f"Niri's own step on an app in no Group ({windows('abcd')['d']['layout']['tile_size']})")
             steps.append("Super+Minus on an app in no Group took Niri's own step (-10%)")
-            result = {"result": "pass", "niri": niri("version").strip(), "mode": "installed" if installed else "checkout",
-                      "steps": steps}
+            result = {"result": "pass", "niri": niri("version").strip(), "niri_edges": edges,
+                      "mode": "installed" if installed else "checkout", "steps": steps}
     except Exception:
         print(json.dumps({"result": "fail", "steps": steps}, indent=1), file=sys.stderr)
         raise
