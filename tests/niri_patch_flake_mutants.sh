@@ -1,0 +1,36 @@
+#!/bin/sh
+# Flow's Niri patch (patches/niri-resize-edges.patch) must reach the Niri the module installs, and Niri's own test of it
+# must fail when the patch reports no edges for tiled windows: each mutant is a copy of the tree with one text undone,
+# and the flake's module check must fail to build. Run in the test guest (Nix, aarch64):
+#   sh tests/niri_patch_flake_mutants.sh TREE WORK [NIX_ARGS...]
+# TREE is the repository (copied again for each mutant, never changed), WORK a scratch folder (deleted at the end).
+# The second mutant compiles Niri again (about 6 minutes in the guest).
+set -u
+TREE=${1:?TREE}; WORK=${2:?WORK}; shift 2
+NIX_ARGS="$*"
+missed=0
+echo "flake module check, Flow's Niri patch, each undone in a copy of $TREE; $(date -u +%FT%TZ)"
+try() {
+  name=$1; file=$2; old=$3; new=$4; why=$5
+  rm -rf "$WORK"; cp -r "$TREE" "$WORK"
+  python3 - "$WORK/$file" "$old" "$new" <<PY || { echo "BROKEN $name: no single match"; missed=$((missed + 1)); return; }
+import sys; p, old, new = sys.argv[1:]; s = open(p).read()
+assert s.count(old) == 1, s.count(old)
+open(p, "w").write(s.replace(old, new))
+PY
+  out=$(cd /tmp && sudo -n nix build --no-link -L $NIX_ARGS "path:$WORK#checks.aarch64-linux.module" 2>&1); rc=$?
+  seen=$(echo "$out" | grep -m1 -F "$why" | sed "s/^ *//" | cut -c1-160)
+  if [ $rc -ne 0 ] && [ -n "$seen" ]; then echo "ok   $name: the check fails: $seen"
+  elif [ $rc -ne 0 ]; then echo "?    $name: the check fails, but not on: $why"; missed=$((missed + 1))
+  else echo "MISS $name: the check still builds"; missed=$((missed + 1)); fi
+}
+try patch-dropped modules/flow.nix \
+  '    programs.niri.package = lib.mkDefault (pkgs.niri.overrideAttrs (old: { patches = (old.patches or [ ]) ++ [ ../patches/niri-resize-edges.patch ]; }));
+' '' "Niri lacks Flow's patch"
+try tiled-edges-none patches/niri-resize-edges.patch \
+  '+                            .map(|resize| resize.data.edges.into()),' \
+  '+                            .and(None::<niri_ipc::ResizeEdges>),' \
+  "interactive_resize_edges_in_ipc_layout ... FAILED"
+rm -rf "$WORK"
+echo "$missed missed or broken"
+[ "$missed" -eq 0 ]
