@@ -1,0 +1,5 @@
+caught no-interpreter:        > /nix/store/1wcwf8f2c3kjdkyr76p08bf6nk7gi79j-helium-0.22.7.1/bin/helium: line 881: /nix/store/1wcwf8f2c3kjdkyr76p08bf6nk7gi79j-heliu
+SURVIVED no-library-path
+caught no-library-path-anywhere:        > /nix/store/314d91bgna8ks1b676jhvdwsnv8xcf25-helium-0.22.7.1/share/helium/helium: error while loading shared libraries: libglib-2.0.
+caught desktop-exec-unpatched: 
+unmutated: builds

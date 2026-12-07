@@ -53,6 +53,8 @@ stdenvNoCC.mkDerivation {
     ln -s ${lib.getLib vulkan-loader}/lib/libvulkan.so.1 $dir/libvulkan.so.1
 
     rpath=${lib.makeLibraryPath deps}:${lib.makeSearchPathOutput "lib" "lib64" deps}
+    # The wrapper's LD_LIBRARY_PATH alone is enough for bin/helium (the install check passes without this rpath);
+    # the rpath is for the binaries run without the wrapper, such as chromedriver.
     for elf in $dir/helium $dir/helium_crashpad_handler $dir/chromedriver; do
       patchelf --set-interpreter ${bintools.dynamicLinker} --set-rpath "$rpath" $elf
     done
