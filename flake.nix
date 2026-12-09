@@ -216,25 +216,30 @@
     packages.aarch64-linux.helium = nixpkgs.legacyPackages.aarch64-linux.callPackage ./packages/helium.nix { };
     packages.x86_64-linux.helium = nixpkgs.legacyPackages.x86_64-linux.callPackage ./packages/helium.nix { };
     # nixosModules.macbook (modules/macbook.nix): Asahi's kernel, booted by systemd-boot without EFI variables, Flow's
-    # session behind a login screen with a password (and sudo asking for it), NetworkManager on iwd, and the full panel
-    # for the notch band (ADR-0014), which services.flow.macbook.notchBand turns off. The boot loader's EFI variables and
-    # PipeWire with its PulseAudio server come from nixos-apple-silicon (its kernel and sound modules), and are checked
-    # here because Flow needs them. Evaluated, and the rendered Niri config validated; the kernel is built by
-    # .github/workflows/macbook.yml, as no binary cache has it.
+    # session behind SDDM's Wayland login screen with a password (and sudo asking for it), NetworkManager on iwd, flakes,
+    # and the cropped panel unless services.flow.macbook.notchBand asks for the notch band (ADR-0014). Some of these are
+    # nixos-apple-silicon's or nixpkgs' defaults (the EFI variables, Asahi's speaker setup for PipeWire, Niri as the
+    # session, no automatic login, sudo's password) and are checked because Flow needs them. hardware.asahi.enable must
+    # be set, not left to its default, which nixos-apple-silicon says will change. Evaluated, and the rendered Niri
+    # config validated; the kernel is built by .github/workflows/macbook.yml, as no binary cache has it.
     checks.aarch64-linux.macbook = let
       inherit (nixpkgs) lib;
       mac = self.nixosConfigurations.macbook-check;
       config = mac.config;
-      noBand = (mac.extendModules { modules = [ { services.flow.macbook.notchBand = false; } ]; }).config;
+      band = (mac.extendModules { modules = [ { services.flow.macbook.notchBand = true; } ]; }).config;
       dm = config.services.displayManager;
     in assert config.hardware.asahi.enable && config.services.flow.enable;
+      assert mac.options.hardware.asahi.enable.highestPrio < (lib.mkOptionDefault { }).priority;
       assert lib.hasInfix "asahi" config.boot.kernelPackages.kernel.version || lib.hasInfix "asahi" config.boot.kernelPackages.kernel.name;
       assert config.boot.loader.systemd-boot.enable && !config.boot.loader.efi.canTouchEfiVariables;
-      assert builtins.elem "appledrm.show_notch=1" config.boot.kernelParams;
-      assert !(builtins.elem "appledrm.show_notch=1" noBand.boot.kernelParams);
-      assert dm.sddm.enable && dm.defaultSession == "niri" && !dm.autoLogin.enable;
+      assert config.boot.loader.systemd-boot.configurationLimit == 10;
+      assert !(builtins.elem "appledrm.show_notch=1" config.boot.kernelParams);
+      assert builtins.elem "appledrm.show_notch=1" band.boot.kernelParams;
+      assert dm.sddm.enable && dm.sddm.wayland.enable && dm.defaultSession == "niri" && !dm.autoLogin.enable;
       assert config.networking.networkmanager.enable && config.networking.networkmanager.wifi.backend == "iwd";
       assert config.services.pipewire.enable && config.services.pipewire.pulse.enable;
+      assert builtins.any (p: (p.pname or "") == "asahi-audio") config.services.pipewire.configPackages;
+      assert builtins.elem "flakes" config.nix.settings.experimental-features;
       assert config.security.sudo.wheelNeedsPassword;
       nixpkgs.legacyPackages.aarch64-linux.runCommand "flow-macbook-check" { } ''
         ${lib.getExe config.programs.niri.package} validate -c ${config.environment.etc."niri/config.kdl".source}
@@ -266,7 +271,8 @@
         grep -qx 'export FLOW_DISPLAYLINK=0' ${reader off}/bin/flow-displays
         touch $out
       '';
-    nixosModules.default = import ./modules/flow.nix;
+    # A path, not an import, so a machine that imports this and nixosModules.macbook gets Flow's module once.
+    nixosModules.default = ./modules/flow.nix;
     # Floe on an Apple Silicon MacBook: Flow, nixos-apple-silicon and the machine profile (modules/macbook.nix).
     nixosModules.macbook = {
       imports = [ ./modules/flow.nix apple-silicon.nixosModules.apple-silicon-support ./modules/macbook.nix ];

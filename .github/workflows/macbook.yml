@@ -1,22 +1,33 @@
 name: MacBook system
 
-# The whole MacBook system (nixosModules.macbook, ADR-0020), Asahi's kernel included: no binary cache has the kernel,
-# so it compiles here. Only when the flake, its lock, Flow's module or the MacBook profile changes, since other PRs
-# shouldn't wait on the kernel.
+# What of the MacBook system (nixosModules.macbook, ADR-0020) no binary cache has: Asahi's kernel, U-Boot and m1n1's
+# boot file (system.build.m1n1, which holds both), and the initrd with the kernel's modules. They depend on the lock
+# (the kernel, nixos-apple-silicon and nixpkgs) and the MacBook profile, not on Flow's own module, so only those
+# trigger it; floe-tests.yml evaluates and checks the rest of the system on every PR.
 on:
   pull_request:
-    paths: [flake.nix, flake.lock, modules/**, tests/macbook-configuration.nix, .github/workflows/macbook.yml]
+    paths: [flake.lock, modules/macbook.nix, tests/macbook-configuration.nix, .github/workflows/macbook.yml]
   push:
     branches: [main]
-    paths: [flake.nix, flake.lock, modules/**, tests/macbook-configuration.nix, .github/workflows/macbook.yml]
+    paths: [flake.lock, modules/macbook.nix, tests/macbook-configuration.nix, .github/workflows/macbook.yml]
+
+concurrency:
+  group: macbook-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
-    name: Build the MacBook system
+    name: Build the MacBook kernel and boot chain
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 240
     steps:
       - uses: actions/checkout@v4
       - uses: cachix/install-nix-action@v31
-      - name: Build the MacBook system
-        run: nix build -L --no-link --print-out-paths .#nixosConfigurations.macbook-check.config.system.build.toplevel
+      - name: Free disk space
+        run: df -h / && sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /opt/hostedtoolcache && df -h /
+      - name: Build the kernel, U-Boot, m1n1 and the initrd
+        run: |
+          time nix build -L --no-link --print-out-paths \
+            .#nixosConfigurations.macbook-check.config.system.build.m1n1 \
+            .#nixosConfigurations.macbook-check.config.system.build.initialRamdisk
+          df -h /
