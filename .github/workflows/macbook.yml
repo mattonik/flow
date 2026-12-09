@@ -1,0 +1,22 @@
+name: MacBook system
+
+# The whole MacBook system (nixosModules.macbook, ADR-0020), Asahi's kernel included: no binary cache has the kernel,
+# so it compiles here. Only when the flake, its lock, Flow's module or the MacBook profile changes, since other PRs
+# shouldn't wait on the kernel.
+on:
+  pull_request:
+    paths: [flake.nix, flake.lock, modules/**, tests/macbook-configuration.nix, .github/workflows/macbook.yml]
+  push:
+    branches: [main]
+    paths: [flake.nix, flake.lock, modules/**, tests/macbook-configuration.nix, .github/workflows/macbook.yml]
+
+jobs:
+  build:
+    name: Build the MacBook system
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cachix/install-nix-action@v31
+      - name: Build the MacBook system
+        run: nix build -L --no-link --print-out-paths .#nixosConfigurations.macbook-check.config.system.build.toplevel

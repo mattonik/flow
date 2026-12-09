@@ -1,7 +1,14 @@
 {
   description = "Flow: a multiplatform Linux session";
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
-  outputs = { self, nixpkgs, ... }: {
+  # Asahi Linux's kernel, boot chain and firmware for an Apple Silicon MacBook (nixosModules.macbook, ADR-0020). Its own
+  # nixpkgs is replaced by Flow's, so the MacBook gets the same Niri, Quickshell and apps as the test system; no binary
+  # cache has its kernel, so a MacBook compiles it (docs/macbook-install.md).
+  inputs.apple-silicon = {
+    url = "github:nix-community/nixos-apple-silicon";
+    inputs.nixpkgs.follows = "nixpkgs";
+  };
+  outputs = { self, nixpkgs, apple-silicon, ... }: {
     checks.aarch64-linux.spaces = let pkgs = nixpkgs.legacyPackages.aarch64-linux; in
       pkgs.runCommand "flow-spaces-tests" { nativeBuildInputs = [ pkgs.python3 ]; } ''
         cd ${./.}
@@ -208,6 +215,31 @@
     # x86_64 one and checks both hashes; packages/helium-update.py moves it to a new release.
     packages.aarch64-linux.helium = nixpkgs.legacyPackages.aarch64-linux.callPackage ./packages/helium.nix { };
     packages.x86_64-linux.helium = nixpkgs.legacyPackages.x86_64-linux.callPackage ./packages/helium.nix { };
+    # nixosModules.macbook (modules/macbook.nix): Asahi's kernel, booted by systemd-boot without EFI variables, Flow's
+    # session behind a login screen with a password (and sudo asking for it), NetworkManager on iwd, and the full panel
+    # for the notch band (ADR-0014), which services.flow.macbook.notchBand turns off. The boot loader's EFI variables and
+    # PipeWire with its PulseAudio server come from nixos-apple-silicon (its kernel and sound modules), and are checked
+    # here because Flow needs them. Evaluated, and the rendered Niri config validated; the kernel is built by
+    # .github/workflows/macbook.yml, as no binary cache has it.
+    checks.aarch64-linux.macbook = let
+      inherit (nixpkgs) lib;
+      mac = self.nixosConfigurations.macbook-check;
+      config = mac.config;
+      noBand = (mac.extendModules { modules = [ { services.flow.macbook.notchBand = false; } ]; }).config;
+      dm = config.services.displayManager;
+    in assert config.hardware.asahi.enable && config.services.flow.enable;
+      assert lib.hasInfix "asahi" config.boot.kernelPackages.kernel.version || lib.hasInfix "asahi" config.boot.kernelPackages.kernel.name;
+      assert config.boot.loader.systemd-boot.enable && !config.boot.loader.efi.canTouchEfiVariables;
+      assert builtins.elem "appledrm.show_notch=1" config.boot.kernelParams;
+      assert !(builtins.elem "appledrm.show_notch=1" noBand.boot.kernelParams);
+      assert dm.sddm.enable && dm.defaultSession == "niri" && !dm.autoLogin.enable;
+      assert config.networking.networkmanager.enable && config.networking.networkmanager.wifi.backend == "iwd";
+      assert config.services.pipewire.enable && config.services.pipewire.pulse.enable;
+      assert config.security.sudo.wheelNeedsPassword;
+      nixpkgs.legacyPackages.aarch64-linux.runCommand "flow-macbook-check" { } ''
+        ${lib.getExe config.programs.niri.package} validate -c ${config.environment.etc."niri/config.kdl".source}
+        touch $out
+      '';
     # services.flow.displaylink.enable, off (the test system) and on (test-displaylink): on turns on nixpkgs' DisplayLink
     # support (EVDI, dlm.service, its udev rule) and no X server; off adds none of it. Either way the status reader's
     # wrapper passes the switch. Evaluated only: the driver itself needs the file a user downloads (requireFile).
@@ -235,6 +267,15 @@
         touch $out
       '';
     nixosModules.default = import ./modules/flow.nix;
+    # Floe on an Apple Silicon MacBook: Flow, nixos-apple-silicon and the machine profile (modules/macbook.nix).
+    nixosModules.macbook = {
+      imports = [ ./modules/flow.nix apple-silicon.nixosModules.apple-silicon-support ./modules/macbook.nix ];
+    };
+    # nixosModules.macbook with fixture file systems, for the macbook check and CI; not a machine to install.
+    nixosConfigurations.macbook-check = nixpkgs.lib.nixosSystem {
+      system = "aarch64-linux";
+      modules = [ self.nixosModules.macbook ./tests/macbook-configuration.nix ];
+    };
     # The test system, with Flow's Niri patch on (off by default) so the module check guards it.
     nixosConfigurations.test = nixpkgs.lib.nixosSystem {
       system = "aarch64-linux";

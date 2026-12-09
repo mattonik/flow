@@ -77,6 +77,15 @@ Fixes and features the MVP bar needs are on the path.
      ([overview](https://asahilinux.org/docs/platform/feature-support/overview/)). Read the chosen machine's page for
      suspend, the touchpad, Wi-Fi, the camera, the microphone and external displays before the trial, since bar checks
      4 to 8 depend on them. The [browser research](BROWSER_RESEARCH_2026-12.md)'s Asahi evidence is for M1 and M2.
+   - **What the pages say** (read 9 December 2026):
+     - Suspend, the touchpad, Wi-Fi, the webcam, the microphones and the battery level work on M1 and M2 MacBooks.
+     - The GPU driver is still in progress on M3, so an M3 draws in software, which Figma (check 7) needs a GPU for.
+     - USB-C display output is still in progress on every chip. Only the HDMI port of a 14- or 16-inch MacBook Pro
+       drives a monitor (check 8), and on the M1 Pro and M1 Max only with 13.5 firmware.
+     - So the machine should be an M1 Pro, M1 Max, M2 Pro or M2 Max 14- or 16-inch MacBook Pro. A MacBook Air or a
+       13-inch MacBook Pro fails check 8 on either system, and an M3 is likely to fail check 7 on either.
+   - **Floe's install:** `nixosModules.macbook` and [docs/macbook-install.md](../macbook-install.md) (9 December 2026).
+     CI builds that system, Asahi's kernel included; it hasn't booted on a MacBook.
    - Omarchy's Mac page notes limits of its own, such as hibernation.
    - Record the model, chip, memory, kernel and GPU driver.
 2. **The apps.** Name each app, and how it runs on Linux; use the same ones on both systems.
@@ -96,7 +105,7 @@ workspaces). Each line passes or fails; the log says which, and why.
 
 | # | Check | How it's shown | Floe today |
 |---|---|---|---|
-| 1 | Installs and boots to the session, with a fallback | The install log; for Floe `readlink /run/current-system` | Guest only; no Apple Silicon configuration: **new work** |
+| 1 | Installs and boots to the session, with a fallback | The install log; for Floe `readlink /run/current-system` | Guest only. The MacBook profile builds in CI (`nixosModules.macbook`); the install and boot are **new work** |
 | 2 | Three places: Figma, the browser, the three communication apps together | A screenshot of each | Exists in the guest |
 | 3 | One touchpad swipe lands on the next place, and a side-by-side Group isn't stopped in the middle of; a key goes straight to place N | Ten swipes each way, counting landings off target | **Unproven.** Floe binds no gestures; swipes are Niri's defaults, and a pinned place is a column, so a side-by-side Group is several columns a swipe may stop between |
 | 4 | Lock and unlock, lid-close suspend and resume, and a reboot each bring all three places back, the Group in its layout and sizes | The places before and after, for a stacked and a side-by-side Group | Lock and reboot of a stacked Group in the guest; suspend and the side-by-side reboot are **new work** |
@@ -153,7 +162,8 @@ workspace behaviour matches the workflow in a hands-on test.
 ## Consequences
 
 - The trial needs an M1 to M3 MacBook and the user's time for two work weeks. Its exact model isn't recorded yet, and
-  Floe has never been installed on Apple Silicon.
+  Floe has never been installed on Apple Silicon. Only an M1 or M2 Pro or Max MacBook Pro can pass every check (*What
+  the pages say*, above).
 - Freezing off-path work leaves research and packaging threads open; they can resume after the decision.
 - Several bar checks are new work, not proof of existing features: touchpad landing, suspend, battery, Wi-Fi, calls,
   Figma. The four-week timebox is a guess at that work. The first real-hardware run will find problems the guest
