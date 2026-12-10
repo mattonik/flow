@@ -6,8 +6,8 @@
   "landed": "figma",
   "whole": true,
   "on_target": true,
-  "ms": 318,
-  "act_ms": 83,
+  "ms": 341,
+  "act_ms": 84,
   "row": {
    "figma": 1278
   }
@@ -19,8 +19,8 @@
   "landed": "talk",
   "whole": false,
   "on_target": false,
-  "ms": 303,
-  "act_ms": 83,
+  "ms": 305,
+  "act_ms": 84,
   "row": {
    "figma": 852,
    "talk-a": 426
@@ -33,8 +33,8 @@
   "landed": "browser",
   "whole": true,
   "on_target": true,
-  "ms": 298,
-  "act_ms": 84,
+  "ms": 297,
+  "act_ms": 85,
   "row": {
    "browser": 1278
   }
@@ -47,7 +47,7 @@
   "whole": true,
   "on_target": true,
   "ms": 310,
-  "act_ms": 83,
+  "act_ms": 84,
   "row": {
    "browser": 2,
    "notes-b": 1278
@@ -60,8 +60,8 @@
   "landed": "talk",
   "whole": true,
   "on_target": true,
-  "ms": 305,
-  "act_ms": 84,
+  "ms": 299,
+  "act_ms": 85,
   "row": {
    "talk-a": 426,
    "talk-b": 424,
@@ -76,7 +76,7 @@
   "landed": "figma",
   "whole": true,
   "on_target": true,
-  "ms": 310,
+  "ms": 301,
   "act_ms": 83,
   "row": {
    "figma": 1278
@@ -89,7 +89,7 @@
   "landed": "browser",
   "whole": true,
   "on_target": true,
-  "ms": 305,
+  "ms": 308,
   "act_ms": 82,
   "row": {
    "browser": 1278
@@ -102,7 +102,7 @@
   "landed": "notes",
   "whole": true,
   "on_target": true,
-  "ms": 292,
+  "ms": 301,
   "act_ms": 82,
   "row": {
    "browser": 2,
@@ -116,8 +116,8 @@
   "landed": "figma",
   "whole": true,
   "on_target": true,
-  "ms": 314,
-  "act_ms": 84,
+  "ms": 303,
+  "act_ms": 82,
   "row": {
    "figma": 1278
   }
@@ -129,8 +129,8 @@
   "landed": "talk",
   "whole": false,
   "on_target": false,
-  "ms": 296,
-  "act_ms": 82,
+  "ms": 301,
+  "act_ms": 83,
   "row": {
    "figma": 852,
    "talk-a": 426
@@ -143,7 +143,7 @@
   "landed": "figma",
   "whole": true,
   "on_target": true,
-  "ms": 298,
+  "ms": 305,
   "act_ms": 83,
   "row": {
    "figma": 1278
@@ -156,8 +156,8 @@
   "landed": "talk",
   "whole": false,
   "on_target": false,
-  "ms": 314,
-  "act_ms": 282,
+  "ms": 312,
+  "act_ms": 313,
   "row": {
    "figma": 426,
    "talk-a": 426,
@@ -171,8 +171,8 @@
   "landed": "browser",
   "whole": true,
   "on_target": true,
-  "ms": 372,
-  "act_ms": 279,
+  "ms": 375,
+  "act_ms": 311,
   "row": {
    "browser": 1278
   }
@@ -184,8 +184,8 @@
   "landed": "notes",
   "whole": true,
   "on_target": true,
-  "ms": 324,
-  "act_ms": 276,
+  "ms": 318,
+  "act_ms": 310,
   "row": {
    "browser": 2,
    "notes-b": 1278
@@ -198,8 +198,8 @@
   "landed": "notes",
   "whole": true,
   "on_target": true,
-  "ms": 319,
-  "act_ms": 286,
+  "ms": 331,
+  "act_ms": 320,
   "row": {
    "browser": 2,
    "notes-b": 1278
@@ -212,8 +212,8 @@
   "landed": "browser",
   "whole": true,
   "on_target": true,
-  "ms": 332,
-  "act_ms": 283,
+  "ms": 323,
+  "act_ms": 296,
   "row": {
    "browser": 1278
   }
@@ -225,8 +225,8 @@
   "landed": "talk",
   "whole": true,
   "on_target": true,
-  "ms": 382,
-  "act_ms": 321,
+  "ms": 375,
+  "act_ms": 312,
   "row": {
    "talk-a": 426,
    "talk-b": 424,
@@ -241,131 +241,131 @@
   "landed": "figma",
   "whole": true,
   "on_target": true,
-  "ms": 382,
-  "act_ms": 286,
+  "ms": 386,
+  "act_ms": 303,
   "row": {
    "figma": 1278
   }
  },
  {
   "how": "swipe left normal",
+  "from": "figma",
+  "expected": "figma",
+  "landed": "figma",
+  "whole": true,
+  "on_target": true,
+  "ms": 329,
+  "act_ms": 295,
+  "row": {
+   "figma": 1278
+  }
+ },
+ {
+  "how": "swipe right flick",
+  "from": "figma",
+  "expected": "talk",
+  "landed": "talk",
+  "whole": true,
+  "on_target": true,
+  "ms": 358,
+  "act_ms": 61,
+  "row": {
+   "talk-a": 426,
+   "talk-b": 424,
+   "talk-c": 426,
+   "browser": 2
+  }
+ },
+ {
+  "how": "swipe right flick",
+  "from": "talk",
+  "expected": "browser",
+  "landed": "browser",
+  "whole": true,
+  "on_target": true,
+  "ms": 341,
+  "act_ms": 62,
+  "row": {
+   "browser": 1278
+  }
+ },
+ {
+  "how": "swipe right flick",
+  "from": "browser",
+  "expected": "notes",
+  "landed": "notes",
+  "whole": true,
+  "on_target": true,
+  "ms": 319,
+  "act_ms": 66,
+  "row": {
+   "browser": 2,
+   "notes-b": 1278
+  }
+ },
+ {
+  "how": "swipe right flick",
+  "from": "notes",
+  "expected": "notes",
+  "landed": "notes",
+  "whole": true,
+  "on_target": true,
+  "ms": 323,
+  "act_ms": 65,
+  "row": {
+   "browser": 2,
+   "notes-b": 1278
+  }
+ },
+ {
+  "how": "swipe left flick",
+  "from": "notes",
+  "expected": "browser",
+  "landed": "browser",
+  "whole": true,
+  "on_target": true,
+  "ms": 333,
+  "act_ms": 65,
+  "row": {
+   "browser": 1278
+  }
+ },
+ {
+  "how": "swipe left flick",
+  "from": "browser",
+  "expected": "talk",
+  "landed": "talk",
+  "whole": false,
+  "on_target": false,
+  "ms": 361,
+  "act_ms": 62,
+  "row": {
+   "figma": 852,
+   "talk-a": 426
+  }
+ },
+ {
+  "how": "swipe left flick",
+  "from": "talk",
+  "expected": "figma",
+  "landed": "figma",
+  "whole": true,
+  "on_target": true,
+  "ms": 307,
+  "act_ms": 64,
+  "row": {
+   "figma": 1278
+  }
+ },
+ {
+  "how": "swipe left flick",
   "from": "figma",
   "expected": "figma",
   "landed": "figma",
   "whole": true,
   "on_target": true,
   "ms": 327,
-  "act_ms": 279,
-  "row": {
-   "figma": 1278
-  }
- },
- {
-  "how": "swipe right flick",
-  "from": "figma",
-  "expected": "talk",
-  "landed": "talk",
-  "whole": true,
-  "on_target": true,
-  "ms": 342,
-  "act_ms": 61,
-  "row": {
-   "talk-a": 426,
-   "talk-b": 424,
-   "talk-c": 426,
-   "browser": 2
-  }
- },
- {
-  "how": "swipe right flick",
-  "from": "talk",
-  "expected": "browser",
-  "landed": "browser",
-  "whole": true,
-  "on_target": true,
-  "ms": 317,
-  "act_ms": 60,
-  "row": {
-   "browser": 1278
-  }
- },
- {
-  "how": "swipe right flick",
-  "from": "browser",
-  "expected": "notes",
-  "landed": "notes",
-  "whole": true,
-  "on_target": true,
-  "ms": 329,
-  "act_ms": 59,
-  "row": {
-   "browser": 2,
-   "notes-b": 1278
-  }
- },
- {
-  "how": "swipe right flick",
-  "from": "notes",
-  "expected": "notes",
-  "landed": "notes",
-  "whole": true,
-  "on_target": true,
-  "ms": 320,
-  "act_ms": 67,
-  "row": {
-   "browser": 2,
-   "notes-b": 1278
-  }
- },
- {
-  "how": "swipe left flick",
-  "from": "notes",
-  "expected": "browser",
-  "landed": "browser",
-  "whole": true,
-  "on_target": true,
-  "ms": 367,
-  "act_ms": 63,
-  "row": {
-   "browser": 1278
-  }
- },
- {
-  "how": "swipe left flick",
-  "from": "browser",
-  "expected": "talk",
-  "landed": "talk",
-  "whole": false,
-  "on_target": false,
-  "ms": 346,
-  "act_ms": 67,
-  "row": {
-   "figma": 852,
-   "talk-a": 426
-  }
- },
- {
-  "how": "swipe left flick",
-  "from": "talk",
-  "expected": "figma",
-  "landed": "figma",
-  "whole": true,
-  "on_target": true,
-  "ms": 325,
-  "act_ms": 61,
-  "row": {
-   "figma": 1278
-  }
- },
- {
-  "how": "swipe left flick",
-  "from": "figma",
-  "expected": "figma",
-  "landed": "figma",
-  "whole": true,
-  "on_target": true,
-  "ms": 322,
-  "act_ms": 60,
+  "act_ms": 71,
   "row": {
    "figma": 1278
   }
@@ -377,8 +377,8 @@
   "landed": "talk",
   "whole": false,
   "on_target": false,
-  "ms": 292,
-  "act_ms": 856,
+  "ms": 293,
+  "act_ms": 828,
   "row": {
    "figma": 852,
    "talk-a": 426
@@ -391,8 +391,8 @@
   "landed": "browser",
   "whole": true,
   "on_target": true,
-  "ms": 390,
-  "act_ms": 819,
+  "ms": 396,
+  "act_ms": 788,
   "row": {
    "browser": 1278
   }
@@ -404,8 +404,8 @@
   "landed": "notes",
   "whole": true,
   "on_target": true,
-  "ms": 393,
-  "act_ms": 827,
+  "ms": 392,
+  "act_ms": 872,
   "row": {
    "browser": 2,
    "notes-b": 1278
@@ -418,8 +418,8 @@
   "landed": "notes",
   "whole": true,
   "on_target": true,
-  "ms": 289,
-  "act_ms": 831,
+  "ms": 304,
+  "act_ms": 791,
   "row": {
    "browser": 2,
    "notes-b": 1278
@@ -433,7 +433,7 @@
   "whole": true,
   "on_target": true,
   "ms": 381,
-  "act_ms": 858,
+  "act_ms": 860,
   "row": {
    "browser": 1278
   }
@@ -445,8 +445,8 @@
   "landed": "talk",
   "whole": true,
   "on_target": true,
-  "ms": 398,
-  "act_ms": 813,
+  "ms": 387,
+  "act_ms": 801,
   "row": {
    "talk-a": 426,
    "talk-b": 424,
@@ -461,8 +461,8 @@
   "landed": "figma",
   "whole": true,
   "on_target": true,
-  "ms": 381,
-  "act_ms": 783,
+  "ms": 372,
+  "act_ms": 854,
   "row": {
    "figma": 1278
   }
@@ -474,8 +474,8 @@
   "landed": "figma",
   "whole": true,
   "on_target": true,
-  "ms": 294,
-  "act_ms": 843,
+  "ms": 296,
+  "act_ms": 842,
   "row": {
    "figma": 1278
   }
@@ -487,50 +487,50 @@
   "landed": "talk",
   "whole": false,
   "on_target": false,
-  "ms": 307,
+  "ms": 316,
+  "act_ms": 309,
+  "row": {
+   "figma": 852,
+   "talk-a": 426
+  }
+ },
+ {
+  "how": "swipe right half",
+  "from": "talk",
+  "expected": "browser",
+  "landed": "browser",
+  "whole": true,
+  "on_target": true,
+  "ms": 377,
+  "act_ms": 296,
+  "row": {
+   "browser": 1278
+  }
+ },
+ {
+  "how": "swipe right half",
+  "from": "browser",
+  "expected": "notes",
+  "landed": "notes",
+  "whole": true,
+  "on_target": true,
+  "ms": 365,
+  "act_ms": 284,
+  "row": {
+   "browser": 2,
+   "notes-b": 1278
+  }
+ },
+ {
+  "how": "swipe right half",
+  "from": "notes",
+  "expected": "notes",
+  "landed": "notes",
+  "whole": true,
+  "on_target": true,
+  "ms": 272,
   "act_ms": 315,
   "row": {
-   "figma": 852,
-   "talk-a": 426
-  }
- },
- {
-  "how": "swipe right half",
-  "from": "talk",
-  "expected": "browser",
-  "landed": "browser",
-  "whole": true,
-  "on_target": true,
-  "ms": 380,
-  "act_ms": 294,
-  "row": {
-   "browser": 1278
-  }
- },
- {
-  "how": "swipe right half",
-  "from": "browser",
-  "expected": "notes",
-  "landed": "notes",
-  "whole": true,
-  "on_target": true,
-  "ms": 379,
-  "act_ms": 289,
-  "row": {
-   "browser": 2,
-   "notes-b": 1278
-  }
- },
- {
-  "how": "swipe right half",
-  "from": "notes",
-  "expected": "notes",
-  "landed": "notes",
-  "whole": true,
-  "on_target": true,
-  "ms": 293,
-  "act_ms": 307,
-  "row": {
    "browser": 2,
    "notes-b": 1278
   }
@@ -540,23 +540,23 @@
   "from": "notes",
   "expected": "browser",
   "landed": "browser",
-  "whole": true,
-  "on_target": true,
-  "ms": 370,
-  "act_ms": 286,
-  "row": {
-   "browser": 1278
-  }
- },
- {
-  "how": "swipe left half",
-  "from": "browser",
-  "expected": "talk",
-  "landed": "talk",
   "whole": true,
   "on_target": true,
   "ms": 373,
-  "act_ms": 329,
+  "act_ms": 290,
+  "row": {
+   "browser": 1278
+  }
+ },
+ {
+  "how": "swipe left half",
+  "from": "browser",
+  "expected": "talk",
+  "landed": "talk",
+  "whole": true,
+  "on_target": true,
+  "ms": 376,
+  "act_ms": 286,
   "row": {
    "talk-a": 426,
    "talk-b": 424,
@@ -571,8 +571,8 @@
   "landed": "figma",
   "whole": true,
   "on_target": true,
-  "ms": 378,
-  "act_ms": 315,
+  "ms": 390,
+  "act_ms": 289,
   "row": {
    "figma": 1278
   }
@@ -584,8 +584,8 @@
   "landed": "figma",
   "whole": true,
   "on_target": true,
-  "ms": 278,
-  "act_ms": 323,
+  "ms": 266,
+  "act_ms": 282,
   "row": {
    "figma": 1278
   }
@@ -597,8 +597,8 @@
   "landed": "figma",
   "whole": true,
   "on_target": true,
-  "ms": 240,
-  "act_ms": 155,
+  "ms": 322,
+  "act_ms": 144,
   "row": {
    "figma": 1278
   }
@@ -610,8 +610,8 @@
   "landed": "talk",
   "whole": false,
   "on_target": false,
-  "ms": 324,
-  "act_ms": 299,
+  "ms": 322,
+  "act_ms": 294,
   "row": {
    "figma": 426,
    "talk-a": 426,
@@ -625,11 +625,12 @@
   "landed": "talk",
   "whole": false,
   "on_target": false,
-  "ms": 312,
-  "act_ms": 146,
+  "ms": 246,
+  "act_ms": 147,
   "row": {
-   "figma": 852,
-   "talk-a": 426
+   "figma": 426,
+   "talk-a": 426,
+   "talk-b": 424
   }
  },
  {
@@ -637,14 +638,14 @@
   "from": "talk",
   "expected": "talk",
   "landed": "talk",
-  "whole": false,
-  "on_target": false,
-  "ms": 325,
-  "act_ms": 146,
+  "whole": true,
+  "on_target": true,
+  "ms": 316,
+  "act_ms": 145,
   "row": {
-   "figma": 426,
    "talk-a": 426,
-   "talk-b": 424
+   "talk-b": 424,
+   "talk-c": 426
   }
  },
  {
@@ -654,8 +655,8 @@
   "landed": "figma",
   "whole": true,
   "on_target": true,
-  "ms": 319,
-  "act_ms": 288,
+  "ms": 383,
+  "act_ms": 270,
   "row": {
    "figma": 1278
   }
@@ -668,7 +669,7 @@
   "whole": true,
   "on_target": true,
   "ms": 0,
-  "act_ms": 84,
+  "act_ms": 82,
   "row": {
    "figma": 1278
   }
@@ -680,10 +681,37 @@
   "landed": "browser",
   "whole": true,
   "on_target": true,
-  "ms": 374,
-  "act_ms": 733,
+  "ms": 365,
+  "act_ms": 705,
   "row": {
    "browser": 1278
+  }
+ },
+ {
+  "how": "Super+1",
+  "from": "browser",
+  "expected": "figma",
+  "landed": "figma",
+  "whole": true,
+  "on_target": true,
+  "ms": 322,
+  "act_ms": 82,
+  "row": {
+   "figma": 1278
+  }
+ },
+ {
+  "how": "three flicks right back to back",
+  "from": "figma",
+  "expected": "notes",
+  "landed": "notes",
+  "whole": true,
+  "on_target": true,
+  "ms": 328,
+  "act_ms": 181,
+  "row": {
+   "browser": 2,
+   "notes-b": 1278
   }
  }
 ]

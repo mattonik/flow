@@ -196,8 +196,8 @@ the swipe is read by the code a machine runs.
 4. A stacked Group of two apps.
 
 **The swipes:** 38 landings on those places, 20 right and 18 left: normal (1600 pad units over 24 steps), quick flicks,
-slow drags, half swipes, swipes short of the set distance (which must stay), and two quick swipes in a row (which must
-move two places). **Keys:** Super+1 to Super+4, twelve presses, in the same run.
+slow drags, half swipes, swipes short of the set distance (which must stay), two quick swipes in a row (which must
+move two places), and three flicks back to back (three places), the later ones beginning while a landing runs. **Keys:** Super+1 to Super+4, twelve presses, in the same run.
 
 **From a Layer** (`--layer`): a Foot window made a Layer over Figma and focused, then a flick and a half swipe right
 (which must land on the Group, from the space beneath) and a short one (which must leave the Layer focused and Figma
@@ -209,7 +209,10 @@ window's focus only once it has held it for 750 ms (its window switcher's wait),
 first display. With the pointer on Virtual-2: a normal swipe and a flick right, which must land one place on on
 Virtual-2; a half swipe, which Niri snaps back; and a swipe right from Virtual-2's last app. The last two must move
 nothing, and in every case the first display must stay as it was. Then, with the pointer on the first display, the
-known limit: a half swipe right from the browser, which Niri snaps back, must stay on the browser.
+known limit: a half swipe right from the browser, which Niri snaps back, must stay on the browser. Last, with a Layer
+on the first display: a flick from it over Figma must land on the Group, and a half swipe from it over the browser,
+which Niri snaps back, must stay with the Layer focused; and with a Layer as Virtual-2's active window and focus on
+the first display, a swipe on Virtual-2 must leave the first display as it was (the second known limit).
 
 **How a landing is judged.** Niri 26.04's IPC gives no position for a tiled window (`tile_pos_in_workspace_view` is
 set for floating windows only), so the test reads the screen: once the focus and the screen have been still for 0.4 s,
@@ -218,37 +221,52 @@ focused window is in the expected place, that place fills at least 95% of the ro
 quarter of it, and any other place no more than 4 px (Niri's rounding of thirds leaves a 2 px sliver). With a Layer
 up, the row is read below it, at 85% of the height.
 
-**Results, 10 December 2026,** on the branch's build installed in the guest (ccfed16; later commits change only tests
-and documents): every landing was on target, 47 swipes (29 right, 18 left) and 23 Super+N presses. From the fingers
-lifting to the screen being still took 336 ms at the median and 404 ms at most, Niri's animation included; with the
-landing switched off, Niri's own snap took 314 ms at the median. No landing showed Niri's snap winning the race in
-*Against*. The controller used 0.03% of a core with the touchpad still and 2.0% while one finger moved the pointer for
-a minute (61 strokes of about 100 motion events, each waking it).
+**Results, 10 December 2026,** on the branch's build installed in the guest (5d2513a, `guest-run.log`): every landing
+was where expected, 51 swipe landings (54 swipes: 33 landings right, 18 left) and 28 Super+N presses, the three
+known-limit cases among them. From the fingers lifting to the screen being still took 336 ms at the median and 439 ms
+at most, Niri's animation included; with the landing switched off, Niri's own snap took 314 ms at the median. No
+landing showed Niri's snap winning the race in *Against*. The smoke's controller knew its logind session, which
+logind called active. Two of the back-to-back flicks began while a landing ran and started from where it landed
+(the controller's log). The controller used 0.02% of a core with the touchpad still and 1.8% while one finger moved
+the pointer for a minute (62 strokes of about 100 motion events, each waking it).
 
-**The known limit, shown:** with two displays, a swipe that Niri snaps back changes no display's active window, and
-Niri's IPC doesn't say where the pointer is. Floe can't tell a half swipe on the focused display from one on the other
-display, so it moves nothing: the half swipe from the browser on the first display stayed on the browser, where with
-one display it lands on the next place. Landing it on the focused display instead would move that display for every
-swipe on the other one that Niri snaps back or that has no place to go (the *ambiguous* neutralisation below).
+**The known limits, shown.** With two displays, Floe goes by which display's active window Niri changed, as Niri's IPC
+doesn't say where the pointer is.
+- A swipe that Niri snaps back changes no display's active window, so Floe can't tell a half swipe on the focused
+  display from one on the other display, and moves nothing. The half swipes from the browser on the first display,
+  with and without a Layer, stayed on the browser; with one display they land on the next place. Landing them on the
+  focused display instead would move that display for every swipe on the other one that Niri snaps back or that has
+  no place to go (the *ambiguous* neutralisation below).
+- A Layer that is the active window of the display without focus stays its active window when Niri's gesture moves
+  the columns beneath it, and asking what moved (`focus-tiling`) would move focus to that display. So nothing moves
+  but Niri's own snap there: on Virtual-2 it ended on the next app, whole, as Virtual-2's apps each fill the display;
+  over a side-by-side Group it can stop inside it.
 
-**The fix neutralised,** symbols kept, each a run of the same smoke on the same installed build (`guest-run.log`):
-- **The controller starts `true` instead of `flow-spaces navigate`:** 33 landings off target. Niri stopped inside the
+**The fix neutralised,** symbols kept, each a run of the same smoke on the same installed build:
+- **The controller starts `true` instead of `flow-spaces navigate`:** 34 landings off target. Niri stopped inside the
   Group (a third of Figma, two of its apps), flicks passed two or three places, slow and half swipes stopped in the
-  Group, two quick swipes stopped in it, swipes from the Layer ended on the fourth place or inside the Group, and on
-  Virtual-2 Niri's snap stood, with focus left on the first display. Keys stayed on target.
-- **`focus_space` focuses only the app, not the Group's ends first:** 9 off. Super+2 twice and seven swipes onto the
+  Group, two quick swipes stopped in it, swipes from a Layer ended on the fourth place or inside the Group, and on
+  Virtual-2 Niri's snap stood, with focus left on the first display. Keys stayed on target, and so did the three
+  back-to-back flicks, where Niri's own snap happened to end on the fourth place.
+- **`focus_space` focuses only the app, not the Group's ends first:** 8 off. Super+2 twice and six swipes onto the
   Group showed Figma's last two thirds and one app of the Group, since Niri scrolls only as far as the focused column
   needs.
-- **No display's active window is seen to change:** 2 off. The swipes on Virtual-2 moved nothing, and Virtual-2 stayed
-  where Niri's snap put it.
-- **Ambiguous: with nothing changed, the swipe lands on the focused display anyway:** 3 off. The half swipe on
-  Virtual-2 and the swipe from its last app each moved the first display from Figma to the Group, and the half swipe on
-  the first display landed on the fourth place (the known limit's other side).
-- **No space beneath a Layer:** 4 off. Each swipe from the Layer kept Niri's snap.
-- **The space beneath a Layer from Niri's record of focus, not the controller's:** 1 off. The flick from the Layer over
-  the browser landed on the Group, the place after Figma.
+- **No display's active window is seen to change:** 3 off. The swipes on Virtual-2 and the flick from a Layer on the
+  first display moved nothing.
+- **Ambiguous: with nothing changed, the swipe lands on the focused display anyway:** 5 off. The half swipe on
+  Virtual-2, the swipe from its last app and the swipe under its Layer each moved the first display from Figma to the
+  Group, and the two half swipes on the first display landed on the fourth place (the first known limit's other
+  side).
+- **No `focus-tiling` beneath a Layer on the focused display:** 1 off. With Virtual-2 on, the flick from the Layer
+  over Figma moved nothing.
+- **No space beneath a Layer:** 4 off. Each swipe from the Layer on one display kept Niri's snap.
+- **The space beneath a Layer from Niri's record of focus, not the controller's:** 1 off. The flick from the Layer
+  over the browser landed on the Group, the place after Figma.
+- **A swipe that ends while a landing runs lands at once instead of waiting:** none off, and not reached. The guest's
+  landings finish within a flick (about 60 ms), so no swipe ended during one; the order of waiting swipes is shown by
+  the unit tests only.
 
-The unit tests catch 38 neutralised behaviours of the controller, the reader and `navigate`, one at a time
+The unit tests catch 56 neutralised behaviours of the controller, the reader and `navigate`, one at a time
 (`unit-mutants.log`).
 
 **The set distance.** The guest's uinput touchpad gives about 9.7 of libinput's units per millimetre (a 1600-unit swipe
