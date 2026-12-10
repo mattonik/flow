@@ -2270,17 +2270,20 @@ keyboards. If libinput can't be loaded, the controller says so in its log and sw
 
 **Shown in the guest** (Niri 26.04, 1280×800, the branch's build installed), by `tests/niri_swipe_places_smoke.py
 --layer --displays` with a uinput touchpad. The places were a Figma-like app, a three-app side-by-side Group, a
-browser-like app and a stacked Group. 43 swipes and 20 Super+N presses all landed on target: slow, quick, half, short
-of the distance, two in a row, three from a Layer, and two on Virtual-2 with focus on the first display. They were
-judged from the screen's pixels: the place whole on the display and nothing else but a 4 px sliver. Landing took 373 ms
-at the median from the fingers lifting, Niri's animation included. With the landing switched off, 33 landings were off
-target. With the Group's ends not focused, 9 were off; with the focused display used whatever Niri moved, 3; with no
-space found beneath a Layer, 2. The controller used 1.9% of a core while a finger moved the pointer, and 0.02% at rest.
-Screenshots and logs are in [2026-12-10-swipe-places](screenshots/2026-12-10-swipe-places).
+browser-like app and a stacked Group. 47 swipes and 23 Super+N presses all landed on target: slow, quick, half, short
+of the distance, two in a row, four from a Layer (one raised over a place before Niri had recorded its focus), and on
+Virtual-2 with focus on the first display two that landed there and two that Niri snapped back or had nowhere to go,
+which moved nothing. They were judged from the screen's pixels: the place whole on the display and nothing else but a
+4 px sliver. Landing took 336 ms at the median from the fingers lifting, Niri's animation included. Each part switched
+off failed the same smoke: the landing, 33 off target; the Group's ends, 9; finding the display Niri moved, 2; moving
+nothing when that isn't known, 3; the space beneath a Layer, 4; the controller's record of it, 1. The controller used
+2.0% of a core while a finger moved the pointer, and 0.03% at rest. Screenshots and logs are in
+[2026-12-10-swipe-places](screenshots/2026-12-10-swipe-places).
 
 **Not shown, or not right:**
-- A real MacBook touchpad. Its units per millimetre, palm rejection and jitter are untested; the 6 mm distance comes
-  from the guest's uinput touchpad, about 9.7 libinput units per millimetre.
+- The trial's Intel MacBook Air touchpad (bcm5974, through libinput) is untested on the Air: its units per
+  millimetre, palm rejection and jitter. The 6 mm distance comes from the guest's uinput touchpad, about 9.7 libinput
+  units per millimetre.
 - A real monitor through the dock.
 - **Known limit:** with two displays, a half swipe on the focused display that Niri snaps back stays where it was;
   with one display it lands on the next place. No active window changed, and Niri's IPC doesn't say which display

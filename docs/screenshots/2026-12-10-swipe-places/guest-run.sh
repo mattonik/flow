@@ -36,10 +36,14 @@ neutral() {  # neutral <name> <file> <sed expression> <grep for the change> <smo
 neutral landing flow_controller.py 's|\["flow-spaces", "navigate",|["true", "navigate",|' '\["true", "navigate",' --layer --displays
 # focus_space still runs, but focuses the app alone, as before: Niri scrolls only as far as that app needs.
 neutral whole-space spaces.py 's|    for ident in \[\*ends, member\["id"\]\]:|    for ident in [member["id"]]:|' 'for ident in \[member\["id"\]\]:'
-# The swipe lands on the focused display, whichever display Niri moved.
-neutral gesture-display spaces.py 's|window, gesture = next(((w, ws) for w, ws in began if ws.get("active_window_id") != w\["id"\]), began\[0\])|window, gesture = began[0]|' 'window, gesture = began\[0\]$' --displays
+# No display's active window is seen to change: Niri's move on the display under the pointer isn't found.
+neutral gesture-display spaces.py 's|moved = next((b for b in began if b\[1\].get("active_window_id") != b\[0\]\["id"\]), None)|moved = None|' '^    moved = None$' --displays
+# With two displays, a swipe whose display isn't known lands on the focused display anyway.
+neutral ambiguous-lands spaces.py 's|if moved is None and len(active) > 1:|if False:|' '^    if False:$' --displays
 # A swipe from a Layer finds no space beneath it: Niri's snap stays.
-neutral layer-beneath spaces.py 's|        window = max(tiled, key=focus_time, default=None)|        window = None|' '^        window = None$' --layer
+neutral layer-beneath spaces.py 's|window = beneath if beneath in tiled else max(tiled, key=focus_time, default=None)|window = None|' '^        window = None$' --layer
+# The space beneath a Layer is Niri's record of focus, not the controller's.
+neutral layer-record spaces.py 's|window = beneath if beneath in tiled else max(|window = max(|' '^        window = max(' --layer
 echo "=== controller CPU"
 python3 docs/screenshots/2026-12-10-swipe-places/controller-cpu.py "$PWD"
 echo "done $(date -u +%FT%TZ)"
