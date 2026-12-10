@@ -213,9 +213,11 @@ class Controller:
         self.swipe = swipe.Swipe()
         self.swipe_from = None  # the window the swipe in progress began on, LANDING while the last landing runs
         self.swipe_waiting = None  # the direction of a swipe that ended while it waited for that landing
+        self.swipe_travel = 0  # how far the last swipe's fingers went, for the log
         self.lander = None  # the flow-spaces navigate landing the last swipe, while it runs
         self.overview_open = False  # Niri's overview, where a sideways swipe is Niri's own
-        self.swipes = collections.deque(maxlen=1000)  # [wall clock, direction, window it began on, exit status]
+        # [wall clock, direction, window it began on, exit status, travel in libinput's units]
+        self.swipes = collections.deque(maxlen=1000)
         if touchpads is not None:
             self.selector.register(touchpads, selectors.EVENT_READ, "touchpad")
         self.oom_notices = collections.deque(maxlen=100)  # [wall clock, notice] sent, for the smoke
@@ -487,6 +489,7 @@ class Controller:
                 self.swipe.update(event[1], event[2])
             else:
                 direction, start, self.swipe_from = self.swipe.end(), self.swipe_from, None
+                self.swipe_travel = round(self.swipe.travel)
                 if direction is None or start is None or self.overview_open:
                     continue
                 if start is LANDING:
@@ -497,7 +500,7 @@ class Controller:
     def land(self, direction, start):
         """Focus the place the swipe lands on, in a ``flow-spaces navigate`` of its own: it waits on Niri."""
         self.stats["swipes"] += 1
-        self.swipes.append([time.time(), direction, start, None])
+        self.swipes.append([time.time(), direction, start, None, self.swipe_travel])
         try:
             self.lander = subprocess.Popen(["flow-spaces", "navigate", f"{direction}@{start}"],
                                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)

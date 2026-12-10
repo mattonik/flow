@@ -1,6 +1,6 @@
 # ADR-0021: One touchpad swipe lands on the next place
 
-**Status:** Proposed, 10 December 2026, for the user's approval before anything is built. It is for
+**Status:** Accepted, 10 December 2026: the user chose option B. It is for
 [ADR-0020](ADR-0020-floe-or-omarchy-trial.md)'s bar check 3: "One touchpad swipe lands on the next place, and a
 side-by-side Group isn't stopped in the middle of; a key goes straight to place N".
 
@@ -78,8 +78,8 @@ Super+N focuses workspace N.
 1. **A touchpad reader in Floe.** It uses libinput's C API through `ctypes` and opens touchpads only (udev's
    `ID_INPUT_TOUCHPAD`), not keyboards. It sees the same three-finger swipe Niri sees: neither grabs the device, and
    evdev allows several readers.
-2. **At the start of a sideways three-finger swipe,** with Niri's overview and Floe's Desk and Overview closed, it
-   records the place that has focus.
+2. **At the start of a sideways three-finger swipe,** with Niri's overview closed, it records the place that has
+   focus. Floe's Desk and Overview cover the view, and a swipe under them still lands on a place.
 3. **When the fingers lift,** it decides from the fingers' travel alone, not their speed:
    - Past a set distance one way, the target is the next place that way. Past the last place it is the place the swipe
      started from.
@@ -137,7 +137,7 @@ These costs make the case too weak to lift the freeze.
   such as Figma's pan.
 - **`center-focused-column`.** It still gives each column its own snap point.
 
-## Decision (proposed)
+## Decision
 
 **B.** It meets check 3 with the swipe going sideways, as in Spaces, without the freeze-breaking patch of C or the
 rebuild of A. Its weak point, two owners of one gesture, can be measured, and the test below fails if the race is lost.
@@ -148,10 +148,10 @@ What the build does:
 
 - **`session/spaces.py`:** `navigate` takes the place a swipe started from. With it, the target is that place's
   neighbour, not the neighbour of whatever Niri has just focused.
+- **`session/swipe.py`:** the swipe rule, a copy of Niri's, and the libinput reader.
 - **The resident controller** (`session/flow_controller.py`): it reads the touchpad's file descriptor in its existing
-  selector loop. It ignores vertical and four-finger swipes, and swipes while Niri's overview or Floe's Desk or Overview
-  is open. It starts the focus without waiting on it, as it starts other actions. It counts swipes and landings in its
-  stats.
+  selector loop. It ignores vertical and four-finger swipes, and swipes while Niri's overview is open. It starts the
+  focus without waiting on it, as it starts other actions. It counts swipes and landings in its stats.
 - **`modules/flow.nix`:** the udev rule, and libinput's library path for the controller.
 - **Nothing changes in `pin_store.py`:** the places, their order and Super+N stay as they are.
 

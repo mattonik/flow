@@ -11,8 +11,10 @@ Four places, pinned in this order on an empty workspace of the focused display:
 1. "figma", full screen; 2. "talk", a side-by-side Group of three apps; 3. "browser", full screen;
 4. "notes", a stacked Group of two.
 
-A landing is on target when the focused window is one of the target place's and every app of that place lies wholly on
-the display (``tile_pos_in_workspace_view``), once the view has stopped moving. The smoke fails on any landing off
+A landing is on target when the focused window is one of the target place's and the place fills the display, once the
+view has stopped moving. Niri 26.04 gives tiled windows no position in the view, so each window gets a background
+colour of its own, and a row of the screen (grim) is read: every pixel of a test colour in it must be the target
+place's, they must cover nearly the whole row, and each app of a side-by-side Group must show. The smoke fails on any landing off
 target, and prints each one, with the time from the fingers lifting to the landing.
 """
 
@@ -20,6 +22,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import signal
 import subprocess
 import sys
 import time
@@ -29,7 +32,10 @@ from isolated_state import IsolatedState, shell_config
 from uinput import Devices
 
 SHELL = "/etc/flow/shell.qml"
-SETTLED = 0.4  # s the focus and every test window's place in the view must hold still
+SETTLED = 0.4  # s the focus and the screen's row must hold still
+COLOURS = {"figma": (255, 0, 0), "talk-a": (0, 200, 0), "talk-b": (0, 0, 255), "talk-c": (255, 255, 0),
+           "browser": (255, 0, 255), "notes-a": (0, 255, 255), "notes-b": (255, 128, 0)}
+ROW = 0.6  # the row read, as a share of the display's height: below Foot's prompt, inside notes-b's half
 SETTLE_LIMIT = 5.0
 # Pad units are about libinput's (40 to the millimetre, against about 39). Fingers moving left (negative) go right with
 # natural scrolling, as Niri's view does.
@@ -105,7 +111,9 @@ class Smoke:
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=10).stdout.strip()
 
     def start_shell(self):
+        # A session of its own: stopping it stops its helpers too (its udevadm monitor outlives a plain SIGTERM).
         self.shell = subprocess.Popen(["quickshell", "-p", SHELL], env=dict(self.env, XDG_CONFIG_HOME=str(self.config)),
+                                      start_new_session=True,
                                       stdin=subprocess.DEVNULL, stdout=open(self.out / "shell.log", "a"),
                                       stderr=subprocess.STDOUT)
         wait_for(lambda: self.shell.poll() is None and self.ipc("toast") == "", "the shell to start", timeout=30, step=0.3)
@@ -122,7 +130,9 @@ class Smoke:
 
     def open(self, name):
         app = f"flow-swipe-{self.token}-{name}"
-        self.processes.append(subprocess.Popen(["foot", "--app-id", app], stdin=subprocess.DEVNULL,
+        colour = "%02x%02x%02x" % COLOURS[name]
+        self.processes.append(subprocess.Popen(["foot", "--app-id", app, "-o", f"colors-dark.background={colour}",
+                                                "-o", f"colors-light.background={colour}"], stdin=subprocess.DEVNULL,
                                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
         window = wait_for(lambda: next((w for w in read("windows") if w.get("app_id") == app), None), app)
         if window.get("workspace_id") != self.workspace:
@@ -144,6 +154,7 @@ class Smoke:
         self.workspace = empty[-1]["id"]
         output = read("outputs")[focused["output"]]
         self.width = output["logical"]["width"]
+        self.output = focused["output"]
         ids = {name: self.open(name) for name in ("figma", "talk-a", "talk-b", "talk-c", "browser", "notes-a", "notes-b")}
         for index, name in enumerate(ids, 1):
             niri("action", "focus-window", "--id", ids[name])
@@ -171,6 +182,7 @@ class Smoke:
         found = [[m["id"] for m in s["members"]] for s in state["spaces"]]
         self.places = [["figma", [ids["figma"]]], ["talk", [ids["talk-a"], ids["talk-b"], ids["talk-c"]]],
                        ["browser", [ids["browser"]]], ["notes", [ids["notes-a"], ids["notes-b"]]]]
+        self.names = [["figma"], ["talk-a", "talk-b", "talk-c"], ["browser"], ["notes-a", "notes-b"]]
         if [sorted(p[1]) for p in self.places] != [sorted(f) for f in found]:
             raise Failure(f"The places are not as set up: {found}")
         pins = [p["label"] for p in state["pins"]]
@@ -187,35 +199,50 @@ class Smoke:
         return next(g["id"] for g in groups if app in g["members"])
 
     # --- landings -----------------------------------------------------------------------------------------------
-    def view(self):
-        windows = [w for w in read("windows") if w.get("workspace_id") == self.workspace]
-        focused = next((w["id"] for w in windows if w.get("is_focused")), None)
-        return focused, {w["id"]: tuple(round(v) for v in w["layout"].get("tile_pos_in_workspace_view") or (-9999, 0))
-                         for w in windows}, {w["id"]: w["layout"]["tile_size"][0] for w in windows}
+    def row(self):
+        """The screen's row at ROW, as one test colour name (or None) per physical pixel."""
+        data = subprocess.run(["grim", "-t", "ppm", "-o", self.output, "-"], stdout=subprocess.PIPE, check=True,
+                              timeout=10).stdout
+        header, rest = data.split(b"\n", 1)
+        size, rest = rest.split(b"\n", 1)
+        _, rest = rest.split(b"\n", 1)
+        width, height = map(int, size.split())
+        y = int(height * ROW)
+        line = rest[3 * width * y:3 * width * (y + 1)]
+        names = {colour: name for name, colour in COLOURS.items()}
+        return tuple(names.get(tuple(line[i:i + 3])) for i in range(0, len(line), 3))
+
+    def focused(self):
+        return next((w["id"] for w in read("windows") if w.get("is_focused")), None)
 
     def settle(self):
-        """The view once nothing has moved for SETTLED s, and when it first looked like that."""
+        """(focused window, row) once neither has changed for SETTLED s, and when they first looked like that."""
         start = time.monotonic()
         last, since = None, start
         while True:
             now = time.monotonic()
-            current = self.view()
-            if current[:2] != (last[:2] if last else None):
+            current = (self.focused(), self.row())
+            if current != last:
                 last, since = current, now
-            elif now - since >= SETTLED:
+            elif now - since >= SETTLED or now - start > SETTLE_LIMIT:
                 return last, since
-            if now - start > SETTLE_LIMIT:
-                return last, since
-            time.sleep(0.02)
 
     def where(self, view):
-        """The place in view: (index, focused in it, wholly on the display)."""
-        focused, positions, widths = view
+        """The place with focus, and whether it fills the display: (index, whole, what the row showed)."""
+        focused, row = view
         index = next((i for i, (_, ids) in enumerate(self.places) if focused in ids), None)
+        shown = {}
+        for name in row:
+            if name:
+                shown[name] = shown.get(name, 0) + 1
+        seen = {name: round(count / len(row), 2) for name, count in shown.items()}
         if index is None:
-            return None, False, False
-        whole = all(positions[i][0] >= -1 and positions[i][0] + widths[i] <= self.width + 1 for i in self.places[index][1])
-        return index, True, whole
+            return None, False, seen
+        place, members = self.places[index][0], self.names[index]
+        mine = sum(count for name, count in shown.items() if name in members)
+        whole = (mine == sum(shown.values()) and mine >= 0.95 * len(row)
+                 and (place != "talk" or all(shown.get(m, 0) >= 0.25 * len(row) for m in members)))
+        return index, whole, seen
 
     def check(self, how, expected, act, lifted=None):
         before = self.where(self.view())[0]
@@ -223,14 +250,14 @@ class Smoke:
         act()
         lifted = time.monotonic() if lifted is None else lifted
         view, since = self.settle()
-        index, focused, whole = self.where(view)
-        ok = index == expected and focused and whole
+        index, whole, seen = self.where(view)
+        ok = index == expected and whole
         landing = {"how": how, "from": self.places[before][0] if before is not None else None,
                    "expected": self.places[expected][0], "landed": self.places[index][0] if index is not None else None,
                    "whole": whole, "on_target": ok, "ms": round(1000 * (since - lifted)),
                    "act_ms": round(1000 * (lifted - started))}
-        if not whole and index is not None:
-            landing["cut"] = {self.places[index][0]: [view[1][i][0] for i in self.places[index][1]]}
+        if not whole:
+            landing["row"] = seen
         self.landings.append(landing)
         print(("ok      " if ok else "OFF     ") + json.dumps(landing), flush=True)
         if not ok and not any(p.name.startswith("off-") for p in self.out.iterdir()):
@@ -281,6 +308,7 @@ class Smoke:
                                                          self.devices.swipe(3, -1600, 0)))
         stats = self.controller_stats()
         print(json.dumps({"controller": {k: stats.get(k) for k in ("swipes", "swipe_failures", "touchpads")}}), flush=True)
+        (self.out / "swipe_log.json").write_text(json.dumps(stats.get("swipe_log"), indent=1))
 
     def close(self):
         if self.devices:
@@ -293,12 +321,15 @@ class Smoke:
                 process.wait(timeout=10)
             except subprocess.TimeoutExpired:
                 process.kill()
-        if self.shell and self.shell.poll() is None:
-            self.shell.terminate()
+        if self.shell:
+            try:
+                os.killpg(self.shell.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
             try:
                 self.shell.wait(timeout=10)
             except subprocess.TimeoutExpired:
-                self.shell.kill()
+                os.killpg(self.shell.pid, signal.SIGKILL)
                 self.shell.wait()
 
 

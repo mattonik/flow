@@ -225,7 +225,7 @@ class ControllerSwipeTest(unittest.TestCase):
         self.controller.step(0.0)
         self.assertEqual(self.started[1], ["flow-spaces", "navigate", "left@2"])
         self.assertEqual((self.controller.stats["swipes"], self.controller.stats["swipe_failures"]), (2, 1))
-        self.assertEqual([entry[1:] for entry in self.controller.swipes], [["right", 1, 1], ["left", 2, None]])
+        self.assertEqual([entry[1:4] for entry in self.controller.swipes], [["right", 1, 1], ["left", 2, None]])
 
 
 if __name__ == "__main__":
