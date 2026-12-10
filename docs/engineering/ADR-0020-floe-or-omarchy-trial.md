@@ -3,7 +3,9 @@
 **Status:** Proposed, 7 December 2026. The user asked whether to drop Floe for one of the researched systems or keep
 building a simple MVP. This records the recommendation and the trial that decides it. Numbers marked *proposed* are
 the user's to change before the trial starts. It replaces the four-system "Next decision gate" of the
-[desktop options review](DESKTOP_OPTIONS_WORKFLOW_REVIEW_2026-12.md) with two systems on one real laptop.
+[desktop options review](DESKTOP_OPTIONS_WORKFLOW_REVIEW_2026-12.md) with two systems on real hardware. Revised
+10 December 2026: Floe's trial machine is the user's Intel MacBook Air, as the M1 MacBook Pro is their work laptop,
+and Omarchy isn't tested on the Air, by the user's decision; where it is tested is open (*Before it starts*, step 1).
 
 ## Context
 
@@ -50,13 +52,13 @@ If those don't matter day to day, Omarchy already does the job.
 
 ## Decision (proposed)
 
-Keep Floe for now, narrowed to one MVP, and settle the question with a timed trial against Omarchy on one real
-laptop. Don't move to SimplyLuma or Sinty.
+Keep Floe for now, narrowed to one MVP, and settle the question with a timed trial against Omarchy on real hardware:
+Floe on the Intel MacBook Air, Omarchy on a machine still to be chosen. Don't move to SimplyLuma or Sinty.
 
 Until the trial ends, freeze work off the MVP path:
 - the Niri patches;
 - Helium and other browser packaging;
-- DisplayLink, except a named dock for check 8 (*Before it starts*);
+- DisplayLink, except a named dock for check 8 if the trial's monitor needs one (*Before it starts*);
 - the iOS app idea;
 - new research notes.
 
@@ -66,53 +68,46 @@ Fixes and features the MVP bar needs are on the path.
 
 ### 0. Before it starts
 
-1. **The machine: a 13-inch MacBook Pro with M1 (2020), 16 GB of memory and a Touch Bar** (the user's choice,
-   10 December 2026; an M1 to M3 MacBook on 7 December). Both systems run on it, so the comparison is on the same
-   hardware. The user's second laptop, a 13-inch Intel MacBook Air of 2017 or earlier, stays out of the comparison:
-   Omarchy on an Intel Mac must be the only system on the drive, and Floe there would be a second port (x86_64) inside
-   the same timebox.
-   - Not the M4 Pro: the spec lists it as "not an immediate replacement target" (§17.1), and Omarchy's M4 support is
-     still in testing.
-   - **Floe on it is new ground.** Floe would install through
-     [nixos-apple-silicon](https://github.com/nix-community/nixos-apple-silicon), which packages Asahi's kernel, m1n1,
-     U-Boot and Mesa for NixOS. Nothing in this repository has tried it, and Floe's flake has no Apple Silicon
-     configuration. That install is the first piece of the build-up and counts against its timebox.
-   - **Check the chip first.** Asahi keeps a feature page per series
-     ([overview](https://asahilinux.org/docs/platform/feature-support/overview/)). Read the chosen machine's page for
-     suspend, the touchpad, Wi-Fi, the camera, the microphone and external displays before the trial, since bar checks
-     4 to 8 depend on them. The [browser research](BROWSER_RESEARCH_2026-12.md)'s Asahi evidence is for M1 and M2.
-   - **What the pages say** (read 9 December 2026):
-     - Suspend, the touchpad, Wi-Fi, the webcam, the microphones and the battery level work on M1 and M2 MacBooks.
-     - Asahi has no GPU driver for the M3 yet (in progress for the M3, not started for the M3 Pro and Max), so an M3
-       draws in software, and Figma (check 7) needs a GPU.
-     - USB-C display output is still in progress on every chip. Only the HDMI port of a 14- or 16-inch MacBook Pro
-       drives a monitor (check 8), and on the M1 Pro and M1 Max only with 13.5 firmware.
-     - So no 13-inch MacBook drives a monitor by itself, on either system; an M3 is likely to fail check 7 on either.
-     - The M1 13-inch Pro's Touch Bar works since Linux 6.15, with the tiny-dfr daemon drawing its keys
-       (`hardware.apple.touchBar.enable`, in [docs/macbook-install.md](../macbook-install.md)).
-   - **Check 8 through a DisplayLink dock** (the user's choice, 10 December 2026). A dock's USB graphics need no
-     display output from the Mac's GPU. This lifts the DisplayLink freeze for check 8 only: a named dock, on both
-     systems. Floe's DisplayLink support (F-019) was checked in the guest only. Its EVDI module for Asahi's kernel
-     builds in CI's MacBook build ([run 48538679028](https://github.com/mattonik/flow/actions/runs/48538679028),
-     10 December 2026), but it hasn't been loaded on a Mac or driven a dock yet. Whether Omarchy installs
-     DisplayLink's driver on Asahi isn't known.
-   - **Floe's install:** `nixosModules.macbook` and [docs/macbook-install.md](../macbook-install.md) (9 December 2026).
-     CI evaluates that system and builds its kernel and boot chain, in 110 minutes on a 4-core runner
-     ([run](https://github.com/mattonik/flow/actions/runs/48420428601)); it hasn't booted on a MacBook.
-   - **Omarchy on it** installs with its own installer, which needs macOS 15 or later and shrinks macOS to make room.
-     Its Mac page lists, for the M1, no hibernation or Secure Boot, and waking only by the lid or the power button. It
-     doesn't say whether it can share
-     the Mac with another Linux install, such as Floe's. Check that before installing either; if they can't, the
-     two systems take turns on one install, a reinstall each week.
-   - Record the model, chip, memory, kernel and GPU driver.
+1. **Floe's machine: the user's 13-inch Intel MacBook Air, of 2017 or earlier** (the user's choice, 10 December 2026;
+   the exact model isn't recorded yet).
+   The 13-inch M1 MacBook Pro chosen earlier that day is the user's work laptop, so it stays on macOS. The Air has no
+   T2 chip, so it runs NixOS's own x86_64 kernel from the binary cache.
+   - **Omarchy isn't tested on the Air** (the user's decision, 10 December 2026). On an Intel Mac, its
+     [Mac page](https://omarchy.org/manual/mac-support/) says, Omarchy installs from a USB stick and replaces macOS.
+     Where Omarchy is tested, if anywhere, is **open**. Until it is decided, the schedule's alternating weeks have no
+     second machine and the decision rules can't be applied.
+   - **Floe's install:** `nixosModules.intel-mac`, with nixos-hardware's profile for the model, and
+     [docs/intel-mac-install.md](../intel-mac-install.md) (10 December 2026). CI evaluates the systems of the 2011 to
+     2017 models on every pull request; `intel-mac.yml` is to build a 2017 Air's whole system on an x86_64 runner
+     (not run yet). It hasn't booted on an Air.
+   - **Wi-Fi (check 5).** The 2013 to 2017 Airs have Broadcom's BCM4360, which no driver in the kernel supports.
+     Broadcom's own driver, wl, is unmaintained and has two known remote heap overflows (CVE-2019-9501, CVE-2019-9502);
+     nixpkgs marks it insecure, and the profile allows it only when `services.flow.intelMac.broadcomWifi` is on. The
+     installer has no Wi-Fi on these Airs, so the install needs a cable or a phone's USB tethering. nixos-hardware's
+     notes for the 2015 and 2017 Airs say the driver needed reloading after boot on the default kernel.
+   - **The camera (check 6)** is the FaceTime HD, which needs the facetimehd driver and Apple's unfree firmware:
+     `services.flow.intelMac.camera`.
+   - **The screen.** 1440×900 at scale 1. Floe is tested in the guest at 1280×800, the smaller of the two; its Quick
+     settings and Search at 1440×900 are in `docs/screenshots/2026-12-10-intel-air/`.
+   - **Memory and GPU.** 2 to 8 GB, and Intel HD graphics (HD 6000 on the 2015 and 2017 Airs). Figma's speed there
+     (check 7) is untested.
+   - **A second monitor (check 8)** through the Air's own Mini DisplayPort or Thunderbolt 2 port, so no dock should be
+     needed; none of it has been tried on Linux here (the install guide's *A second monitor* has a known risk on the
+     2013 and 2014 Airs). A DisplayLink dock stays allowed if the trial's monitor needs one.
+   - **The M1 profile stays** for later: `nixosModules.macbook` and [docs/macbook-install.md](../macbook-install.md),
+     its kernel, boot chain and EVDI module built in CI
+     ([run](https://github.com/mattonik/flow/actions/runs/48538679028)). Asahi's limits for those MacBooks are in
+     that guide.
+   - Record the model, chip, memory, kernel and GPU driver ([docs/intel-mac-install.md](../intel-mac-install.md),
+     *Record the machine*).
 2. **The apps.** Name each app, and how it runs on Linux; use the same ones on both systems.
    - Teams and ChatGPT have no native Linux apps, so they run as web apps.
    - If "Messages" means Apple's Messages, it doesn't exist on Linux under either system. Choose its stand-in, or
      record it as a loss that no Linux desktop fixes.
-   - **Figma in Firefox.** The [browser research](BROWSER_RESEARCH_2026-12.md) finds Figma needs WebGL and only its
-     shaders need WebGPU. On an Asahi MacBook no Blink browser gets Figma's shaders, and Firefox, with a WebGPU pref
-     Mozilla doesn't support on Linux yet, may be the only route. Use Firefox on both systems, and record whether the
-     shaders work.
+   - **Figma's browser.** The [browser research](BROWSER_RESEARCH_2026-12.md) finds Figma needs WebGL and only its
+     shaders need WebGPU. Its finding that only Firefox gets Figma's shaders was for Asahi's GPU driver; on the Air's
+     Intel GPU it is untested. Try Firefox and nixpkgs' Chromium there, use the better one on both systems, and record
+     whether the shaders work.
 3. **A fallback.** A second boot entry or a fallback session, and the work data kept off the trial install.
 
 ### 1. The bar, for both systems
@@ -122,14 +117,14 @@ workspaces). Each line passes or fails; the log says which, and why.
 
 | # | Check | How it's shown | Floe today |
 |---|---|---|---|
-| 1 | Installs and boots to the session, with a fallback | The install log; for Floe `readlink /run/current-system` | Guest only. The MacBook profile is evaluated and its kernel built in CI (`nixosModules.macbook`); the install and boot are **new work** |
+| 1 | Installs and boots to the session, with a fallback | The install log; for Floe `readlink /run/current-system` | Guest only. The Air's profile is evaluated in CI (`nixosModules.intel-mac`); the install and boot are **new work** |
 | 2 | Three places: Figma, the browser, the three communication apps together | A screenshot of each | Exists in the guest |
 | 3 | One touchpad swipe lands on the next place, and a side-by-side Group isn't stopped in the middle of; a key goes straight to place N | Ten swipes each way, counting landings off target | **Unproven.** Floe binds no gestures; swipes are Niri's defaults, and a pinned place is a column, so a side-by-side Group is several columns a swipe may stop between |
 | 4 | Lock and unlock, lid-close suspend and resume, and a reboot each bring all three places back, the Group in its layout and sizes | The places before and after, for a stacked and a side-by-side Group | Lock and reboot of a stacked Group in the guest; suspend and the side-by-side reboot are **new work** |
 | 5 | Real Wi-Fi joins; the battery level and the low-battery warning are right | Quick Settings or the bar, at a known battery level | Simulated Wi-Fi and a mock battery only: **new work** |
 | 6 | A Teams call with audio, microphone, camera and screen sharing | One real call | Portal screen casting passed in the guest; the rest is **new work** |
 | 7 | Figma opens a real file, its fonts show, and it is usable | The file, at a normal zoom and pan | **Open** (F-014) |
-| 8 | A second monitor, through the DisplayLink dock, plugged in and out keeps the places | Before and after | A virtual output and an EVDI device in the guest (F-011 and F-019, partial) |
+| 8 | A second monitor, through the Air's own port, plugged in and out keeps the places | Before and after | A virtual output in the guest (F-011, partial) |
 | 9 | A workday with no session-ending crash; a shell or app crash recovers with the places intact | The daily log | Guest only |
 
 ### 2. Schedule
@@ -137,7 +132,7 @@ workspaces). Each line passes or fails; the log says which, and why.
 1. **Floe build-up:** up to four weeks of work (proposed) to make Floe pass checks 1 to 9 on the machine. The rows
    marked *new work* above count against it. If it doesn't pass within the timebox, the log records which checks
    failed, and the decision rules below apply.
-2. **The two weeks of use:** alternate the systems, Monday to Wednesday on one and Thursday to Friday on the other,
+2. **The two weeks of use** (Omarchy's machine is open, *Before it starts*): alternate the systems, Monday to Wednesday on one and Thursday to Friday on the other,
    swapping the order the second week, so each gets five workdays (proposed) of the same kind of work. Run checks 1 to
    9 on Omarchy at the start, as on Floe.
 
@@ -178,9 +173,10 @@ workspace behaviour matches the workflow in a hands-on test.
 
 ## Consequences
 
-- The trial runs on a 13-inch M1 MacBook Pro and needs the user's time for two work weeks. Floe has never been
-  installed on Apple Silicon. Its only monitor is through a DisplayLink dock, which the user needs and which is
-  untested on Asahi for both systems.
+- Floe's trial runs on an Intel MacBook Air of 2017 or earlier, and needs the user's time for two work weeks. Floe has
+  never been installed on a real machine. On a 2013 to 2017 Air its Wi-Fi depends on a driver nixpkgs marks insecure.
+  The work laptop, the M1, stays out of it.
+- Omarchy has no trial machine yet, so the decision rules stay suspended until it has one.
 - Freezing off-path work leaves research and packaging threads open; they can resume after the decision.
 - Several bar checks are new work, not proof of existing features: touchpad landing, suspend, battery, Wi-Fi, calls,
   Figma. The four-week timebox is a guess at that work. The first real-hardware run will find problems the guest
