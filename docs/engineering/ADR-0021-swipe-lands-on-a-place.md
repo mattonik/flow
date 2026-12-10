@@ -1,0 +1,189 @@
+# ADR-0021: One touchpad swipe lands on the next place
+
+**Status:** Proposed, 10 December 2026, for the user's approval before anything is built. It is for
+[ADR-0020](ADR-0020-floe-or-omarchy-trial.md)'s bar check 3: "One touchpad swipe lands on the next place, and a
+side-by-side Group isn't stopped in the middle of; a key goes straight to place N".
+
+## Context
+
+**Floe's places today.** A display has one Niri workspace. Each pinned app is a column. A stacked Group is one column.
+A side-by-side Group is two to four adjacent columns whose widths add up to the display's.
+
+The keyboard already moves by whole places:
+- Super+Left and Super+Right, and Super with the wheel, go through `spaces.py navigate`. It steps over `display_spaces`,
+  which treats a Group as one space, and focuses the Group's last-used member.
+- Super+1 to Super+9 go through `focus-number`, which focuses pinned place N of the display.
+
+Only the touchpad has no Floe path. `session/niri.kdl` binds no gesture.
+
+### What Niri 26.04 does with a swipe
+
+Read from Niri's source at tag `v26.04`, the version in the nixpkgs pin (`flake.lock`, nixpkgs `f4a03c0`).
+
+- **Nothing binds a swipe.** Bind triggers are keys, mouse buttons, the wheel and two-finger
+  `TouchpadScroll{Up,Down,Left,Right}` (`niri-config/src/binds.rs`). `gestures {}` holds only the drag-and-drop edge
+  scrolls and hot corners. No setting turns a swipe off or changes what it does.
+- **Three and four fingers are Niri's** (`on_gesture_swipe_begin`, `src/input/mod.rs`). Neither reaches an app.
+  - Three fingers: once they have moved 16 units, Niri picks a direction. Sideways is the view gesture over columns;
+    up or down switches workspaces.
+  - Four fingers open Niri's overview.
+- **Sideways stops at any column edge** (`view_offset_gesture_end`, `src/layout/scrolling.rs`). Niri projects where
+  the view would stop from the swipe's speed, then snaps to the nearest left or right column edge. Nothing limits how
+  many columns it passes. This is why check 3 fails today:
+  - Every column of a side-by-side Group has its own edges to stop at, so a swipe can stop inside the Group.
+  - A quick flick can pass several places.
+- **Up and down stop on a neighbouring workspace** (`workspace_switch_gesture_end`, `src/layout/monitor.rs`). The end is
+  rounded to a whole workspace and, while the overview is closed, clamped to one workspace either side of where it
+  began (`min_max`, `is_clamped`). So one swipe moves one workspace, at any speed. Niri always keeps an empty workspace
+  after the last one on each output, and a swipe past the last place lands there.
+- **IPC** reports no gestures in the event stream. It has `focus-window`, `focus-workspace`, `set-workspace-name`,
+  `move-workspace-to-index` and `move-window-to-workspace`, the overview's state, and each tile's position in the view
+  (`tile_pos_in_workspace_view`).
+- **Upstream:**
+  - Gesture binds are [issue 372](https://github.com/niri-wm/niri/issues/372), open since 2024.
+  - [Pull request 3771](https://github.com/niri-wm/niri/pull/3771) would make every gesture a bind
+    (`TouchpadSwipe3Left` and so on). It is a draft of 5,582 added lines and isn't merged.
+  - [Pull request 4824](https://github.com/niri-wm/niri/pull/4824) adds an option to turn off the workspace switch
+    gestures. It isn't merged either.
+
+## Options
+
+### A. A Niri workspace per place, with the up-and-down swipe
+
+Each pin and each Group gets a named workspace, in pin order. Niri's own vertical swipe then moves one place, and
+Super+N focuses workspace N.
+
+**For:**
+- Niri guarantees the landing. Floe adds no input code and no patch.
+- It is the model of macOS and Hyprland: a place is a workspace.
+- The sideways swipe stays harmless in a side-by-side Group that fills the display: all its snap points fall outside the
+  view's range, so the view snaps back.
+
+**Against:**
+- The swipe goes up and down, not sideways as in macOS Spaces.
+- A swipe past the last place lands on Niri's empty workspace.
+- **Cost.** Floe's model is one workspace per display, and moving off it touches most of the session:
+  - `spaces.py` reads the focused workspace's columns in 62 places, and `restore.py` in 29.
+  - `session.json` saves each window's column.
+  - Floe's Overview shows "this display's spaces in a row".
+  - The Platform API's `ListSpaces` lists them the same way.
+  - Moving a place to another display moves columns.
+  - 33 of the 47 guest smokes read column positions or workspace IDs.
+
+  Rewriting this and proving it again would take most of ADR-0020's four-week build-up, which also has to cover the
+  MacBook install, suspend, Wi-Fi, calls and Figma.
+
+### B. Floe reads the swipe and chooses where it lands; Niri draws the drag (recommended)
+
+1. **A touchpad reader in Floe.** It uses libinput's C API through `ctypes` and opens touchpads only (udev's
+   `ID_INPUT_TOUCHPAD`), not keyboards. It sees the same three-finger swipe Niri sees: neither grabs the device, and
+   evdev allows several readers.
+2. **At the start of a sideways three-finger swipe,** with Niri's overview and Floe's Desk and Overview closed, it
+   records the place that has focus.
+3. **When the fingers lift,** it decides from the fingers' travel alone, not their speed:
+   - Past a set distance one way, the target is the next place that way. Past the last place it is the place the swipe
+     started from.
+   - Short of that distance, the target is the place the swipe started from.
+
+   It then focuses the target through the same code as Super+Left and Super+Right (`navigate`). `navigate` is given the
+   starting place, since Niri has already moved focus by then. Niri's own snap is replaced: its animation turns towards
+   Floe's target from wherever the view is.
+4. **Access.** A udev rule gives the seat's user read access to touchpads only
+   (`ENV{ID_INPUT_TOUCHPAD}=="1", TAG+="uaccess"`). The `input` group isn't used, since it would let every process of
+   the user read the keyboard.
+5. **Fallback.** If the reader stops, a swipe is Niri's own again, as today.
+
+**For:**
+- The swipe is sideways, as in Spaces, and the drag is continuous: Niri draws it under the fingers.
+- One swipe moves one place, at any speed, and never stops inside a Group.
+- Keys, wheel and swipe share one path, so a place means the same thing to each of them.
+- No Niri change and no change to Floe's model.
+- Small: the reader, the rule, and a starting place for `navigate`.
+
+**Against:**
+- **Two owners of one gesture.** Niri snaps when the fingers lift, and Floe turns the view a few milliseconds later. When
+  the two differ, as at a Group or after a flick, the landing can show a short turn.
+- **Order.** Floe's focus must reach Niri after Niri has ended its gesture; if it came first, Niri's snap would win.
+  Both read the same kernel event, and Floe's chain (reader, then Niri's socket) is the longer one, but nothing
+  guarantees it.
+- **Direction.** Floe must agree with Niri on direction. libinput's swipe deltas ignore natural scrolling; Niri turns
+  them round itself when the touchpad has `natural-scroll`, which Floe's `niri.kdl` sets. The reader takes the setting
+  from the same place.
+- **Exposure.** Any process of the seat's user can read the touchpad under the rule. That is pointer motion, not keys.
+- It fixes where a swipe stops, not what passes during it: a Group's members still slide by under the fingers.
+
+### C. A Niri patch: three-finger swipes Floe can bind
+
+About 150 lines: `TouchpadSwipe3Left` and `TouchpadSwipe3Right` bind triggers. When one is bound, the sideways
+three-finger swipe runs the bind once the fingers lift, instead of the view gesture. Floe binds both to `navigate`.
+
+**For:** one owner, so there is no race. No input reader and no udev rule.
+
+**Against:**
+- ADR-0020 freezes Niri patches, and this would be the first in the installed system. Floe's one patch
+  (`niri-resize-edges`) is opt-in and on in the test system only. With this one, the MacBook would build Niri from source
+  and every nixpkgs update would have to rebase it.
+- Upstream's direction (pull request 3771) differs, so the patch would be rewritten or dropped when that lands.
+- Nothing moves until the fingers lift. That is less like Spaces than B's continuous drag.
+
+These costs make the case too weak to lift the freeze.
+
+### Also considered
+
+- **Grabbing the touchpad** (`EVIOCGRAB`) and sending everything except three-finger swipes on through a uinput copy.
+  This gives one owner without a patch, but every pointer movement would pass through Floe. libinput would also see a
+  virtual device, without the per-device settings that handle palms and thumbs on Apple touchpads.
+- **Binding two-finger `TouchpadScrollLeft` and `TouchpadScrollRight`.** That takes the two-finger scroll every app uses,
+  such as Figma's pan.
+- **`center-focused-column`.** It still gives each column its own snap point.
+
+## Decision (proposed)
+
+**B.** It meets check 3 with the swipe going sideways, as in Spaces, without the freeze-breaking patch of C or the
+rebuild of A. Its weak point, two owners of one gesture, can be measured, and the test below fails if the race is lost.
+If the measurement shows Niri's snap winning, or a turn on landing that a person would notice, this ADR comes back with
+A or C, which is the user's call.
+
+What the build does:
+
+- **`session/spaces.py`:** `navigate` takes the place a swipe started from. With it, the target is that place's
+  neighbour, not the neighbour of whatever Niri has just focused.
+- **The resident controller** (`session/flow_controller.py`): it reads the touchpad's file descriptor in its existing
+  selector loop. It ignores vertical and four-finger swipes, and swipes while Niri's overview or Floe's Desk or Overview
+  is open. It starts the focus without waiting on it, as it starts other actions. It counts swipes and landings in its
+  stats.
+- **`modules/flow.nix`:** the udev rule, and libinput's library path for the controller.
+- **Nothing changes in `pin_store.py`:** the places, their order and Super+N stay as they are.
+
+## Test (in the guest)
+
+The test is a new smoke in `tests/`, in the style of F-007's swipes. It runs under the screen lock with a uinput
+touchpad from `tests/uinput.py`, which goes through libinput's own gesture recogniser, as the real touchpad's events do.
+
+**The places:**
+1. A Figma-like app, full screen.
+2. A browser-like app, full screen.
+3. A side-by-side Group of three apps.
+4. A stacked Group, between the others.
+
+**The swipes:** ten each way, slow and quick flicks, and some short of the set distance. After each one, read Niri's
+focused window and `tile_pos_in_workspace_view`. A landing is on target when the focus is in the expected place and
+every member of that place lies wholly on the display. The test counts landings off target and needs zero.
+
+**Keys:** Super+1 to Super+4 each reach their place, in the same check.
+
+**Timing:** it records the time from the fingers lifting to the landing, and the frames between.
+
+**The fix neutralised:** the reader still runs but doesn't focus, with its symbols kept. Niri's own landings must then
+be counted off target at the Group and after flicks, or the test proves nothing.
+
+**Not shown:** a real MacBook touchpad on Asahi. The uinput touchpad has no palm, no jitter and no Apple-specific
+settings.
+
+## Consequences
+
+- A Floe process reads the touchpad. The udev rule is part of the installed system, on the MacBook as in the guest.
+- Swipes follow Floe's idea of a place. Unpinned windows are places too, as they are for Super+Left and Super+Right.
+- If Niri gains gesture binds upstream, C's one-owner design becomes possible without a patch. B's reader is then
+  replaced by binds, and `navigate` stays.
+- The trial's daily log will show whether the short turn on landing matters to the user. That is Comfort, not the bar.
