@@ -91,7 +91,13 @@ class Smoke:
         self.out.mkdir(parents=True, exist_ok=True)
         self.token = uuid.uuid4().hex[:6]
         self.config = Path(shell_config(tmp))
-        self.env = dict(os.environ, XDG_STATE_HOME=str(self.tmp))
+        # XDG_SESSION_ID: the graphical session's, as the installed controller has it (the test runs over ssh, in a
+        # session of its own, which logind calls active whatever the seat shows).
+        self.session = subprocess.run(["loginctl", "show-user", os.environ.get("USER", "floe"), "-p", "Display",
+                                       "--value"], text=True, stdout=subprocess.PIPE, timeout=10).stdout.strip()
+        if not self.session:
+            raise Failure("The user has no graphical logind session")
+        self.env = dict(os.environ, XDG_STATE_HOME=str(self.tmp), XDG_SESSION_ID=self.session)
         bin_dir = self.tmp / "bin"
         bin_dir.mkdir()
         if session:
@@ -308,15 +314,21 @@ class Smoke:
         time.sleep(1.5)  # udev gives the seat's user the touchpad, and the controller's libinput adds it
         stats = self.controller_stats()
         print(json.dumps({"controller": {"touchpads": stats.get("touchpads"), "pid": stats.get("pid")}}), flush=True)
-        # The controller ignores swipes while logind says its session isn't the seat's active one: it must know its
-        # session for that check to be on.
+        # The controller ignores swipes while logind says its session isn't the seat's active one: it must know the
+        # graphical session for that check to mean anything. The runner read the installed controller's before it
+        # stopped the installed shell.
         environ = Path(f"/proc/{stats.get('pid')}/environ").read_bytes().split(b"\0")
         session = next((e.split(b"=", 1)[1].decode() for e in environ if e.startswith(b"XDG_SESSION_ID=")), None)
-        if not session:
-            raise Failure("The controller has no XDG_SESSION_ID: its logind session check is off")
-        active = subprocess.run(["loginctl", "show-session", session, "-p", "Active", "--value"], text=True,
-                                stdout=subprocess.PIPE, timeout=10).stdout.strip()
-        print(json.dumps({"controller": {"session": session, "active": active}}), flush=True)
+        installed = os.environ.get("FLOW_INSTALLED_CONTROLLER_SESSION")
+        state = subprocess.run(["loginctl", "show-session", self.session, "-p", "Type", "-p", "Seat", "-p", "Active"],
+                               text=True, stdout=subprocess.PIPE, timeout=10).stdout.split()
+        print(json.dumps({"controller": {"session": session, "installed": installed, "graphical": self.session,
+                                         "logind": state}}), flush=True)
+        if session != self.session or installed != self.session:
+            raise Failure(f"The controllers' sessions ({session}, installed {installed}) aren't the graphical one "
+                          f"({self.session}): the logind session check would look at the wrong session")
+        if "Active=yes" not in state or "Seat=" in state:
+            raise Failure(f"The graphical session isn't the seat's active one: {state}")
         # Super+N from each side of the Group and from inside it.
         for n in (1, 2, 3, 4, 2, 1, 3, 4, 1):
             self.key(n)
@@ -336,7 +348,7 @@ class Smoke:
         self.key(1)
         self.check("two quick swipes right", 2, lambda: (self.devices.swipe(3, -1600, 0), time.sleep(0.15),
                                                          self.devices.swipe(3, -1600, 0)))
-        # Three flicks back to back: the later ones begin, and end, while a landing runs, and wait for it.
+        # Three flicks back to back: the later ones begin while a landing runs.
         self.key(1)
         flick = SWIPES["flick"]
         self.check("three flicks right back to back", 3,
@@ -434,7 +446,8 @@ class Smoke:
 
     def run_layers_on_two_displays(self, pointer, ext, first, second):
         """A Layer with Virtual-2 on. On the focused display, Niri's move beneath it is found (``focus-tiling``): a
-        flick lands on the next place, and a half swipe Niri snaps back keeps the Layer. On the other display, a
+        flick lands on the next place, and a half swipe Niri snaps back keeps the Layer; a swipe on Virtual-2 lands
+        there and leaves the Layer its display's active window. On the other display, a
         Layer's display never looks moved, so nothing moves there but Niri's own snap (the known limit)."""
         self.row_at = ROW_UNDER_LAYER
         self.key(1)
@@ -454,6 +467,23 @@ class Smoke:
                                   "act_ms": act_ms, "row": shown, "first_display_row": seen}, ok, known_limit=keep)
             if not keep and not (self.out / "layer-two-displays.png").exists():
                 self.shot("layer-two-displays")
+        # The Layer focused on the first display, the swipe on Virtual-2: Virtual-2 lands on its next app, and the
+        # Layer is still its display's active window, over Figma (the probe's focus-tiling took that from it).
+        niri("action", "focus-window", "--id", ext["ext-a"])
+        self.key(1)
+        niri("action", "focus-window", "--id", self.layer)
+        time.sleep(0.5)
+        focused, main_row, shown, width, ms, act_ms = self.swipe_on(pointer, second, "normal")
+        kept = next(w for w in read("workspaces") if w.get("output") == self.output and w.get("is_active"))
+        index, whole, seen = self.where((kept.get("active_window_id"), main_row), 0)
+        ok = (focused == ext["ext-b"] and shown.get("ext-b", 0) >= 0.95 * width
+              and kept.get("active_window_id") == self.layer and index == 0 and whole)
+        self.display_landing({"how": f"swipe right normal on {SECOND}, a Layer focused on {self.output}",
+                              "from": "ext-a", "expected": "ext-b; the Layer still active over figma",
+                              "landed": focused, "first_display_active": kept.get("active_window_id"), "ms": ms,
+                              "act_ms": act_ms, "row": shown, "first_display_row": seen}, ok)
+        subprocess.run(["grim", "-o", SECOND, str(self.out / "layer-kept-second.png")], check=True, timeout=10)
+        self.shot("layer-kept-first")
         niri("action", "close-window", "--id", self.layer)
         self.layer = None
         time.sleep(1)

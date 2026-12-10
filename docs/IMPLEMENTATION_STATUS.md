@@ -2255,7 +2255,7 @@ Group or pass several places after a flick. Now the resident controller also rea
 began on, through `flow-spaces navigate`, the path of Super+Left and Super+Right. Niri still draws the drag; its
 animation turns towards Floe's place. The direction comes from the fingers' travel alone: past about 6 mm, one place
 that way; short of it, or past the last place, the place it began on. Swipes are ignored while Niri's overview is open
-and while the session isn't the seat's active one. A udev rule gives the seat's user read access to touchpads only, not
+and while the session isn't the seat's active one. A udev rule gives the seat's user read and write access to touchpads only, not
 keyboards. If libinput can't be loaded, the controller says so in its log and swipes are Niri's own, as before.
 
 - **Two displays.** Niri moves the display under the pointer, which need not have focus. The controller records each
@@ -2296,7 +2296,7 @@ quick for that to happen, so only the unit tests show it. Screenshots and logs a
     moving focus to that display. On the focused display Floe asks (`focus-tiling`), so a Layer there is handled.
 - Typing and Niri's window switcher: Floe's libinput sees no keyboard, so disable-while-typing doesn't hold back a
   three-finger swipe just after a key, and Floe lands swipes while the window switcher is open, which Niri ignores.
-- The controller's CPU (0.03% at rest, about 2% while a finger moves) is the guest's, on its host's processor, not
+- The controller's CPU (0.02% at rest, 1.84% while a finger moves) is the guest's, on its host's processor, not
   the Air's.
 - Any process of the seat's user can open the touchpad read and write under the udev rule (logind's ACL): it could
   write touchpad clicks or grab the touchpad (ADR-0021, Exposure).

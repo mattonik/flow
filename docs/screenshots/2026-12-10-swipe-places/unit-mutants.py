@@ -8,16 +8,16 @@ M = [
  ("gesture display ignored", "session/spaces.py",
   'moved = next((b for b in began if b[1].get("active_window_id") not in\n                  (b[0]["id"], b[2]["id"] if b[0].get("is_floating") and b[2] else None)), None)', 'moved = None'),
  ("tiled beneath a Layer counted as moved", "session/spaces.py",
-  '(b[0]["id"], b[2]["id"] if b[0].get("is_floating") and b[2] else None)', '(b[0]["id"], None)'),
+  '(b[0]["id"], b[2]["id"] if b[2] else None)', '(b[0]["id"], None)'),
  ("no probe beneath a Layer", "session/spaces.py",
-  '    return bool(window and window.get("is_floating") and window["id"] == workspace.get("active_window_id"))', '    return False'),
+  '    return window if window and window.get("is_floating") and window["id"] == workspace.get("active_window_id")', '    return None if True else window if window and window.get("is_floating") and window["id"] == workspace.get("active_window_id")'),
  ("probe with one display", "session/spaces.py", 'if ws.get("is_active")) < 2:', 'if ws.get("is_active")) < 1:'),
  ("probe beneath tiled windows too", "session/spaces.py",
-  'return bool(window and window.get("is_floating") and window["id"]', 'return bool(window and window["id"]'),
- ("probe not called", "session/spaces.py", '            if layer_to_probe(arg, workspace, workspaces, windows):', '            if False:'),
+  'return window if window and window.get("is_floating") and window["id"]', 'return window if window and window["id"]'),
+ ("probe not called", "session/spaces.py", '            probed = layer_to_probe(arg, workspace, workspaces, windows)', '            probed = None'),
  ("stacked Group's ends focused too", "session/spaces.py",
   'if space.get("group_layout") == "side-by-side" and len(space["members"]) > 1:', 'if len(space["members"]) > 1:'),
- ("ambiguous swipe lands anyway", "session/spaces.py", 'if moved is None and len(active) > 1:', 'if False:'),
+ ("ambiguous swipe lands anyway", "session/spaces.py", 'if moved is None and len(active) > 1 and not queued:', 'if False:'),
  ("ambiguous swipe makes the focused place whole elsewhere", "session/spaces.py",
   'if began[0][1]["id"] != workspace["id"]:', 'if False:'),
  ("layer beneath record ignored", "session/spaces.py",
@@ -31,8 +31,7 @@ M = [
   'if window is not None and window.get("workspace_id") in active:',
   'if window is not None:\n            active.setdefault(window.get("workspace_id"), {"id": window.get("workspace_id")})'),
  ("run_locked display not moved", "session/spaces.py",
-  '            arg, workspace, swipe = swipe_start(arg, workspace, workspaces, windows)\n            display = here(workspace)',
-  '            arg, _, swipe = swipe_start(arg, workspace, workspaces, windows)'),
+  'arg, workspace, swipe = swipe_start(arg, workspace, workspaces, windows)', 'arg, _, swipe = swipe_start(arg, workspace, workspaces, windows)'),
  ("key may stay", "session/spaces.py", ' or (arg == "stay" and swipe is None)', ''),
  ("landing not recorded", "session/spaces.py", '                LANDED[0] = member["id"]\n', ''),
  ("kept Layer not recorded on stay", "session/spaces.py",
@@ -82,7 +81,7 @@ M = [
  ("overview at begin ignored", "session/flow_controller.py",
   'if self.swipe.begin(event[1]) and not self.overview_open and', 'if self.swipe.begin(event[1]) and'),
  ("landing doesn't refresh", "session/flow_controller.py",
-  '        self.coalescer.now()\n        if self.swipe_waiting:', '        if self.swipe_waiting:'),
+  '        self.coalescer.now()\n        # A landing held up', '        # A landing held up'),
  ("touchpad failure stops the loop", "session/flow_controller.py",
   'except Exception:  # noqa: BLE001 — a touchpad that went wrong', 'except ZeroDivisionError:  # noqa: BLE001 — a touchpad that went wrong'),
  ("close leaves the landing's output", "session/flow_controller.py", '            self.lander[1].close()\n', ''),
@@ -104,11 +103,35 @@ M = [
  ("left boundary", "session/swipe.py", "<= -DISTANCE", "< -DISTANCE"),
  ("right boundary", "session/swipe.py", ">= DISTANCE", "> DISTANCE"),
  ("decide >=", "session/swipe.py", "abs(cx) > abs(cy)", "abs(cx) >= abs(cy)"),
+ # Round 4: the queued marker, the Layer given back its focus, stale waiting swipes; and the reviewer's own.
+ ("queued marker ignored", "session/spaces.py", 'if moved is None and len(active) > 1 and not queued:', 'if moved is None and len(active) > 1:'),
+ ("queued marker not sent", "session/flow_controller.py", "spaces.QUEUED if queued else ''", "''"),
+ ("queued marker not stripped", "session/spaces.py", "    starts = starts.removeprefix(QUEUED)\n", ""),
+ ("probe start not stripped", "session/spaces.py", 'starts.lstrip(QUEUED).split', 'starts.split'),
+ ("waiting swipe not marked queued", "session/flow_controller.py", 'from_landing=True, queued=True)', 'from_landing=True)'),
+ ("Layer focus not given back", "session/spaces.py",
+  '                command("action", "focus-window", "--id", probed["id"])\n', ''),
+ ("Layer given back on its own display too", "session/spaces.py",
+  'if probed and probed["workspace_id"] != workspace["id"]:', 'if probed:'),
+ ("stale waiting swipes kept", "session/flow_controller.py",
+  "        self.swipe_waiting = [(at, d) for at, d in self.swipe_waiting if now - at < SWIPE_HOLD]\n", ""),
+ ("queue not cleared when start unknown", "session/flow_controller.py",
+  "            else:\n                self.swipe_waiting.clear()\n", ""),
+ ("workspaces not re-read after probe", "session/spaces.py", "                workspaces = display_state()[1]  # focus-tiling", "                pass  # focus-tiling"),
+ ("probe ignores which window is focused", "session/spaces.py",
+  ' and window["id"] == workspace.get("active_window_id") \\', ' \\'),
+ ("probe takes last start", "session/spaces.py", '.split(",")[0].partition(":")[0]\n    window = next(', '.split(",")[-1].partition(":")[0]\n    window = next('),
+ ("waiting swipe logged not from landing", "session/flow_controller.py",
+  "self.land(direction, start, from_landing=True, queued=True)", "self.land(direction, start, from_landing=False, queued=True)"),
+ ("open_touchpads prints nothing", "session/swipe.py",
+  "    print(f\"flow-controller: touchpad swipes on;", "    0 and print(f\"flow-controller: touchpad swipes on;"),
 ]
 def apply(tree, path, old, new):
     f = tree / path; s = f.read_text()
     if s.count(old) != 1: return False
     f.write_text(s.replace(old, new)); return True
+src_swipe = (SRC / "session/swipe.py").read_text()
+import re
 ONLY = sys.argv[2:]
 for name, path, old, new in M:
     if ONLY and name not in ONLY: continue

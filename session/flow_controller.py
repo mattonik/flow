@@ -214,7 +214,7 @@ class Controller:
         self.touchpads = touchpads
         self.swipe = swipe.Swipe()
         self.swipe_from = None  # the window the swipe in progress began on, LANDING while the last landing runs
-        self.swipe_waiting = []  # the directions of swipes that ended while a landing ran, in order
+        self.swipe_waiting = []  # (time, direction) of swipes that ended while a landing ran, in order
         self.swipe_in_landing = False  # the swipe under way began while a landing ran
         self.swipe_travel = 0  # how far the last swipe's fingers went, for the log
         # The flow-spaces navigate landing a swipe, the file it prints to and its entry in ``swipes``, while it runs.
@@ -538,7 +538,7 @@ class Controller:
                 if direction is None or start is None or self.overview_open:
                     continue
                 if start is LANDING:
-                    self.swipe_waiting.append(direction)  # lands from where the running landing does, once it has
+                    self.swipe_waiting.append((now, direction))  # lands from where the running landing does, once it has
                 else:
                     self.land(direction, start, from_landing=self.swipe_in_landing)
 
@@ -548,17 +548,19 @@ class Controller:
         return (self.swipe_from is not None or self.lander is not None) and \
             time.monotonic() - self.swipe_since < SWIPE_HOLD
 
-    def land(self, direction, start, from_landing):
+    def land(self, direction, start, from_landing, queued=False):
         """Focus the place the swipe lands on, in a ``flow-spaces navigate`` of its own: it waits on Niri. It prints
         Flow's state, with the window it focused (``landed``), to a file read once it has finished. ``from_landing``:
-        the swipe began while another landing ran, and starts from where that one landed."""
+        the swipe began while another landing ran, and starts from where that one landed; ``queued``: it also ended
+        while that one ran (``spaces.swipe_start``)."""
         self.stats["swipes"] += 1
         self.swipe_since = time.monotonic()  # the hold on refreshes runs from the landing's start
         entry = [time.time(), direction, start, None, self.swipe_travel, from_landing]
         self.swipes.append(entry)
         output = tempfile.TemporaryFile()
         try:
-            process = subprocess.Popen(["flow-spaces", "navigate", f"{direction}@{','.join(start)}"],
+            process = subprocess.Popen(["flow-spaces", "navigate",
+                                        f"{direction}@{spaces.QUEUED if queued else ''}{','.join(start)}"],
                                        stdin=subprocess.DEVNULL, stdout=output)
         except OSError:
             output.close()
@@ -568,7 +570,7 @@ class Controller:
             return
         self.lander = (process, output, entry)
 
-    def landed(self):
+    def landed(self, now):
         """The running landing has finished. The next swipe that ended meanwhile lands from where it landed, and one
         under way begins there once no landing runs."""
         (process, output, entry), self.lander = self.lander, None
@@ -584,11 +586,13 @@ class Controller:
             output.close()
         landed = result.get("landed") if isinstance(result, dict) else None
         self.coalescer.now()
+        # A landing held up (navigate waits on Flow's lock) doesn't replay swipes made long before.
+        self.swipe_waiting = [(at, d) for at, d in self.swipe_waiting if now - at < SWIPE_HOLD]
         if self.swipe_waiting:
-            direction = self.swipe_waiting.pop(0)
+            direction = self.swipe_waiting.pop(0)[1]
             start = self.began_on(ask=True, landed=landed)
             if start is not None:
-                self.land(direction, start, from_landing=True)
+                self.land(direction, start, from_landing=True, queued=True)
             else:
                 self.swipe_waiting.clear()
         if self.swipe_from is LANDING and self.lander is None:
@@ -858,7 +862,7 @@ class Controller:
         if self.settler is not None and self.settler[0].poll() is not None:
             self.settled()
         if self.lander is not None and self.lander[0].poll() is not None:
-            self.landed()
+            self.landed(now)
         due = self.coalescer.due()
         safety = self.last_refresh + (SAFETY if self.stream else STREAM_DOWN)
         busy = False

@@ -264,6 +264,12 @@ class NavigateFromTest(unittest.TestCase):
         self.run_op("right@1,20:11", 1)  # a Layer on B stays B's active window, wherever Niri moved beneath it
         self.assertEqual(command.call_args_list, [call("action", "focus-window", "--id", 1)])
 
+    def test_with_two_displays_a_swipe_that_ended_during_a_landing_lands_here_if_nothing_moved(self, command):
+        # It starts from where the landing before it landed (1), which may have undone Niri's snap of it here.
+        self.second_display(11)
+        self.run_op("right@~1,11", 1)
+        self.assertEqual(command.call_args_list, [call("action", "focus-window", "--id", i) for i in (2, 4, 3)])
+
     def test_with_two_displays_and_nothing_to_make_whole_here_nothing_is_done(self, command):
         self.second_display(11)
         self.run_op("right@11", None)  # the focused display had no window when the swipe began
@@ -444,7 +450,7 @@ class ControllerSwipeTest(unittest.TestCase):
         self.focus[0] = ["7", "11"]  # Niri's snap of the second swipe came after the landing's focus
         self.processes[0].finish(1, landed=2)
         self.controller.step(0.0)
-        self.assertEqual(self.started[1], ["flow-spaces", "navigate", "left@2,11"])
+        self.assertEqual(self.started[1], ["flow-spaces", "navigate", "left@~2,11"])
         self.assertEqual((self.controller.stats["swipes"], self.controller.stats["swipe_failures"]), (2, 1))
         self.assertEqual([entry[1:4] for entry in self.controller.swipes],
                          [["right", ["1", "11"], 1], ["left", ["2", "11"], None]])
@@ -458,10 +464,10 @@ class ControllerSwipeTest(unittest.TestCase):
         self.controller.step(0.0)                   # swipe 2 lands, from 2; swipe 3 still waits on a landing
         self.pad.events = [("end",)]
         self.controller.read_touchpads(0.0)         # swipe 3 ends during swipe 2's landing: it waits
-        self.assertEqual(self.started, [["flow-spaces", "navigate", "right@1"], ["flow-spaces", "navigate", "right@2"]])
+        self.assertEqual(self.started, [["flow-spaces", "navigate", "right@1"], ["flow-spaces", "navigate", "right@~2"]])
         self.processes[1].finish(0, landed=3)
         self.controller.step(0.0)
-        self.assertEqual(self.started[2], ["flow-spaces", "navigate", "right@3"])
+        self.assertEqual(self.started[2], ["flow-spaces", "navigate", "right@~3"])
         self.processes[2].finish(0, landed=4)
         self.controller.step(0.0)
         self.assertEqual([entry[3] for entry in self.controller.swipes], [0, 0, 0])
@@ -490,7 +496,29 @@ class ControllerSwipeTest(unittest.TestCase):
         self.controller.step(0.0)
         self.processes[1].finish(0, landed=3)
         self.controller.step(0.0)
-        self.assertEqual([argv[2] for argv in self.started], ["right@1", "right@2", "left@3"])
+        self.assertEqual([argv[2] for argv in self.started], ["right@1", "right@~2", "left@~3"])
+
+    def test_swipes_waiting_on_a_landing_held_up_past_the_hold_are_dropped(self):
+        self.swipe((-400, 0))
+        self.pad.events = [("begin", 3), ("update", -400, 0), ("end",)]
+        self.controller.read_touchpads(10.0)
+        self.pad.events = [("begin", 3), ("update", 400, 0), ("end",)]
+        self.controller.read_touchpads(10.0 + fc.SWIPE_HOLD - 1)
+        self.processes[0].finish(0, landed=2)
+        self.controller.step(10.0 + fc.SWIPE_HOLD)  # the first waited the whole hold; the second lands
+        self.assertEqual([argv[2] for argv in self.started], ["right@1", "left@~2"])
+        self.assertEqual(self.controller.swipe_waiting, [])
+
+    def test_with_nowhere_to_start_from_the_waiting_swipes_are_dropped(self):
+        self.swipe((-400, 0))
+        self.swipe((-400, 0))
+        self.swipe((-400, 0))
+        self.focus[0] = None  # no display has a window
+        with patch.object(fc.Controller, "began_on", lambda *_, **__: None):
+            self.processes[0].finish(0)
+            self.controller.step(0.0)
+        self.assertEqual(len(self.started), 1)
+        self.assertEqual(self.controller.swipe_waiting, [])
 
     def test_a_landing_that_did_not_start_is_counted(self):
         with patch.object(fc.subprocess, "Popen", side_effect=OSError("gone")), \
@@ -537,7 +565,7 @@ class ControllerSwipeTest(unittest.TestCase):
         self.focus[0] = ["2"]
         self.processes[0].finish(0)
         self.controller.step(0.0)
-        self.assertEqual(self.started[1], ["flow-spaces", "navigate", "left@2"])
+        self.assertEqual(self.started[1], ["flow-spaces", "navigate", "left@~2"])
         self.assertEqual(self.asked[-1], (True, None))
 
     def test_a_running_landing_is_looked_at_soon(self):

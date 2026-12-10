@@ -21,6 +21,11 @@ sums() {
 # afterwards. Doing it first makes the links comparable (an install that added a link has not run the shell yet).
 command -v flow-niri-appearance >/dev/null && flow-niri-appearance
 before=$(sums)
+# The installed controller's logind session, read before its shell stops: the smoke checks it is the graphical one.
+for pid in $(pgrep -u "$(id -u)" -f -- '-m flow_controller'); do
+    FLOW_INSTALLED_CONTROLLER_SESSION=$(tr '\0' '\n' < "/proc/$pid/environ" | sed -n 's/^XDG_SESSION_ID=//p')
+done
+export FLOW_INSTALLED_CONTROLLER_SESSION="${FLOW_INSTALLED_CONTROLLER_SESSION:-}"
 was_active=$(systemctl --user is-active flow-shell)
 systemctl --user stop flow-shell
 python3 tests/niri_swipe_places_smoke.py "$@" 9>&-

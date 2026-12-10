@@ -195,9 +195,9 @@ the swipe is read by the code a machine runs.
 3. A browser-like app, full screen.
 4. A stacked Group of two apps.
 
-**The swipes:** 38 landings on those places, 20 right and 18 left: normal (1600 pad units over 24 steps), quick flicks,
+**The swipes:** 39 landings on those places, 21 right and 18 left: normal (1600 pad units over 24 steps), quick flicks,
 slow drags, half swipes, swipes short of the set distance (which must stay), two quick swipes in a row (which must
-move two places), and three flicks back to back (three places), the later ones beginning while a landing runs. **Keys:** Super+1 to Super+4, twelve presses, in the same run.
+move two places), and three flicks back to back (three places), the later ones beginning while a landing runs. **Keys:** Super+1 to Super+4, thirteen presses, in the same run.
 
 **From a Layer** (`--layer`): a Foot window made a Layer over Figma and focused, then a flick and a half swipe right
 (which must land on the Group, from the space beneath) and a short one (which must leave the Layer focused and Figma
@@ -277,7 +277,7 @@ travelled 386, a 500-unit one 99, a 260-unit one 34). The set distance is 60 uni
 - The trial's Intel MacBook Air touchpad (the kernel's bcm5974 driver, through libinput): untested on the Air. Its
   units per millimetre, palm rejection, jitter and acceleration are not the uinput touchpad's.
 - A real second monitor through the dock (Virtual-2 is virtio-gpu's).
-- The controller's CPU on the Air: 0.03% and 2.0% of a core are the guest's, on its host's processor.
+- The controller's CPU on the Air: 0.02% and 1.84% of a core are the guest's, on its host's processor.
 - Typing and the window switcher. Floe's libinput sees no keyboard, so libinput's disable-while-typing, which keeps a
   palm's touch from moving the pointer just after a key, doesn't apply to Floe's reading: a three-finger swipe that
   Niri ignores just after typing is landed by Floe. Floe also lands swipes while Niri's window switcher is open,
