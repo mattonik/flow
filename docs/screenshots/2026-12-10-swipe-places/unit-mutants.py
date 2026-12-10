@@ -6,7 +6,7 @@ TESTS = ["tests.test_swipe", "tests.test_display_pins", "tests.test_spaces", "te
          "tests.test_flow_controller", "tests.test_layers"]
 M = [
  ("gesture display ignored", "session/spaces.py",
-  'moved = next((b for b in began if b[1].get("active_window_id") not in\n                  (b[0]["id"], b[2]["id"] if b[0].get("is_floating") and b[2] else None)), None)', 'moved = None'),
+  'moved = next((b for b in began if b[1].get("active_window_id") not in\n                  (b[0]["id"], b[2]["id"] if b[2] else None)), None)', 'moved = None'),
  ("tiled beneath a Layer counted as moved", "session/spaces.py",
   '(b[0]["id"], b[2]["id"] if b[2] else None)', '(b[0]["id"], None)'),
  ("no probe beneath a Layer", "session/spaces.py",
