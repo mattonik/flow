@@ -13,9 +13,10 @@ Four places, pinned in this order on an empty workspace of the focused display:
 
 Then a Layer over Figma, swiped from (``--layer``), and a second display (``--displays``): Virtual-2 switched on
 through sysfs, with three apps, the pointer on it and focus on the first display. Niri moves the display under the
-pointer, so the swipe must land there, and the first display must not move. A half swipe there that Niri snaps back
-is reported as a known limit and not counted: no display's active window changes, Niri's IPC doesn't say where the
-pointer is, and Floe lands it on the focused display.
+pointer, so the swipe must land there, and the first display must not move. A swipe there that Niri snaps back, or
+that has nowhere to go, moves nothing: no display's active window changes and Niri's IPC doesn't say where the pointer
+is. That has a cost on the focused display too, reported as a known limit: a half swipe there that Niri snaps back
+stays where it was, where with one display it lands on the next place.
 
 A landing is on target when the focused window is one of the target place's and the place fills the display, once the
 view has stopped moving. Niri 26.04 gives tiled windows no position in the view, so each window gets a background
@@ -339,11 +340,14 @@ class Smoke:
         wait_for(lambda: next(w for w in read("windows") if w["id"] == self.layer).get("is_floating"), "the Layer")
         time.sleep(1)
         self.row_at = ROW_UNDER_LAYER
-        for how, kind, expected, keep in (("flick", "flick", 1, False), ("half", "half", 1, False),
-                                          ("short", "short", 0, True)):
-            self.key(1)
+        # The last: the Layer raised at once over a place just gone to, before Niri records that place's focus (its
+        # window switcher waits 750 ms).
+        for how, kind, start, expected, keep in (("flick", "flick", 0, 1, False), ("half", "half", 0, 1, False),
+                                                 ("short", "short", 0, 0, True),
+                                                 ("flick, raised at once", "flick", 2, 3, False)):
+            self.key(start + 1)
             niri("action", "focus-window", "--id", self.layer)
-            time.sleep(0.5)
+            time.sleep(0 if how.endswith("at once") else 0.5)
             spec = SWIPES[kind]
             self.check(f"swipe right {how} from a Layer", expected, keep_layer=keep,
                        act=lambda: self.devices.swipe(3, -spec["dx"], 0, steps=spec["steps"], pause_ms=spec["pause_ms"]))
@@ -378,51 +382,72 @@ class Smoke:
             niri("action", "move-column-to-index", index)
         self.key(1)  # focus back on the first display, Figma
         logical = read("outputs")[SECOND]["logical"]
+        first = read("outputs")[self.output]["logical"]
         pointer = Pointer(self.env)
-        # A half swipe Niri snaps back changes no display's active window: Niri's IPC doesn't say where the pointer
-        # is, so Floe lands it on the focused display. It is reported, and not counted.
-        for name, expected, kind in (("ext-b", "ext-c", "normal"), ("ext-a", "ext-b", "flick"),
-                                     ("ext-a", "ext-b", "half")):
-            known_limit = kind == "half"
-            niri("action", "focus-window", "--id", ext[name])
-            self.key(1)
-            pointer.move((logical["x"] + logical["width"] // 2, logical["y"] + logical["height"] // 2))
+        figma = self.places[0][1][0]
+        # (where the pointer is, the place or app it starts from, what it should land on, the swipe, a known limit).
+        # On the second display, a swipe Niri moved lands there; one it snapped back, or had no column to move to,
+        # moves nothing. On the first, with the second display on, a swipe Niri snapped back stays.
+        for on, start, expected, kind, known_limit in (
+                (SECOND, "ext-b", "ext-c", "normal", False), (SECOND, "ext-a", "ext-b", "flick", False),
+                (SECOND, "ext-a", None, "half", False), (SECOND, "ext-c", None, "normal", False),
+                (self.output, 2, 2, "half", True)):
+            if on == SECOND:
+                niri("action", "focus-window", "--id", ext[start])
+                self.key(1)
+                at = logical
+            else:
+                self.key(start + 1)
+                at = first
+            pointer.move((at["x"] + at["width"] // 2, at["y"] + at["height"] // 2))
             time.sleep(0.5)
             spec = SWIPES[kind]
             lifted = time.monotonic()
             self.devices.swipe(3, -spec["dx"], 0, steps=spec["steps"], pause_ms=spec["pause_ms"])
             act_ms = round(1000 * (time.monotonic() - lifted))
             lifted = time.monotonic()
-            start, last, since = time.monotonic(), None, time.monotonic()
+            begun, last, since = time.monotonic(), None, time.monotonic()
             while True:
                 now = time.monotonic()
                 current = (self.focused(), self.row(), self.row(SECOND))
                 if current != last:
                     last, since = current, now
-                elif now - since >= SETTLED or now - start > SETTLE_LIMIT:
+                elif now - since >= SETTLED or now - begun > SETTLE_LIMIT:
                     break
             focused, main_row, second_row = last
             shown = {}
             for colour in second_row:
                 if colour:
                     shown[colour] = shown.get(colour, 0) + 1
-            index, main_whole, main_seen = self.where((self.places[0][1][0], main_row))
-            ok = (focused == ext[expected] and shown.get(expected, 0) >= 0.95 * len(second_row)
-                  and sum(shown.values()) - shown.get(expected, 0) <= SLIVER and main_whole)
-            landing = {"how": f"swipe right {kind} on {SECOND}", "from": name, "expected": expected,
-                       "landed": next((n for n, i in ext.items() if i == focused), focused), "whole": ok,
-                       "on_target": ok, "ms": round(1000 * (since - lifted)), "act_ms": act_ms,
-                       "row": shown, "first_display_row": main_seen}
+            if on == SECOND:
+                # The second display shows the app it should, whole; the first still shows Figma, whole.
+                showing = expected or start
+                index, main_whole, main_seen = self.where((figma, main_row))
+                ok = (focused == (ext[expected] if expected else figma)
+                      and shown.get(showing, 0) >= 0.95 * len(second_row)
+                      and sum(shown.values()) - shown.get(showing, 0) <= SLIVER and index == 0 and main_whole)
+                how, landed = f"swipe right {kind} on {SECOND}", next((n for n, i in ext.items() if i == focused), None)
+                expected_name = expected or f"{start}, nothing moved"
+            else:
+                # The first display stays on its place, whole; the second still shows what it did.
+                index, main_whole, main_seen = self.where((focused, main_row))
+                ok = index == expected and main_whole and shown.get("ext-c", 0) >= 0.95 * len(second_row)
+                how, expected_name = f"swipe right {kind} on {self.output}, {SECOND} on", self.places[expected][0]
+                landed = self.places[index][0] if index is not None else None
+            landing = {"how": how, "from": start if on == SECOND else self.places[start][0], "expected": expected_name,
+                       "landed": landed or focused, "whole": ok, "on_target": ok, "ms": round(1000 * (since - lifted)),
+                       "act_ms": act_ms, "row": shown, "first_display_row": main_seen}
             if known_limit:
                 landing["known_limit"] = True
             self.landings.append(landing)
-            print(("ok      " if ok else "KNOWN   " if known_limit else "OFF     ") + json.dumps(landing), flush=True)
-            if known_limit and not ok:
+            print(("ok      " if ok else "OFF     ") + ("(known limit) " if known_limit else "") + json.dumps(landing),
+                  flush=True)
+            if known_limit:
                 subprocess.run(["grim", "-o", SECOND, str(self.out / "known-limit-second.png")], check=True, timeout=10)
                 self.shot("known-limit-first")
             if not (self.out / "second-display.png").exists():
                 subprocess.run(["grim", "-o", SECOND, str(self.out / "second-display.png")], check=True, timeout=10)
-            if not ok and not known_limit and not any(p.name.startswith("off-") for p in self.out.iterdir()):
+            if not ok and not any(p.name.startswith("off-") for p in self.out.iterdir()):
                 subprocess.run(["grim", "-o", SECOND, str(self.out / f"off-{len(self.landings):02d}-second.png")],
                                check=True, timeout=10)
                 self.shot(f"off-{len(self.landings):02d}-first")
@@ -482,7 +507,7 @@ def main():
                 pass
     (Path(args.out) / "landings.json").write_text(json.dumps(smoke.landings, indent=1))
     known = [l for l in smoke.landings if l.get("known_limit")]
-    off = [l for l in smoke.landings if not l["on_target"] and not l.get("known_limit")]
+    off = [l for l in smoke.landings if not l["on_target"]]
     keys = [l for l in smoke.landings if l["how"].startswith("Super")]
     swipes = [l for l in smoke.landings if not l["how"].startswith("Super")]
     times = sorted(l["ms"] for l in swipes)
@@ -490,7 +515,7 @@ def main():
                       "swipes_right": sum(" right" in l["how"] for l in swipes),
                       "swipes_left": sum(" left" in l["how"] for l in swipes),
                       "swipes_off": len([l for l in off if l in swipes]),
-                      "known_limit": [l["on_target"] for l in known],
+                      "known_limit_as_described": [l["on_target"] for l in known],
                       "landing_ms_median": times[len(times) // 2] if times else None,
                       "landing_ms_max": times[-1] if times else None}), flush=True)
     if off:
