@@ -22,6 +22,11 @@ Protocol, one JSON object per line on ``socket_path()``:
   (patches/niri-resize-edges.patch) does, in each window's ``interactive_resize_edges``: with it, a resize is
   settled once the drag has ended and sizes have been still, whatever the input, and the settle knows the edge held.
 
+With the seat's touchpads (session/swipe.py, ADR-0021), a sideways three-finger swipe lands on a place: when the
+fingers lift, the controller starts ``flow-spaces navigate <direction>@<window>`` from the window that had focus when
+the swipe began. A swipe that begins while the previous one's landing still runs starts from where that one landed.
+``{"get": "stats"}`` lists the last landings in ``swipes``.
+
 Watching clients also get ``{"resize_refused": "..."}`` when such a resize was put back (spaces.settle_resize), and
 ``{"oom_killed": {"app", "app_id", "unit", "reason"}}`` each time systemd-oomd closes an
 app of this user's (session/oom_notice.py; ADR-0019), for the shell to say so. The installed controller watches
@@ -48,6 +53,7 @@ import traceback
 from niri_state import NiriState
 import oom_notice
 import spaces
+import swipe
 
 QUIET = 0.15  # a refresh this long after the last structural event,
 MAX_WAIT = 1.0  # but never later than this after the first one it answers,
@@ -73,11 +79,15 @@ BUSY_RETRY = 0.1  # An action holding Flow's locks is waited for by trying again
 # layout, patches/niri-resize-edges.patch): with it no resize is settled while a drag goes on, and the input is not
 # waited for.
 RESIZE_QUIET = 0.3
+LANDING_POLL = 0.02  # A swipe's landing is looked at this often while it runs: the next swipe may wait on it.
 INBOX_LIMIT = 1 << 20  # no request is this long
 OUTBOX_LIMIT = 16 << 20  # a client this far behind has stopped reading
 # The events the shell reacts to itself: the app menu follows focus, and Niri's own overview hides the shell.
 FORWARDED = ("WindowsChanged", "WindowFocusChanged", "WorkspaceActiveWindowChanged", "WindowClosed",
              "OverviewOpenedOrClosed")
+
+
+LANDING = object()  # a swipe began while the last one's landing ran: it starts from where that lands
 
 
 def state_home():
@@ -151,7 +161,7 @@ class Client:
 
 
 class Controller:
-    def __init__(self, state_dir, niri_path, server, listened=None, oom_command=None):
+    def __init__(self, state_dir, niri_path, server, listened=None, oom_command=None, touchpads=None):
         self.state_dir = state_dir
         self.niri_path = niri_path
         self.server = server
@@ -188,7 +198,7 @@ class Controller:
         self.stats = {"refreshes": 0, "observes": 0, "events": 0, "title_only": 0, "pushes": 0, "busy": 0,
                       "reshapes": 0, "failures": 0, "refresh_ms": 0.0, "first_watcher_ms": None,
                       "auto_saves": 0, "auto_save_writes": 0, "auto_save_ms": 0.0, "settles": 0,
-                      "settles_refused": 0}
+                      "settles_refused": 0, "swipes": 0, "swipe_failures": 0}
         # When it began listening: how soon the first watcher came, for the smoke.
         self.started = time.monotonic() if listened is None else listened
         # systemd-oomd's kills (oom_notice.MONITOR's output), while oom_command is given: main() gives it.
@@ -198,6 +208,16 @@ class Controller:
         self.oom_retry = time.monotonic()
         self.oom_started = 0.0
         self.oom_ends = 0  # in a row, each within OOM_HEALTHY of its start
+        # The touchpads' swipes (swipe.Touchpads), when main() could open them, and where they land.
+        self.touchpads = touchpads
+        self.swipe = swipe.Swipe()
+        self.swipe_from = None  # the window the swipe in progress began on, LANDING while the last landing runs
+        self.swipe_waiting = None  # the direction of a swipe that ended while it waited for that landing
+        self.lander = None  # the flow-spaces navigate landing the last swipe, while it runs
+        self.overview_open = False  # Niri's overview, where a sideways swipe is Niri's own
+        self.swipes = collections.deque(maxlen=1000)  # [wall clock, direction, window it began on, exit status]
+        if touchpads is not None:
+            self.selector.register(touchpads, selectors.EVENT_READ, "touchpad")
         self.oom_notices = collections.deque(maxlen=100)  # [wall clock, notice] sent, for the smoke
 
     # Niri's event stream -------------------------------------------------------------------------------------
@@ -295,6 +315,8 @@ class Controller:
                 self.drags([(w.get("id"), w.get("layout")) for w in windows if isinstance(w, dict)], now)
             self.niri.apply(event)
             self.coalescer.event(now)
+        if name == "OverviewOpenedOrClosed":
+            self.overview_open = bool((event[name] or {}).get("is_open"))
         if name in FORWARDED:
             self.broadcast({"event": event})
 
@@ -438,6 +460,67 @@ class Controller:
             if notice is not None:
                 self.oom_notices.append([time.time(), notice])
                 self.broadcast({"oom_killed": notice})
+
+    # Touchpad swipes (ADR-0021) ------------------------------------------------------------------------------
+
+    def focused_window(self):
+        """The window with focus now, asked of Niri: the event stream may not have said yet."""
+        try:
+            workspaces, = spaces.query("Workspaces")
+            return spaces.focused(workspaces).get("active_window_id")
+        except (OSError, ValueError):
+            return None
+
+    def read_touchpads(self, now):
+        try:
+            events = self.touchpads.read()
+        except Exception:  # noqa: BLE001 — a touchpad that went wrong must not stop the loop
+            self.fail("Reading the touchpads")
+            return
+        for event in events:
+            if event[0] == "begin":
+                if self.swipe.begin(event[1]) and not self.overview_open:
+                    self.swipe_from = LANDING if self.lander is not None else self.focused_window()
+                else:
+                    self.swipe_from = None
+            elif event[0] == "update":
+                self.swipe.update(event[1], event[2])
+            else:
+                direction, start, self.swipe_from = self.swipe.end(), self.swipe_from, None
+                if direction is None or start is None or self.overview_open:
+                    continue
+                if start is LANDING:
+                    self.swipe_waiting = direction  # lands from where the running landing does, once it has
+                else:
+                    self.land(direction, start)
+
+    def land(self, direction, start):
+        """Focus the place the swipe lands on, in a ``flow-spaces navigate`` of its own: it waits on Niri."""
+        self.stats["swipes"] += 1
+        self.swipes.append([time.time(), direction, start, None])
+        try:
+            self.lander = subprocess.Popen(["flow-spaces", "navigate", f"{direction}@{start}"],
+                                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
+        except OSError:
+            self.lander = None
+            self.stats["swipe_failures"] += 1
+            self.swipes[-1][3] = "not started"
+            self.fail("Landing a swipe")
+
+    def landed(self):
+        """The last landing has finished: a swipe that began meanwhile starts from where it landed."""
+        process, self.lander = self.lander, None
+        self.swipes[-1][3] = process.returncode
+        if process.returncode:
+            self.stats["swipe_failures"] += 1
+        self.coalescer.now()
+        if self.swipe_from is LANDING:
+            self.swipe_from = self.focused_window()
+        if self.swipe_waiting is not None:
+            direction, self.swipe_waiting = self.swipe_waiting, None
+            start = self.focused_window()
+            if start is not None:
+                self.land(direction, start)
 
     # Flow's state --------------------------------------------------------------------------------------------
 
@@ -640,6 +723,8 @@ class Controller:
                                                         "saves": list(self.saves),
                                                         "oom_watching": self.oom is not None,
                                                         "settling": self.settler is not None,
+                                                        "swipe_log": list(self.swipes),
+                                                        "touchpads": self.touchpads is not None,
                                                         "oom_notices": list(self.oom_notices),
                                                         "pid": os.getpid()}}).encode() + b"\n")
 
@@ -683,6 +768,8 @@ class Controller:
             deadlines.append(self.stream_retry)
         if self.oom_command and self.oom is None:
             deadlines.append(self.oom_retry)
+        if self.lander is not None:
+            deadlines.append(time.monotonic() + LANDING_POLL)
         return min(deadlines)
 
     def step(self, now):
@@ -695,6 +782,8 @@ class Controller:
             self.reshaper = None
         if self.settler is not None and self.settler[0].poll() is not None:
             self.settled()
+        if self.lander is not None and self.lander.poll() is not None:
+            self.landed()
         due = self.coalescer.due()
         safety = self.last_refresh + (SAFETY if self.stream else STREAM_DOWN)
         busy = False
@@ -729,6 +818,8 @@ class Controller:
                 self.read_stream(now)
             elif key.data == "oom":
                 self.read_oom(now)
+            elif key.data == "touchpad":
+                self.read_touchpads(now)
             else:
                 if events & selectors.EVENT_WRITE:
                     self.flush(key.data)
@@ -758,6 +849,9 @@ class Controller:
         if self.settler is not None:
             self.settler[1].close()
             self.settler = None
+        if self.touchpads is not None:
+            self.selector.unregister(self.touchpads)
+            self.touchpads = None  # main() closes them
         self.selector.close()
 
 
@@ -849,11 +943,14 @@ def main():
     server, lock = listen(Path(runtime))  # waits while another controller serves this session
     listened = time.monotonic()
     print("listening", flush=True)  # the shell connects on this line rather than waiting for its next try
+    touchpads = swipe.open_touchpads()
     try:
-        Controller(Path(state_home()) / "flow", niri_path, server, listened, oom_notice.MONITOR).serve()
+        Controller(Path(state_home()) / "flow", niri_path, server, listened, oom_notice.MONITOR, touchpads).serve()
     except KeyboardInterrupt:
         pass
     finally:
+        if touchpads is not None:
+            touchpads.close()
         # Before the lock is released, the socket is closed and its name removed: a waiting controller takes the
         # lock, then binds the name, and is never listening beside this one while the interpreter exits.
         server.close()

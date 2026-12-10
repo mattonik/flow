@@ -33,7 +33,9 @@ class SpacesTest(unittest.TestCase):
         command.assert_called_once_with("action", "focus-window", "--id", 4)
         command.reset_mock()
         spaces.run([pin], "navigate", "left", {"id": 1, "active_window_id": 4}, windows, "session", [group])
-        command.assert_called_once_with("action", "focus-window", "--id", 3)
+        # The Group's other end first, so the whole Group is in view (spaces.focus_space), then its member.
+        self.assertEqual(command.call_args_list, [call("action", "focus-window", "--id", 2),
+                                                  call("action", "focus-window", "--id", 3)])
         projected = spaces.display_spaces({"id": 1, "active_window_id": 4}, windows, [group], [pin])
         self.assertEqual(projected[1]["id"], 3)
 
@@ -71,7 +73,8 @@ class SpacesTest(unittest.TestCase):
         spaces.run([], "refresh", None, {"id": 1, "active_window_id": 2}, windows, "session", [group])
         self.assertEqual(group["last_focused_app"], "b")
         spaces.run([], "navigate", "left", {"id": 1, "active_window_id": 3}, windows, "session", [group])
-        command.assert_called_once_with("action", "focus-window", "--id", 2)
+        self.assertEqual(command.call_args_list, [call("action", "focus-window", "--id", 1),
+                                                  call("action", "focus-window", "--id", 2)])
 
     @patch.object(spaces, "command")
     def test_up_down_focuses_side_by_side_members_and_otherwise_uses_niri(self, command):
@@ -94,7 +97,8 @@ class SpacesTest(unittest.TestCase):
         self.assertEqual((group["last_focused_app"], pin["last_focused_app"]), ("a", "a"))
         command.reset_mock()
         spaces.run([pin], "navigate", "left", {"id": 1, "active_window_id": 3}, windows, "session", [group])
-        command.assert_called_once_with("action", "focus-window", "--id", 1)
+        self.assertEqual(command.call_args_list, [call("action", "focus-window", "--id", 2),
+                                                  call("action", "focus-window", "--id", 1)])
 
     @patch.object(spaces, "command")
     def test_pin_reorders_and_unpin_preserves_window(self, command):

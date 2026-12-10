@@ -50,6 +50,20 @@ def query(*names):
     return answers
 
 
+def focus_space(space, member):
+    """Focus ``member`` of a space from ``display_spaces``, with the whole space in view.
+
+    Niri scrolls the view only as far as the focused column needs, so focusing a side-by-side Group's middle app
+    from a view that shows part of the Group would leave it cut. Its first and last apps are focused first: the
+    Group fills the display, so once both edges have been brought in, all of it is in view, whichever came first.
+    The member is focused last, and only once."""
+    ends = []
+    if space.get("group_layout") == "side-by-side" and len(space["members"]) > 1:
+        ends = [m["id"] for m in (space["members"][0], space["members"][-1]) if m["id"] != member["id"]]
+    for ident in [*ends, member["id"]]:
+        command("action", "focus-window", "--id", ident)
+
+
 def focused(workspaces):
     workspace = next((w for w in workspaces if w["is_focused"]), None)
     if workspace is None:
@@ -962,7 +976,26 @@ def neighbor_to_add(group, found, workspace, windows, groups, pins):
     return window, ""
 
 
+def swipe_start(arg, workspace, windows):
+    """``navigate``'s argument and the workspace it reads: "left", "right", or "<direction>@<window ID>" from a
+    touchpad swipe (session/swipe.py), with "stay" as a direction too. A swipe names the window that had focus when
+    it began, since Niri has moved focus by the time it ends; that window is then the active one. Its direction is
+    returned as "stay" when the window is gone, or the swipe would leave the display's spaces."""
+    direction, at, start = (arg or "").partition("@")
+    if not at:
+        return arg, workspace, False
+    if direction not in ("left", "right", "stay"):
+        raise ValueError("Choose left, right or stay")
+    window = next((w for w in windows if str(w["id"]) == start and w.get("workspace_id") == workspace["id"]), None)
+    if window is None:
+        raise ValueError("The window the swipe began on is no longer on this workspace")
+    return direction, {**workspace, "active_window_id": window["id"]}, True
+
+
 def run(pins, op, arg, workspace, windows, socket, groups=(), display=None):
+    swiped = False
+    if op == "navigate":
+        arg, workspace, swiped = swipe_start(arg, workspace, windows)
     sync_group_pins(pins, groups)
     here = local_pins(pins, display)
 
@@ -1576,7 +1609,7 @@ def run(pins, op, arg, workspace, windows, socket, groups=(), display=None):
             raise ValueError("Unpin these windows before stacking or separating")
         command("action", "consume-window-into-column" if op == "stack" else "expel-window-from-column")
     elif op == "navigate":
-        if arg not in ("left", "right"):
+        if arg not in ("left", "right", "stay"):
             raise ValueError("Choose left or right")
         focused = next((w for w in windows if w["id"] == workspace.get("active_window_id")), None)
         layer = focused if focused and focused.get("is_floating") else None
@@ -1586,7 +1619,9 @@ def run(pins, op, arg, workspace, windows, socket, groups=(), display=None):
             workspace, windows = snapshot()
         destinations = display_spaces(workspace, windows, groups, pins)
         index = next((i for i, space in enumerate(destinations) if space["active"]), None)
-        target = index + (-1 if arg == "left" else 1) if index is not None else None
+        target = index + {"left": -1, "right": 1}.get(arg, 0) if index is not None else None
+        if swiped and target is not None and not 0 <= target < len(destinations):
+            target = index  # a swipe past the first or last space lands back where it began
         if layer and (target is None or not 0 <= target < len(destinations)):
             command("action", "focus-window", "--id", layer["id"])  # nowhere to go: keep the Layer
         if index is not None:
@@ -1595,7 +1630,7 @@ def run(pins, op, arg, workspace, windows, socket, groups=(), display=None):
                 pin = next((p for p in pins if p.get("group_id") and p["group_id"] == selected.get("group_id")), None)
                 member = next((w for w in selected["members"] if pin and w["app_id"] == pin.get("last_focused_app")), None)
                 member = member or next(w for w in selected["members"] if w["id"] == selected["id"])
-                command("action", "focus-window", "--id", member["id"])
+                focus_space(selected, member)
                 remember_focus(selected, member)
     elif op == "focus-member":
         if arg not in ("up", "down"):
