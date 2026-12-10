@@ -89,9 +89,9 @@ Super+N focuses workspace N.
    It then focuses the target through the same code as Super+Left and Super+Right (`navigate`). `navigate` is given the
    starting place, since Niri has already moved focus by then. Niri's own snap is replaced: its animation turns towards
    Floe's target from wherever the view is.
-4. **Access.** A udev rule gives the seat's user read access to touchpads only
-   (`ENV{ID_INPUT_TOUCHPAD}=="1", TAG+="uaccess"`). The `input` group isn't used, since it would let every process of
-   the user read the keyboard.
+4. **Access.** A udev rule gives the seat's user access to touchpads only
+   (`ENV{ID_INPUT_TOUCHPAD}=="1", TAG+="uaccess"`), as logind gives it: read and write, while the session is the
+   seat's active one. The `input` group isn't used, since it would let every process of the user read the keyboard.
 5. **Fallback.** If the reader stops, a swipe is Niri's own again, as today.
 
 **For:**
@@ -111,9 +111,14 @@ Super+N focuses workspace N.
 - **Direction.** Floe must agree with Niri on direction. libinput's swipe deltas ignore natural scrolling; Niri turns
   them round itself when the touchpad has `natural-scroll`, which Floe's `niri.kdl` sets. The reader assumes natural
   scrolling (`Swipe(natural=True)`), and a unit test fails if `niri.kdl` stops setting it.
-- **Exposure.** Any process of the seat's user can read the touchpad under the rule. That is pointer motion, not keys.
-  Floe opens the touchpad itself, so logind doesn't take it away when another session comes to the front; the
-  controller ignores swipes while its session isn't the seat's active one.
+- **Exposure.** Under the rule, any unsandboxed process of the seat's user can open the touchpad read and write, as
+  logind's `uaccess` gives it. It can read pointer motion (not keys); it can write events that Niri takes as the
+  touchpad's motion and clicks, in any app, a portal's dialog or the lock screen's keypad (which counts PIN tries); and
+  it can grab the touchpad (`EVIOCGRAB`) so Niri gets nothing. Such a process already reaches Niri's IPC, which can
+  focus, close and start windows, so this adds clicks and a lost touchpad, not control of the session. A read-only
+  group on the device (`MODE="0640"`) would take away the writes but still not the grab. Floe opens the touchpad
+  itself, so logind doesn't take it away when another session comes to the front; the controller ignores swipes
+  while its session isn't the seat's active one.
 - It fixes where a swipe stops, not what passes during it: a Group's members still slide by under the fingers.
 
 ### C. A Niri patch: three-finger swipes Floe can bind
@@ -150,14 +155,18 @@ A or C, which is the user's call.
 
 What the build does:
 
-- **`session/spaces.py`:** `navigate` takes each display's active window when a swipe began. Niri moves the display
+- **`session/spaces.py`:** `navigate` takes each display's active window when a swipe began, and with a Layer, the
+  tiled window beneath it. Niri moves the display
   under the pointer, which need not have focus, and its IPC doesn't say which, so `navigate` lands on the display
   whose active window Niri changed. If none changed, it lands on the display when there is one. With two or more,
   none changing can mean a swipe on another display that Niri snapped back or that had no place to go, so nothing
   moves: the focused display's place is only made whole again. The target is the neighbour of the place the swipe
   began on, not of whatever Niri has just focused. From a Layer it is the neighbour of the space beneath: the tiled
   window last active on that workspace, as the controller recorded it from Niri's events (Niri's own record of focus
-  waits 750 ms for its window switcher). A short swipe there leaves the Layer focused.
+  waits 750 ms for its window switcher). A short swipe there leaves the Layer focused. Niri's gesture leaves a Layer
+  focused and its IPC then names the Layer as the active window, so with two displays `navigate` first asks for
+  `focus-tiling` on the focused display to see whether Niri moved the columns beneath it. A Layer on the display
+  without focus can't be asked about without moving focus there, so that display never looks moved.
 - **`focus_space` in `session/spaces.py`:** focusing a side-by-side Group's app focuses the Group's ends first, so the
   whole Group comes into view. It is used by swipes, Super+Left and Super+Right, the wheel and Super+N. Niri
   scrolls only as far as the focused column needs, so focusing the Group's middle app from a full-screen
@@ -167,7 +176,9 @@ What the build does:
   selector loop. It ignores vertical and four-finger swipes, swipes while Niri's overview is open or opens during
   them, and swipes while its session isn't the seat's active one (logind's `sd_session_is_active`). It starts the focus without waiting on it, as it starts
   other actions, and holds its own refreshes from a swipe's first finger to its landing: a refresh in between
-  would record the app Niri's snap focused as a Group's chosen app. It counts swipes and landings in its stats.
+  would record the app Niri's snap focused as a Group's chosen app. One landing runs at a time: swipes that end
+  while one runs wait in order, and each lands from where the one before it did. It counts swipes and landings in
+  its stats, and logs each with whether it waited on a landing.
 - **`modules/flow.nix`:** the udev rule, and libinput's library path for the controller.
 - **Nothing changes in `pin_store.py`:** the places, their order and which place Super+N reaches stay as they are.
 
@@ -248,8 +259,14 @@ travelled 386, a 500-unit one 99, a 260-unit one 34). The set distance is 60 uni
 - The trial's Intel MacBook Air touchpad (the kernel's bcm5974 driver, through libinput): untested on the Air. Its
   units per millimetre, palm rejection, jitter and acceleration are not the uinput touchpad's.
 - A real second monitor through the dock (Virtual-2 is virtio-gpu's).
+- The controller's CPU on the Air: 0.03% and 2.0% of a core are the guest's, on its host's processor.
+- Typing and the window switcher. Floe's libinput sees no keyboard, so libinput's disable-while-typing, which keeps a
+  palm's touch from moving the pointer just after a key, doesn't apply to Floe's reading: a three-finger swipe that
+  Niri ignores just after typing is landed by Floe. Floe also lands swipes while Niri's window switcher is open,
+  which Niri ignores them in. Neither is tried in the guest.
 - Switching to another session or a text console: the controller asks logind (`sd_session_is_active`), but the guest
-  has one session. A touchpad plugged in while the session isn't the active one isn't opened until the controller
+  has one session at the seat (the smoke checks that the controller knows its session and that logind calls it
+  active). A touchpad plugged in while the session isn't the active one isn't opened until the controller
   starts again.
 - A controller busy for longer than a swipe when it begins (a flick lasts about 60 ms): it then reads Niri's events,
   including the snap's, before the swipe's, and lands one place past Niri's.

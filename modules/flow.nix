@@ -326,9 +326,10 @@ in {
     '';
   };
   config = lib.mkIf cfg.enable {
-    # The seat's user may read touchpads, and no other input device, so that the controller can land a swipe on a
-    # place (session/swipe.py, ADR-0021). Before 73-seat-late.rules, which turns the uaccess tag into the ACL;
-    # ID_INPUT_TOUCHPAD is set by 60-input-id.rules.
+    # The seat's user may open touchpads, and no other input device, so that the controller can land a swipe on a
+    # place (session/swipe.py, ADR-0021). logind's ACL is read and write: any process of the user could also write
+    # touchpad events or grab the device (ADR-0021, Exposure). Before 73-seat-late.rules, which turns the uaccess tag
+    # into the ACL; ID_INPUT_TOUCHPAD is set by 60-input-id.rules.
     services.udev.packages = [
       (pkgs.writeTextFile {
         name = "flow-touchpad-udev-rules";
