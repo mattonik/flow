@@ -340,14 +340,21 @@ class Smoke:
         wait_for(lambda: next(w for w in read("windows") if w["id"] == self.layer).get("is_floating"), "the Layer")
         time.sleep(1)
         self.row_at = ROW_UNDER_LAYER
-        # The last: the Layer raised at once over a place just gone to, before Niri records that place's focus (its
-        # window switcher waits 750 ms).
+        # The last: the Layer raised as soon as Super+3 has focused the browser. Niri records a window's focus for its
+        # window switcher only once the window has held it for 750 ms, so it never records the browser's.
         for how, kind, start, expected, keep in (("flick", "flick", 0, 1, False), ("half", "half", 0, 1, False),
                                                  ("short", "short", 0, 0, True),
                                                  ("flick, raised at once", "flick", 2, 3, False)):
-            self.key(start + 1)
-            niri("action", "focus-window", "--id", self.layer)
-            time.sleep(0 if how.endswith("at once") else 0.5)
+            if how.endswith("at once"):
+                self.key(1)
+                target = self.places[start][1][0]
+                self.devices.keys("super", str(start + 1))
+                wait_for(lambda: self.focused() == target, "Super+3's focus", step=0.005)
+                niri("action", "focus-window", "--id", self.layer)
+            else:
+                self.key(start + 1)
+                niri("action", "focus-window", "--id", self.layer)
+                time.sleep(0.5)
             spec = SWIPES[kind]
             self.check(f"swipe right {how} from a Layer", expected, keep_layer=keep,
                        act=lambda: self.devices.swipe(3, -spec["dx"], 0, steps=spec["steps"], pause_ms=spec["pause_ms"]))
