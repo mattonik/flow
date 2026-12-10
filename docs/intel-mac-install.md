@@ -27,9 +27,10 @@ then `nixos-install` straight from a flake that uses Floe's profile, `nixosModul
     guest, never with this driver.
 
   The 2011 and 2012 Airs have other Broadcom chips, which nothing here has tried: check `lspci` on the installer.
-- **macOS: keep it or not.** The Air's disk holds 64 to 512 GB. Floe's system is about 9.4 GB on disk (a dry run of
-  a 2017 Air's system, 3.3 GB of it downloaded during the install, which matters over a phone's tethering), plus older
-  generations and the trial's apps: give it 60 GB or more (an estimate).
+- **macOS: keep it or not.** The Air's disk holds 64 to 512 GB. A 2017 Air's system is 5.9 GB
+  ([CI's build](https://github.com/mattonik/flow/actions/runs/48612026824)); the install downloads about 3.3 GB and unpacks about 9.4 GB with what it builds from (a dry
+  run), which matters over a phone's tethering. With older generations and the trial's apps, give NixOS 60 GB or more
+  (an estimate).
   - **The whole disk** is simpler: the Air then starts NixOS on its own. Before you erase macOS, check that macOS
     Recovery over the internet starts (hold Option-Command-R at power-on): it is the way to put macOS back.
   - **Beside macOS:** back up first, then shrink macOS in Terminal and leave the rest free. `diskutil list` shows
@@ -58,8 +59,8 @@ then `nixos-install` straight from a flake that uses Floe's profile, `nixosModul
 
    - **Beside macOS:** make the same two partitions in the free space you left, with `sudo cfdisk /dev/sda`: 1 GB of
      type *EFI System*, then the rest as *Linux filesystem*. Format them as above, with their own numbers. Leave the
-     200 MB EFI partition macOS made, and macOS's own partition, untouched: ten generations of NixOS's kernel and
-     initrd don't fit in 200 MB, which is why NixOS gets its own.
+     200 MB EFI partition macOS made, and macOS's own partition, untouched. One generation's kernel and initrd take
+     43 MB (14 and 29, in CI's build), so ten different ones need about 430 MB: that is why NixOS gets its own.
 5. Mount them: `sudo mount /dev/disk/by-label/nixos /mnt`, then
    `sudo mkdir -p /mnt/boot && sudo mount -o umask=077 /dev/disk/by-label/BOOT /mnt/boot`.
 6. `sudo nixos-generate-config --root /mnt`. It writes `hardware-configuration.nix`, which the flake below uses, and a
