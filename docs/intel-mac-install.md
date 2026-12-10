@@ -1,0 +1,126 @@
+# Floe on an Intel MacBook Air
+
+How to install Floe on the Intel MacBook Air for ADR-0020's trial: the Airs from 2010 to 2017, which have no T2 chip.
+Nothing here has been tried on an Air yet. The flake's `intel-mac` check evaluates the system on every pull request,
+and `.github/workflows/intel-mac.yml` builds the whole of it on an x86_64 runner, Broadcom's Wi-Fi driver included;
+neither boots it.
+
+These Macs run NixOS's own kernel, which the binary cache has, so the install is one stage: NixOS's own installer,
+then `nixos-install` straight from a flake that uses Floe's profile, `nixosModules.intel-mac`
+([modules/intel-mac.nix](../modules/intel-mac.nix)).
+
+## 0. Before you start
+
+- **Find the model.** In macOS: Apple menu, *About This Mac*, *System Report*, *Model Identifier*. It reads
+  `MacBookAir<N>,<n>`, and `N` names the [nixos-hardware](https://github.com/NixOS/nixos-hardware) profile for it,
+  `apple-macbook-air-<N>`, from 3 (2010) to 7 (2015 and 2017). The profile turns on the fan daemon and the settings
+  that model needs.
+- **Find the Wi-Fi chip.** In macOS's Terminal, `system_profiler SPAirPortDataType | grep -i 'card type'`; on the
+  installer, `lspci -nn | grep -i network`. The 2013 to 2017 Airs (models 6 and 7) have Broadcom's BCM4360,
+  `14e4:43a0`. No driver in the kernel supports it, so:
+  - the installer has no Wi-Fi on these Airs: install over a USB Ethernet adapter, or a phone's USB tethering;
+  - the installed system needs Broadcom's own driver, which nixpkgs marks insecure: it is unmaintained, with two known
+    heap overflows that a nearby attacker can reach over Wi-Fi (CVE-2019-9501, CVE-2019-9502). Turning on
+    `services.flow.intelMac.broadcomWifi` (step 2) accepts that, for this one driver. Floe's own Wi-Fi testing was in a
+    guest, never with this driver.
+- **macOS: keep it or not.** The Air's disk holds 128 or 256 GB. Floe needs room for its system, about 7 GB on the test
+  guest, plus older generations and the trial's apps: give it 60 GB or more (an estimate; nothing has measured it on an
+  Air).
+  - **The whole disk** is simpler: the Air then starts NixOS on its own. Before you erase macOS, check that macOS
+    Recovery over the internet starts (hold Option-Command-R at power-on): it is the way to put macOS back.
+  - **Beside macOS:** back up first. In Disk Utility, shrink macOS's container by the room you chose and leave that
+    space free. macOS stays the Mac's default, so you hold Option at power-on to start NixOS.
+- You need a USB drive of at least 2 GB, and a network the installer can use (see the Wi-Fi chip above).
+
+## 1. Install
+
+1. Download the **minimal ISO** for **x86_64** from [nixos.org](https://nixos.org/download/#nixos-iso) and write it to
+   the USB drive (`sudo dd if=<iso> of=/dev/rdiskN bs=4m` on macOS, after `diskutil unmountDisk /dev/diskN`; check `N`
+   with `diskutil list`: `dd` overwrites whatever disk you name).
+2. Plug in the drive (and the USB Ethernet adapter), hold Option at power-on, and choose *EFI Boot*.
+3. Join the network: a cable or tethering works at once. On an Air whose Wi-Fi chip the kernel drives, use
+   `nmcli device wifi connect <SSID> --ask`.
+4. Partition. Find the disk with `lsblk` (usually `/dev/sda`).
+   - **The whole disk:** a new GPT table with a 1 GB EFI partition and the rest for NixOS:
+
+     ```bash
+     sudo parted /dev/sda -- mklabel gpt mkpart ESP fat32 1MiB 1GiB set 1 esp on mkpart nixos ext4 1GiB 100%
+     sudo mkfs.fat -F 32 -n BOOT /dev/sda1
+     sudo mkfs.ext4 -L nixos /dev/sda2
+     ```
+
+   - **Beside macOS:** make the same two partitions in the free space you left, with `sudo cfdisk /dev/sda`: 1 GB of
+     type *EFI System*, then the rest as *Linux filesystem*. Format them as above, with their own numbers. Leave the
+     200 MB EFI partition macOS made, and macOS's own partition, untouched: ten generations of NixOS's kernel and
+     initrd don't fit in 200 MB, which is why NixOS gets its own.
+5. Mount them: `sudo mount /dev/disk/by-label/nixos /mnt`, then
+   `sudo mkdir -p /mnt/boot && sudo mount -o umask=077 /dev/disk/by-label/BOOT /mnt/boot`.
+6. `sudo nixos-generate-config --root /mnt`. It writes `hardware-configuration.nix`, which the flake below uses, and a
+   `configuration.nix`, which it doesn't: delete that one, so nothing suggests it is in use.
+7. Put this in `/mnt/etc/nixos/flake.nix`. Use your model's number in the nixos-hardware line. Keep the Wi-Fi line
+   only for the BCM4360 (`14e4:43a0`). The host name and user are yours; `system.stateVersion` is the NixOS release
+   you install first, and stays as it is afterwards.
+
+   ```nix
+   {
+     inputs.floe.url = "github:mattonik/flow";
+     inputs.nixos-hardware.url = "github:NixOS/nixos-hardware";
+     outputs = { floe, nixos-hardware, ... }: {
+       nixosConfigurations.air = floe.inputs.nixpkgs.lib.nixosSystem {
+         system = "x86_64-linux";
+         modules = [
+           floe.nixosModules.intel-mac
+           nixos-hardware.nixosModules.apple-macbook-air-7 # your model's number
+           ./hardware-configuration.nix
+           {
+             networking.hostName = "air";
+             users.users.you = { isNormalUser = true; extraGroups = [ "wheel" "networkmanager" ]; };
+             system.stateVersion = "26.11";
+             services.flow.intelMac.broadcomWifi = true; # the BCM4360 (14e4:43a0) only
+           }
+         ];
+       };
+     };
+   }
+   ```
+
+8. Install, then set your user's password, which the login screen asks for:
+
+   ```bash
+   sudo nixos-install --flake /mnt/etc/nixos#air
+   sudo nixos-enter --root /mnt -c 'passwd you'
+   ```
+
+   `nixos-install` asks for root's password at the end. It downloads the system from the binary cache and builds
+   Floe's own pieces and the Wi-Fi driver on the Air.
+9. Reboot and take the USB drive out. On the whole disk, the Air should find systemd-boot's fallback file on its own;
+   if it shows a folder with a question mark instead, or beside macOS, hold Option and choose *EFI Boot*. The login screen offers Niri, Floe's session. Join Wi-Fi from Floe's Quick settings.
+
+The profile's choices, each in [modules/intel-mac.nix](../modules/intel-mac.nix):
+
+- A login screen with a password, and `sudo` asks for it. The test guest's automatic login isn't used here.
+- Wi-Fi through NetworkManager with wpa_supplicant, its default.
+- systemd-boot keeps the last ten generations, and doesn't write the Mac's boot variables: the Mac's own boot picker
+  stays in charge.
+- No camera: nixos-hardware turns its driver on only on a system that allows every unfree package, and Floe's profile
+  allows only Broadcom's driver. None of the trial's checks needs the camera.
+
+Later changes: edit `/etc/nixos/flake.nix`, then `sudo nixos-rebuild switch --flake /etc/nixos#air`.
+`sudo nix flake update --flake /etc/nixos` moves to Floe's latest main.
+
+## 2. Record the machine
+
+Bar check 1 (ADR-0020) needs this. Put the output in `docs/screenshots/<date>-direction-trial/machine.md`, with no
+serial numbers or account names:
+
+```bash
+readlink /run/current-system; cat /sys/class/dmi/id/product_name; uname -r; free -h | head -2; lspci -nn | grep -i -e network -e vga; glxinfo -B | grep -e 'OpenGL renderer' -e 'OpenGL version'
+```
+
+## Going back
+
+- **An earlier generation:** choose it in systemd-boot's menu at power-on. The menu keeps the last ten, each with its
+  own kernel and initrd.
+- **macOS, if you kept it:** hold Option at power-on and choose it. It stays the Mac's default.
+- **Removing NixOS:** beside macOS, delete its two partitions in Disk Utility and grow macOS's container back. On the
+  whole disk, reinstall macOS from Recovery over the internet (Option-Command-R).
