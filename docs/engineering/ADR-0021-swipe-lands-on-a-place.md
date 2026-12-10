@@ -78,8 +78,9 @@ Super+N focuses workspace N.
 1. **A touchpad reader in Floe.** It uses libinput's C API through `ctypes` and opens touchpads only (udev's
    `ID_INPUT_TOUCHPAD`), not keyboards. It sees the same three-finger swipe Niri sees: neither grabs the device, and
    evdev allows several readers.
-2. **At the start of a sideways three-finger swipe,** with Niri's overview closed, it records the place that has
-   focus. Floe's Desk and Overview cover the view, and a swipe under them still lands on a place.
+2. **At the start of a sideways three-finger swipe,** with Niri's overview closed, it records each display's active
+   window, from what Niri's events have said. Floe's Desk and Overview cover the view, and a swipe under them still
+   lands on a place.
 3. **When the fingers lift,** it decides from the fingers' travel alone, not their speed:
    - Past a set distance one way, the target is the next place that way. Past the last place it is the place the swipe
      started from.
@@ -102,14 +103,17 @@ Super+N focuses workspace N.
 
 **Against:**
 - **Two owners of one gesture.** Niri snaps when the fingers lift, and Floe turns the view a few milliseconds later. When
-  the two differ, as at a Group or after a flick, the landing can show a short turn.
+  the two differ, as at a Group or after a flick, the view turns from Niri's place to Floe's. After a slow drag
+  across three places, Floe lands one place on and the view slides back two.
 - **Order.** Floe's focus must reach Niri after Niri has ended its gesture; if it came first, Niri's snap would win.
   Both read the same kernel event, and Floe's chain (reader, then Niri's socket) is the longer one, but nothing
   guarantees it.
 - **Direction.** Floe must agree with Niri on direction. libinput's swipe deltas ignore natural scrolling; Niri turns
-  them round itself when the touchpad has `natural-scroll`, which Floe's `niri.kdl` sets. The reader takes the setting
-  from the same place.
+  them round itself when the touchpad has `natural-scroll`, which Floe's `niri.kdl` sets. The reader assumes natural
+  scrolling (`Swipe(natural=True)`), and a unit test fails if `niri.kdl` stops setting it.
 - **Exposure.** Any process of the seat's user can read the touchpad under the rule. That is pointer motion, not keys.
+  Floe opens the touchpad itself, so logind doesn't take it away when another session comes to the front; the
+  controller ignores swipes while its session isn't the seat's active one.
 - It fixes where a swipe stops, not what passes during it: a Group's members still slide by under the fingers.
 
 ### C. A Niri patch: three-finger swipes Floe can bind
@@ -146,14 +150,23 @@ A or C, which is the user's call.
 
 What the build does:
 
-- **`session/spaces.py`:** `navigate` takes the place a swipe started from. With it, the target is that place's
-  neighbour, not the neighbour of whatever Niri has just focused.
+- **`session/spaces.py`:** `navigate` takes each display's active window when a swipe began. Niri moves the display
+  under the pointer, which need not have focus, and its IPC doesn't say which, so `navigate` lands on the display
+  whose active window Niri changed, or the focused display if neither changed. The target is the neighbour of the
+  place the swipe began on, not of whatever Niri has just focused. From a Layer it is the neighbour of the space
+  beneath, the tiled window that last had focus, and a short swipe there leaves the Layer focused.
+- **`focus_space` in `session/spaces.py`:** focusing a side-by-side Group's app focuses the Group's ends first, so the
+  whole Group comes into view. It is used by swipes, Super+Left and Super+Right, the wheel and Super+N. Niri
+  scrolls only as far as the focused column needs, so focusing the Group's middle app from a full-screen
+  neighbour left the Group cut, by a key as by a swipe.
 - **`session/swipe.py`:** the swipe rule, a copy of Niri's, and the libinput reader.
 - **The resident controller** (`session/flow_controller.py`): it reads the touchpad's file descriptor in its existing
-  selector loop. It ignores vertical and four-finger swipes, and swipes while Niri's overview is open. It starts the
-  focus without waiting on it, as it starts other actions. It counts swipes and landings in its stats.
+  selector loop. It ignores vertical and four-finger swipes, swipes while Niri's overview is open or opens during
+  them, and swipes while its session isn't the active one. It starts the focus without waiting on it, as it starts
+  other actions, and holds its own refreshes from a swipe's first finger to its landing: a refresh in between
+  would record the app Niri's snap focused as a Group's chosen app. It counts swipes and landings in its stats.
 - **`modules/flow.nix`:** the udev rule, and libinput's library path for the controller.
-- **Nothing changes in `pin_store.py`:** the places, their order and Super+N stay as they are.
+- **Nothing changes in `pin_store.py`:** the places, their order and which place Super+N reaches stay as they are.
 
 ## Test (in the guest)
 
