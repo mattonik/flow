@@ -221,12 +221,17 @@
     # nixos-apple-silicon's or nixpkgs' defaults (the EFI variables, Asahi's speaker setup for PipeWire, Niri as the
     # session, no automatic login, sudo's password) and are checked because Flow needs them. hardware.asahi.enable must
     # be set, not left to its default, which nixos-apple-silicon says will change. Evaluated, and the rendered Niri
-    # config validated; the kernel is built by .github/workflows/macbook.yml, as no binary cache has it.
+    # config validated; the kernel and EVDI for it are built by .github/workflows/macbook.yml, as no binary cache has them.
     checks.aarch64-linux.macbook = let
       inherit (nixpkgs) lib;
       mac = self.nixosConfigurations.macbook-check;
       config = mac.config;
       band = (mac.extendModules { modules = [ { services.flow.macbook.notchBand = true; } ]; }).config;
+      # DisplayLink on the MacBook (ADR-0020's check 8): EVDI for Asahi's kernel, and DisplayLink's service.
+      dock = (mac.extendModules { modules = [ {
+        services.flow.displaylink.enable = true;
+        nixpkgs.config.allowUnfreePackages = [ "displaylink" ];
+      } ]; }).config;
       dm = config.services.displayManager;
     in assert config.hardware.asahi.enable && config.services.flow.enable;
       assert mac.options.hardware.asahi.enable.highestPrio < (lib.mkOptionDefault { }).priority;
@@ -240,6 +245,9 @@
       assert config.services.pipewire.enable && config.services.pipewire.pulse.enable;
       assert builtins.any (p: (p.pname or "") == "asahi-audio") config.services.pipewire.configPackages;
       assert builtins.elem "flakes" config.nix.settings.experimental-features;
+      assert builtins.elem "evdi" dock.boot.kernelModules && dock.systemd.services ? dlm;
+      assert builtins.any (p: p.drvPath == dock.boot.kernelPackages.evdi.drvPath) dock.boot.extraModulePackages;
+      assert dock.boot.kernelPackages.kernel.drvPath == config.boot.kernelPackages.kernel.drvPath;
       assert config.security.sudo.wheelNeedsPassword;
       nixpkgs.legacyPackages.aarch64-linux.runCommand "flow-macbook-check" { } ''
         ${lib.getExe config.programs.niri.package} validate -c ${config.environment.etc."niri/config.kdl".source}

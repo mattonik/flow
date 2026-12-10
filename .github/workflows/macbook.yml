@@ -1,7 +1,9 @@
 name: MacBook system
 
 # What of the MacBook system (nixosModules.macbook, ADR-0020) no binary cache has: Asahi's kernel, U-Boot and m1n1's
-# boot file (system.build.m1n1, which holds both), and the initrd with the kernel's modules. They depend on the lock
+# boot file (system.build.m1n1, which holds both), the initrd with the kernel's modules, and DisplayLink's EVDI module
+# for that kernel (the trial's second monitor, ADR-0020 check 8). The first run took 110 minutes and about 8 GB of the
+# runner's 106 GB free (https://github.com/mattonik/flow/actions/runs/48420428601). They depend on the lock
 # (the kernel, nixos-apple-silicon and nixpkgs) and the MacBook profile, not on Flow's own module, so only those
 # trigger it; floe-tests.yml evaluates and checks the rest of the system on every PR.
 on:
@@ -17,17 +19,16 @@ concurrency:
 
 jobs:
   build:
-    name: Build the MacBook kernel and boot chain
+    name: Build the MacBook kernel, boot chain and EVDI
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 240
     steps:
       - uses: actions/checkout@v4
       - uses: cachix/install-nix-action@v31
-      - name: Free disk space
-        run: df -h / && sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /opt/hostedtoolcache && df -h /
-      - name: Build the kernel, U-Boot, m1n1 and the initrd
+      - name: Build the kernel, U-Boot, m1n1, the initrd and EVDI
         run: |
           time nix build -L --no-link --print-out-paths \
             .#nixosConfigurations.macbook-check.config.system.build.m1n1 \
-            .#nixosConfigurations.macbook-check.config.system.build.initialRamdisk
+            .#nixosConfigurations.macbook-check.config.system.build.initialRamdisk \
+            .#nixosConfigurations.macbook-check.config.boot.kernelPackages.evdi
           df -h /

@@ -53,8 +53,9 @@ commands.
    `hardware.asahi.enable = true;`, `boot.loader.systemd-boot.enable = true;` and
    `boot.loader.efi.canTouchEfiVariables = false;`. Add NetworkManager on iwd, which Floe uses:
    `networking.networkmanager.enable = true;` and `networking.networkmanager.wifi.backend = "iwd";`. Add your user,
-   with the groups `wheel` and `networkmanager`. On a 13-inch MacBook Pro with a Touch Bar, add the guide's
-   `hardware.apple.touchBar` lines too, or the session may draw on the Touch Bar.
+   with the groups `wheel` and `networkmanager`. On a 13-inch MacBook Pro with a Touch Bar (the M1 of 2020, or an
+   M2), add `hardware.apple.touchBar.enable = true;` too, as the guide says: it runs tiny-dfr, which draws the Touch
+   Bar's keys, and without it the session may draw on the Touch Bar instead.
 7. Run `nixos-install`, set the root password, and once it has booted, your user's password (`passwd`).
 
 This first system has no desktop, only a console. It stays in the boot menu as generation 1 until ten newer ones
@@ -65,8 +66,8 @@ replace it.
 On the installed MacBook, joined to Wi-Fi (`nmcli device wifi connect <SSID> --ask`):
 
 1. Put this in `/etc/nixos/flake.nix`. `hardware-configuration.nix` is the one step 1 generated; the host name and
-   user are yours, and `system.stateVersion` is the value in step 1's `configuration.nix`. Carry over the Touch Bar
-   lines, if step 1 needed them.
+   user are yours, and `system.stateVersion` is the value in step 1's `configuration.nix`. Keep the Touch Bar line
+   if your Mac has one; on a Mac without one, delete it.
 
    ```nix
    {
@@ -81,6 +82,7 @@ On the installed MacBook, joined to Wi-Fi (`nmcli device wifi connect <SSID> --a
              networking.hostName = "macbook";
              users.users.you = { isNormalUser = true; extraGroups = [ "wheel" "networkmanager" ]; };
              system.stateVersion = "26.11"; # step 1's value
+             hardware.apple.touchBar.enable = true; # a Touch Bar MacBook Pro only
            }
          ];
        };
