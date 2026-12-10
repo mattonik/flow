@@ -11,6 +11,10 @@ Four places, pinned in this order on an empty workspace of the focused display:
 1. "figma", full screen; 2. "talk", a side-by-side Group of three apps; 3. "browser", full screen;
 4. "notes", a stacked Group of two.
 
+Then a Layer over Figma, swiped from (``--layer``), and a second display (``--displays``): Virtual-2 switched on
+through sysfs, with three apps, the pointer on it and focus on the first display. Niri moves the display under the
+pointer, so the swipe must land there, and the first display must not move.
+
 A landing is on target when the focused window is one of the target place's and the place fills the display, once the
 view has stopped moving. Niri 26.04 gives tiled windows no position in the view, so each window gets a background
 colour of its own, and a row of the screen (grim) is read: every pixel of a test colour in it must be the target
@@ -29,12 +33,15 @@ import time
 import uuid
 
 from isolated_state import IsolatedState, shell_config
+from pointer import Pointer
 from uinput import Devices
 
 SHELL = "/etc/flow/shell.qml"
 SETTLED = 0.4  # s the focus and the screen's row must hold still
 COLOURS = {"figma": (255, 0, 0), "talk-a": (0, 200, 0), "talk-b": (0, 0, 255), "talk-c": (255, 255, 0),
-           "browser": (255, 0, 255), "notes-a": (0, 255, 255), "notes-b": (255, 128, 0)}
+           "browser": (255, 0, 255), "notes-a": (0, 255, 255), "notes-b": (255, 128, 0), "layer": (128, 128, 128),
+           "ext-a": (0, 0, 128), "ext-b": (128, 0, 0), "ext-c": (0, 128, 0)}
+SECOND = "Virtual-2"
 ROW = 0.6  # the row read, as a share of the display's height: below Foot's prompt, inside notes-b's half
 # Pixels of the row another place may show: a third of the display is not a whole number of pixels, so a side-by-side
 # Group's columns can leave one or two of its neighbour's at an edge. A place stopped in the middle shows hundreds.
@@ -99,6 +106,8 @@ class Smoke:
         self.places = []  # [name, [window IDs]] in pin order
         self.landings = []
         self.width = None
+        self.layer = None  # the Layer's window ID, in --layer
+        self.second_on = False
 
     # --- setting up ---------------------------------------------------------------------------------------------
     def spaces(self, *args):
@@ -131,14 +140,14 @@ class Smoke:
         finally:
             os.environ.pop("XDG_STATE_HOME")
 
-    def open(self, name):
+    def open(self, name, workspace=None):
         app = f"flow-swipe-{self.token}-{name}"
         colour = "%02x%02x%02x" % COLOURS[name]
         self.processes.append(subprocess.Popen(["foot", "--app-id", app, "-o", f"colors-dark.background={colour}",
                                                 "-o", f"colors-light.background={colour}"], stdin=subprocess.DEVNULL,
                                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
         window = wait_for(lambda: next((w for w in read("windows") if w.get("app_id") == app), None), app)
-        if window.get("workspace_id") != self.workspace:
+        if window.get("workspace_id") != (workspace or self.workspace):
             raise Failure(f"{app} opened on another workspace")
         return window["id"]
 
@@ -202,9 +211,9 @@ class Smoke:
         return next(g["id"] for g in groups if app in g["members"])
 
     # --- landings -----------------------------------------------------------------------------------------------
-    def row(self):
+    def row(self, output=None):
         """The screen's row at ROW, as one test colour name (or None) per physical pixel."""
-        data = subprocess.run(["grim", "-t", "ppm", "-o", self.output, "-"], stdout=subprocess.PIPE, check=True,
+        data = subprocess.run(["grim", "-t", "ppm", "-o", output or self.output, "-"], stdout=subprocess.PIPE, check=True,
                               timeout=10).stdout
         header, rest = data.split(b"\n", 1)
         size, rest = rest.split(b"\n", 1)
@@ -230,10 +239,14 @@ class Smoke:
             elif now - since >= SETTLED or now - start > SETTLE_LIMIT:
                 return last, since
 
-    def where(self, view):
-        """The place with focus, and whether it fills the display: (index, whole, what the row showed)."""
+    def where(self, view, beneath=None):
+        """The place with focus, and whether it fills the display: (index, whole, what the row showed). A Layer's
+        pixels are left out of the row; with ``beneath`` (the place a focused Layer is over), the Layer's focus
+        counts as that place's."""
         focused, row = view
         index = next((i for i, (_, ids) in enumerate(self.places) if focused in ids), None)
+        if index is None and beneath is not None and focused == self.layer:
+            index = beneath
         shown = {}
         for name in row:
             if name:
@@ -241,20 +254,21 @@ class Smoke:
         seen = dict(shown)
         if index is None:
             return None, False, seen
+        width = len(row) - shown.pop("layer", 0)
         place, members = self.places[index][0], self.names[index]
         mine = sum(count for name, count in shown.items() if name in members)
-        whole = (sum(shown.values()) - mine <= SLIVER and mine >= 0.95 * len(row)
-                 and (place != "talk" or all(shown.get(m, 0) >= 0.25 * len(row) for m in members)))
+        whole = (sum(shown.values()) - mine <= SLIVER and mine >= 0.95 * width
+                 and (place != "talk" or all(shown.get(m, 0) >= 0.25 * width for m in members)))
         return index, whole, seen
 
-    def check(self, how, expected, act, lifted=None):
-        before = self.where((self.focused(), self.row()))[0]
+    def check(self, how, expected, act, lifted=None, keep_layer=False):
+        before = self.where((self.focused(), self.row()), 0 if keep_layer else None)[0]
         started = time.monotonic()
         act()
         lifted = time.monotonic() if lifted is None else lifted
         view, since = self.settle()
-        index, whole, seen = self.where(view)
-        ok = index == expected and whole
+        index, whole, seen = self.where(view, expected if keep_layer else None)
+        ok = index == expected and whole and (view[0] == self.layer) == keep_layer
         landing = {"how": how, "from": self.places[before][0] if before is not None else None,
                    "expected": self.places[expected][0], "landed": self.places[index][0] if index is not None else None,
                    "whole": whole, "on_target": ok, "ms": round(1000 * (since - lifted)),
@@ -312,7 +326,100 @@ class Smoke:
         print(json.dumps({"controller": {k: stats.get(k) for k in ("swipes", "swipe_failures", "touchpads")}}), flush=True)
         (self.out / "swipe_log.json").write_text(json.dumps(stats.get("swipe_log"), indent=1))
 
+    # --- from a Layer ---------------------------------------------------------------------------------------------
+    def run_layer(self):
+        """A Layer over Figma, focused: a swipe moves from the place beneath it, and a short one keeps it."""
+        self.key(1)
+        self.layer = self.open("layer")
+        self.spaces("make-layer")
+        wait_for(lambda: next(w for w in read("windows") if w["id"] == self.layer).get("is_floating"), "the Layer")
+        time.sleep(1)
+        for how, kind, expected, keep in (("flick", "flick", 1, False), ("half", "half", 1, False),
+                                          ("short", "short", 0, True)):
+            self.key(1)
+            niri("action", "focus-window", "--id", self.layer)
+            time.sleep(0.5)
+            spec = SWIPES[kind]
+            self.check(f"swipe right {how} from a Layer", expected, keep_layer=keep,
+                       act=lambda: self.devices.swipe(3, -spec["dx"], 0, steps=spec["steps"], pause_ms=spec["pause_ms"]))
+            if how == "flick" and not (self.out / "layer-talk.png").exists():
+                self.shot("layer-talk")
+        niri("action", "close-window", "--id", self.layer)
+        self.layer = None
+        time.sleep(1)
+
+    # --- two displays -------------------------------------------------------------------------------------------
+    def second_display(self, on):
+        subprocess.run(["sudo", "-n", "tee", f"/sys/class/drm/card1-{SECOND}/status"], input=("on" if on else "off") + "\n",
+                       text=True, stdout=subprocess.DEVNULL, check=True, timeout=10)
+        subprocess.run(["sudo", "-n", "udevadm", "trigger", "--action=change", "/sys/class/drm/card1"], check=True, timeout=10)
+        wait_for(lambda: (SECOND in read("outputs") and bool(read("outputs")[SECOND].get("logical"))) == on,
+                 f"{SECOND} to turn {'on' if on else 'off'}", timeout=15)
+        self.second_on = on
+
+    def run_displays(self):
+        """Focus on the first display, the pointer on the second: the swipe lands on the second, from where it was."""
+        self.second_display(True)
+        time.sleep(2)
+        niri("action", "focus-monitor", SECOND)
+        workspaces, windows = read("workspaces"), read("windows")
+        empty = [w for w in workspaces if w.get("output") == SECOND
+                 and not any(x.get("workspace_id") == w["id"] for x in windows)]
+        niri("action", "focus-workspace", empty[-1]["idx"])
+        ext = {name: self.open(name, empty[-1]["id"]) for name in ("ext-a", "ext-b", "ext-c")}
+        for index, name in enumerate(ext, 1):
+            niri("action", "focus-window", "--id", ext[name])
+            niri("action", "move-column-to-index", index)
+        self.key(1)  # focus back on the first display, Figma
+        logical = read("outputs")[SECOND]["logical"]
+        pointer = Pointer(self.env)
+        for name, expected, kind in (("ext-b", "ext-c", "normal"), ("ext-a", "ext-b", "flick"),
+                                     ("ext-a", "ext-b", "half")):
+            niri("action", "focus-window", "--id", ext[name])
+            self.key(1)
+            pointer.move((logical["x"] + logical["width"] // 2, logical["y"] + logical["height"] // 2))
+            time.sleep(0.5)
+            spec = SWIPES[kind]
+            lifted = time.monotonic()
+            self.devices.swipe(3, -spec["dx"], 0, steps=spec["steps"], pause_ms=spec["pause_ms"])
+            act_ms = round(1000 * (time.monotonic() - lifted))
+            lifted = time.monotonic()
+            start, last, since = time.monotonic(), None, time.monotonic()
+            while True:
+                now = time.monotonic()
+                current = (self.focused(), self.row(), self.row(SECOND))
+                if current != last:
+                    last, since = current, now
+                elif now - since >= SETTLED or now - start > SETTLE_LIMIT:
+                    break
+            focused, main_row, second_row = last
+            shown = {}
+            for colour in second_row:
+                if colour:
+                    shown[colour] = shown.get(colour, 0) + 1
+            index, main_whole, main_seen = self.where((self.places[0][1][0], main_row))
+            ok = (focused == ext[expected] and shown.get(expected, 0) >= 0.95 * len(second_row)
+                  and sum(shown.values()) - shown.get(expected, 0) <= SLIVER and main_whole)
+            landing = {"how": f"swipe right {kind} on {SECOND}", "from": name, "expected": expected,
+                       "landed": next((n for n, i in ext.items() if i == focused), focused), "whole": ok,
+                       "on_target": ok, "ms": round(1000 * (since - lifted)), "act_ms": act_ms,
+                       "row": shown, "first_display_row": main_seen}
+            self.landings.append(landing)
+            print(("ok      " if ok else "OFF     ") + json.dumps(landing), flush=True)
+            if not (self.out / "second-display.png").exists():
+                subprocess.run(["grim", "-o", SECOND, str(self.out / "second-display.png")], check=True, timeout=10)
+            if not ok and not any(p.name.startswith("off-") for p in self.out.iterdir()):
+                subprocess.run(["grim", "-o", SECOND, str(self.out / f"off-{len(self.landings):02d}-second.png")],
+                               check=True, timeout=10)
+                self.shot(f"off-{len(self.landings):02d}-first")
+        pointer.park()
+
     def close(self):
+        if self.second_on:
+            try:
+                self.second_display(False)
+            except (Failure, subprocess.SubprocessError, OSError) as error:
+                print(f"{SECOND} not switched off: {error}", flush=True)
         if self.devices:
             self.devices.close()
         for process in self.processes:
@@ -339,6 +446,8 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--out", default="swipe-out")
     parser.add_argument("--session", help="run the controller and flow-spaces from this copy of session/")
+    parser.add_argument("--layer", action="store_true", help="also swipe from a Layer")
+    parser.add_argument("--displays", action="store_true", help=f"also swipe on {SECOND}, with focus on the first")
     args = parser.parse_args()
     original = next(w for w in read("workspaces") if w["is_focused"])
     with IsolatedState("flow-swipe-") as tmp:
@@ -347,6 +456,10 @@ def main():
             smoke.start_shell()
             smoke.set_up()
             smoke.run()
+            if args.layer:
+                smoke.run_layer()
+            if args.displays:
+                smoke.run_displays()
         finally:
             smoke.close()
             try:
