@@ -1,0 +1,37 @@
+name: Intel Mac system
+
+# The whole Intel Mac system (nixosModules.intel-mac with nixos-hardware's profile for a 2015 or 2017 Air, ADR-0020's
+# trial machine), built on an x86_64 runner: Flow's own pieces for x86_64, which no other job builds, Broadcom's wl
+# driver and the camera's facetimehd driver for the default kernel, and the camera's firmware, which nixpkgs fetches
+# from Apple. The rest comes from cache.nixos.org. Flow's code and the lock trigger it, as the Air is the only x86_64
+# system Flow is built for; floe-tests.yml evaluates the system and its check's assertions on every PR.
+on:
+  pull_request:
+    paths: [flake.nix, flake.lock, modules/**, session/**, packages/**, patches/**, tests/intel-mac-configuration.nix, .github/workflows/intel-mac.yml]
+  push:
+    branches: [main]
+    paths: [flake.nix, flake.lock, modules/**, session/**, packages/**, patches/**, tests/intel-mac-configuration.nix, .github/workflows/intel-mac.yml]
+
+concurrency:
+  group: intel-mac-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build the Intel Mac system
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cachix/install-nix-action@v31
+      - name: Build the system, its Wi-Fi and camera drivers, and the check
+        run: |
+          df -h /
+          time nix build -L --out-link system \
+            .#nixosConfigurations.intel-mac-check.config.system.build.toplevel
+          nix build -L --no-link .#checks.x86_64-linux.intel-mac
+          # One generation's files on the EFI partition, which docs/intel-mac-install.md sizes it by.
+          du -shL system/kernel system/initrd
+          find -L system/kernel-modules -name 'wl.ko*'
+          nix path-info -S ./system | awk '{ printf "closure: %.1f GiB\n", $2 / 2^30 }'
+          df -h /
