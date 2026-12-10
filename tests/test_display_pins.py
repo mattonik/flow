@@ -296,6 +296,18 @@ class RoutingTest(unittest.TestCase):
             with self.subTest(arg=arg), self.assertRaisesRegex(ValueError, message):
                 self.invoke("pin", arg)
 
+    def test_a_swipe_lands_on_the_display_niri_moved_with_its_pins(self):
+        # The pointer was on the monitor: Niri's gesture moved it from the terminal (3) to the browser (4), and focus
+        # stayed on the laptop. A swipe right from the terminal lands on the browser, as a place of the monitor.
+        self.pins([{"id": "t", "label": "Terminal", "app_id": "terminal", "display": MONITOR_KEY}])
+        self.windows.append(window(4, "browser", 2, 2))
+        self.workspaces[1]["active_window_id"] = 4
+        result = self.invoke("navigate", "right@1,3")
+        self.assertEqual([a for a in self.actions if a[:2] == ("action", "focus-window")],
+                         [("action", "focus-window", "--id", 4)])
+        self.assertEqual(result["display"]["key"], MONITOR_KEY)
+        self.assertEqual([p["id"] for p in result["pins"]], ["t"])
+
     def test_focusing_another_displays_pin_moves_display_focus_first(self):
         self.pins([{"id": "t", "label": "Terminal", "app_id": "terminal", "display": MONITOR_KEY}])
         result = self.invoke("focus", "t")

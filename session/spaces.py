@@ -976,26 +976,50 @@ def neighbor_to_add(group, found, workspace, windows, groups, pins):
     return window, ""
 
 
-def swipe_start(arg, workspace, windows):
-    """``navigate``'s argument and the workspace it reads: "left", "right", or "<direction>@<window ID>" from a
-    touchpad swipe (session/swipe.py), with "stay" as a direction too. A swipe names the window that had focus when
-    it began, since Niri has moved focus by the time it ends; that window is then the active one. Its direction is
-    returned as "stay" when the window is gone, or the swipe would leave the display's spaces."""
-    direction, at, start = (arg or "").partition("@")
+def focus_time(window):
+    """When Niri last focused ``window`` (its ``focus_timestamp``), as a sort key; never focused sorts first."""
+    stamp = window.get("focus_timestamp") or {}
+    return stamp.get("secs", -1), stamp.get("nanos", -1)
+
+
+def swipe_start(arg, workspace, workspaces, windows):
+    """``navigate``'s direction, the workspace it moves on, and the swipe it lands, if any.
+
+    ``arg`` is "left" or "right" from a key, or "<direction>@<window ID>,<window ID>…" from a touchpad swipe
+    (session/swipe.py), with "stay" as a direction too. A swipe names each display's active window when it began, the
+    focused display's first. Niri moves the view of the display under the pointer, whichever has focus, so the swipe
+    lands on the display whose active window Niri changed, from the window it had; if none changed, on the focused
+    display, from the first window. A window that has since gone or left its display's active workspace is passed
+    over; with none left, there is nothing to land from and the swipe is refused.
+
+    When the swipe began on a Layer (a floating window), it moves from the space beneath it: the tiled window of that
+    workspace that last had focus, as Niri's gesture moves the columns under a Layer and leaves the Layer focused.
+    The swipe is returned as ``{"layer": window or None}``; for a key it is None."""
+    direction, at, starts = (arg or "").partition("@")
     if not at:
-        return arg, workspace, False
+        return arg, workspace, None
     if direction not in ("left", "right", "stay"):
         raise ValueError("Choose left, right or stay")
-    window = next((w for w in windows if str(w["id"]) == start and w.get("workspace_id") == workspace["id"]), None)
-    if window is None:
-        raise ValueError("The window the swipe began on is no longer on this workspace")
-    return direction, {**workspace, "active_window_id": window["id"]}, True
+    by_id = {str(w["id"]): w for w in windows}
+    active = {ws["id"]: ws for ws in workspaces if ws.get("is_active")}
+    began = []
+    for start in starts.split(","):
+        window = by_id.get(start)
+        if window is not None and window.get("workspace_id") in active:
+            began.append((window, active[window["workspace_id"]]))
+    if not began:
+        raise ValueError("The window the swipe began on is no longer on its display")
+    window, gesture = next(((w, ws) for w, ws in began if ws.get("active_window_id") != w["id"]), began[0])
+    layer = None
+    if window.get("is_floating"):
+        layer = window
+        tiled = [w for w in windows if w.get("workspace_id") == gesture["id"] and not w.get("is_floating")]
+        window = max(tiled, key=focus_time, default=None)
+    return direction, {**gesture, "active_window_id": window and window["id"]}, {"layer": layer}
 
 
-def run(pins, op, arg, workspace, windows, socket, groups=(), display=None):
-    swiped = False
-    if op == "navigate":
-        arg, workspace, swiped = swipe_start(arg, workspace, windows)
+def run(pins, op, arg, workspace, windows, socket, groups=(), display=None, swipe=None):
+    """``swipe`` is a touchpad swipe's, from ``swipe_start``: ``workspace`` is then the one it lands on."""
     sync_group_pins(pins, groups)
     here = local_pins(pins, display)
 
@@ -1618,18 +1642,21 @@ def run(pins, op, arg, workspace, windows, socket, groups=(), display=None):
             raise ValueError("Unpin these windows before stacking or separating")
         command("action", "consume-window-into-column" if op == "stack" else "expel-window-from-column")
     elif op == "navigate":
-        if arg not in ("left", "right", "stay"):
+        if arg not in ("left", "right", "stay") or (arg == "stay" and swipe is None):
             raise ValueError("Choose left or right")
-        focused = next((w for w in windows if w["id"] == workspace.get("active_window_id")), None)
-        layer = focused if focused and focused.get("is_floating") else None
-        if layer:
-            # From a Layer, move from the space beneath it: Niri remembers that column.
-            command("action", "focus-tiling")
-            workspace, windows = snapshot()
+        if swipe is not None:
+            layer = swipe["layer"]  # swipe_start found the space beneath it
+        else:
+            focused = next((w for w in windows if w["id"] == workspace.get("active_window_id")), None)
+            layer = focused if focused and focused.get("is_floating") else None
+            if layer:
+                # From a Layer, move from the space beneath it: Niri remembers that column.
+                command("action", "focus-tiling")
+                workspace, windows = snapshot()
         destinations = display_spaces(workspace, windows, groups, pins)
         index = next((i for i, space in enumerate(destinations) if space["active"]), None)
         target = index + {"left": -1, "right": 1}.get(arg, 0) if index is not None else None
-        if swiped and target is not None and not 0 <= target < len(destinations):
+        if swipe is not None and target is not None and not 0 <= target < len(destinations):
             target = index  # a swipe past the first or last space lands back where it began
         if layer and (target is None or not 0 <= target < len(destinations)):
             command("action", "focus-window", "--id", layer["id"])  # nowhere to go: keep the Layer
@@ -1640,7 +1667,11 @@ def run(pins, op, arg, workspace, windows, socket, groups=(), display=None):
                 member = next((w for w in selected["members"] if pin and w["app_id"] == pin.get("last_focused_app")), None)
                 member = member or next(w for w in selected["members"] if w["id"] == selected["id"])
                 focus_space(selected, member)
-                remember_focus(selected, member)
+                if layer and target == index:
+                    # A swipe from a Layer that moved no place: the space beneath is whole again, the Layer keeps focus.
+                    command("action", "focus-window", "--id", layer["id"])
+                else:
+                    remember_focus(selected, member)
     elif op == "focus-member":
         if arg not in ("up", "down"):
             raise ValueError("Choose up or down")
@@ -2410,6 +2441,11 @@ def _run_locked(state, op, arg, reshape=True):
             if workspace.get("active_window_id"):
                 command("action", "focus-window", "--id", workspace["active_window_id"])
             workspace, windows = snapshot()
+        swipe = None
+        if op == "navigate":
+            # A swipe lands on the display Niri moved, which need not have focus (swipe_start).
+            arg, workspace, swipe = swipe_start(arg, workspace, workspaces, windows)
+            display = here(workspace)
         notice = ""
         if op == "focus-number":
             # "D:S" — pinned space S of display number D (0 is Main), as typed with Super or Super+Alt.
@@ -2518,7 +2554,7 @@ def _run_locked(state, op, arg, reshape=True):
             before_groups = json.dumps(groups, sort_keys=True)
             result = run(pins, "refresh", None, workspace, windows, socket, groups, display)
         else:
-            result = run(pins, op, arg, workspace, windows, socket, groups, display)
+            result = run(pins, op, arg, workspace, windows, socket, groups, display, swipe)
         if op in ("dissolve-group", "open-group-member", "rejoin-group", "add-to-group", "remove-from-group",
                   "member-left", "member-right", "member-wider", "member-narrower", "member-taller",
                   "member-shorter", "resize", "settle-resize", "make-layer", "open-layer", "layer-to-space", "close-layer", "layer-to-group"):

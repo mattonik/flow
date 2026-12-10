@@ -23,8 +23,9 @@ Protocol, one JSON object per line on ``socket_path()``:
   settled once the drag has ended and sizes have been still, whatever the input, and the settle knows the edge held.
 
 With the seat's touchpads (session/swipe.py, ADR-0021), a sideways three-finger swipe lands on a place: when the
-fingers lift, the controller starts ``flow-spaces navigate <direction>@<window>`` from the window that had focus when
-the swipe began. A swipe that begins while the previous one's landing still runs starts from where that one landed.
+fingers lift, the controller starts ``flow-spaces navigate <direction>@<window>,…`` with each display's active window
+when the swipe began. A swipe that begins while the previous one's landing still runs starts from where that one landed.
+Refreshes wait from a swipe's first finger to its landing, for up to ``SWIPE_HOLD``.
 ``{"get": "stats"}`` lists the last landings in ``swipes``.
 
 Watching clients also get ``{"resize_refused": "..."}`` when such a resize was put back (spaces.settle_resize), and
@@ -80,6 +81,7 @@ BUSY_RETRY = 0.1  # An action holding Flow's locks is waited for by trying again
 # waited for.
 RESIZE_QUIET = 0.3
 LANDING_POLL = 0.02  # A swipe's landing is looked at this often while it runs: the next swipe may wait on it.
+SWIPE_HOLD = 5.0  # Refreshes wait for a swipe and its landing no longer than this, should its end never come.
 INBOX_LIMIT = 1 << 20  # no request is this long
 OUTBOX_LIMIT = 16 << 20  # a client this far behind has stopped reading
 # The events the shell reacts to itself: the app menu follows focus, and Niri's own overview hides the shell.
@@ -215,8 +217,9 @@ class Controller:
         self.swipe_waiting = None  # the direction of a swipe that ended while it waited for that landing
         self.swipe_travel = 0  # how far the last swipe's fingers went, for the log
         self.lander = None  # the flow-spaces navigate landing the last swipe, while it runs
+        self.swipe_since = float("-inf")  # when the swipe in progress began, or its landing started
         self.overview_open = False  # Niri's overview, where a sideways swipe is Niri's own
-        # [wall clock, direction, window it began on, exit status, travel in libinput's units]
+        # [wall clock, direction, each display's active window when it began, exit status, travel in libinput's units]
         self.swipes = collections.deque(maxlen=1000)
         if touchpads is not None:
             self.selector.register(touchpads, selectors.EVENT_READ, "touchpad")
@@ -465,13 +468,20 @@ class Controller:
 
     # Touchpad swipes (ADR-0021) ------------------------------------------------------------------------------
 
-    def focused_window(self):
-        """The window with focus now, asked of Niri: the event stream may not have said yet."""
+    def began_on(self, ask=False):
+        """Each display's active window, the focused display's first: where a swipe beginning now begins. Niri moves
+        the display under the pointer, which Niri's IPC doesn't name, so ``navigate`` finds it from these. From what
+        Niri's events have said, which is how things stood when the swipe began even if the loop reads it late; Niri
+        is asked when ``ask`` is given (a landing has just finished, and its events may not have come) or the events
+        haven't said yet. None when no display has a window."""
         try:
-            workspaces, = spaces.query("Workspaces")
-            return spaces.focused(workspaces).get("active_window_id")
+            workspaces = list(self.niri.workspaces.values()) if self.niri.ready and not ask else \
+                spaces.query("Workspaces")[0]
         except (OSError, ValueError):
             return None
+        active = sorted((w for w in workspaces if w.get("is_active") and w.get("active_window_id") is not None),
+                        key=lambda w: not w.get("is_focused"))
+        return [w["active_window_id"] for w in active] or None
 
     def read_touchpads(self, now):
         try:
@@ -481,8 +491,9 @@ class Controller:
             return
         for event in events:
             if event[0] == "begin":
-                if self.swipe.begin(event[1]) and not self.overview_open:
-                    self.swipe_from = LANDING if self.lander is not None else self.focused_window()
+                if self.swipe.begin(event[1]) and not self.overview_open and swipe.session_active():
+                    self.swipe_from = LANDING if self.lander is not None else self.began_on()
+                    self.swipe_since = now
                 else:
                     self.swipe_from = None
             elif event[0] == "update":
@@ -497,12 +508,19 @@ class Controller:
                 else:
                     self.land(direction, start)
 
+    def swiping(self):
+        """A swipe is under way, from its first finger to its landing. Refreshes wait: one run between Niri's snap and
+        the landing would take the app Niri's snap focused for a Group's chosen app."""
+        return (self.swipe_from is not None or self.lander is not None or self.swipe_waiting is not None) and \
+            time.monotonic() - self.swipe_since < SWIPE_HOLD
+
     def land(self, direction, start):
         """Focus the place the swipe lands on, in a ``flow-spaces navigate`` of its own: it waits on Niri."""
         self.stats["swipes"] += 1
+        self.swipe_since = time.monotonic()
         self.swipes.append([time.time(), direction, start, None, self.swipe_travel])
         try:
-            self.lander = subprocess.Popen(["flow-spaces", "navigate", f"{direction}@{start}"],
+            self.lander = subprocess.Popen(["flow-spaces", "navigate", f"{direction}@{','.join(map(str, start))}"],
                                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
         except OSError:
             self.lander = None
@@ -518,10 +536,10 @@ class Controller:
             self.stats["swipe_failures"] += 1
         self.coalescer.now()
         if self.swipe_from is LANDING:
-            self.swipe_from = self.focused_window()
+            self.swipe_from = self.began_on(ask=True)
         if self.swipe_waiting is not None:
             direction, self.swipe_waiting = self.swipe_waiting, None
-            start = self.focused_window()
+            start = self.began_on(ask=True)
             if start is not None:
                 self.land(direction, start)
 
@@ -763,8 +781,11 @@ class Controller:
     # The loop ------------------------------------------------------------------------------------------------
 
     def next_deadline(self):
-        deadlines = [self.last_refresh + (SAFETY if self.stream else STREAM_DOWN)]
-        for due in (self.coalescer.due(), self.save_due(), self.settle_due()):
+        swiping = self.swiping()
+        deadlines = [] if swiping else [self.last_refresh + (SAFETY if self.stream else STREAM_DOWN)]
+        if swiping:
+            deadlines.append(self.swipe_since + SWIPE_HOLD)
+        for due in (None if swiping else self.coalescer.due(), self.save_due(), self.settle_due()):
             if due is not None:
                 deadlines.append(due)
         if self.stream is None:
@@ -790,7 +811,7 @@ class Controller:
         due = self.coalescer.due()
         safety = self.last_refresh + (SAFETY if self.stream else STREAM_DOWN)
         busy = False
-        if (due is not None and now >= due) or now >= safety:
+        if ((due is not None and now >= due) or now >= safety) and not self.swiping():
             busy = not self.refresh(now)
             # What a save records changes only with what Niri's events say or a client's action: a refresh that
             # answered them (even the safety one, when it came first) calls for a save, the safety one alone not,
