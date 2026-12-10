@@ -468,6 +468,19 @@ class ControllerSwipeTest(unittest.TestCase):
         self.assertEqual([entry[5] for entry in self.controller.swipes], [False, True, True])
         self.assertIsNone(self.controller.lander)
 
+    def test_a_swipe_under_way_through_two_landings_starts_from_the_second(self):
+        self.swipe((-400, 0))
+        self.swipe((-400, 0))                       # waits on the first landing
+        self.pad.events = [("begin", 3), ("update", -400, 0)]
+        self.controller.read_touchpads(0.0)         # begins during the first landing
+        self.processes[0].finish(0, landed=2)
+        self.controller.step(0.0)                   # the waiting swipe lands from 2
+        self.processes[1].finish(0, landed=3)
+        self.controller.step(0.0)
+        self.pad.events = [("end",)]
+        self.controller.read_touchpads(0.0)         # ends once both have finished
+        self.assertEqual(self.started[2], ["flow-spaces", "navigate", "right@3"])
+
     def test_swipes_that_end_during_one_landing_each_land_in_turn(self):
         self.swipe((-400, 0))
         self.swipe((-400, 0))

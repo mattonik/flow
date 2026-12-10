@@ -535,10 +535,8 @@ class Controller:
                 self.swipe_travel = round(self.swipe.travel)
                 if direction is None or start is None or self.overview_open:
                     continue
-                if start is LANDING or self.lander is not None:
-                    # Lands from where the running landing does, once it has; a start recorded before that landing
-                    # began is out of date.
-                    self.swipe_waiting.append(direction)
+                if start is LANDING:
+                    self.swipe_waiting.append(direction)  # lands from where the running landing does, once it has
                 else:
                     self.land(direction, start, from_landing=False)
 
