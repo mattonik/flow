@@ -2260,7 +2260,10 @@ keyboards. If libinput can't be loaded, the controller says so in its log and sw
 
 - **Two displays.** Niri moves the display under the pointer, which need not have focus. The controller records each
   display's active window when a swipe begins, and the swipe lands on the display whose active window Niri changed.
-- **A Layer.** A swipe from a Layer moves from the space beneath it, and a short one leaves the Layer focused.
+  If none changed, the swipe may have been on another display that Niri snapped back or that had no place to go, so
+  nothing moves.
+- **A Layer.** A swipe from a Layer moves from the space beneath it, the tiled window the controller saw last active
+  there, and a short one leaves the Layer focused.
 - **A whole Group.** A side-by-side Group is brought whole into view by a swipe, Super+Left/Right, the wheel or
   Super+N: Flow focuses the Group's two ends before the app, since Niri scrolls only as far as the focused column
   needs. Before, Super+2 onto a Group from a full-screen app showed two thirds of that app and one of the Group.
@@ -2279,9 +2282,11 @@ Screenshots and logs are in [2026-12-10-swipe-places](screenshots/2026-12-10-swi
 - A real MacBook touchpad. Its units per millimetre, palm rejection and jitter are untested; the 6 mm distance comes
   from the guest's uinput touchpad, about 9.7 libinput units per millimetre.
 - A real monitor through the dock.
-- A swipe on the display without focus that Niri snaps back to where it began changes no active window. Niri's IPC
-  doesn't say where the pointer is, so Floe lands it on the focused display. Shown in the guest; the smoke reports it
-  as a known limit.
+- **Known limit:** with two displays, a half swipe on the focused display that Niri snaps back stays where it was;
+  with one display it lands on the next place. No active window changed, and Niri's IPC doesn't say which display
+  the pointer is on, so Floe can't tell it from a swipe on the other display. Shown in the guest.
+- Switching to another session or a text console (logind's active session) isn't tried in the guest, nor a touchpad
+  plugged in while the session isn't active, which the controller doesn't open until it starts again.
 - A controller busy for longer than a swipe when it begins lands one place past Niri's snap.
 - Overview and switcher clicks on a Group's app still focus the app alone, so the Group they bring into view can be cut.
 

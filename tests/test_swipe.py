@@ -265,6 +265,18 @@ class NavigateFromTest(unittest.TestCase):
         self.run_op("stay@9", 9)
         self.assertEqual(spaces.LANDED[0], 9)
 
+    def test_its_printed_state_has_the_landing_and_only_this_runs(self, command):
+        def landing(state, op, arg, reshape=True):
+            if arg == "right@1":
+                spaces.LANDED[0] = 3
+            return {"pins": []}
+        with patch.object(spaces, "_run_locked", side_effect=landing), patch("builtins.print") as printed:
+            self.assertEqual(spaces.run_locked(Path("/nonexistent"), "navigate", "right@1")["landed"], 3)
+            self.assertEqual(json.loads(printed.call_args.args[0])["landed"], 3)
+            # A landing that focused nothing (nothing moved) doesn't report the last one's window.
+            self.assertIsNone(spaces.run_locked(Path("/nonexistent"), "navigate", "stay@1")["landed"])
+            self.assertNotIn("landed", spaces.run_locked(Path("/nonexistent"), "refresh", None))
+
 
 class Pad:
     def __init__(self):
