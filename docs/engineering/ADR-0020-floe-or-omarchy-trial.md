@@ -56,7 +56,7 @@ laptop. Don't move to SimplyLuma or Sinty.
 Until the trial ends, freeze work off the MVP path:
 - the Niri patches;
 - Helium and other browser packaging;
-- DisplayLink;
+- DisplayLink, except a named dock for check 8 (*Before it starts*);
 - the iOS app idea;
 - new research notes.
 
@@ -66,7 +66,11 @@ Fixes and features the MVP bar needs are on the path.
 
 ### 0. Before it starts
 
-1. **The machine: an M1 to M3 MacBook** (the user's choice, 7 December 2026), which the user can give two work weeks.
+1. **The machine: a 13-inch MacBook Pro with M1 (2020), 16 GB of memory and a Touch Bar** (the user's choice,
+   10 December 2026; an M1 to M3 MacBook on 7 December). Both systems run on it, so the comparison is on the same
+   hardware. The user's second laptop, a 13-inch Intel MacBook Air of 2017 or earlier, stays out of the comparison:
+   Omarchy on an Intel Mac must be the only system on the drive, and Floe there would be a second port (x86_64) inside
+   the same timebox.
    - Not the M4 Pro: the spec lists it as "not an immediate replacement target" (§17.1), and Omarchy's M4 support is
      still in testing.
    - **Floe on it is new ground.** Floe would install through
@@ -77,7 +81,28 @@ Fixes and features the MVP bar needs are on the path.
      ([overview](https://asahilinux.org/docs/platform/feature-support/overview/)). Read the chosen machine's page for
      suspend, the touchpad, Wi-Fi, the camera, the microphone and external displays before the trial, since bar checks
      4 to 8 depend on them. The [browser research](BROWSER_RESEARCH_2026-12.md)'s Asahi evidence is for M1 and M2.
-   - Omarchy's Mac page notes limits of its own, such as hibernation.
+   - **What the pages say** (read 9 December 2026):
+     - Suspend, the touchpad, Wi-Fi, the webcam, the microphones and the battery level work on M1 and M2 MacBooks.
+     - Asahi has no GPU driver for the M3 yet (in progress for the M3, not started for the M3 Pro and Max), so an M3
+       draws in software, and Figma (check 7) needs a GPU.
+     - USB-C display output is still in progress on every chip. Only the HDMI port of a 14- or 16-inch MacBook Pro
+       drives a monitor (check 8), and on the M1 Pro and M1 Max only with 13.5 firmware.
+     - So no 13-inch MacBook drives a monitor by itself, on either system; an M3 is likely to fail check 7 on either.
+     - The M1 13-inch Pro's Touch Bar works since Linux 6.15, with the tiny-dfr daemon drawing its keys
+       (`hardware.apple.touchBar.enable`, in [docs/macbook-install.md](../macbook-install.md)).
+   - **Check 8 through a DisplayLink dock** (the user's choice, 10 December 2026). A dock's USB graphics need no
+     display output from the Mac's GPU. This lifts the DisplayLink freeze for check 8 only: a named dock, on both
+     systems. Floe's DisplayLink support (F-019) was checked in the guest only. Its EVDI module for Asahi's kernel is
+     added to CI's MacBook build, which hasn't built it yet. Whether Omarchy installs DisplayLink's driver on Asahi
+     isn't known.
+   - **Floe's install:** `nixosModules.macbook` and [docs/macbook-install.md](../macbook-install.md) (9 December 2026).
+     CI evaluates that system and builds its kernel and boot chain, in 110 minutes on a 4-core runner
+     ([run](https://github.com/mattonik/flow/actions/runs/48420428601)); it hasn't booted on a MacBook.
+   - **Omarchy on it** installs with its own installer, which needs macOS 15 or later and shrinks macOS to make room.
+     Its Mac page lists, for the M1, no hibernation or Secure Boot, and waking only by the lid or the power button. It
+     doesn't say whether it can share
+     the Mac with another Linux install, such as Floe's. Check that before installing either; if they can't, the
+     two systems take turns on one install, a reinstall each week.
    - Record the model, chip, memory, kernel and GPU driver.
 2. **The apps.** Name each app, and how it runs on Linux; use the same ones on both systems.
    - Teams and ChatGPT have no native Linux apps, so they run as web apps.
@@ -96,14 +121,14 @@ workspaces). Each line passes or fails; the log says which, and why.
 
 | # | Check | How it's shown | Floe today |
 |---|---|---|---|
-| 1 | Installs and boots to the session, with a fallback | The install log; for Floe `readlink /run/current-system` | Guest only; no Apple Silicon configuration: **new work** |
+| 1 | Installs and boots to the session, with a fallback | The install log; for Floe `readlink /run/current-system` | Guest only. The MacBook profile is evaluated and its kernel built in CI (`nixosModules.macbook`); the install and boot are **new work** |
 | 2 | Three places: Figma, the browser, the three communication apps together | A screenshot of each | Exists in the guest |
 | 3 | One touchpad swipe lands on the next place, and a side-by-side Group isn't stopped in the middle of; a key goes straight to place N | Ten swipes each way, counting landings off target | **Unproven.** Floe binds no gestures; swipes are Niri's defaults, and a pinned place is a column, so a side-by-side Group is several columns a swipe may stop between |
 | 4 | Lock and unlock, lid-close suspend and resume, and a reboot each bring all three places back, the Group in its layout and sizes | The places before and after, for a stacked and a side-by-side Group | Lock and reboot of a stacked Group in the guest; suspend and the side-by-side reboot are **new work** |
 | 5 | Real Wi-Fi joins; the battery level and the low-battery warning are right | Quick Settings or the bar, at a known battery level | Simulated Wi-Fi and a mock battery only: **new work** |
 | 6 | A Teams call with audio, microphone, camera and screen sharing | One real call | Portal screen casting passed in the guest; the rest is **new work** |
 | 7 | Figma opens a real file, its fonts show, and it is usable | The file, at a normal zoom and pan | **Open** (F-014) |
-| 8 | A second monitor plugged in and out keeps the places | Before and after | A virtual output in the guest (F-011, partial) |
+| 8 | A second monitor, through the DisplayLink dock, plugged in and out keeps the places | Before and after | A virtual output and an EVDI device in the guest (F-011 and F-019, partial) |
 | 9 | A workday with no session-ending crash; a shell or app crash recovers with the places intact | The daily log | Guest only |
 
 ### 2. Schedule
@@ -152,8 +177,9 @@ workspace behaviour matches the workflow in a hands-on test.
 
 ## Consequences
 
-- The trial needs an M1 to M3 MacBook and the user's time for two work weeks. Its exact model isn't recorded yet, and
-  Floe has never been installed on Apple Silicon.
+- The trial runs on a 13-inch M1 MacBook Pro and needs the user's time for two work weeks. Floe has never been
+  installed on Apple Silicon. Its only monitor is through a DisplayLink dock, which the user needs and which is
+  untested on Asahi for both systems.
 - Freezing off-path work leaves research and packaging threads open; they can resume after the decision.
 - Several bar checks are new work, not proof of existing features: touchpad landing, suspend, battery, Wi-Fi, calls,
   Figma. The four-week timebox is a guess at that work. The first real-hardware run will find problems the guest

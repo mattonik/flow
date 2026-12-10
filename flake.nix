@@ -1,7 +1,14 @@
 {
   description = "Flow: a multiplatform Linux session";
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
-  outputs = { self, nixpkgs, ... }: {
+  # Asahi Linux's kernel, boot chain and firmware for an Apple Silicon MacBook (nixosModules.macbook, ADR-0020). Its own
+  # nixpkgs is replaced by Flow's, so the MacBook gets the same Niri, Quickshell and apps as the test system; no binary
+  # cache has its kernel, so a MacBook compiles it (docs/macbook-install.md).
+  inputs.apple-silicon = {
+    url = "github:nix-community/nixos-apple-silicon";
+    inputs.nixpkgs.follows = "nixpkgs";
+  };
+  outputs = { self, nixpkgs, apple-silicon, ... }: {
     checks.aarch64-linux.spaces = let pkgs = nixpkgs.legacyPackages.aarch64-linux; in
       pkgs.runCommand "flow-spaces-tests" { nativeBuildInputs = [ pkgs.python3 ]; } ''
         cd ${./.}
@@ -208,6 +215,44 @@
     # x86_64 one and checks both hashes; packages/helium-update.py moves it to a new release.
     packages.aarch64-linux.helium = nixpkgs.legacyPackages.aarch64-linux.callPackage ./packages/helium.nix { };
     packages.x86_64-linux.helium = nixpkgs.legacyPackages.x86_64-linux.callPackage ./packages/helium.nix { };
+    # nixosModules.macbook (modules/macbook.nix): Asahi's kernel, booted by systemd-boot without EFI variables, Flow's
+    # session behind SDDM's Wayland login screen with a password (and sudo asking for it), NetworkManager on iwd, flakes,
+    # and the cropped panel unless services.flow.macbook.notchBand asks for the notch band (ADR-0014). Some of these are
+    # nixos-apple-silicon's or nixpkgs' defaults (the EFI variables, Asahi's speaker setup for PipeWire, Niri as the
+    # session, no automatic login, sudo's password) and are checked because Flow needs them. hardware.asahi.enable must
+    # be set, not left to its default, which nixos-apple-silicon says will change. Evaluated, and the rendered Niri
+    # config validated; the kernel and EVDI for it are built by .github/workflows/macbook.yml, as no binary cache has them.
+    checks.aarch64-linux.macbook = let
+      inherit (nixpkgs) lib;
+      mac = self.nixosConfigurations.macbook-check;
+      config = mac.config;
+      band = (mac.extendModules { modules = [ { services.flow.macbook.notchBand = true; } ]; }).config;
+      # DisplayLink on the MacBook (ADR-0020's check 8): EVDI for Asahi's kernel, and DisplayLink's service.
+      dock = (mac.extendModules { modules = [ {
+        services.flow.displaylink.enable = true;
+        nixpkgs.config.allowUnfreePackages = [ "displaylink" ];
+      } ]; }).config;
+      dm = config.services.displayManager;
+    in assert config.hardware.asahi.enable && config.services.flow.enable;
+      assert mac.options.hardware.asahi.enable.highestPrio < (lib.mkOptionDefault { }).priority;
+      assert lib.hasInfix "asahi" config.boot.kernelPackages.kernel.version || lib.hasInfix "asahi" config.boot.kernelPackages.kernel.name;
+      assert config.boot.loader.systemd-boot.enable && !config.boot.loader.efi.canTouchEfiVariables;
+      assert config.boot.loader.systemd-boot.configurationLimit == 10;
+      assert !(builtins.elem "appledrm.show_notch=1" config.boot.kernelParams);
+      assert builtins.elem "appledrm.show_notch=1" band.boot.kernelParams;
+      assert dm.sddm.enable && dm.sddm.wayland.enable && dm.defaultSession == "niri" && !dm.autoLogin.enable;
+      assert config.networking.networkmanager.enable && config.networking.networkmanager.wifi.backend == "iwd";
+      assert config.services.pipewire.enable && config.services.pipewire.pulse.enable;
+      assert builtins.any (p: (p.pname or "") == "asahi-audio") config.services.pipewire.configPackages;
+      assert builtins.elem "flakes" config.nix.settings.experimental-features;
+      assert builtins.elem "evdi" dock.boot.kernelModules && dock.systemd.services ? dlm;
+      assert builtins.any (p: p.drvPath == dock.boot.kernelPackages.evdi.drvPath) dock.boot.extraModulePackages;
+      assert dock.boot.kernelPackages.kernel.drvPath == config.boot.kernelPackages.kernel.drvPath;
+      assert config.security.sudo.wheelNeedsPassword;
+      nixpkgs.legacyPackages.aarch64-linux.runCommand "flow-macbook-check" { } ''
+        ${lib.getExe config.programs.niri.package} validate -c ${config.environment.etc."niri/config.kdl".source}
+        touch $out
+      '';
     # services.flow.displaylink.enable, off (the test system) and on (test-displaylink): on turns on nixpkgs' DisplayLink
     # support (EVDI, dlm.service, its udev rule) and no X server; off adds none of it. Either way the status reader's
     # wrapper passes the switch. Evaluated only: the driver itself needs the file a user downloads (requireFile).
@@ -234,7 +279,17 @@
         grep -qx 'export FLOW_DISPLAYLINK=0' ${reader off}/bin/flow-displays
         touch $out
       '';
-    nixosModules.default = import ./modules/flow.nix;
+    # A path, not an import, so a machine that imports this and nixosModules.macbook gets Flow's module once.
+    nixosModules.default = ./modules/flow.nix;
+    # Floe on an Apple Silicon MacBook: Flow, nixos-apple-silicon and the machine profile (modules/macbook.nix).
+    nixosModules.macbook = {
+      imports = [ ./modules/flow.nix apple-silicon.nixosModules.apple-silicon-support ./modules/macbook.nix ];
+    };
+    # nixosModules.macbook with fixture file systems, for the macbook check and CI; not a machine to install.
+    nixosConfigurations.macbook-check = nixpkgs.lib.nixosSystem {
+      system = "aarch64-linux";
+      modules = [ self.nixosModules.macbook ./tests/macbook-configuration.nix ];
+    };
     # The test system, with Flow's Niri patch on (off by default) so the module check guards it.
     nixosConfigurations.test = nixpkgs.lib.nixosSystem {
       system = "aarch64-linux";
