@@ -214,9 +214,11 @@ class Controller:
         self.touchpads = touchpads
         self.swipe = swipe.Swipe()
         self.swipe_from = None  # the window the swipe in progress began on, LANDING while the last landing runs
-        self.swipe_waiting = None  # the direction of a swipe that ended while it waited for that landing
+        self.swipe_waiting = []  # the directions of swipes that ended while a landing ran, in order
         self.swipe_travel = 0  # how far the last swipe's fingers went, for the log
-        self.lander = None  # the flow-spaces navigate landing the last swipe and the file it prints to, while it runs
+        # The flow-spaces navigate landing a swipe, the file it prints to and its entry in ``swipes``, while it runs.
+        # One runs at a time: each lands from where the one before it did.
+        self.lander = None
         self.tiled_active = {}  # workspace ID: its last active tiled window, the space beneath a Layer
         self.swipe_since = float("-inf")  # when the swipe in progress began, or its landing started
         self.overview_open = False  # Niri's overview, where a sideways swipe is Niri's own
@@ -479,6 +481,8 @@ class Controller:
             if window and not window.get("is_floating"):
                 self.tiled_active[data.get("workspace_id")] = window["id"]
         elif name in ("WorkspacesChanged", "WindowsChanged"):
+            for gone in set(self.tiled_active) - set(self.niri.workspaces):
+                del self.tiled_active[gone]
             for workspace in self.niri.workspaces.values():
                 window = self.niri.windows.get(workspace.get("active_window_id"))
                 if window and not window.get("is_floating"):
@@ -531,10 +535,12 @@ class Controller:
                 self.swipe_travel = round(self.swipe.travel)
                 if direction is None or start is None or self.overview_open:
                     continue
-                if start is LANDING:
-                    self.swipe_waiting = direction  # lands from where the running landing does, once it has
+                if start is LANDING or self.lander is not None:
+                    # Lands from where the running landing does, once it has; a start recorded before that landing
+                    # began is out of date.
+                    self.swipe_waiting.append(direction)
                 else:
-                    self.land(direction, start)
+                    self.land(direction, start, from_landing=False)
 
     def swiping(self):
         """A swipe is under way, from its first finger to its landing. Refreshes wait: one run between Niri's snap and
@@ -542,29 +548,31 @@ class Controller:
         return (self.swipe_from is not None or self.lander is not None) and \
             time.monotonic() - self.swipe_since < SWIPE_HOLD
 
-    def land(self, direction, start):
+    def land(self, direction, start, from_landing):
         """Focus the place the swipe lands on, in a ``flow-spaces navigate`` of its own: it waits on Niri. It prints
-        Flow's state, with the window it focused (``landed``), to a file read once it has finished."""
+        Flow's state, with the window it focused (``landed``), to a file read once it has finished. ``from_landing``:
+        the swipe began or ended while another landing ran, and starts from where that one landed."""
         self.stats["swipes"] += 1
         self.swipe_since = time.monotonic()  # the hold on refreshes runs from the landing's start
-        self.swipes.append([time.time(), direction, start, None, self.swipe_travel])
+        entry = [time.time(), direction, start, None, self.swipe_travel, from_landing]
+        self.swipes.append(entry)
         output = tempfile.TemporaryFile()
         try:
             process = subprocess.Popen(["flow-spaces", "navigate", f"{direction}@{','.join(start)}"],
                                        stdin=subprocess.DEVNULL, stdout=output)
         except OSError:
             output.close()
-            self.lander = None
             self.stats["swipe_failures"] += 1
-            self.swipes[-1][3] = "not started"
+            entry[3] = "not started"
             self.fail("Landing a swipe")
             return
-        self.lander = (process, output)
+        self.lander = (process, output, entry)
 
     def landed(self):
-        """The last landing has finished: a swipe that began or ended meanwhile starts from where it landed."""
-        (process, output), self.lander = self.lander, None
-        self.swipes[-1][3] = process.returncode
+        """The running landing has finished. The next swipe that ended meanwhile lands from where it landed, and one
+        under way begins there once no landing runs."""
+        (process, output, entry), self.lander = self.lander, None
+        entry[3] = process.returncode
         if process.returncode:
             self.stats["swipe_failures"] += 1
         output.seek(0)
@@ -576,13 +584,15 @@ class Controller:
             output.close()
         landed = result.get("landed") if isinstance(result, dict) else None
         self.coalescer.now()
-        if self.swipe_from is LANDING:
-            self.swipe_from = self.began_on(ask=True, landed=landed)
-        if self.swipe_waiting is not None:
-            direction, self.swipe_waiting = self.swipe_waiting, None
+        if self.swipe_waiting:
+            direction = self.swipe_waiting.pop(0)
             start = self.began_on(ask=True, landed=landed)
             if start is not None:
-                self.land(direction, start)
+                self.land(direction, start, from_landing=True)
+            else:
+                self.swipe_waiting.clear()
+        if self.swipe_from is LANDING and self.lander is None:
+            self.swipe_from = self.began_on(ask=True, landed=landed)
 
     # Flow's state --------------------------------------------------------------------------------------------
 

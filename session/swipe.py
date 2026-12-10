@@ -20,9 +20,9 @@ import os
 
 FINGERS = 3  # Niri's view and workspace gestures; four fingers are its overview
 DECIDE = 16.0  # Niri picks a direction once the fingers have moved this far (src/input/mod.rs, from GNOME Shell)
-# Travel, in libinput's unaccelerated units, past which a swipe moves one place: about 6 mm of the fingers (the guest's
-# uinput touchpad gave 9.7 units to the millimetre). Niri moves the view by the working area's width per 1200 units,
-# so this is a twentieth of the display. A shorter swipe stays.
+# Travel, in libinput's unaccelerated units, past which a swipe moves one place: about 6 mm of the fingers (ADR-0021).
+# Niri moves the view by the working area's width per 1200 units, so this is a twentieth of the display. A shorter
+# swipe stays.
 DISTANCE = 60.0
 
 
@@ -198,13 +198,16 @@ class Touchpads:
 
 def open_touchpads():
     """The seat's touchpads, when the installed controller says where libinput, libudev and libsystemd are
-    (``FLOW_LIBINPUT``, ``FLOW_LIBUDEV``, ``FLOW_LIBSYSTEMD``); None elsewhere, or if libinput cannot start: swipes
-    are then Niri's own."""
+    (``FLOW_LIBINPUT``, ``FLOW_LIBUDEV``, ``FLOW_LIBSYSTEMD``); None elsewhere, or if anything about them fails:
+    swipes are then Niri's own. Says in the log whether swipes are ignored while the session isn't the active one."""
     libinput, libudev = os.environ.get("FLOW_LIBINPUT"), os.environ.get("FLOW_LIBUDEV")
     if not libinput or not libudev:
         return None
     try:
-        return Touchpads(libinput, libudev, os.environ.get("FLOW_LIBSYSTEMD"))
-    except OSError as exc:
-        print(f"flow-controller: no touchpad swipes: {exc}", flush=True)
+        touchpads = Touchpads(libinput, libudev, os.environ.get("FLOW_LIBSYSTEMD"))
+    except Exception as exc:  # noqa: BLE001 — an optional reader must not stop the controller
+        print(f"flow-controller: no touchpad swipes: {exc!r}", flush=True)
         return None
+    live = touchpads.sd is not None and bool(os.environ.get("XDG_SESSION_ID"))
+    print(f"flow-controller: touchpad swipes on; the session check is {'on' if live else 'off'}", flush=True)
+    return touchpads

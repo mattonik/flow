@@ -999,6 +999,9 @@ def swipe_start(arg, workspace, workspaces, windows):
     the display whose active window Niri changed, from the window it had. With one display, if nothing changed, it
     lands on that display. With more, nothing changed can mean a swipe on another display that Niri snapped back or
     that had nowhere to go, so nothing moves: the focused display's place is only made whole again (direction "stay").
+    Niri's gesture leaves a Layer focused and moves the columns beneath it, which its IPC shows only once a tiled
+    window has focus (``layer_to_probe``); a Layer's display has moved if its active window is neither the Layer nor
+    the tiled window beneath it. A Layer on a display without focus never looks moved.
 
     From a Layer it moves from the space beneath it, as Niri's gesture moves the columns under a Layer and leaves the
     Layer focused. The swipe is returned as ``{"layer": window or None}``; for a key it is None."""
@@ -1017,7 +1020,8 @@ def swipe_start(arg, workspace, workspaces, windows):
             began.append((window, active[window["workspace_id"]], by_id.get(beneath)))
     if not began:
         raise ValueError("The window the swipe began on is no longer on its display")
-    moved = next((b for b in began if b[1].get("active_window_id") != b[0]["id"]), None)
+    moved = next((b for b in began if b[1].get("active_window_id") not in
+                  (b[0]["id"], b[2]["id"] if b[0].get("is_floating") and b[2] else None)), None)
     if moved is None and len(active) > 1:
         if began[0][1]["id"] != workspace["id"]:
             return "stay", {**workspace, "active_window_id": None}, {"layer": None}  # nothing here to make whole
@@ -1031,6 +1035,18 @@ def swipe_start(arg, workspace, workspaces, windows):
         # focus, which it only updates once a window has held focus a while (its window switcher's debounce).
         window = beneath if beneath in tiled else max(tiled, key=focus_time, default=None)
     return direction, {**gesture, "active_window_id": window and window["id"]}, {"layer": layer}
+
+
+def layer_to_probe(arg, workspace, workspaces, windows):
+    """Whether a swipe began on a Layer on the focused display, with more than one display: Niri's IPC then shows
+    whether its gesture moved that display only after ``focus-tiling`` (``swipe_start``). With one display, the swipe
+    lands there whatever Niri did, and the Layer is left focused."""
+    direction, at, starts = (arg or "").partition("@")
+    if not at or sum(1 for ws in workspaces if ws.get("is_active")) < 2:
+        return False
+    first = starts.split(",")[0].partition(":")[0]
+    window = next((w for w in windows if str(w["id"]) == first), None)
+    return bool(window and window.get("is_floating") and window["id"] == workspace.get("active_window_id"))
 
 
 def run(pins, op, arg, workspace, windows, socket, groups=(), display=None, swipe=None):
@@ -1634,7 +1650,7 @@ def run(pins, op, arg, workspace, windows, socket, groups=(), display=None, swip
                 raise ValueError("This pinned app is unavailable or ambiguous")
             if "members" not in pin:
                 pin["session"], pin["window_id"] = socket, window["id"]
-                focus_in_view(window["id"], workspace, windows)
+                command("action", "focus-window", "--id", window["id"])
                 command("action", "close-overview")
         else:
             if display is not None and pins[index].get("display") != display:
@@ -1675,7 +1691,6 @@ def run(pins, op, arg, workspace, windows, socket, groups=(), display=None, swip
             target = index  # a swipe past the first or last space lands back where it began
         if layer and (target is None or not 0 <= target < len(destinations)):
             command("action", "focus-window", "--id", layer["id"])  # nowhere to go: keep the Layer
-            LANDED[0] = layer["id"]
         if index is not None:
             if 0 <= target < len(destinations):
                 selected = destinations[target]
@@ -2465,6 +2480,10 @@ def _run_locked(state, op, arg, reshape=True):
         swipe = None
         if op == "navigate":
             # A swipe lands on the display Niri moved, which need not have focus (swipe_start).
+            if layer_to_probe(arg, workspace, workspaces, windows):
+                command("action", "focus-tiling")
+                workspace, windows = snapshot()
+                workspaces = display_state()[1]
             arg, workspace, swipe = swipe_start(arg, workspace, workspaces, windows)
             display = here(workspace)
         notice = ""

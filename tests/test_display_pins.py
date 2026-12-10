@@ -241,6 +241,9 @@ class RoutingTest(unittest.TestCase):
                 ws["is_focused"] = ws["id"] == target["workspace_id"]
                 if ws["is_focused"]:
                     ws["active_window_id"] = target["id"]
+        elif args[:2] == ("action", "focus-tiling"):
+            ws = next(w for w in self.workspaces if w["is_focused"])
+            ws["active_window_id"] = self.scrolling[ws["id"]]
         elif args[:2] == ("action", "move-column-to-index"):
             pass
         return ""
@@ -307,6 +310,24 @@ class RoutingTest(unittest.TestCase):
                          [("action", "focus-window", "--id", 4)])
         self.assertEqual(result["display"]["key"], MONITOR_KEY)
         self.assertEqual([p["id"] for p in result["pins"]], ["t"])
+
+    def layer_on_the_laptop(self, niri_moved_to):
+        # A Layer (9) over the laptop's notes (2, its first column), focused. Niri's gesture moved the columns beneath
+        # it to the mail (1), or snapped back to the notes; the Layer stays focused either way.
+        self.windows.append({**window(9, "layer", 0, 1), "is_floating": True})
+        self.workspaces[0]["active_window_id"] = 9
+        self.scrolling = {1: niri_moved_to}
+        return self.invoke("navigate", "right@9:2,3")
+
+    def test_a_swipe_from_a_layer_lands_on_the_focused_display_when_niri_moved_it(self):
+        self.layer_on_the_laptop(1)
+        self.assertEqual(self.actions, [("action", "focus-tiling"), ("action", "focus-window", "--id", 1)])
+
+    def test_a_swipe_from_a_layer_niri_did_not_move_keeps_the_layer(self):
+        # On the monitor, or snapped back: nothing moves, and the Layer keeps focus over a whole place.
+        self.layer_on_the_laptop(2)
+        self.assertEqual(self.actions, [("action", "focus-tiling"), ("action", "focus-window", "--id", 2),
+                                        ("action", "focus-window", "--id", 9)])
 
     def test_focusing_another_displays_pin_moves_display_focus_first(self):
         self.pins([{"id": "t", "label": "Terminal", "app_id": "terminal", "display": MONITOR_KEY}])

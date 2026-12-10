@@ -38,8 +38,8 @@ let
     ${dataDirs}
     export PATH="${pkgs.glib}/bin:$PATH"
     export FLOW_LIBINPUT="${lib.getLib pkgs.libinput}/lib/libinput.so.10"
-    export FLOW_LIBUDEV="${lib.getLib pkgs.systemd}/lib/libudev.so.1"
-    export FLOW_LIBSYSTEMD="${lib.getLib pkgs.systemd}/lib/libsystemd.so.0"
+    export FLOW_LIBUDEV="${lib.getLib config.systemd.package}/lib/libudev.so.1"
+    export FLOW_LIBSYSTEMD="${lib.getLib config.systemd.package}/lib/libsystemd.so.0"
     exec ${pkgs.python3}/bin/python3 -S -P -m flow_controller "$@"
   '';
   recovery = pkgs.writeShellScriptBin "flow-recovery" ''

@@ -1,5 +1,7 @@
 """A touchpad swipe lands on a place (ADR-0021): Floe reads the swipe as Niri does, and lands it from where it
 began through ``flow-spaces navigate``. The guest run is tests/niri_swipe_places_smoke.py."""
+import contextlib
+import io
 import json
 import os
 from pathlib import Path
@@ -17,7 +19,7 @@ import flow_controller as fc  # noqa: E402
 import spaces  # noqa: E402
 import swipe  # noqa: E402
 
-swipe._real = swipe.is_touchpad  # the udev reading, pointed at a test folder below
+IS_TOUCHPAD = swipe.is_touchpad  # the udev reading, pointed at a test folder below
 
 ROOT = Path(__file__).parents[1]
 
@@ -88,10 +90,10 @@ class SwipeTest(unittest.TestCase):
             record, path = Path(folder, "c13:69"), b"/dev/input/event5"
             device = type("Stat", (), {"st_rdev": os.makedev(13, 69)})()
             with patch.object(os, "stat", return_value=device), patch.object(swipe, "is_touchpad",
-                                                                              lambda p: swipe.__dict__["_real"](p, folder)):
+                                                                              lambda p: IS_TOUCHPAD(p, folder)):
                 self.assertFalse(swipe.is_touchpad(path.decode()))  # no udev record
                 record.write_text("E:ID_INPUT=1\nE:ID_INPUT_KEYBOARD=1\n")
-                with patch.object(os, "open") as opened:
+                with patch.object(os, "open", return_value=7) as opened:
                     self.assertLess(swipe.Touchpads.open_restricted(path, 0, None), 0)
                     opened.assert_not_called()
                 record.write_text("E:ID_INPUT=1\nE:ID_INPUT_TOUCHPAD=1\n")
@@ -101,6 +103,26 @@ class SwipeTest(unittest.TestCase):
     def test_no_libraries_no_reader(self):
         with patch.dict(os.environ, {}, clear=True):
             self.assertIsNone(swipe.open_touchpads())
+
+    def test_a_reader_that_fails_any_way_leaves_swipes_to_niri(self):
+        libraries = {"FLOW_LIBINPUT": "libinput.so", "FLOW_LIBUDEV": "libudev.so"}
+        for error in (OSError("missing"), AttributeError("no such symbol")):
+            with self.subTest(error=error), patch.dict(os.environ, libraries, clear=True), \
+                    patch.object(swipe, "Touchpads", side_effect=error), \
+                    contextlib.redirect_stdout(io.StringIO()) as log:
+                self.assertIsNone(swipe.open_touchpads())
+            self.assertIn("no touchpad swipes", log.getvalue())
+
+    def test_the_log_says_whether_the_session_check_is_on(self):
+        libraries = {"FLOW_LIBINPUT": "libinput.so", "FLOW_LIBUDEV": "libudev.so"}
+        for session, sd, said in (("4", object(), "on"), ("", object(), "off"), ("4", None, "off")):
+            pads = type("Pads", (), {"sd": sd})()
+            with self.subTest(session=session, sd=sd), patch.dict(os.environ, {**libraries, "XDG_SESSION_ID": session},
+                                                                   clear=True), \
+                    patch.object(swipe, "Touchpads", return_value=pads), \
+                    contextlib.redirect_stdout(io.StringIO()) as log:
+                self.assertIs(swipe.open_touchpads(), pads)
+            self.assertIn(f"the session check is {said}", log.getvalue())
 
 
 def window(ident, app, column):
@@ -150,6 +172,11 @@ class NavigateFromTest(unittest.TestCase):
         spaces.run([self.pin], "focus", "p", {"id": 1, "active_window_id": 1}, self.windows, "session", [self.group])
         self.assertEqual(command.call_args_list[:3], [call("action", "focus-window", "--id", i) for i in (2, 4, 3)])
         self.assertEqual(command.call_args_list[3], call("action", "close-overview"))
+
+    def test_only_a_side_by_side_groups_ends_are_focused_first(self, command):
+        members = [{"id": i} for i in (2, 3, 4)]
+        spaces.focus_space({"group_layout": "stacked", "members": members}, members[1])
+        self.assertEqual(command.call_args_list, [call("action", "focus-window", "--id", 3)])
 
     def test_a_key_past_the_end_still_does_nothing(self, command):
         self.run_op("right", 5)
@@ -264,6 +291,17 @@ class NavigateFromTest(unittest.TestCase):
         self.layer()
         self.run_op("stay@9", 9)
         self.assertEqual(spaces.LANDED[0], 9)
+
+    def test_niri_is_asked_beneath_a_focused_layer_only_with_two_displays(self, command):
+        self.layer()
+        focused = {"id": 1, "output": "A", "is_active": True, "is_focused": True, "active_window_id": 9}
+        other = {"id": 2, "output": "B", "is_active": True, "is_focused": False, "active_window_id": 11}
+        self.assertFalse(spaces.layer_to_probe("right@9:5", focused, [focused], self.windows))
+        self.assertTrue(spaces.layer_to_probe("right@9:5,11", focused, [focused, other], self.windows))
+        self.assertFalse(spaces.layer_to_probe("right@5,11", {**focused, "active_window_id": 5}, [focused, other],
+                                               self.windows))  # a tiled window
+        self.assertFalse(spaces.layer_to_probe("right", focused, [focused, other], self.windows))  # a key
+        command.assert_not_called()
 
     def test_its_printed_state_has_the_landing_and_only_this_runs(self, command):
         def landing(state, op, arg, reshape=True):
@@ -411,6 +449,74 @@ class ControllerSwipeTest(unittest.TestCase):
         self.assertEqual([entry[1:4] for entry in self.controller.swipes],
                          [["right", ["1", "11"], 1], ["left", ["2", "11"], None]])
 
+    def test_one_landing_runs_at_a_time_and_each_swipe_moves_one_place(self):
+        self.swipe((-400, 0))                       # swipe 1 lands, from 1
+        self.swipe((-400, 0))                       # swipe 2 ends during it: it waits
+        self.pad.events = [("begin", 3), ("update", -400, 0)]
+        self.controller.read_touchpads(0.0)         # swipe 3 begins during it
+        self.processes[0].finish(0, landed=2)
+        self.controller.step(0.0)                   # swipe 2 lands, from 2; swipe 3 still waits on a landing
+        self.pad.events = [("end",)]
+        self.controller.read_touchpads(0.0)         # swipe 3 ends during swipe 2's landing: it waits
+        self.assertEqual(self.started, [["flow-spaces", "navigate", "right@1"], ["flow-spaces", "navigate", "right@2"]])
+        self.processes[1].finish(0, landed=3)
+        self.controller.step(0.0)
+        self.assertEqual(self.started[2], ["flow-spaces", "navigate", "right@3"])
+        self.processes[2].finish(0, landed=4)
+        self.controller.step(0.0)
+        self.assertEqual([entry[3] for entry in self.controller.swipes], [0, 0, 0])
+        self.assertEqual([entry[5] for entry in self.controller.swipes], [False, True, True])
+        self.assertIsNone(self.controller.lander)
+
+    def test_swipes_that_end_during_one_landing_each_land_in_turn(self):
+        self.swipe((-400, 0))
+        self.swipe((-400, 0))
+        self.swipe((400, 0))
+        self.processes[0].finish(0, landed=2)
+        self.controller.step(0.0)
+        self.processes[1].finish(0, landed=3)
+        self.controller.step(0.0)
+        self.assertEqual([argv[2] for argv in self.started], ["right@1", "right@2", "left@3"])
+
+    def test_a_landing_that_did_not_start_is_counted(self):
+        with patch.object(fc.subprocess, "Popen", side_effect=OSError("gone")), \
+                patch.object(fc.Controller, "fail") as failed:
+            self.swipe((-400, 0))
+        self.assertIsNone(self.controller.lander)
+        self.assertEqual(self.controller.swipes[-1][3], "not started")
+        self.assertEqual(self.controller.stats["swipe_failures"], 1)
+        failed.assert_called_once()
+
+    def test_a_touchpad_that_fails_to_read_does_not_stop_the_loop(self):
+        with patch.object(self.pad, "read", side_effect=OSError("gone")), \
+                patch.object(fc.Controller, "fail") as failed:
+            self.controller.read_touchpads(0.0)
+        failed.assert_called_once_with("Reading the touchpads")
+
+    def test_a_landing_refreshes_flows_state_at_once(self):
+        refreshes = []
+        with patch.object(fc.Controller, "refresh", lambda _, now: refreshes.append(now) or True):
+            self.controller.last_refresh = time.monotonic()  # nothing else due
+            self.swipe((-400, 0))
+            self.processes[0].finish(0, landed=2)
+            self.controller.step(time.monotonic())
+            self.assertEqual(len(refreshes), 1)
+
+    def test_not_when_the_overview_was_open_as_the_swipe_began(self):
+        self.controller.niri_event({"OverviewOpenedOrClosed": {"is_open": True}}, 0.0)
+        self.pad.events = [("begin", 3), ("update", -400, 0)]
+        self.controller.read_touchpads(0.0)
+        self.controller.niri_event({"OverviewOpenedOrClosed": {"is_open": False}}, 0.0)
+        self.pad.events = [("end",)]
+        self.controller.read_touchpads(0.0)
+        self.assertEqual(self.started, [])
+
+    def test_closing_closes_a_running_landings_output(self):
+        self.swipe((-400, 0))
+        output = self.controller.lander[1]
+        self.controller.close()
+        self.assertTrue(output.closed)
+
     def test_a_landing_that_printed_nothing_asks_niri(self):
         self.swipe((-400, 0))
         self.swipe((400, 0))
@@ -512,6 +618,18 @@ class ControllerBeganOnTest(unittest.TestCase):
     def test_a_landing_stands_for_the_focused_display(self):
         self.events()
         self.assertEqual(self.controller.began_on(landed=17), ["17", "11"])
+
+    def test_a_layer_up_before_the_controller_started_has_the_window_niri_said_was_active(self):
+        self.events()  # Niri's first events: 13 active on workspace 3
+        self.windows.append({"id": 20, "workspace_id": 3, "is_floating": True})
+        self.controller.niri_event({"WindowOpenedOrChanged": {"window": self.windows[-1]}}, 0.0)
+        self.controller.niri_event({"WorkspaceActiveWindowChanged": {"workspace_id": 3, "active_window_id": 20}}, 0.0)
+        self.assertEqual(self.controller.began_on(), ["20:13", "11"])
+
+    def test_the_record_forgets_workspaces_niri_no_longer_has(self):
+        self.events()
+        self.events(self.workspaces[:2])
+        self.assertEqual(set(self.controller.tiled_active), {1, 2})
 
     def test_a_layer_comes_with_the_tiled_window_last_active_beneath_it(self):
         self.events()
