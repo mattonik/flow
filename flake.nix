@@ -8,7 +8,13 @@
     url = "github:nix-community/nixos-apple-silicon";
     inputs.nixpkgs.follows = "nixpkgs";
   };
-  outputs = { self, nixpkgs, apple-silicon, ... }: {
+  # Per-model settings for the Intel MacBook Airs (nixosModules.intel-mac's machines import one; its check uses them),
+  # with Flow's nixpkgs, so a machine fetches one nixpkgs.
+  inputs.nixos-hardware = {
+    url = "github:NixOS/nixos-hardware";
+    inputs.nixpkgs.follows = "nixpkgs";
+  };
+  outputs = { self, nixpkgs, apple-silicon, nixos-hardware, ... }: {
     checks.aarch64-linux.spaces = let pkgs = nixpkgs.legacyPackages.aarch64-linux; in
       pkgs.runCommand "flow-spaces-tests" { nativeBuildInputs = [ pkgs.python3 ]; } ''
         cd ${./.}
@@ -253,35 +259,55 @@
         ${lib.getExe config.programs.niri.package} validate -c ${config.environment.etc."niri/config.kdl".source}
         touch $out
       '';
-    # nixosModules.intel-mac (modules/intel-mac.nix), the trial's Intel MacBook Air, as the module and nixpkgs leave it:
-    # Flow on, systemd-boot keeping ten generations without writing the Mac's boot variables, a login screen to Niri,
-    # NetworkManager with wpa_supplicant, flakes, sudo's password. Broadcom's wl driver only when broadcomWifi asks
-    # for it, and then for the default kernel, with that one unfree, insecure package allowed and nothing else.
-    # Evaluated anywhere (floe-tests.yml); building it validates the rendered Niri config, and intel-mac.yml builds it
-    # with the whole system on an x86_64 runner.
+    # nixosModules.intel-mac (modules/intel-mac.nix), the trial's Intel MacBook Air, with nixos-hardware's profile for
+    # the model, as docs/intel-mac-install.md puts them together. With both options off: Flow on, systemd-boot keeping
+    # ten generations without writing the Mac's boot variables, a login screen to Niri, NetworkManager with
+    # wpa_supplicant, flakes, sudo's password, nixos-hardware's fan daemon, and no unfree package. With them on (the
+    # 2013 to 2017 Airs): Broadcom's wl driver for the default kernel, that one insecure package and nothing else, and
+    # the FaceTime HD camera's driver and firmware. The 2011 to 2014 models' systems must evaluate too. Evaluated on
+    # every PR (floe-tests.yml); building it validates the rendered Niri config, and intel-mac.yml builds it with the
+    # whole system on an x86_64 runner.
     checks.x86_64-linux.intel-mac = let
       inherit (nixpkgs) lib;
       air = self.nixosConfigurations.intel-mac-check;
-      # The fixture turns Broadcom's driver on, as a 2013 to 2017 Air needs; the module leaves it off.
-      wifi = air.config;
-      config = (air.extendModules { modules = [ { services.flow.intelMac.broadcomWifi = lib.mkForce false; } ]; }).config;
-      wl = wifi.boot.kernelPackages.broadcom_sta;
+      # The fixture turns both options on, as a 2013 to 2017 Air needs; the module leaves them off.
+      full = air.config;
+      config = (air.extendModules { modules = [ {
+        services.flow.intelMac = { broadcomWifi = lib.mkForce false; camera = lib.mkForce false; };
+      } ]; }).config;
+      wl = full.boot.kernelPackages.broadcom_sta;
       dm = config.services.displayManager;
-      allowedInsecure = name: wifi.nixpkgs.config.allowInsecurePredicate { pname = name; version = "1"; };
-    in assert config.services.flow.enable && !air.options.services.flow.intelMac.broadcomWifi.default;
+      allowedInsecure = name: full.nixpkgs.config.allowInsecurePredicate { pname = name; version = "1"; };
+      model = n: settings: (nixpkgs.lib.nixosSystem {
+        system = "x86_64-linux";
+        modules = [ self.nixosModules.intel-mac nixos-hardware.nixosModules."apple-macbook-air-${n}"
+                    ./tests/intel-mac-configuration.nix settings ];
+      }).config.system.build.toplevel.drvPath;
+      options = air.options.services.flow.intelMac;
+    in assert config.services.flow.enable && !options.broadcomWifi.default && !options.camera.default;
       assert config.boot.loader.systemd-boot.enable && !config.boot.loader.efi.canTouchEfiVariables;
       assert config.boot.loader.systemd-boot.configurationLimit == 10;
       assert dm.sddm.enable && dm.sddm.wayland.enable && dm.defaultSession == "niri" && !dm.autoLogin.enable;
       assert config.networking.networkmanager.enable && config.networking.networkmanager.wifi.backend == "wpa_supplicant";
       assert builtins.elem "flakes" config.nix.settings.experimental-features;
-      assert config.security.sudo.wheelNeedsPassword;
-      assert !(builtins.elem "wl" config.boot.kernelModules) && config.boot.extraModulePackages == [ ];
-      assert builtins.elem "wl" wifi.boot.kernelModules;
-      assert builtins.any (p: p.drvPath == wl.drvPath) wifi.boot.extraModulePackages;
-      assert wifi.boot.kernelPackages.kernel.drvPath == config.boot.kernelPackages.kernel.drvPath;
-      assert lib.all (m: builtins.elem m wifi.boot.blacklistedKernelModules) [ "b43" "bcma" "ssb" "brcmsmac" ];
-      assert allowedInsecure "broadcom-sta" && !(allowedInsecure "olm") && !(wifi.nixpkgs.config.allowUnfree or false);
-      assert wifi.nixpkgs.config.allowUnfreePackages == [ "broadcom-sta" ];
+      assert config.security.sudo.wheelNeedsPassword && config.services.mbpfan.enable;
+      assert builtins.any (p: lib.getName p == "pciutils") config.environment.systemPackages;
+      assert !(builtins.elem "wl" config.boot.kernelModules) && !config.hardware.facetimehd.enable;
+      assert !(config.nixpkgs.config.allowUnfree or false) && (config.nixpkgs.config.allowUnfreePackages or [ ]) == [ ];
+      assert builtins.elem "wl" full.boot.kernelModules;
+      assert builtins.any (p: p.drvPath == wl.drvPath) full.boot.extraModulePackages;
+      assert full.boot.kernelPackages.kernel.drvPath == config.boot.kernelPackages.kernel.drvPath;
+      assert lib.all (m: builtins.elem m full.boot.blacklistedKernelModules) [ "b43" "bcma" "ssb" "brcmsmac" ];
+      assert allowedInsecure "broadcom-sta" && !(allowedInsecure "olm") && !(full.nixpkgs.config.allowUnfree or false);
+      assert full.hardware.facetimehd.enable;
+      # hardware.firmware merges into one package; its definitions are the packages given to it.
+      assert builtins.any (p: lib.getName p == "facetimehd-firmware" && p.drvPath != "")
+        (lib.flatten air.options.hardware.firmware.definitions);
+      assert builtins.all (d: d != "") [
+        (model "6" { services.flow.intelMac = { broadcomWifi = true; camera = true; }; })
+        (model "5" { })
+        (model "4" { })
+      ];
       nixpkgs.legacyPackages.x86_64-linux.runCommand "flow-intel-mac-check" { } ''
         ${lib.getExe config.programs.niri.package} validate -c ${config.environment.etc."niri/config.kdl".source}
         touch $out
@@ -318,14 +344,18 @@
     nixosModules.macbook = {
       imports = [ ./modules/flow.nix apple-silicon.nixosModules.apple-silicon-support ./modules/macbook.nix ];
     };
-    # Floe on an Intel Mac without a T2 chip, the MacBook Airs from 2010 to 2017: Flow and the machine profile
-    # (modules/intel-mac.nix). A machine adds its model's nixos-hardware profile (docs/intel-mac-install.md).
+    # Floe on an Intel MacBook Air without a T2 chip, from 2011 to 2017: Flow and the machine profile
+    # (modules/intel-mac.nix). A machine adds its model's nixos-hardware profile, from this flake's nixos-hardware input
+    # (docs/intel-mac-install.md).
     nixosModules.intel-mac = { imports = [ ./modules/flow.nix ./modules/intel-mac.nix ]; };
-    # nixosModules.intel-mac with fixture file systems and Broadcom's driver, for the intel-mac check and CI; not a machine
-    # to install.
+    # A 2015 or 2017 Air as docs/intel-mac-install.md sets one up, with fixture file systems: nixosModules.intel-mac,
+    # nixos-hardware's profile for model 7, Broadcom's driver and the camera. For the intel-mac check and CI; not a
+    # machine to install.
     nixosConfigurations.intel-mac-check = nixpkgs.lib.nixosSystem {
       system = "x86_64-linux";
-      modules = [ self.nixosModules.intel-mac ./tests/intel-mac-configuration.nix ];
+      modules = [ self.nixosModules.intel-mac nixos-hardware.nixosModules.apple-macbook-air-7
+                  ./tests/intel-mac-configuration.nix
+                  { services.flow.intelMac = { broadcomWifi = true; camera = true; }; } ];
     };
     # nixosModules.macbook with fixture file systems, for the macbook check and CI; not a machine to install.
     nixosConfigurations.macbook-check = nixpkgs.lib.nixosSystem {

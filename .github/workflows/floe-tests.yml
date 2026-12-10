@@ -72,8 +72,7 @@ jobs:
       - name: Evaluate the MacBook system
         run: nix eval .#nixosConfigurations.macbook-check.config.system.build.toplevel.drvPath
       # nixosModules.intel-mac (modules/intel-mac.nix), the trial's Intel MacBook Air. It is x86_64, so this runner only
-      # evaluates it, its check's assertions included; intel-mac.yml builds it on an x86_64 runner when the lock or the
-      # profile changes.
+      # evaluates it, its check's assertions included; intel-mac.yml builds it on an x86_64 runner.
       - name: Evaluate the Intel Mac system and its check
         run: |
           nix eval .#nixosConfigurations.intel-mac-check.config.system.build.toplevel.drvPath

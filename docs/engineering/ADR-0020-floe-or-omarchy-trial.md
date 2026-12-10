@@ -3,9 +3,9 @@
 **Status:** Proposed, 7 December 2026. The user asked whether to drop Floe for one of the researched systems or keep
 building a simple MVP. This records the recommendation and the trial that decides it. Numbers marked *proposed* are
 the user's to change before the trial starts. It replaces the four-system "Next decision gate" of the
-[desktop options review](DESKTOP_OPTIONS_WORKFLOW_REVIEW_2026-12.md) with two systems on one real laptop.
-Revised 10 December 2026: Floe's trial machine is the user's Intel MacBook Air, as the M1 MacBook Pro is their work
-laptop, and Omarchy doesn't run on the Air (*Before it starts*, step 1).
+[desktop options review](DESKTOP_OPTIONS_WORKFLOW_REVIEW_2026-12.md) with two systems on real hardware. Revised
+10 December 2026: Floe's trial machine is the user's Intel MacBook Air, as the M1 MacBook Pro is their work laptop,
+and Omarchy isn't tested on the Air, by the user's decision; where it is tested is open (*Before it starts*, step 1).
 
 ## Context
 
@@ -52,8 +52,8 @@ If those don't matter day to day, Omarchy already does the job.
 
 ## Decision (proposed)
 
-Keep Floe for now, narrowed to one MVP, and settle the question with a timed trial against Omarchy on one real
-laptop. Don't move to SimplyLuma or Sinty.
+Keep Floe for now, narrowed to one MVP, and settle the question with a timed trial against Omarchy on real hardware:
+Floe on the Intel MacBook Air, Omarchy on a machine still to be chosen. Don't move to SimplyLuma or Sinty.
 
 Until the trial ends, freeze work off the MVP path:
 - the Niri patches;
@@ -68,26 +68,32 @@ Fixes and features the MVP bar needs are on the path.
 
 ### 0. Before it starts
 
-1. **The machine: the user's 13-inch Intel MacBook Air, of 2017 or earlier** (the user's choice, 10 December 2026).
+1. **Floe's machine: the user's 13-inch Intel MacBook Air, of 2017 or earlier** (the user's choice, 10 December 2026;
+   the exact model isn't recorded yet).
    The 13-inch M1 MacBook Pro chosen earlier that day is the user's work laptop, so it stays on macOS. The Air has no
    T2 chip, so it runs NixOS's own x86_64 kernel from the binary cache.
-   - **Omarchy doesn't run on the Air** (the user, 10 December 2026). Where Omarchy runs for the comparison, if
-     anywhere, is **open**. Until it is decided, the schedule's alternating weeks and the decision rules' Omarchy
-     columns have no machine.
-   - **Floe's install:** `nixosModules.intel-mac` and [docs/intel-mac-install.md](../intel-mac-install.md)
-     (10 December 2026). CI evaluates the system on every pull request; `intel-mac.yml` builds the whole of it on an
-     x86_64 runner. It hasn't booted on an Air.
+   - **Omarchy isn't tested on the Air** (the user's decision, 10 December 2026). On an Intel Mac, its
+     [Mac page](https://omarchy.org/manual/mac-support/) says, Omarchy installs from a USB stick and replaces macOS.
+     Where Omarchy is tested, if anywhere, is **open**. Until it is decided, the schedule's alternating weeks have no
+     second machine and the decision rules can't be applied.
+   - **Floe's install:** `nixosModules.intel-mac`, with nixos-hardware's profile for the model, and
+     [docs/intel-mac-install.md](../intel-mac-install.md) (10 December 2026). CI evaluates the systems of the 2011 to
+     2017 models on every pull request; `intel-mac.yml` is to build a 2017 Air's whole system on an x86_64 runner
+     (not run yet). It hasn't booted on an Air.
    - **Wi-Fi (check 5).** The 2013 to 2017 Airs have Broadcom's BCM4360, which no driver in the kernel supports.
      Broadcom's own driver, wl, is unmaintained and has two known remote heap overflows (CVE-2019-9501, CVE-2019-9502);
      nixpkgs marks it insecure, and the profile allows it only when `services.flow.intelMac.broadcomWifi` is on. The
-     installer has no Wi-Fi on these Airs, so the install needs a cable or a phone's USB tethering.
+     installer has no Wi-Fi on these Airs, so the install needs a cable or a phone's USB tethering. nixos-hardware's
+     notes for the 2015 and 2017 Airs say the driver needed reloading after boot on the default kernel.
+   - **The camera (check 6)** is the FaceTime HD, which needs the facetimehd driver and Apple's unfree firmware:
+     `services.flow.intelMac.camera`.
    - **The screen.** 1440×900 at scale 1. Floe is tested in the guest at 1280×800, the smaller of the two; its Quick
      settings and Search at 1440×900 are in `docs/screenshots/2026-12-10-intel-air/`.
-   - **Memory and GPU.** 4 or 8 GB, and Intel HD graphics (HD 6000 on the 2015 and 2017 Airs). Figma's speed there
+   - **Memory and GPU.** 2 to 8 GB, and Intel HD graphics (HD 6000 on the 2015 and 2017 Airs). Figma's speed there
      (check 7) is untested.
-   - **A second monitor (check 8)** through the Air's own Mini DisplayPort or Thunderbolt 2 port, which the Intel GPU
-     drives: no dock is needed, though none of it has been tried on Linux here. A DisplayLink dock stays allowed if the
-     trial's monitor needs one.
+   - **A second monitor (check 8)** through the Air's own Mini DisplayPort or Thunderbolt 2 port, so no dock should be
+     needed; none of it has been tried on Linux here (the install guide's *A second monitor* has a known risk on the
+     2013 and 2014 Airs). A DisplayLink dock stays allowed if the trial's monitor needs one.
    - **The M1 profile stays** for later: `nixosModules.macbook` and [docs/macbook-install.md](../macbook-install.md),
      its kernel, boot chain and EVDI module built in CI
      ([run](https://github.com/mattonik/flow/actions/runs/48538679028)). Asahi's limits for those MacBooks are in
@@ -111,7 +117,7 @@ workspaces). Each line passes or fails; the log says which, and why.
 
 | # | Check | How it's shown | Floe today |
 |---|---|---|---|
-| 1 | Installs and boots to the session, with a fallback | The install log; for Floe `readlink /run/current-system` | Guest only. The Air's profile is evaluated and built in CI (`nixosModules.intel-mac`); the install and boot are **new work** |
+| 1 | Installs and boots to the session, with a fallback | The install log; for Floe `readlink /run/current-system` | Guest only. The Air's profile is evaluated in CI (`nixosModules.intel-mac`); the install and boot are **new work** |
 | 2 | Three places: Figma, the browser, the three communication apps together | A screenshot of each | Exists in the guest |
 | 3 | One touchpad swipe lands on the next place, and a side-by-side Group isn't stopped in the middle of; a key goes straight to place N | Ten swipes each way, counting landings off target | **Unproven.** Floe binds no gestures; swipes are Niri's defaults, and a pinned place is a column, so a side-by-side Group is several columns a swipe may stop between |
 | 4 | Lock and unlock, lid-close suspend and resume, and a reboot each bring all three places back, the Group in its layout and sizes | The places before and after, for a stacked and a side-by-side Group | Lock and reboot of a stacked Group in the guest; suspend and the side-by-side reboot are **new work** |
@@ -126,7 +132,7 @@ workspaces). Each line passes or fails; the log says which, and why.
 1. **Floe build-up:** up to four weeks of work (proposed) to make Floe pass checks 1 to 9 on the machine. The rows
    marked *new work* above count against it. If it doesn't pass within the timebox, the log records which checks
    failed, and the decision rules below apply.
-2. **The two weeks of use** (which machine Omarchy runs on is open, *Before it starts*): alternate the systems, Monday to Wednesday on one and Thursday to Friday on the other,
+2. **The two weeks of use** (Omarchy's machine is open, *Before it starts*): alternate the systems, Monday to Wednesday on one and Thursday to Friday on the other,
    swapping the order the second week, so each gets five workdays (proposed) of the same kind of work. Run checks 1 to
    9 on Omarchy at the start, as on Floe.
 
@@ -170,7 +176,7 @@ workspace behaviour matches the workflow in a hands-on test.
 - Floe's trial runs on an Intel MacBook Air of 2017 or earlier, and needs the user's time for two work weeks. Floe has
   never been installed on a real machine. On a 2013 to 2017 Air its Wi-Fi depends on a driver nixpkgs marks insecure.
   The work laptop, the M1, stays out of it.
-- Omarchy has no trial machine yet, so the comparison the decision rules need is open.
+- Omarchy has no trial machine yet, so the decision rules stay suspended until it has one.
 - Freezing off-path work leaves research and packaging threads open; they can resume after the decision.
 - Several bar checks are new work, not proof of existing features: touchpad landing, suspend, battery, Wi-Fi, calls,
   Figma. The four-week timebox is a guess at that work. The first real-hardware run will find problems the guest
