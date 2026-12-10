@@ -225,8 +225,10 @@ up, the row is read below it, at 85% of the height.
 was where expected, 51 swipe landings (54 swipes: 33 landings right, 18 left) and 28 Super+N presses, the three
 known-limit cases among them. From the fingers lifting to the screen being still took 336 ms at the median and 439 ms
 at most, Niri's animation included; with the landing switched off, Niri's own snap took 314 ms at the median. No
-landing showed Niri's snap winning the race in *Against*. The smoke's controller knew its logind session, which
-logind called active. Two of the back-to-back flicks began while a landing ran and started from where it landed
+landing showed Niri's snap winning the race in *Against*. That run's controller had the ssh session's id, which
+logind calls active whatever the seat shows, so that run didn't test the session check. The installed controller, read in
+the guest without stopping it, has the seat's graphical session (Wayland, seat0, tty1), which logind calls active; the
+smoke now gives its own controller that session and checks the installed one has it. Two of the back-to-back flicks began while a landing ran and started from where it landed
 (the controller's log). The controller used 0.02% of a core with the touchpad still and 1.8% while one finger moved
 the pointer for a minute (62 strokes of about 100 motion events, each waking it).
 
@@ -283,8 +285,8 @@ travelled 386, a 500-unit one 99, a 260-unit one 34). The set distance is 60 uni
   Niri ignores just after typing is landed by Floe. Floe also lands swipes while Niri's window switcher is open,
   which Niri ignores them in. Neither is tried in the guest.
 - Switching to another session or a text console: the controller asks logind (`sd_session_is_active`), but the guest
-  has one session at the seat (the smoke checks that the controller knows its session and that logind calls it
-  active). A touchpad plugged in while the session isn't the active one isn't opened until the controller
+  has one session at the seat (the smoke checks that the controllers have that graphical session and that logind
+  calls it active; never inactive). A touchpad plugged in while the session isn't the active one isn't opened until the controller
   starts again.
 - A controller busy for longer than a swipe when it begins (a flick lasts about 60 ms): it then reads Niri's events,
   including the snap's, before the swipe's, and lands one place past Niri's.
