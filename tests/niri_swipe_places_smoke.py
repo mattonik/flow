@@ -340,13 +340,14 @@ class Smoke:
         wait_for(lambda: next(w for w in read("windows") if w["id"] == self.layer).get("is_floating"), "the Layer")
         time.sleep(1)
         self.row_at = ROW_UNDER_LAYER
-        # The last: the Layer raised as soon as Super+3 has focused the browser. Niri records a window's focus for its
-        # window switcher only once the window has held it for 750 ms, so it never records the browser's.
+        # The last: the Layer raised as soon as Super+3 has focused the browser, from Figma. Niri records a window's
+        # focus for its window switcher only once the window has held it for 750 ms, so its record still says Figma.
         for how, kind, start, expected, keep in (("flick", "flick", 0, 1, False), ("half", "half", 0, 1, False),
                                                  ("short", "short", 0, 0, True),
                                                  ("flick, raised at once", "flick", 2, 3, False)):
             if how.endswith("at once"):
                 self.key(1)
+                time.sleep(1)  # Figma holds focus long enough for Niri to record it: Niri's record now says Figma
                 target = self.places[start][1][0]
                 self.devices.keys("super", str(start + 1))
                 wait_for(lambda: self.focused() == target, "Super+3's focus", step=0.005)
