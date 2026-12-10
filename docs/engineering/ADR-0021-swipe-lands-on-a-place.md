@@ -181,36 +181,66 @@ the swipe is read by the code a machine runs.
 3. A browser-like app, full screen.
 4. A stacked Group of two apps.
 
-**The swipes:** 38 landings, 20 right and 18 left: normal (1600 pad units over 24 steps), quick flicks, slow drags,
-half swipes, swipes short of the set distance (which must stay), and two quick swipes in a row (which must move two
-places). **Keys:** Super+1 to Super+4, twelve presses, in the same run.
+**The swipes:** 38 landings on those places, 20 right and 18 left: normal (1600 pad units over 24 steps), quick flicks,
+slow drags, half swipes, swipes short of the set distance (which must stay), and two quick swipes in a row (which must
+move two places). **Keys:** Super+1 to Super+4, twelve presses, in the same run.
+
+**From a Layer** (`--layer`): a Foot window made a Layer over Figma and focused, then a flick and a half swipe right
+(which must land on the Group, from the space beneath) and a short one (which must leave the Layer focused and Figma
+whole). **A second display** (`--displays`): Virtual-2 switched on through sysfs with three full-screen apps, focus
+on the first display and the pointer on Virtual-2, then a normal swipe and a flick right, which must land one place on
+on Virtual-2 and leave the first display as it was.
 
 **How a landing is judged.** Niri 26.04's IPC gives no position for a tiled window (`tile_pos_in_workspace_view` is
 set for floating windows only), so the test reads the screen: once the focus and the screen have been still for 0.4 s,
 it takes a row of pixels across the display with `grim` and counts each colour. A landing is on target when the
 focused window is in the expected place, that place fills at least 95% of the row, each app of the Group at least a
-quarter of it, and any other place no more than 4 px (Niri's rounding of thirds leaves a 2 px sliver).
+quarter of it, and any other place no more than 4 px (Niri's rounding of thirds leaves a 2 px sliver). With a Layer
+up, the row is read below it, at 85% of the height.
 
-**Results, 10 December 2026,** on the branch's installed build: every landing on target (0 of 38 swipes, 0 of 12 keys
-off). From the fingers lifting to the screen being still took 358 ms at the median and 405 ms at most, Niri's animation
-included; with the landing switched off, Niri's own snap took 315 ms at the median. The race in *Against* was never
-lost: Floe's focus always reached Niri after its gesture had ended.
+**Results, 10 December 2026,** on the branch's installed build (c4627b3; the smoke's last change only moved its row
+under the Layer): every landing counted was on target, 43 swipes and 20 keys; the 44th swipe is the known limit
+below. From the fingers lifting to the
+screen being still took 373 ms at the median and 479 ms at most, Niri's animation included; with the landing switched
+off, Niri's own snap took 318 ms at the median. No landing showed Niri's snap winning the race in *Against*. The
+controller used 0.02% of a core with the touchpad still and 1.9% while one finger moved the pointer for a minute
+(62 strokes of 100 frames, each motion waking it).
 
-**The fix neutralised,** symbols kept, in the same hold of the screen lock:
-- **The controller starts `true` instead of `flow-spaces navigate`:** 27 landings off target. Niri stopped inside the
+**The known limit, shown:** a half swipe on Virtual-2, which Niri snapped back to where it began, changed no display's
+active window. Niri's IPC doesn't say where the pointer is, so Floe landed it on the focused display, which moved from
+Figma to the Group. The smoke reports this case and doesn't count it.
+
+**The fix neutralised,** symbols kept, each a run of the same smoke:
+- **The controller starts `true` instead of `flow-spaces navigate`:** 33 landings off target. Niri stopped inside the
   Group (a third of Figma, two of its apps), flicks passed two or three places, slow and half swipes stopped in the
-  Group, and two quick swipes stopped in it. Keys stayed on target.
+  Group, two quick swipes stopped in it, a flick from the Layer ended on the fourth place, and on Virtual-2 Niri's snap
+  stood, with focus left on the first display. Keys stayed on target.
 - **`focus_space` focuses only the app, not the Group's ends first:** 9 off. Super+2 twice and seven swipes onto the
   Group showed Figma's last two thirds and one app of the Group, since Niri scrolls only as far as the focused column
   needs.
+- **The swipe lands on the focused display, whichever Niri moved:** 3 off. Each swipe on Virtual-2 moved the first
+  display to the Group and left Virtual-2 where Niri's snap put it.
+- **No space beneath a Layer:** 2 off. The flick from the Layer ended on the fourth place, and the half swipe stopped
+  inside the Group.
+
+The unit tests catch 21 neutralised behaviours of the controller, the reader and `navigate`, one at a time
+(`unit-mutants.log`).
 
 **The set distance.** The guest's uinput touchpad gives about 9.7 of libinput's units per millimetre (a 1600-unit swipe
 travelled 386, a 500-unit one 99, a 260-unit one 34). The set distance is 60 units, about 6 mm, and the short swipes of
 34 stayed.
 
-**Not shown:** a real MacBook touchpad on Asahi, whose units per millimetre, palm rejection, jitter and acceleration the
-uinput touchpad doesn't have; a second display, where Niri moves the view under the pointer while Floe navigates the
-focused display; and a swipe that begins on a Layer.
+**Not shown:**
+- A real MacBook touchpad on Asahi, whose units per millimetre, palm rejection, jitter and acceleration the uinput
+  touchpad doesn't have.
+- A real second monitor through the dock (Virtual-2 is virtio-gpu's), and a swipe on the display without focus that
+  Niri snaps back, which lands on the focused display (above).
+- A controller busy for longer than a swipe when it begins (a flick lasts about 60 ms): it then reads Niri's events,
+  including the snap's, before the swipe's, and lands one place past Niri's.
+- Overview and switcher clicks on a Group's app still focus the app alone (`focus-window` from `shell.qml`), so a
+  side-by-side Group they bring into view can be cut.
+
+Screenshots and logs: [2026-12-10-swipe-places](../screenshots/2026-12-10-swipe-places).
 
 ## Consequences
 

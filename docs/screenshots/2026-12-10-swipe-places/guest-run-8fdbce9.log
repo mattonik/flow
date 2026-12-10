@@ -1,0 +1,61 @@
+34:rm -rf "$W/neutral2" && cp -rL "$py" "$W/neutral2" && chmod -R u+w "$W/neutral2" && rm -rf "$W/neutral2/__pycache__"
+36:sed -i 's|    for ident in \[\*ends, member\["id"\]\]:|    for ident in [member["id"]]:|' "$W/neutral2/spaces.py"
+37:grep -c 'for ident in \[member\["id"\]\]:' "$W/neutral2/spaces.py"
+8fdbce9
+building '/nix/store/7p0nchvmv3ds31jy35lggaqcf4ckyj9n-etc.drv'...
+building '/nix/store/y1nhfa4f55bwdmiqc2ipwzqhs244f17r-activate.drv'...
+building '/nix/store/pjz41w694gjdzqn49p2cchgmg9m1s5cd-nixos-system-floe-test-26.11.20261107.f4a03c0.drv'...
+/nix/store/rqjbhvvg4nkzbk5zyra3g8ksqy9qx3w4-nixos-system-floe-test-26.11.20261107.f4a03c0
+held 2026-12-10T18:16:30Z; current /nix/store/8wz2znv1jy84g8qnn5n30lz2105qf02r-nixos-system-floe-test-26.11.20261107.f4a03c0
+2026-12-10T18:16:31Z swipe places: claude/swipe-lands-on-place@8fdbce9 installed /nix/store/rqjbhvvg4nkzbk5zyra3g8ksqy9qx3w4-nixos-system-floe-test-26.11.20261107.f4a03c0 (switch-to-configuration test, no generation)
+now /nix/store/rqjbhvvg4nkzbk5zyra3g8ksqy9qx3w4-nixos-system-floe-test-26.11.20261107.f4a03c0
+=== branch build
+{"keys": 12, "keys_off": 0, "swipes_right": 20, "swipes_left": 18, "swipes_off": 0, "landing_ms_median": 358, "landing_ms_max": 405}
+PASS: every landing on target
+branch status 0
+=== landing neutralised
+OFF     {"how": "swipe right normal", "from": "figma", "expected": "talk", "landed": "talk", "whole": false, "on_target": false, "ms": 327, "act_ms": 286, "row": {"figma": 428, "talk-a": 424, "talk-b": 426}}
+OFF     {"how": "swipe right normal", "from": "talk", "expected": "browser", "landed": "talk", "whole": false, "on_target": false, "ms": 329, "act_ms": 305, "row": {"talk-b": 424, "talk-c": 426, "browser": 426}}
+OFF     {"how": "swipe right normal", "from": "talk", "expected": "notes", "landed": "browser", "whole": true, "on_target": false, "ms": 311, "act_ms": 302, "row": {"browser": 1278}}
+OFF     {"how": "swipe left normal", "from": "browser", "expected": "talk", "landed": "talk", "whole": false, "on_target": false, "ms": 316, "act_ms": 325, "row": {"talk-b": 426, "talk-c": 424, "browser": 428}}
+OFF     {"how": "swipe left normal", "from": "talk", "expected": "figma", "landed": "talk", "whole": false, "on_target": false, "ms": 320, "act_ms": 288, "row": {"figma": 426, "talk-a": 426, "talk-b": 424}}
+OFF     {"how": "swipe right flick", "from": "figma", "expected": "talk", "landed": "notes", "whole": true, "on_target": false, "ms": 335, "act_ms": 61, "row": {"browser": 2, "notes-b": 1278}}
+OFF     {"how": "swipe right flick", "from": "notes", "expected": "browser", "landed": "notes", "whole": true, "on_target": false, "ms": 332, "act_ms": 60, "row": {"browser": 2, "notes-b": 1278}}
+OFF     {"how": "swipe left flick", "from": "notes", "expected": "browser", "landed": "figma", "whole": true, "on_target": false, "ms": 321, "act_ms": 68, "row": {"figma": 1278}}
+OFF     {"how": "swipe left flick", "from": "figma", "expected": "talk", "landed": "figma", "whole": true, "on_target": false, "ms": 331, "act_ms": 66, "row": {"figma": 1278}}
+OFF     {"how": "swipe right slow", "from": "figma", "expected": "talk", "landed": "talk", "whole": false, "on_target": false, "ms": 300, "act_ms": 853, "row": {"figma": 852, "talk-a": 426}}
+OFF     {"how": "swipe right slow", "from": "talk", "expected": "browser", "landed": "talk", "whole": false, "on_target": false, "ms": 308, "act_ms": 844, "row": {"figma": 428, "talk-a": 424, "talk-b": 426}}
+OFF     {"how": "swipe right slow", "from": "talk", "expected": "notes", "landed": "talk", "whole": true, "on_target": false, "ms": 301, "act_ms": 791, "row": {"figma": 2, "talk-a": 426, "talk-b": 424, "talk-c": 426}}
+OFF     {"how": "swipe right slow", "from": "talk", "expected": "notes", "landed": "talk", "whole": false, "on_target": false, "ms": 292, "act_ms": 823, "row": {"talk-b": 424, "talk-c": 426, "browser": 426}}
+OFF     {"how": "swipe left slow", "from": "talk", "expected": "browser", "landed": "talk", "whole": true, "on_target": false, "ms": 292, "act_ms": 771, "row": {"talk-a": 426, "talk-b": 424, "talk-c": 426, "browser": 2}}
+OFF     {"how": "swipe left slow", "from": "talk", "expected": "talk", "landed": "talk", "whole": false, "on_target": false, "ms": 288, "act_ms": 756, "row": {"figma": 426, "talk-a": 426, "talk-b": 424}}
+OFF     {"how": "swipe left slow", "from": "talk", "expected": "figma", "landed": "talk", "whole": false, "on_target": false, "ms": 291, "act_ms": 793, "row": {"figma": 852, "talk-a": 426}}
+OFF     {"how": "swipe right half", "from": "figma", "expected": "talk", "landed": "talk", "whole": false, "on_target": false, "ms": 311, "act_ms": 294, "row": {"figma": 852, "talk-a": 426}}
+OFF     {"how": "swipe right half", "from": "talk", "expected": "browser", "landed": "talk", "whole": false, "on_target": false, "ms": 318, "act_ms": 282, "row": {"figma": 428, "talk-a": 424, "talk-b": 426}}
+OFF     {"how": "swipe right half", "from": "talk", "expected": "notes", "landed": "talk", "whole": true, "on_target": false, "ms": 299, "act_ms": 277, "row": {"figma": 2, "talk-a": 426, "talk-b": 424, "talk-c": 426}}
+OFF     {"how": "swipe right half", "from": "talk", "expected": "notes", "landed": "talk", "whole": false, "on_target": false, "ms": 314, "act_ms": 296, "row": {"talk-b": 424, "talk-c": 426, "browser": 426}}
+OFF     {"how": "swipe left half", "from": "talk", "expected": "browser", "landed": "talk", "whole": true, "on_target": false, "ms": 315, "act_ms": 293, "row": {"talk-a": 426, "talk-b": 424, "talk-c": 426, "browser": 2}}
+OFF     {"how": "swipe left half", "from": "talk", "expected": "talk", "landed": "talk", "whole": false, "on_target": false, "ms": 302, "act_ms": 287, "row": {"figma": 426, "talk-a": 426, "talk-b": 424}}
+OFF     {"how": "swipe left half", "from": "talk", "expected": "figma", "landed": "talk", "whole": false, "on_target": false, "ms": 303, "act_ms": 292, "row": {"figma": 852, "talk-a": 426}}
+OFF     {"how": "swipe right normal", "from": "figma", "expected": "talk", "landed": "talk", "whole": false, "on_target": false, "ms": 320, "act_ms": 296, "row": {"figma": 428, "talk-a": 424, "talk-b": 426}}
+OFF     {"how": "swipe left short", "from": "talk", "expected": "talk", "landed": "talk", "whole": false, "on_target": false, "ms": 235, "act_ms": 158, "row": {"figma": 426, "talk-a": 426, "talk-b": 424}}
+OFF     {"how": "swipe left normal", "from": "talk", "expected": "figma", "landed": "talk", "whole": false, "on_target": false, "ms": 315, "act_ms": 291, "row": {"figma": 852, "talk-a": 426}}
+OFF     {"how": "two quick swipes right", "from": "figma", "expected": "browser", "landed": "talk", "whole": false, "on_target": false, "ms": 314, "act_ms": 739, "row": {"talk-b": 424, "talk-c": 426, "browser": 426}}
+{"keys": 12, "keys_off": 0, "swipes_right": 20, "swipes_left": 18, "swipes_off": 27, "landing_ms_median": 315, "landing_ms_max": 335}
+FAIL: 27 landings off target
+neutral status 1
+=== whole-space focus neutralised
+OFF     {"how": "Super+2", "from": "figma", "expected": "talk", "landed": "talk", "whole": false, "on_target": false, "ms": 288, "act_ms": 84, "row": {"figma": 852, "talk-a": 426}}
+OFF     {"how": "Super+2", "from": "figma", "expected": "talk", "landed": "talk", "whole": false, "on_target": false, "ms": 307, "act_ms": 83, "row": {"figma": 852, "talk-a": 426}}
+OFF     {"how": "swipe right normal", "from": "figma", "expected": "talk", "landed": "talk", "whole": false, "on_target": false, "ms": 311, "act_ms": 318, "row": {"figma": 426, "talk-a": 426, "talk-b": 424}}
+OFF     {"how": "swipe left flick", "from": "browser", "expected": "talk", "landed": "talk", "whole": false, "on_target": false, "ms": 357, "act_ms": 62, "row": {"figma": 852, "talk-a": 426}}
+OFF     {"how": "swipe right slow", "from": "figma", "expected": "talk", "landed": "talk", "whole": false, "on_target": false, "ms": 295, "act_ms": 843, "row": {"figma": 852, "talk-a": 426}}
+OFF     {"how": "swipe right half", "from": "figma", "expected": "talk", "landed": "talk", "whole": false, "on_target": false, "ms": 300, "act_ms": 310, "row": {"figma": 852, "talk-a": 426}}
+OFF     {"how": "swipe right normal", "from": "figma", "expected": "talk", "landed": "talk", "whole": false, "on_target": false, "ms": 326, "act_ms": 282, "row": {"figma": 426, "talk-a": 426, "talk-b": 424}}
+OFF     {"how": "swipe left short", "from": "talk", "expected": "talk", "landed": "talk", "whole": false, "on_target": false, "ms": 306, "act_ms": 144, "row": {"figma": 852, "talk-a": 426}}
+OFF     {"how": "swipe right short", "from": "talk", "expected": "talk", "landed": "talk", "whole": false, "on_target": false, "ms": 237, "act_ms": 151, "row": {"figma": 852, "talk-a": 426}}
+{"keys": 12, "keys_off": 2, "swipes_right": 20, "swipes_left": 18, "swipes_off": 7, "landing_ms_median": 334, "landing_ms_max": 416}
+FAIL: 9 landings off target
+neutral2 status 1
+
+[exited with code 0]

@@ -2251,29 +2251,39 @@ For [ADR-0020](engineering/ADR-0020-floe-or-omarchy-trial.md)'s bar check 3, cho
 [ADR-0021](engineering/ADR-0021-swipe-lands-on-a-place.md) (option B). Niri 26.04 has no gesture binds: its
 three-finger sideways swipe scrolls the view and snaps to the nearest column edge, so it could stop inside a side-by-side
 Group or pass several places after a flick. Now the resident controller also reads the touchpad through libinput
-(`session/swipe.py`), sees the same swipe, and when the fingers lift focuses the next place from the one the swipe began
-on, through `flow-spaces navigate <direction>@<window>`, the path of Super+Left and Super+Right. Niri still draws the
-drag; its animation turns towards Floe's place. The direction comes from the fingers' travel alone: past about 6 mm, one
-place that way; short of it, or past the last place, the place it began on. Swipes are ignored while Niri's overview is
-open. A udev rule gives the seat's user read access to touchpads only, not keyboards; if libinput can't be loaded, the
-controller says so in its log and swipes are Niri's own, as before.
+(`session/swipe.py`) and sees the same swipe. When the fingers lift, it focuses the next place from the one the swipe
+began on, through `flow-spaces navigate`, the path of Super+Left and Super+Right. Niri still draws the drag; its
+animation turns towards Floe's place. The direction comes from the fingers' travel alone: past about 6 mm, one place
+that way; short of it, or past the last place, the place it began on. Swipes are ignored while Niri's overview is open
+and while the session isn't the seat's active one. A udev rule gives the seat's user read access to touchpads only, not
+keyboards. If libinput can't be loaded, the controller says so in its log and swipes are Niri's own, as before.
 
-A place that is a side-by-side Group is now brought whole into view, by a swipe, Super+Left/Right or Super+N: Flow
-focuses the Group's two ends before the app, since Niri scrolls only as far as the focused column needs. Before, Super+2
-onto a Group after a full-screen app showed two thirds of that app and one of the Group.
+- **Two displays.** Niri moves the display under the pointer, which need not have focus. The controller records each
+  display's active window when a swipe begins, and the swipe lands on the display whose active window Niri changed.
+- **A Layer.** A swipe from a Layer moves from the space beneath it, and a short one leaves the Layer focused.
+- **A whole Group.** A side-by-side Group is brought whole into view by a swipe, Super+Left/Right, the wheel or
+  Super+N: Flow focuses the Group's two ends before the app, since Niri scrolls only as far as the focused column
+  needs. Before, Super+2 onto a Group from a full-screen app showed two thirds of that app and one of the Group.
 
-**Shown in the guest** (Niri 26.04, 1280×800, the branch's build installed), by `tests/niri_swipe_places_smoke.py`
-with a uinput touchpad: over a Figma-like app, a three-app side-by-side Group, a browser-like app and a stacked Group,
-38 swipes (20 right and 18 left; slow, quick, half, short of the distance, and two in a row) and 12 Super+N presses
-all landed on target, judged from the screen's pixels: the place whole on the display and nothing else but a 4 px
-sliver. Landing took 358 ms at the median from the fingers lifting, Niri's animation included. With the landing
-switched off, 27 landings were off target; with the Group's ends not focused, 9. Screenshots and logs are in
-[2026-12-10-swipe-places](screenshots/2026-12-10-swipe-places).
+**Shown in the guest** (Niri 26.04, 1280×800, the branch's build installed), by `tests/niri_swipe_places_smoke.py
+--layer --displays` with a uinput touchpad. The places were a Figma-like app, a three-app side-by-side Group, a
+browser-like app and a stacked Group. 43 swipes and 20 Super+N presses all landed on target: slow, quick, half, short
+of the distance, two in a row, three from a Layer, and two on Virtual-2 with focus on the first display. They were
+judged from the screen's pixels: the place whole on the display and nothing else but a 4 px sliver. Landing took 373 ms
+at the median from the fingers lifting, Niri's animation included. With the landing switched off, 33 landings were off
+target. With the Group's ends not focused, 9 were off; with the focused display used whatever Niri moved, 3; with no
+space found beneath a Layer, 2. The controller used 1.9% of a core while a finger moved the pointer, and 0.02% at rest.
+Screenshots and logs are in [2026-12-10-swipe-places](screenshots/2026-12-10-swipe-places).
 
-**Not shown:** a real MacBook touchpad (its units per millimetre, palm rejection and jitter; the 6 mm distance comes
-from the guest's uinput touchpad, about 9.7 libinput units per millimetre); a second display, where Niri moves the
-view under the pointer and Floe the focused display; a swipe that begins on a Layer; and the controller's startup on a
-machine without a touchpad, which is covered by unit tests only.
+**Not shown, or not right:**
+- A real MacBook touchpad. Its units per millimetre, palm rejection and jitter are untested; the 6 mm distance comes
+  from the guest's uinput touchpad, about 9.7 libinput units per millimetre.
+- A real monitor through the dock.
+- A swipe on the display without focus that Niri snaps back to where it began changes no active window. Niri's IPC
+  doesn't say where the pointer is, so Floe lands it on the focused display. Shown in the guest; the smoke reports it
+  as a known limit.
+- A controller busy for longer than a swipe when it begins lands one place past Niri's snap.
+- Overview and switcher clicks on a Group's app still focus the app alone, so the Group they bring into view can be cut.
 
 ## What needs bare metal (2026-11-22)
 

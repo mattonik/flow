@@ -20,20 +20,26 @@ echo "now $(readlink /run/current-system)"
 cd "$W/guest/flow"
 export FLOW_SCREEN_LOCK_HELD=1
 echo "=== branch build"
-tests/run_swipe_places_smoke.sh --out "$W/out-branch" 9>&-
+tests/run_swipe_places_smoke.sh --out "$W/out-branch" --layer --displays 9>&-
 echo "branch status $?"
-echo "=== landing neutralised"
 py=$(sed -n 's/^export PYTHONPATH="\(.*\)"$/\1/p' "$(command -v flow-controller)")
-rm -rf "$W/neutral" && cp -rL "$py" "$W/neutral" && chmod -R u+w "$W/neutral" && rm -rf "$W/neutral/__pycache__"
+neutral() {  # neutral <name> <file> <sed expression> <grep for the change> <smoke arguments...>
+    local name=$1 file=$2 expr=$3 check=$4; shift 4
+    echo "=== $name neutralised"
+    rm -rf "$W/$name" && cp -rL "$py" "$W/$name" && chmod -R u+w "$W/$name" && rm -rf "$W/$name/__pycache__"
+    sed -i "$expr" "$W/$name/$file"
+    echo "changed lines: $(grep -c -- "$check" "$W/$name/$file")"
+    tests/run_swipe_places_smoke.sh --out "$W/out-$name" --session "$W/$name" "$@" 9>&-
+    echo "$name status $?"
+}
 # The swipe is still read and its landing still started, but the landing does nothing: Niri's own snap stays.
-sed -i 's|\["flow-spaces", "navigate", f"{direction}@{start}"\]|["true", "navigate", f"{direction}@{start}"]|' "$W/neutral/flow_controller.py"
-grep -c '\["true", "navigate"' "$W/neutral/flow_controller.py"
-tests/run_swipe_places_smoke.sh --out "$W/out-neutral" --session "$W/neutral" 9>&-
-echo "neutral status $?"
-echo "=== whole-space focus neutralised"
-rm -rf "$W/neutral2" && cp -rL "$py" "$W/neutral2" && chmod -R u+w "$W/neutral2" && rm -rf "$W/neutral2/__pycache__"
+neutral landing flow_controller.py 's|\["flow-spaces", "navigate",|["true", "navigate",|' '\["true", "navigate",' --layer --displays
 # focus_space still runs, but focuses the app alone, as before: Niri scrolls only as far as that app needs.
-sed -i 's|    for ident in \[\*ends, member\["id"\]\]:|    for ident in [member["id"]]:|' "$W/neutral2/spaces.py"
-grep -c 'for ident in \[member\["id"\]\]:' "$W/neutral2/spaces.py"
-tests/run_swipe_places_smoke.sh --out "$W/out-neutral2" --session "$W/neutral2" 9>&-
-echo "neutral2 status $?"
+neutral whole-space spaces.py 's|    for ident in \[\*ends, member\["id"\]\]:|    for ident in [member["id"]]:|' 'for ident in \[member\["id"\]\]:'
+# The swipe lands on the focused display, whichever display Niri moved.
+neutral gesture-display spaces.py 's|window, gesture = next(((w, ws) for w, ws in began if ws.get("active_window_id") != w\["id"\]), began\[0\])|window, gesture = began[0]|' 'window, gesture = began\[0\]$' --displays
+# A swipe from a Layer finds no space beneath it: Niri's snap stays.
+neutral layer-beneath spaces.py 's|        window = max(tiled, key=focus_time, default=None)|        window = None|' '^        window = None$' --layer
+echo "=== controller CPU"
+python3 docs/screenshots/2026-12-10-swipe-places/controller-cpu.py "$PWD"
+echo "done $(date -u +%FT%TZ)"
