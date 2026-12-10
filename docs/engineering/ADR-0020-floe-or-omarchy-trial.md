@@ -78,8 +78,9 @@ Fixes and features the MVP bar needs are on the path.
      second machine and the decision rules can't be applied.
    - **Floe's install:** `nixosModules.intel-mac`, with nixos-hardware's profile for the model, and
      [docs/intel-mac-install.md](../intel-mac-install.md) (10 December 2026). CI evaluates the systems of the 2011 to
-     2017 models on every pull request; `intel-mac.yml` is to build a 2017 Air's whole system on an x86_64 runner
-     (not run yet). It hasn't booted on an Air.
+     2017 models on every pull request; `intel-mac.yml` builds a 2017 Air's whole system on an x86_64 runner, the
+     Wi-Fi and camera drivers for kernel 6.18.62 and the camera's firmware from Apple included
+     ([run](https://github.com/mattonik/flow/actions/runs/48612026824), 10 December 2026). It hasn't booted on an Air.
    - **Wi-Fi (check 5).** The 2013 to 2017 Airs have Broadcom's BCM4360, which no driver in the kernel supports.
      Broadcom's own driver, wl, is unmaintained and has two known remote heap overflows (CVE-2019-9501, CVE-2019-9502);
      nixpkgs marks it insecure, and the profile allows it only when `services.flow.intelMac.broadcomWifi` is on. The
@@ -117,7 +118,7 @@ workspaces). Each line passes or fails; the log says which, and why.
 
 | # | Check | How it's shown | Floe today |
 |---|---|---|---|
-| 1 | Installs and boots to the session, with a fallback | The install log; for Floe `readlink /run/current-system` | Guest only. The Air's profile is evaluated in CI (`nixosModules.intel-mac`); the install and boot are **new work** |
+| 1 | Installs and boots to the session, with a fallback | The install log; for Floe `readlink /run/current-system` | Guest only. The Air's profile is evaluated and built in CI (`nixosModules.intel-mac`); the install and boot are **new work** |
 | 2 | Three places: Figma, the browser, the three communication apps together | A screenshot of each | Exists in the guest |
 | 3 | One touchpad swipe lands on the next place, and a side-by-side Group isn't stopped in the middle of; a key goes straight to place N | Ten swipes each way, counting landings off target | **Unproven.** Floe binds no gestures; swipes are Niri's defaults, and a pinned place is a column, so a side-by-side Group is several columns a swipe may stop between |
 | 4 | Lock and unlock, lid-close suspend and resume, and a reboot each bring all three places back, the Group in its layout and sizes | The places before and after, for a stacked and a side-by-side Group | Lock and reboot of a stacked Group in the guest; suspend and the side-by-side reboot are **new work** |
