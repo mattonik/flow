@@ -8,8 +8,8 @@ through ``flow-spaces navigate`` (session/spaces.py). Niri's animation then turn
 ``Swipe`` decides direction as Niri does. Floe and Niri can still differ on which swipes count: Niri ignores swipes
 while its window switcher (MRU) is open and pairs the keyboard for disable-while-typing, and Floe's own libinput
 context has no keyboard. Floe ignores swipes while Niri's overview is open, as Niri makes them its own there, and
-while the session isn't the seat's active one (``session_active``), as libinput keeps reading after logind has
-taken the devices from Niri. ``Touchpads`` reads
+while the session isn't the seat's active one (``Touchpads.session_active``), as libinput keeps reading after
+logind has taken the devices from Niri. ``Touchpads`` reads
 libinput's gesture events from the touchpads only, through libinput's C API; the resident controller
 (session/flow_controller.py) polls its file descriptor. A udev rule (modules/flow.nix) lets the seat's user read
 touchpads, and nothing else of the input devices.
@@ -84,18 +84,6 @@ class Interface(ctypes.Structure):
     _fields_ = [("open_restricted", OPEN), ("close_restricted", CLOSE)]
 
 
-def session_active(sessions="/run/systemd/sessions", session=None):
-    """Whether this login session is the seat's active one, from logind's own record of it. Floe opens the touchpads
-    itself, so logind doesn't take them away when another session or a text console comes to the front. True when it
-    can't tell (no session ID, no record)."""
-    session = session if session is not None else os.environ.get("XDG_SESSION_ID")
-    try:
-        with open(os.path.join(sessions, session or "")) as record:
-            return "ACTIVE=0\n" not in record.read()
-    except (OSError, ValueError):
-        return True
-
-
 def is_touchpad(path, udev_data="/run/udev/data"):
     """Whether udev says the input device at ``path`` is a touchpad (``ID_INPUT_TOUCHPAD``), from its database
     record for the device number."""
@@ -111,9 +99,12 @@ class Touchpads:
     """libinput's events from the seat's touchpads, hot-plugged through udev. Other devices are refused when
     libinput asks to open them, so a keyboard is never read even where the user may."""
 
-    def __init__(self, libinput, libudev, seat="seat0"):
+    def __init__(self, libinput, libudev, libsystemd=None, seat="seat0"):
         self.li = ctypes.CDLL(libinput)
         self.udev_lib = ctypes.CDLL(libudev)
+        self.sd = ctypes.CDLL(libsystemd) if libsystemd else None
+        if self.sd is not None:
+            self.sd.sd_session_is_active.argtypes = [ctypes.c_char_p]
         li = self.li
         li.libinput_udev_create_context.restype = ctypes.c_void_p
         li.libinput_udev_create_context.argtypes = [ctypes.POINTER(Interface), ctypes.c_void_p, ctypes.c_void_p]
@@ -166,6 +157,16 @@ class Touchpads:
     def fileno(self):
         return self.li.libinput_get_fd(self.context)
 
+    def session_active(self, session=None):
+        """Whether this login session (``XDG_SESSION_ID``) is the seat's active one, as logind says
+        (``sd_session_is_active``). Floe opens the touchpads itself, so logind doesn't take them away when another
+        session or a text console comes to the front. True when it can't tell: no libsystemd, no session ID, or an
+        error from logind."""
+        session = session if session is not None else os.environ.get("XDG_SESSION_ID")
+        if self.sd is None or not session:
+            return True
+        return self.sd.sd_session_is_active(session.encode()) != 0
+
     def read(self):
         """The gesture events waiting, each ("begin", fingers), ("update", dx, dy) or ("end",)."""
         li, found = self.li, []
@@ -196,13 +197,14 @@ class Touchpads:
 
 
 def open_touchpads():
-    """The seat's touchpads, when the installed controller says where libinput and libudev are
-    (``FLOW_LIBINPUT``, ``FLOW_LIBUDEV``); None elsewhere, or if libinput cannot start: swipes are then Niri's own."""
+    """The seat's touchpads, when the installed controller says where libinput, libudev and libsystemd are
+    (``FLOW_LIBINPUT``, ``FLOW_LIBUDEV``, ``FLOW_LIBSYSTEMD``); None elsewhere, or if libinput cannot start: swipes
+    are then Niri's own."""
     libinput, libudev = os.environ.get("FLOW_LIBINPUT"), os.environ.get("FLOW_LIBUDEV")
     if not libinput or not libudev:
         return None
     try:
-        return Touchpads(libinput, libudev)
+        return Touchpads(libinput, libudev, os.environ.get("FLOW_LIBSYSTEMD"))
     except OSError as exc:
         print(f"flow-controller: no touchpad swipes: {exc}", flush=True)
         return None

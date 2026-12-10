@@ -976,8 +976,12 @@ def neighbor_to_add(group, found, workspace, windows, groups, pins):
     return window, ""
 
 
+LANDED = [None]  # the window navigate focused last, for the controller's next swipe (its output's "landed")
+
+
 def focus_time(window):
-    """When Niri last focused ``window`` (its ``focus_timestamp``), as a sort key; never focused sorts first."""
+    """Niri's ``focus_timestamp`` of ``window``, as a sort key; never stamped sorts first. Niri stamps a window once it
+    has held focus for its window switcher's debounce (750 ms by default), so a window focused briefly isn't."""
     stamp = window.get("focus_timestamp") or {}
     return stamp.get("secs", -1), stamp.get("nanos", -1)
 
@@ -985,16 +989,19 @@ def focus_time(window):
 def swipe_start(arg, workspace, workspaces, windows):
     """``navigate``'s direction, the workspace it moves on, and the swipe it lands, if any.
 
-    ``arg`` is "left" or "right" from a key, or "<direction>@<window ID>,<window ID>…" from a touchpad swipe
-    (session/swipe.py), with "stay" as a direction too. A swipe names each display's active window when it began, the
-    focused display's first. Niri moves the view of the display under the pointer, whichever has focus, so the swipe
-    lands on the display whose active window Niri changed, from the window it had; if none changed, on the focused
-    display, from the first window. A window that has since gone or left its display's active workspace is passed
-    over; with none left, there is nothing to land from and the swipe is refused.
+    ``arg`` is "left" or "right" from a key, or "<direction>@<start>,<start>…" from a touchpad swipe (session/swipe.py),
+    with "stay" as a direction too. A swipe names each display's active window when it began, the focused display's
+    first; one that was a Layer (a floating window) is "<Layer>:<tiled window>", with the tiled window last active on
+    that workspace, the space beneath it. A window that has since gone or left its display's active workspace is
+    passed over; with none left, there is nothing to land from and the swipe is refused.
 
-    When the swipe began on a Layer (a floating window), it moves from the space beneath it: the tiled window of that
-    workspace that last had focus, as Niri's gesture moves the columns under a Layer and leaves the Layer focused.
-    The swipe is returned as ``{"layer": window or None}``; for a key it is None."""
+    Niri moves the display under the pointer, whichever has focus, and its IPC doesn't say which. The swipe lands on
+    the display whose active window Niri changed, from the window it had. With one display, if nothing changed, it
+    lands on that display. With more, nothing changed can mean a swipe on another display that Niri snapped back or
+    that had nowhere to go, so nothing moves: the focused display's place is only made whole again (direction "stay").
+
+    From a Layer it moves from the space beneath it, as Niri's gesture moves the columns under a Layer and leaves the
+    Layer focused. The swipe is returned as ``{"layer": window or None}``; for a key it is None."""
     direction, at, starts = (arg or "").partition("@")
     if not at:
         return arg, workspace, None
@@ -1004,17 +1011,25 @@ def swipe_start(arg, workspace, workspaces, windows):
     active = {ws["id"]: ws for ws in workspaces if ws.get("is_active")}
     began = []
     for start in starts.split(","):
+        start, _, beneath = start.partition(":")
         window = by_id.get(start)
         if window is not None and window.get("workspace_id") in active:
-            began.append((window, active[window["workspace_id"]]))
+            began.append((window, active[window["workspace_id"]], by_id.get(beneath)))
     if not began:
         raise ValueError("The window the swipe began on is no longer on its display")
-    window, gesture = next(((w, ws) for w, ws in began if ws.get("active_window_id") != w["id"]), began[0])
+    moved = next((b for b in began if b[1].get("active_window_id") != b[0]["id"]), None)
+    if moved is None and len(active) > 1:
+        if began[0][1]["id"] != workspace["id"]:
+            return "stay", {**workspace, "active_window_id": None}, {"layer": None}  # nothing here to make whole
+        direction = "stay"
+    window, gesture, beneath = moved or began[0]
     layer = None
     if window.get("is_floating"):
         layer = window
         tiled = [w for w in windows if w.get("workspace_id") == gesture["id"] and not w.get("is_floating")]
-        window = max(tiled, key=focus_time, default=None)
+        # The controller's record of the last tiled window active there; else Niri's own record of when windows had
+        # focus, which it only updates once a window has held focus a while (its window switcher's debounce).
+        window = beneath if beneath in tiled else max(tiled, key=focus_time, default=None)
     return direction, {**gesture, "active_window_id": window and window["id"]}, {"layer": layer}
 
 
@@ -1660,6 +1675,7 @@ def run(pins, op, arg, workspace, windows, socket, groups=(), display=None, swip
             target = index  # a swipe past the first or last space lands back where it began
         if layer and (target is None or not 0 <= target < len(destinations)):
             command("action", "focus-window", "--id", layer["id"])  # nowhere to go: keep the Layer
+            LANDED[0] = layer["id"]
         if index is not None:
             if 0 <= target < len(destinations):
                 selected = destinations[target]
@@ -1667,9 +1683,11 @@ def run(pins, op, arg, workspace, windows, socket, groups=(), display=None, swip
                 member = next((w for w in selected["members"] if pin and w["app_id"] == pin.get("last_focused_app")), None)
                 member = member or next(w for w in selected["members"] if w["id"] == selected["id"])
                 focus_space(selected, member)
+                LANDED[0] = member["id"]
                 if layer and target == index:
                     # A swipe from a Layer that moved no place: the space beneath is whole again, the Layer keeps focus.
                     command("action", "focus-window", "--id", layer["id"])
+                    LANDED[0] = layer["id"]
                 else:
                     remember_focus(selected, member)
     elif op == "focus-member":
@@ -2394,10 +2412,13 @@ def run_locked(state, op=None, arg=None, emit=True, reshape=True):
     if op is None:
         op = sys.argv[1] if len(sys.argv) > 1 else "refresh"
         arg = sys.argv[2] if len(sys.argv) > 2 else None
+    LANDED[0] = None
     try:
         result = _run_locked(state, op, arg, reshape)
     finally:
         SESSION = STATE = None
+    if op == "navigate" and isinstance(result, dict):
+        result["landed"] = LANDED[0]  # the window it focused last: where the controller's next swipe begins
     if emit:
         print(json.dumps(result))
     return result

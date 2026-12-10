@@ -174,10 +174,11 @@
       ${lib.getExe pkgs.python3} -c 'import json; rows = json.load(open("files.json")); assert [r["title"] for r in rows] == ["Quarterly report.txt"], rows'
       rc=0; HOME=$TMPDIR PATH=/no-such ${search}/bin/flow-search --open file file:///no-such || rc=$?
       [ "$rc" -ne 0 ] && [ "$rc" -ne 127 ] || { echo "flow-search --open exited $rc: gio missing or a missing file opened"; exit 1; }
-      # Swipes land on places (ADR-0021): the controller names a libinput and a libudev that exist, and the seat's user
-      # may read touchpads through a rule that runs before 73-seat-late.rules turns the uaccess tag into the ACL.
+      # Swipes land on places (ADR-0021): the controller names a libinput, a libudev and a libsystemd that exist, and
+      # the seat's user may read touchpads through a rule that runs before 73-seat-late.rules turns the uaccess tag
+      # into the ACL.
       controller=$(printf '%s\n' ${lib.escapeShellArgs wrappers} | grep -- '-flow-controller$')/bin/flow-controller
-      for name in FLOW_LIBINPUT FLOW_LIBUDEV; do
+      for name in FLOW_LIBINPUT FLOW_LIBUDEV FLOW_LIBSYSTEMD; do
         library=$(sed -n "s/^export $name=\"\(.*\)\"$/\1/p" "$controller")
         [ -e "$library" ] || { echo "flow-controller's $name is not there: '$library'" >&2; exit 1; }
       done

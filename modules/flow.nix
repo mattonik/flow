@@ -31,13 +31,15 @@ let
   '';
   # The resident controller (session/flow_controller.py, ADR-0011): the shell starts it. It runs Flow's refresh
   # in-process, so it needs what flow-spaces needs.
-  # It also reads the touchpads' swipes (session/swipe.py, ADR-0021), through libinput and libudev.
+  # It also reads the touchpads' swipes (session/swipe.py, ADR-0021), through libinput and libudev, and asks logind
+  # (libsystemd) whether its session is the active one.
   controller = pkgs.writeShellScriptBin "flow-controller" ''
     export PYTHONPATH="${sessionPython}"
     ${dataDirs}
     export PATH="${pkgs.glib}/bin:$PATH"
     export FLOW_LIBINPUT="${lib.getLib pkgs.libinput}/lib/libinput.so.10"
     export FLOW_LIBUDEV="${lib.getLib pkgs.systemd}/lib/libudev.so.1"
+    export FLOW_LIBSYSTEMD="${lib.getLib pkgs.systemd}/lib/libsystemd.so.0"
     exec ${pkgs.python3}/bin/python3 -S -P -m flow_controller "$@"
   '';
   recovery = pkgs.writeShellScriptBin "flow-recovery" ''
