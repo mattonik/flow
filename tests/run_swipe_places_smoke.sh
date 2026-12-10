@@ -22,7 +22,7 @@ sums() {
 command -v flow-niri-appearance >/dev/null && flow-niri-appearance
 before=$(sums)
 # The installed controller's logind session, read before its shell stops: the smoke checks it is the graphical one.
-for pid in $(pgrep -u "$(id -u)" -f -- '-m flow_controller'); do
+for pid in $(pgrep -u "$(id -u)" -f -- '^[^ ]*/python3 -S -P -m flow_controller'); do
     FLOW_INSTALLED_CONTROLLER_SESSION=$(tr '\0' '\n' < "/proc/$pid/environ" | sed -n 's/^XDG_SESSION_ID=//p')
 done
 export FLOW_INSTALLED_CONTROLLER_SESSION="${FLOW_INSTALLED_CONTROLLER_SESSION:-}"
