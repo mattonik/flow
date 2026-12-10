@@ -71,5 +71,12 @@ jobs:
       # binary cache has, are built by macbook.yml only when the lock or the MacBook profile changes.
       - name: Evaluate the MacBook system
         run: nix eval .#nixosConfigurations.macbook-check.config.system.build.toplevel.drvPath
+      # nixosModules.intel-mac (modules/intel-mac.nix), the trial's Intel MacBook Air. It is x86_64, so this runner only
+      # evaluates it, its check's assertions included; intel-mac.yml builds it on an x86_64 runner when the lock or the
+      # profile changes.
+      - name: Evaluate the Intel Mac system and its check
+        run: |
+          nix eval .#nixosConfigurations.intel-mac-check.config.system.build.toplevel.drvPath
+          nix eval .#checks.x86_64-linux.intel-mac.drvPath
       - name: Build Flow's wrappers and validate the rendered Niri config
         run: nix build -L --no-link .#checks.aarch64-linux.module .#checks.aarch64-linux.displaylink .#checks.aarch64-linux.macbook .#packages.aarch64-linux.flow-pointer

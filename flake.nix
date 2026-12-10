@@ -253,6 +253,39 @@
         ${lib.getExe config.programs.niri.package} validate -c ${config.environment.etc."niri/config.kdl".source}
         touch $out
       '';
+    # nixosModules.intel-mac (modules/intel-mac.nix), the trial's Intel MacBook Air, as the module and nixpkgs leave it:
+    # Flow on, systemd-boot keeping ten generations without writing the Mac's boot variables, a login screen to Niri,
+    # NetworkManager with wpa_supplicant, flakes, sudo's password. Broadcom's wl driver only when broadcomWifi asks
+    # for it, and then for the default kernel, with that one unfree, insecure package allowed and nothing else.
+    # Evaluated anywhere (floe-tests.yml); building it validates the rendered Niri config, and intel-mac.yml builds it
+    # with the whole system on an x86_64 runner.
+    checks.x86_64-linux.intel-mac = let
+      inherit (nixpkgs) lib;
+      air = self.nixosConfigurations.intel-mac-check;
+      # The fixture turns Broadcom's driver on, as a 2013 to 2017 Air needs; the module leaves it off.
+      wifi = air.config;
+      config = (air.extendModules { modules = [ { services.flow.intelMac.broadcomWifi = lib.mkForce false; } ]; }).config;
+      wl = wifi.boot.kernelPackages.broadcom_sta;
+      dm = config.services.displayManager;
+      allowedInsecure = name: wifi.nixpkgs.config.allowInsecurePredicate { pname = name; version = "1"; };
+    in assert config.services.flow.enable && !air.options.services.flow.intelMac.broadcomWifi.default;
+      assert config.boot.loader.systemd-boot.enable && !config.boot.loader.efi.canTouchEfiVariables;
+      assert config.boot.loader.systemd-boot.configurationLimit == 10;
+      assert dm.sddm.enable && dm.sddm.wayland.enable && dm.defaultSession == "niri" && !dm.autoLogin.enable;
+      assert config.networking.networkmanager.enable && config.networking.networkmanager.wifi.backend == "wpa_supplicant";
+      assert builtins.elem "flakes" config.nix.settings.experimental-features;
+      assert config.security.sudo.wheelNeedsPassword;
+      assert !(builtins.elem "wl" config.boot.kernelModules) && config.boot.extraModulePackages == [ ];
+      assert builtins.elem "wl" wifi.boot.kernelModules;
+      assert builtins.any (p: p.drvPath == wl.drvPath) wifi.boot.extraModulePackages;
+      assert wifi.boot.kernelPackages.kernel.drvPath == config.boot.kernelPackages.kernel.drvPath;
+      assert lib.all (m: builtins.elem m wifi.boot.blacklistedKernelModules) [ "b43" "bcma" "ssb" "brcmsmac" ];
+      assert allowedInsecure "broadcom-sta" && !(allowedInsecure "olm") && !(wifi.nixpkgs.config.allowUnfree or false);
+      assert wifi.nixpkgs.config.allowUnfreePackages == [ "broadcom-sta" ];
+      nixpkgs.legacyPackages.x86_64-linux.runCommand "flow-intel-mac-check" { } ''
+        ${lib.getExe config.programs.niri.package} validate -c ${config.environment.etc."niri/config.kdl".source}
+        touch $out
+      '';
     # services.flow.displaylink.enable, off (the test system) and on (test-displaylink): on turns on nixpkgs' DisplayLink
     # support (EVDI, dlm.service, its udev rule) and no X server; off adds none of it. Either way the status reader's
     # wrapper passes the switch. Evaluated only: the driver itself needs the file a user downloads (requireFile).
@@ -284,6 +317,15 @@
     # Floe on an Apple Silicon MacBook: Flow, nixos-apple-silicon and the machine profile (modules/macbook.nix).
     nixosModules.macbook = {
       imports = [ ./modules/flow.nix apple-silicon.nixosModules.apple-silicon-support ./modules/macbook.nix ];
+    };
+    # Floe on an Intel Mac without a T2 chip, the MacBook Airs from 2010 to 2017: Flow and the machine profile
+    # (modules/intel-mac.nix). A machine adds its model's nixos-hardware profile (docs/intel-mac-install.md).
+    nixosModules.intel-mac = { imports = [ ./modules/flow.nix ./modules/intel-mac.nix ]; };
+    # nixosModules.intel-mac with fixture file systems and Broadcom's driver, for the intel-mac check and CI; not a machine
+    # to install.
+    nixosConfigurations.intel-mac-check = nixpkgs.lib.nixosSystem {
+      system = "x86_64-linux";
+      modules = [ self.nixosModules.intel-mac ./tests/intel-mac-configuration.nix ];
     };
     # nixosModules.macbook with fixture file systems, for the macbook check and CI; not a machine to install.
     nixosConfigurations.macbook-check = nixpkgs.lib.nixosSystem {
