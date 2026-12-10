@@ -1024,6 +1024,15 @@ def run(pins, op, arg, workspace, windows, socket, groups=(), display=None):
             if focused:
                 pin["last_focused_app"] = focused["app_id"]
 
+    def focus_in_view(window_id, workspace, windows):
+        """Focus a window with the whole of its space in view (focus_space)."""
+        space = next((s for s in display_spaces(workspace, windows, groups, pins)
+                      if any(m["id"] == window_id for m in s["members"])), None)
+        if space is None:
+            command("action", "focus-window", "--id", window_id)
+        else:
+            focus_space(space, next(m for m in space["members"] if m["id"] == window_id))
+
     def remember_focus(space, member):
         if not space.get("group_id"):
             return
@@ -1563,7 +1572,7 @@ def run(pins, op, arg, workspace, windows, socket, groups=(), display=None):
                     raise ValueError("This pinned Group is unavailable or no longer one stack")
                 found = group_windows(pin, workspace, windows, socket, groups)
                 pin["session"], pin["window_id"], pin["window_ids"] = socket, window["id"], [w["id"] for w in found]
-                command("action", "focus-window", "--id", window["id"])
+                focus_in_view(window["id"], workspace, windows)
                 command("action", "close-overview")
             elif not window and not any(w.get("app_id") == pin["app_id"] for w in windows):
                 desktop = desktop_file(pin["app_id"], data_dirs())
@@ -1586,7 +1595,7 @@ def run(pins, op, arg, workspace, windows, socket, groups=(), display=None):
                 raise ValueError("This pinned app is unavailable or ambiguous")
             if "members" not in pin:
                 pin["session"], pin["window_id"] = socket, window["id"]
-                command("action", "focus-window", "--id", window["id"])
+                focus_in_view(window["id"], workspace, windows)
                 command("action", "close-overview")
         else:
             if display is not None and pins[index].get("display") != display:

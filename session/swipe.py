@@ -16,9 +16,10 @@ import os
 
 FINGERS = 3  # Niri's view and workspace gestures; four fingers are its overview
 DECIDE = 16.0  # Niri picks a direction once the fingers have moved this far (src/input/mod.rs, from GNOME Shell)
-# Travel, in libinput's unaccelerated units (about 39 to a millimetre), past which a swipe moves one place. Niri moves
-# the view by the working area's width per 1200 units, so this is a fifth of the display: a short slip stays.
-DISTANCE = 240.0
+# Travel, in libinput's unaccelerated units, past which a swipe moves one place: about 6 mm of the fingers (the guest's
+# uinput touchpad gave 9.7 units to the millimetre). Niri moves the view by the working area's width per 1200 units,
+# so this is a twentieth of the display. A shorter swipe stays.
+DISTANCE = 60.0
 
 
 class Swipe:

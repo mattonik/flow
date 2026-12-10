@@ -36,6 +36,9 @@ SETTLED = 0.4  # s the focus and the screen's row must hold still
 COLOURS = {"figma": (255, 0, 0), "talk-a": (0, 200, 0), "talk-b": (0, 0, 255), "talk-c": (255, 255, 0),
            "browser": (255, 0, 255), "notes-a": (0, 255, 255), "notes-b": (255, 128, 0)}
 ROW = 0.6  # the row read, as a share of the display's height: below Foot's prompt, inside notes-b's half
+# Pixels of the row another place may show: a third of the display is not a whole number of pixels, so a side-by-side
+# Group's columns can leave one or two of its neighbour's at an edge. A place stopped in the middle shows hundreds.
+SLIVER = 4
 SETTLE_LIMIT = 5.0
 # Pad units are about libinput's (40 to the millimetre, against about 39). Fingers moving left (negative) go right with
 # natural scrolling, as Niri's view does.
@@ -43,7 +46,7 @@ SWIPES = {
     "normal": dict(dx=1600, steps=24, pause_ms=10),   # 40 mm in a quarter second
     "flick": dict(dx=2600, steps=6, pause_ms=8),      # 65 mm, fast: Niri alone passes places
     "slow": dict(dx=900, steps=45, pause_ms=15),      # 22 mm over 0.7 s
-    "short": dict(dx=150, steps=10, pause_ms=10),     # under swipe.DISTANCE: stays
+    "short": dict(dx=260, steps=12, pause_ms=10),     # 6.5 mm, a slip: under swipe.DISTANCE once libinput decides
     "half": dict(dx=500, steps=24, pause_ms=10),      # 12 mm: Niri alone stops inside the Group
 }
 
@@ -235,12 +238,12 @@ class Smoke:
         for name in row:
             if name:
                 shown[name] = shown.get(name, 0) + 1
-        seen = {name: round(count / len(row), 2) for name, count in shown.items()}
+        seen = dict(shown)
         if index is None:
             return None, False, seen
         place, members = self.places[index][0], self.names[index]
         mine = sum(count for name, count in shown.items() if name in members)
-        whole = (mine == sum(shown.values()) and mine >= 0.95 * len(row)
+        whole = (sum(shown.values()) - mine <= SLIVER and mine >= 0.95 * len(row)
                  and (place != "talk" or all(shown.get(m, 0) >= 0.25 * len(row) for m in members)))
         return index, whole, seen
 
@@ -256,8 +259,7 @@ class Smoke:
                    "expected": self.places[expected][0], "landed": self.places[index][0] if index is not None else None,
                    "whole": whole, "on_target": ok, "ms": round(1000 * (since - lifted)),
                    "act_ms": round(1000 * (lifted - started))}
-        if not whole:
-            landing["row"] = seen
+        landing["row"] = seen
         self.landings.append(landing)
         print(("ok      " if ok else "OFF     ") + json.dumps(landing), flush=True)
         if not ok and not any(p.name.startswith("off-") for p in self.out.iterdir()):

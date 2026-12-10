@@ -36,7 +36,8 @@ class SwipeTest(unittest.TestCase):
         self.assertEqual(gesture(swipe.Swipe(), 3, (-5000, 0)), "right")
 
     def test_a_short_swipe_stays(self):
-        self.assertEqual(gesture(swipe.Swipe(), 3, *[(-10, 0)] * 10), "stay")
+        self.assertEqual(gesture(swipe.Swipe(), 3, *[(-10, 0)] * 5), "stay")  # 40 units from the deciding update
+        self.assertEqual(gesture(swipe.Swipe(), 3, *[(-10, 0)] * 7), "right")  # 60
 
     def test_only_niris_sideways_three_finger_swipe(self):
         self.assertIsNone(gesture(swipe.Swipe(), 4, *[(-20, 0)] * 20))  # Niri's overview
@@ -114,6 +115,12 @@ class NavigateFromTest(unittest.TestCase):
             command.reset_mock()
             self.run_op(arg, niri_focus)
             self.assertEqual(command.call_args_list, [call("action", "focus-window", "--id", back)], arg)
+
+    def test_super_n_brings_the_whole_group_into_view(self, command):
+        # Super+2 from Figma: the Group's other end first, then the app it remembers (pin's last_focused_app, b).
+        spaces.run([self.pin], "focus", "p", {"id": 1, "active_window_id": 1}, self.windows, "session", [self.group])
+        self.assertEqual(command.call_args_list[:3], [call("action", "focus-window", "--id", i) for i in (2, 4, 3)])
+        self.assertEqual(command.call_args_list[3], call("action", "close-overview"))
 
     def test_a_key_past_the_end_still_does_nothing(self, command):
         self.run_op("right", 5)
