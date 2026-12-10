@@ -245,7 +245,7 @@ class Smoke:
         return index, whole, seen
 
     def check(self, how, expected, act, lifted=None):
-        before = self.where(self.view())[0]
+        before = self.where((self.focused(), self.row()))[0]
         started = time.monotonic()
         act()
         lifted = time.monotonic() if lifted is None else lifted
