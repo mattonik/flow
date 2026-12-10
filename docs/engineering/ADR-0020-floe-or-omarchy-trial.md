@@ -92,9 +92,10 @@ Fixes and features the MVP bar needs are on the path.
        (`hardware.apple.touchBar.enable`, in [docs/macbook-install.md](../macbook-install.md)).
    - **Check 8 through a DisplayLink dock** (the user's choice, 10 December 2026). A dock's USB graphics need no
      display output from the Mac's GPU. This lifts the DisplayLink freeze for check 8 only: a named dock, on both
-     systems. Floe's DisplayLink support (F-019) was checked in the guest only. Its EVDI module for Asahi's kernel is
-     added to CI's MacBook build, which hasn't built it yet. Whether Omarchy installs DisplayLink's driver on Asahi
-     isn't known.
+     systems. Floe's DisplayLink support (F-019) was checked in the guest only. Its EVDI module for Asahi's kernel
+     builds in CI's MacBook build ([run 48538679028](https://github.com/mattonik/flow/actions/runs/48538679028),
+     10 December 2026), but it hasn't been loaded on a Mac or driven a dock yet. Whether Omarchy installs
+     DisplayLink's driver on Asahi isn't known.
    - **Floe's install:** `nixosModules.macbook` and [docs/macbook-install.md](../macbook-install.md) (9 December 2026).
      CI evaluates that system and builds its kernel and boot chain, in 110 minutes on a 4-core runner
      ([run](https://github.com/mattonik/flow/actions/runs/48420428601)); it hasn't booted on a MacBook.
