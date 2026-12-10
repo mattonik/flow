@@ -77,8 +77,6 @@ def apply(tree, path, old, new):
     f = tree / path; s = f.read_text()
     if s.count(old) != 1: return False
     f.write_text(s.replace(old, new)); return True
-src_swipe = (SRC / "session/swipe.py").read_text()
-import re
 ONLY = sys.argv[2:]
 for name, path, old, new in M:
     if ONLY and name not in ONLY: continue
