@@ -1,0 +1,342 @@
+#!/usr/bin/env python3
+"""ADR-0020's bar check 3 in the guest (ADR-0021): one touchpad swipe lands on the next place, a side-by-side Group is
+never stopped in the middle of, and Super+N goes straight to place N.
+
+Run by tests/run_swipe_places_smoke.sh, which holds the screen lock and stops the installed shell. This starts the
+installed shell (/etc/flow/shell.qml) on an isolated Flow state with a uinput keyboard and touchpad (tests/uinput.py),
+which reach Niri, and the shell's controller, through libinput as a laptop's own do. ``--session DIR`` runs the
+controller and flow-spaces from that copy of session/ instead of the installed ones (the runner's neutralised run).
+
+Four places, pinned in this order on an empty workspace of the focused display:
+1. "figma", full screen; 2. "talk", a side-by-side Group of three apps; 3. "browser", full screen;
+4. "notes", a stacked Group of two.
+
+A landing is on target when the focused window is one of the target place's and every app of that place lies wholly on
+the display (``tile_pos_in_workspace_view``), once the view has stopped moving. The smoke fails on any landing off
+target, and prints each one, with the time from the fingers lifting to the landing.
+"""
+
+import argparse
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+import uuid
+
+from isolated_state import IsolatedState, shell_config
+from uinput import Devices
+
+SHELL = "/etc/flow/shell.qml"
+SETTLED = 0.4  # s the focus and every test window's place in the view must hold still
+SETTLE_LIMIT = 5.0
+# Pad units are about libinput's (40 to the millimetre, against about 39). Fingers moving left (negative) go right with
+# natural scrolling, as Niri's view does.
+SWIPES = {
+    "normal": dict(dx=1600, steps=24, pause_ms=10),   # 40 mm in a quarter second
+    "flick": dict(dx=2600, steps=6, pause_ms=8),      # 65 mm, fast: Niri alone passes places
+    "slow": dict(dx=900, steps=45, pause_ms=15),      # 22 mm over 0.7 s
+    "short": dict(dx=150, steps=10, pause_ms=10),     # under swipe.DISTANCE: stays
+    "half": dict(dx=500, steps=24, pause_ms=10),      # 12 mm: Niri alone stops inside the Group
+}
+
+
+class Failure(RuntimeError):
+    pass
+
+
+def niri(*args):
+    return subprocess.check_output(["niri", "msg", *map(str, args)], text=True, timeout=10)
+
+
+def read(kind):
+    return json.loads(niri("-j", kind))
+
+
+def wait_for(test, label, timeout=12, step=0.05):
+    end = time.monotonic() + timeout
+    while True:
+        value = test()
+        if value:
+            return value
+        if time.monotonic() >= end:
+            raise Failure(f"Timed out waiting for {label}")
+        time.sleep(step)
+
+
+class Smoke:
+    def __init__(self, tmp, out, session):
+        self.tmp, self.out = Path(tmp), Path(out)
+        self.out.mkdir(parents=True, exist_ok=True)
+        self.token = uuid.uuid4().hex[:6]
+        self.config = Path(shell_config(tmp))
+        self.env = dict(os.environ, XDG_STATE_HOME=str(self.tmp))
+        bin_dir = self.tmp / "bin"
+        bin_dir.mkdir()
+        if session:
+            installed = Path(subprocess.check_output(["sh", "-c", "command -v flow-controller"], text=True).strip())
+            exports = [line for line in installed.read_text().splitlines() if line.startswith("export ")]
+            for name, module in (("flow-controller", "flow_controller"), ("flow-spaces", "spaces")):
+                (bin_dir / name).write_text("#!/bin/sh\n" + "\n".join(exports) + f'\nexport PYTHONPATH="{session}"\n'
+                                            f'exec python3 -S -P -m {module} "$@"\n')
+                (bin_dir / name).chmod(0o755)
+        self.path = f"{bin_dir}:{os.environ['PATH']}"
+        self.env["PATH"] = self.path
+        self.shell = None
+        self.processes = []
+        self.devices = None
+        self.workspace = None
+        self.places = []  # [name, [window IDs]] in pin order
+        self.landings = []
+        self.width = None
+
+    # --- setting up ---------------------------------------------------------------------------------------------
+    def spaces(self, *args):
+        process = subprocess.run(["flow-spaces", *map(str, args)], env=self.env, text=True, stdout=subprocess.PIPE,
+                                 timeout=60)
+        value = json.loads(process.stdout or "{}")
+        if process.returncode or "error" in value:
+            raise Failure(f"flow-spaces {args}: {value}")
+        return value
+
+    def ipc(self, *args):
+        return subprocess.run(["quickshell", "ipc", "-p", SHELL, "call", "desk", *map(str, args)], text=True,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=10).stdout.strip()
+
+    def start_shell(self):
+        self.shell = subprocess.Popen(["quickshell", "-p", SHELL], env=dict(self.env, XDG_CONFIG_HOME=str(self.config)),
+                                      stdin=subprocess.DEVNULL, stdout=open(self.out / "shell.log", "a"),
+                                      stderr=subprocess.STDOUT)
+        wait_for(lambda: self.shell.poll() is None and self.ipc("toast") == "", "the shell to start", timeout=30, step=0.3)
+        time.sleep(3)
+
+    def controller_stats(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "session"))
+        import flow_controller  # noqa: E402  the socket's name, as the shell builds it
+        os.environ["XDG_STATE_HOME"] = str(self.tmp)
+        try:
+            return flow_controller.ask({"get": "stats"})
+        finally:
+            os.environ.pop("XDG_STATE_HOME")
+
+    def open(self, name):
+        app = f"flow-swipe-{self.token}-{name}"
+        self.processes.append(subprocess.Popen(["foot", "--app-id", app], stdin=subprocess.DEVNULL,
+                                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+        window = wait_for(lambda: next((w for w in read("windows") if w.get("app_id") == app), None), app)
+        if window.get("workspace_id") != self.workspace:
+            raise Failure(f"{app} opened on another workspace")
+        return window["id"]
+
+    def column(self, ident):
+        return next(w for w in read("windows") if w["id"] == ident)["layout"]["pos_in_scrolling_layout"][0]
+
+    def set_up(self):
+        workspaces = read("workspaces")
+        focused = next(w for w in workspaces if w["is_focused"])
+        windows = read("windows")
+        empty = [w for w in workspaces if w.get("output") == focused.get("output")
+                 and not any(x.get("workspace_id") == w["id"] for x in windows)]
+        if not empty:
+            raise Failure("An empty workspace on the focused display is needed")
+        niri("action", "focus-workspace", empty[-1]["idx"])
+        self.workspace = empty[-1]["id"]
+        output = read("outputs")[focused["output"]]
+        self.width = output["logical"]["width"]
+        ids = {name: self.open(name) for name in ("figma", "talk-a", "talk-b", "talk-c", "browser", "notes-a", "notes-b")}
+        for index, name in enumerate(ids, 1):
+            niri("action", "focus-window", "--id", ids[name])
+            niri("action", "move-column-to-index", index)
+        niri("action", "focus-window", "--id", ids["figma"])
+        self.spaces("pin")
+        niri("action", "focus-window", "--id", ids["talk-a"])
+        self.spaces("stack")
+        self.spaces("stack")
+        self.spaces("create-group")
+        talk = self.group_of(ids["talk-a"])
+        self.spaces("pin-group", talk)
+        niri("action", "focus-window", "--id", ids["browser"])
+        self.spaces("pin")
+        niri("action", "focus-window", "--id", ids["notes-a"])
+        self.spaces("stack")
+        self.spaces("create-group")
+        self.spaces("pin-group", self.group_of(ids["notes-a"]))
+        niri("action", "focus-window", "--id", ids["talk-a"])
+        self.spaces("group-layout", talk)
+        wait_for(lambda: [self.column(ids[n]) for n in ("talk-a", "talk-b", "talk-c")] == [2, 3, 4],
+                 "the talk Group side by side")
+        time.sleep(1)
+        state = self.spaces("refresh")
+        found = [[m["id"] for m in s["members"]] for s in state["spaces"]]
+        self.places = [["figma", [ids["figma"]]], ["talk", [ids["talk-a"], ids["talk-b"], ids["talk-c"]]],
+                       ["browser", [ids["browser"]]], ["notes", [ids["notes-a"], ids["notes-b"]]]]
+        if [sorted(p[1]) for p in self.places] != [sorted(f) for f in found]:
+            raise Failure(f"The places are not as set up: {found}")
+        pins = [p["label"] for p in state["pins"]]
+        if len(pins) != 4:
+            raise Failure(f"Four pins were expected: {pins}")
+        talk_space = next(s for s in state["spaces"] if s.get("group_id") == talk)
+        if talk_space.get("group_layout") != "side-by-side":
+            raise Failure("The talk Group is not side by side")
+
+    def group_of(self, ident):
+        groups = json.loads((self.tmp / "flow/groups.json").read_text())["groups"]
+        windows = {w["id"]: w for w in read("windows")}
+        app = windows[ident]["app_id"]
+        return next(g["id"] for g in groups if app in g["members"])
+
+    # --- landings -----------------------------------------------------------------------------------------------
+    def view(self):
+        windows = [w for w in read("windows") if w.get("workspace_id") == self.workspace]
+        focused = next((w["id"] for w in windows if w.get("is_focused")), None)
+        return focused, {w["id"]: tuple(round(v) for v in w["layout"].get("tile_pos_in_workspace_view") or (-9999, 0))
+                         for w in windows}, {w["id"]: w["layout"]["tile_size"][0] for w in windows}
+
+    def settle(self):
+        """The view once nothing has moved for SETTLED s, and when it first looked like that."""
+        start = time.monotonic()
+        last, since = None, start
+        while True:
+            now = time.monotonic()
+            current = self.view()
+            if current[:2] != (last[:2] if last else None):
+                last, since = current, now
+            elif now - since >= SETTLED:
+                return last, since
+            if now - start > SETTLE_LIMIT:
+                return last, since
+            time.sleep(0.02)
+
+    def where(self, view):
+        """The place in view: (index, focused in it, wholly on the display)."""
+        focused, positions, widths = view
+        index = next((i for i, (_, ids) in enumerate(self.places) if focused in ids), None)
+        if index is None:
+            return None, False, False
+        whole = all(positions[i][0] >= -1 and positions[i][0] + widths[i] <= self.width + 1 for i in self.places[index][1])
+        return index, True, whole
+
+    def check(self, how, expected, act, lifted=None):
+        before = self.where(self.view())[0]
+        started = time.monotonic()
+        act()
+        lifted = time.monotonic() if lifted is None else lifted
+        view, since = self.settle()
+        index, focused, whole = self.where(view)
+        ok = index == expected and focused and whole
+        landing = {"how": how, "from": self.places[before][0] if before is not None else None,
+                   "expected": self.places[expected][0], "landed": self.places[index][0] if index is not None else None,
+                   "whole": whole, "on_target": ok, "ms": round(1000 * (since - lifted)),
+                   "act_ms": round(1000 * (lifted - started))}
+        if not whole and index is not None:
+            landing["cut"] = {self.places[index][0]: [view[1][i][0] for i in self.places[index][1]]}
+        self.landings.append(landing)
+        print(("ok      " if ok else "OFF     ") + json.dumps(landing), flush=True)
+        if not ok and not any(p.name.startswith("off-") for p in self.out.iterdir()):
+            self.shot(f"off-{len(self.landings):02d}")
+        return ok
+
+    def shot(self, name):
+        output = next(w for w in read("workspaces") if w["id"] == self.workspace)["output"]
+        subprocess.run(["grim", "-o", output, str(self.out / f"{name}.png")], check=True, timeout=10)
+
+    def key(self, n):
+        return self.check(f"Super+{n}", n - 1, lambda: self.devices.keys("super", str(n)))
+
+    def swipe(self, direction, kind, current):
+        spec = SWIPES[kind]
+        dx = -spec["dx"] if direction == "right" else spec["dx"]
+        if kind == "short":
+            expected = current
+        else:
+            expected = min(max(current + (1 if direction == "right" else -1), 0), len(self.places) - 1)
+        self.check(f"swipe {direction} {kind}", expected,
+                   lambda: self.devices.swipe(3, dx, 0, steps=spec["steps"], pause_ms=spec["pause_ms"]))
+        return expected
+
+    def run(self):
+        self.devices = Devices()
+        time.sleep(1.5)  # udev gives the seat's user the touchpad, and the controller's libinput adds it
+        stats = self.controller_stats()
+        print(json.dumps({"controller": {"touchpads": stats.get("touchpads"), "pid": stats.get("pid")}}), flush=True)
+        # Super+N from each side of the Group and from inside it.
+        for n in (1, 2, 3, 4, 2, 1, 3, 4, 1):
+            self.key(n)
+        self.shot("key-talk") if self.key(2) else None
+        self.key(1)
+        # Ten swipes or more each way, of each kind, past both ends, and short ones that stay.
+        current = 0
+        plan = []
+        for cycle in ("normal", "flick", "slow", "half"):
+            plan += [("right", cycle)] * 4 + [("left", cycle)] * 4
+        plan += [("right", "short"), ("right", "normal"), ("left", "short"), ("right", "short"), ("left", "normal")]
+        for direction, kind in plan:
+            current = self.swipe(direction, kind, current)
+            if current == 1 and kind == "normal" and not (self.out / "swipe-talk.png").exists():
+                self.shot("swipe-talk")
+        # Two swipes in quick succession: the second starts from where the first lands.
+        self.key(1)
+        self.check("two quick swipes right", 2, lambda: (self.devices.swipe(3, -1600, 0), time.sleep(0.15),
+                                                         self.devices.swipe(3, -1600, 0)))
+        stats = self.controller_stats()
+        print(json.dumps({"controller": {k: stats.get(k) for k in ("swipes", "swipe_failures", "touchpads")}}), flush=True)
+
+    def close(self):
+        if self.devices:
+            self.devices.close()
+        for process in self.processes:
+            if process.poll() is None:
+                process.terminate()
+        for process in self.processes:
+            try:
+                process.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                process.kill()
+        if self.shell and self.shell.poll() is None:
+            self.shell.terminate()
+            try:
+                self.shell.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                self.shell.kill()
+                self.shell.wait()
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--out", default="swipe-out")
+    parser.add_argument("--session", help="run the controller and flow-spaces from this copy of session/")
+    args = parser.parse_args()
+    original = next(w for w in read("workspaces") if w["is_focused"])
+    with IsolatedState("flow-swipe-") as tmp:
+        smoke = Smoke(tmp, args.out, args.session)
+        try:
+            smoke.start_shell()
+            smoke.set_up()
+            smoke.run()
+        finally:
+            smoke.close()
+            try:
+                niri("action", "focus-workspace", original["idx"])
+            except subprocess.CalledProcessError:
+                pass
+    (Path(args.out) / "landings.json").write_text(json.dumps(smoke.landings, indent=1))
+    off = [l for l in smoke.landings if not l["on_target"]]
+    keys = [l for l in smoke.landings if l["how"].startswith("Super")]
+    swipes = [l for l in smoke.landings if not l["how"].startswith("Super")]
+    times = sorted(l["ms"] for l in swipes)
+    print(json.dumps({"keys": len(keys), "keys_off": sum(not l["on_target"] for l in keys),
+                      "swipes_right": sum(" right" in l["how"] for l in swipes),
+                      "swipes_left": sum(" left" in l["how"] for l in swipes),
+                      "swipes_off": sum(not l["on_target"] for l in swipes),
+                      "landing_ms_median": times[len(times) // 2] if times else None,
+                      "landing_ms_max": times[-1] if times else None}), flush=True)
+    if off:
+        print(f"FAIL: {len(off)} landings off target", flush=True)
+        return 1
+    print("PASS: every landing on target", flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
