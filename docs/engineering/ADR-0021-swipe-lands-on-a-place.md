@@ -37,8 +37,8 @@ Read from Niri's source at tag `v26.04`, the version in the nixpkgs pin (`flake.
   began (`min_max`, `is_clamped`). So one swipe moves one workspace, at any speed. Niri always keeps an empty workspace
   after the last one on each output, and a swipe past the last place lands there.
 - **IPC** reports no gestures in the event stream. It has `focus-window`, `focus-workspace`, `set-workspace-name`,
-  `move-workspace-to-index` and `move-window-to-workspace`, the overview's state, and each tile's position in the view
-  (`tile_pos_in_workspace_view`).
+  `move-workspace-to-index` and `move-window-to-workspace`, and the overview's state. A tile's position in the view
+  (`tile_pos_in_workspace_view`) is given for floating windows only.
 - **Upstream:**
   - Gesture binds are [issue 372](https://github.com/niri-wm/niri/issues/372), open since 2024.
   - [Pull request 3771](https://github.com/niri-wm/niri/pull/3771) would make every gesture a bind
@@ -73,7 +73,7 @@ Super+N focuses workspace N.
   Rewriting this and proving it again would take most of ADR-0020's four-week build-up, which also has to cover the
   MacBook install, suspend, Wi-Fi, calls and Figma.
 
-### B. Floe reads the swipe and chooses where it lands; Niri draws the drag (recommended)
+### B. Floe reads the swipe and chooses where it lands; Niri draws the drag (chosen)
 
 1. **A touchpad reader in Floe.** It uses libinput's C API through `ctypes` and opens touchpads only (udev's
    `ID_INPUT_TOUCHPAD`), not keyboards. It sees the same three-finger swipe Niri sees: neither grabs the device, and
@@ -157,28 +157,47 @@ What the build does:
 
 ## Test (in the guest)
 
-The test is a new smoke in `tests/`, in the style of F-007's swipes. It runs under the screen lock with a uinput
-touchpad from `tests/uinput.py`, which goes through libinput's own gesture recogniser, as the real touchpad's events do.
+`tests/niri_swipe_places_smoke.py`, run by `tests/run_swipe_places_smoke.sh` under the screen lock. Like F-007's
+swipes, it makes a uinput touchpad with `tests/uinput.py`, which goes through libinput's own gesture recogniser, as the
+real touchpad's events do. It runs the installed shell's file and the installed controller, with isolated state, so
+the swipe is read by the code a machine runs.
 
-**The places:**
+**The places,** on one 1280×800 display, each app a Foot window painted one colour:
 1. A Figma-like app, full screen.
-2. A browser-like app, full screen.
-3. A side-by-side Group of three apps.
-4. A stacked Group, between the others.
+2. A side-by-side Group of three apps, the communication apps.
+3. A browser-like app, full screen.
+4. A stacked Group of two apps.
 
-**The swipes:** ten each way, slow and quick flicks, and some short of the set distance. After each one, read Niri's
-focused window and `tile_pos_in_workspace_view`. A landing is on target when the focus is in the expected place and
-every member of that place lies wholly on the display. The test counts landings off target and needs zero.
+**The swipes:** 38 landings, 20 right and 18 left: normal (1600 pad units over 24 steps), quick flicks, slow drags,
+half swipes, swipes short of the set distance (which must stay), and two quick swipes in a row (which must move two
+places). **Keys:** Super+1 to Super+4, twelve presses, in the same run.
 
-**Keys:** Super+1 to Super+4 each reach their place, in the same check.
+**How a landing is judged.** Niri 26.04's IPC gives no position for a tiled window (`tile_pos_in_workspace_view` is
+set for floating windows only), so the test reads the screen: once the focus and the screen have been still for 0.4 s,
+it takes a row of pixels across the display with `grim` and counts each colour. A landing is on target when the
+focused window is in the expected place, that place fills at least 95% of the row, each app of the Group at least a
+quarter of it, and any other place no more than 4 px (Niri's rounding of thirds leaves a 2 px sliver).
 
-**Timing:** it records the time from the fingers lifting to the landing, and the frames between.
+**Results, 10 December 2026,** on the branch's installed build: every landing on target (0 of 38 swipes, 0 of 12 keys
+off). From the fingers lifting to the screen being still took 358 ms at the median and 405 ms at most, Niri's animation
+included; with the landing switched off, Niri's own snap took 315 ms at the median. The race in *Against* was never
+lost: Floe's focus always reached Niri after its gesture had ended.
 
-**The fix neutralised:** the reader still runs but doesn't focus, with its symbols kept. Niri's own landings must then
-be counted off target at the Group and after flicks, or the test proves nothing.
+**The fix neutralised,** symbols kept, in the same hold of the screen lock:
+- **The controller starts `true` instead of `flow-spaces navigate`:** 27 landings off target. Niri stopped inside the
+  Group (a third of Figma, two of its apps), flicks passed two or three places, slow and half swipes stopped in the
+  Group, and two quick swipes stopped in it. Keys stayed on target.
+- **`focus_space` focuses only the app, not the Group's ends first:** 9 off. Super+2 twice and seven swipes onto the
+  Group showed Figma's last two thirds and one app of the Group, since Niri scrolls only as far as the focused column
+  needs.
 
-**Not shown:** a real MacBook touchpad on Asahi. The uinput touchpad has no palm, no jitter and no Apple-specific
-settings.
+**The set distance.** The guest's uinput touchpad gives about 9.7 of libinput's units per millimetre (a 1600-unit swipe
+travelled 386, a 500-unit one 99, a 260-unit one 34). The set distance is 60 units, about 6 mm, and the short swipes of
+34 stayed.
+
+**Not shown:** a real MacBook touchpad on Asahi, whose units per millimetre, palm rejection, jitter and acceleration the
+uinput touchpad doesn't have; a second display, where Niri moves the view under the pointer while Floe navigates the
+focused display; and a swipe that begins on a Layer.
 
 ## Consequences
 

@@ -2245,6 +2245,36 @@ controller is restarting is not announced. swayidle is spawned by Niri into app.
 (it is the smallest candidate, so the last); without it the screen no longer locks by itself. Real hardware, real apps (Firefox, an IDE) filling memory, and the
 1 GiB devices of docs/performance.md were not run.
 
+## A touchpad swipe lands on a place (2026-12-10)
+
+For [ADR-0020](engineering/ADR-0020-floe-or-omarchy-trial.md)'s bar check 3, chosen in
+[ADR-0021](engineering/ADR-0021-swipe-lands-on-a-place.md) (option B). Niri 26.04 has no gesture binds: its
+three-finger sideways swipe scrolls the view and snaps to the nearest column edge, so it could stop inside a side-by-side
+Group or pass several places after a flick. Now the resident controller also reads the touchpad through libinput
+(`session/swipe.py`), sees the same swipe, and when the fingers lift focuses the next place from the one the swipe began
+on, through `flow-spaces navigate <direction>@<window>`, the path of Super+Left and Super+Right. Niri still draws the
+drag; its animation turns towards Floe's place. The direction comes from the fingers' travel alone: past about 6 mm, one
+place that way; short of it, or past the last place, the place it began on. Swipes are ignored while Niri's overview is
+open. A udev rule gives the seat's user read access to touchpads only, not keyboards; if libinput can't be loaded, the
+controller says so in its log and swipes are Niri's own, as before.
+
+A place that is a side-by-side Group is now brought whole into view, by a swipe, Super+Left/Right or Super+N: Flow
+focuses the Group's two ends before the app, since Niri scrolls only as far as the focused column needs. Before, Super+2
+onto a Group after a full-screen app showed two thirds of that app and one of the Group.
+
+**Shown in the guest** (Niri 26.04, 1280×800, the branch's build installed), by `tests/niri_swipe_places_smoke.py`
+with a uinput touchpad: over a Figma-like app, a three-app side-by-side Group, a browser-like app and a stacked Group,
+38 swipes (20 right and 18 left; slow, quick, half, short of the distance, and two in a row) and 12 Super+N presses
+all landed on target, judged from the screen's pixels: the place whole on the display and nothing else but a 4 px
+sliver. Landing took 358 ms at the median from the fingers lifting, Niri's animation included. With the landing
+switched off, 27 landings were off target; with the Group's ends not focused, 9. Screenshots and logs are in
+[2026-12-10-swipe-places](screenshots/2026-12-10-swipe-places).
+
+**Not shown:** a real MacBook touchpad (its units per millimetre, palm rejection and jitter; the 6 mm distance comes
+from the guest's uinput touchpad, about 9.7 libinput units per millimetre); a second display, where Niri moves the
+view under the pointer and Floe the focused display; a swipe that begins on a Layer; and the controller's startup on a
+machine without a touchpad, which is covered by unit tests only.
+
 ## What needs bare metal (2026-11-22)
 
 The UTM guest can test what reaches it as software or as a USB device: a simulated Wi-Fi network, and USB
@@ -2271,7 +2301,8 @@ Wi-Fi and Bluetooth dongles, headsets and DisplayLink docks passed through from 
   brightness are untested.
 - **The warm-reboot hang** (F-001): a warm reboot hung in UTM. Whether UTM, the guest's firmware or the
   session causes it needs a real machine to tell.
-- **Physical input devices:** a touchpad's smooth scrolling and libinput's acceleration (see *Pointer in
+- **Physical input devices:** a touchpad's smooth scrolling, its three-finger swipe (see *A touchpad swipe lands on
+  a place*) and libinput's acceleration (see *Pointer in
   the guest tests*), and keyboard layouts and media keys from a real keyboard. A USB keyboard or mouse
   could be passed through, but the Mac's own touchpad cannot.
 - **Built-in hardware a laptop has and a VM does not:** hybrid or discrete GPUs (PRIME, NVIDIA), a real
