@@ -215,6 +215,7 @@ class Controller:
         self.swipe = swipe.Swipe()
         self.swipe_from = None  # the window the swipe in progress began on, LANDING while the last landing runs
         self.swipe_waiting = []  # the directions of swipes that ended while a landing ran, in order
+        self.swipe_in_landing = False  # the swipe under way began while a landing ran
         self.swipe_travel = 0  # how far the last swipe's fingers went, for the log
         # The flow-spaces navigate landing a swipe, the file it prints to and its entry in ``swipes``, while it runs.
         # One runs at a time: each lands from where the one before it did.
@@ -525,6 +526,7 @@ class Controller:
             if event[0] == "begin":
                 if self.swipe.begin(event[1]) and not self.overview_open and self.touchpads.session_active():
                     self.swipe_from = LANDING if self.lander is not None else self.began_on()
+                    self.swipe_in_landing = self.lander is not None
                     self.swipe_since = now
                 else:
                     self.swipe_from = None
@@ -538,7 +540,7 @@ class Controller:
                 if start is LANDING:
                     self.swipe_waiting.append(direction)  # lands from where the running landing does, once it has
                 else:
-                    self.land(direction, start, from_landing=False)
+                    self.land(direction, start, from_landing=self.swipe_in_landing)
 
     def swiping(self):
         """A swipe is under way, from its first finger to its landing. Refreshes wait: one run between Niri's snap and
@@ -549,7 +551,7 @@ class Controller:
     def land(self, direction, start, from_landing):
         """Focus the place the swipe lands on, in a ``flow-spaces navigate`` of its own: it waits on Niri. It prints
         Flow's state, with the window it focused (``landed``), to a file read once it has finished. ``from_landing``:
-        the swipe began or ended while another landing ran, and starts from where that one landed."""
+        the swipe began while another landing ran, and starts from where that one landed."""
         self.stats["swipes"] += 1
         self.swipe_since = time.monotonic()  # the hold on refreshes runs from the landing's start
         entry = [time.time(), direction, start, None, self.swipe_travel, from_landing]

@@ -480,6 +480,7 @@ class ControllerSwipeTest(unittest.TestCase):
         self.pad.events = [("end",)]
         self.controller.read_touchpads(0.0)         # ends once both have finished
         self.assertEqual(self.started[2], ["flow-spaces", "navigate", "right@3"])
+        self.assertEqual([entry[5] for entry in self.controller.swipes], [False, True, True])
 
     def test_swipes_that_end_during_one_landing_each_land_in_turn(self):
         self.swipe((-400, 0))

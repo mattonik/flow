@@ -336,10 +336,12 @@ class Smoke:
         self.key(1)
         self.check("two quick swipes right", 2, lambda: (self.devices.swipe(3, -1600, 0), time.sleep(0.15),
                                                          self.devices.swipe(3, -1600, 0)))
-        # Three back to back: the later ones begin and end while a landing runs, and wait for it.
+        # Three flicks back to back: the later ones begin, and end, while a landing runs, and wait for it.
         self.key(1)
-        self.check("three swipes right back to back", 3,
-                   lambda: [self.devices.swipe(3, -1600, 0, steps=12, pause_ms=8) for _ in range(3)])
+        flick = SWIPES["flick"]
+        self.check("three flicks right back to back", 3,
+                   lambda: [self.devices.swipe(3, -flick["dx"], 0, steps=flick["steps"], pause_ms=flick["pause_ms"])
+                            for _ in range(3)])
 
     # --- from a Layer ---------------------------------------------------------------------------------------------
     def run_layer(self):
