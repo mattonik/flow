@@ -3,6 +3,11 @@
 # under dbus-run-session, with the installed shell stopped and started again afterwards, whatever happened. The real Flow
 # state, settings and recovery markers are checksummed before and after, and must be the same.
 #
+# Everything under that private bus gets a runtime folder of its own (Wayland and PipeWire by their real paths). An app
+# that asks the private bus for the accessibility bus starts a second at-spi-bus-launcher, which takes the session's
+# at-spi/bus_0 in XDG_RUNTIME_DIR and deletes it when it exits: with the real folder, no screen reader or AT-SPI client
+# could connect afterwards. The real at-spi folder is listed before and after, and must be the same.
+#
 #   tests/run_notify_to_place_smoke.sh OUT_DIR [--neutralise route|in-view|unread|seen] [--measure]
 set -u
 cd "$(dirname "$0")/.."
@@ -18,13 +23,18 @@ sums() {
     find ~/.local/state/flow -type f -print0 2>/dev/null | sort -z | xargs -0 -r sha256sum
     sha256sum ~/.config/flow-settings.ini ~/.config/floe-appearance.ini 2>/dev/null
     for marker in "$XDG_RUNTIME_DIR"/flow-recovery-*; do [ -f "$marker" ] && echo "$marker $(sha256sum < "$marker")"; done
+    ls -l --time-style=+%s "$XDG_RUNTIME_DIR/at-spi" 2>&1
 }
 mkdir -p "$out"
 before=$(sums)
 was_active=$(systemctl --user is-active flow-shell)
 systemctl --user stop flow-shell
-dbus-run-session -- python3 tests/niri_notify_to_place_smoke.py --out "$out" "$@" 9>&-
+runtime=$(mktemp -d /tmp/flow-notify-runtime-XXXXXX)
+case "$WAYLAND_DISPLAY" in /*) wayland=$WAYLAND_DISPLAY ;; *) wayland=$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY ;; esac
+XDG_RUNTIME_DIR=$runtime WAYLAND_DISPLAY=$wayland PIPEWIRE_RUNTIME_DIR=$XDG_RUNTIME_DIR \
+    dbus-run-session -- python3 tests/niri_notify_to_place_smoke.py --out "$out" "$@" 9>&-
 status=$?
+rm -rf "$runtime"
 [ "$was_active" = active ] && systemctl --user start flow-shell
 sleep 5
 after=$(sums)

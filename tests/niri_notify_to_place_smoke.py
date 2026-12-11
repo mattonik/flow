@@ -350,7 +350,7 @@ class Smoke:
         self.spawn(["foot", "--app-id", self.figma_app, "--title", "Figma stand-in", "sh", "-c", "echo Figma place; exec sleep 3600"])
         figma = wait_for(lambda: next((w for w in read("windows") if w.get("app_id") == self.figma_app), None), "the Figma stand-in")
         self.ids["figma"] = figma["id"]
-        apps_env = dict(os.environ)  # the private bus (dbus-run-session), the real runtime folder and Wayland
+        apps_env = dict(os.environ)  # the private bus and runtime folder (the runner's), and Wayland
         self.spawn(["firefox", "--new-instance", "--name", self.firefox_app, "--profile", str(self.firefox_profile()),
                     self.pages.url("firefox")], env=apps_env)
         self.app_id_of("firefox")
