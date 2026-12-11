@@ -40,7 +40,7 @@ def _entry(sender):
 
 def _pid(sender):
     pid = sender.get("pid")
-    return pid if isinstance(pid, int) and not isinstance(pid, bool) and pid > 0 else None
+    return pid if isinstance(pid, int) else None
 
 
 def _web_app(app_id, host):
@@ -59,8 +59,6 @@ def tiers(sender, windows, name_of=None):
     return [
         # A web app's own window, by the page's origin: Chromium's three web apps share one process and one entry.
         [w for w in windows if host and _web_app(w["app_id"], host)],
-        # The entry's windows of the process that sent it: two windows of one app in two processes.
-        [w for w in by_entry if w in by_pid],
         # The process alone: a Firefox profile with an app ID of its own (flow-figma) is a process of its own,
         # whatever entry it names.
         by_pid,

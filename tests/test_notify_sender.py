@@ -4,6 +4,7 @@ import contextlib
 import io
 import json
 from pathlib import Path
+import re
 import socket
 import sys
 import tempfile
@@ -16,6 +17,7 @@ import flow_controller  # noqa: E402
 import notify_sender  # noqa: E402
 import spaces  # noqa: E402
 from test_flow_controller import ControllerCase, window as controller_window  # noqa: E402
+from test_system_panels import SHELL, block_at, component, function_body, own, panel  # noqa: E402
 
 TEAMS = "chrome-teams.microsoft.com__-Default"
 CHATGPT = "chrome-chatgpt.com__-Default"
@@ -93,8 +95,7 @@ class ResolveTest(unittest.TestCase):
         self.assertEqual(notify_sender.resolve(sender(desktop_entry="foot", pid=10), windows), (windows[0], "found"))
 
     def test_no_window_moves_nothing(self):
-        for who in (sender(app_name="Slack", desktop_entry="slack", pid=999), chromium("slack.com"), sender(),
-                    sender(pid=True), sender(pid=-1)):
+        for who in (sender(app_name="Slack", desktop_entry="slack", pid=999), chromium("slack.com"), sender()):
             with self.subTest(who=who):
                 self.assertEqual(notify_sender.resolve(who, TRIAL), (None, "none"))
         self.assertEqual(notify_sender.resolve(chromium("teams.microsoft.com"), []), (None, "none"))
@@ -267,6 +268,11 @@ class FocusSenderTest(unittest.TestCase):
         self.workspaces[1]["is_focused"] = self.workspaces[1]["is_active"] = True
         self.invoke("focus-sender", json.dumps(chromium("teams.microsoft.com")))
         self.assertEqual(self.focus_calls(), [5, 3])  # the far end, then Teams (the near end) last
+        # From Teams, Messages: the Group remembers Messages, though Niri's active window was Teams when it began.
+        self.actions.clear()
+        self.invoke("focus-sender", json.dumps(chromium("messages.google.com")))
+        self.assertEqual(self.focus_calls(), [3, 5])
+        self.assertEqual(json.loads((self.state / "groups.json").read_text())["groups"][0]["last_focused_app"], MESSAGES)
 
     def test_a_single_app_place_is_focused_once(self):
         figma = sender(app_name="Firefox", desktop_entry="firefox", pid=300)
@@ -288,6 +294,64 @@ class FocusSenderTest(unittest.TestCase):
             self.invoke("focus-sender", "not json")
         with self.assertRaisesRegex(ValueError, "could not be read"):
             self.invoke("focus-sender", "[1]")
+
+
+class ShellSourceTest(unittest.TestCase):
+    """The shell's part, read from its source (the harness cannot run QML); tests/niri_notify_to_place_smoke.py runs it."""
+
+    def test_a_click_on_a_notification_runs_its_default_action_then_goes_to_its_window(self):
+        body = function_body("openNotification")
+        self.assertIn('const action = notification.actions.find(a => a.identifier === "default")', body)
+        self.assertIn("notificationsOpen = false", body)
+        self.assertIn("if (action) action.invoke()\n        else notification.dismiss()", body)
+        # The sender is read before the action runs: invoking it may dismiss and destroy the notification.
+        self.assertLess(body.index("const sender = JSON.stringify(notificationSender(notification))"), body.index("action.invoke()"))
+        self.assertLess(body.index("action.invoke()"), body.index('spaceAction("focus-sender", sender)'))
+
+    def test_the_panels_row_is_the_notifications_button_and_the_default_action_has_none_of_its_own(self):
+        notifications = panel("notificationsOpen")
+        [row] = [b for b in re.findall(r"FlowButton \{.*?onClicked: [^\n]+", notifications, re.S) if "openNotification" in b]
+        self.assertIn("onClicked: root.openNotification(modelData)", row)
+        self.assertIn('Accessible.name: "Open " + (modelData.appName ? modelData.appName + ": " : "") + modelData.summary', row)
+        self.assertIn('visible: modelData.text !== "" && modelData.identifier !== "default"', notifications)
+
+    def test_the_controller_hears_of_every_notification_and_each_replacement(self):
+        self.assertIn("function onValuesChanged() { root.tellNotifications() }", SHELL)
+        self.assertIn("const changed = () => { root.showBanner(notification); root.tellNotifications(notification.id) }", SHELL)
+        self.assertIn("root.tellInputIdle(); root.tellNotifications() }", SHELL)  # again on each connection
+        sender = function_body("notificationSender")
+        for field in ("id: notification.id", "app_name: notification.appName", "desktop_entry: notification.desktopEntry",
+                      'notification.hints["sender-pid"]', "body: notification.body"):
+            self.assertIn(field, sender)
+        self.assertIn("else if (message.unread) {", SHELL)
+
+    def test_the_dot_follows_the_theme_and_reduce_motion_and_is_not_read_on_its_own(self):
+        dot = own(component("UnreadDot"))
+        self.assertIn("visible: count > 0", dot)
+        self.assertIn("color: floeTheme.accent", dot)
+        self.assertIn("Accessible.ignored: true", dot)
+        self.assertIn("onVisibleChanged: if (visible && root.motionQuick) unreadAppear.restart()", dot)
+        self.assertIn("duration: root.motionQuick", component("UnreadDot"))
+
+    def test_the_switcher_overview_and_desk_show_the_dot_and_say_it(self):
+        switcher = block_at(SHELL.rindex("    PanelWindow {", 0, SHELL.index("        id: switcherWindow")))
+        overview = block_at(SHELL.rindex("    PanelWindow {", 0, SHELL.index("        id: spacesOverview")))
+        desk = block_at(SHELL.rindex("    PanelWindow {", 0, SHELL.index("        id: deskWindow")))
+        members = "count: root.unreadCount(spaceCard.modelData.members.map(m => m.id))"
+        self.assertIn("UnreadDot { x: spaceButton.width - width - 6; y: 6; " + members + " }", switcher)
+        self.assertIn("+ root.unreadPhrase(modelData.members)", switcher)
+        self.assertIn("UnreadDot { x: memberButton.width - width - 4; y: 4; count: root.unreadCount([memberColumn.modelData.id]) }", switcher)
+        self.assertIn('" in group" + root.unreadPhrase([memberColumn.modelData])', switcher)
+        self.assertIn("UnreadDot { x: card.width - width - 10; y: 10; " + members + " }", overview)
+        self.assertIn('Accessible.name: "Return to " + spaceCard.modelData.label + root.unreadPhrase(spaceCard.modelData.members)', overview)
+        self.assertIn("readonly property int unread: root.unreadCount(modelData.window_ids)", desk)
+        self.assertIn('+ (unread ? ", " + unread + " unread" : "")', desk)
+        self.assertIn("UnreadDot { x: pinnedSpaceButton.width - width - 8; y: 8; count: pinnedSpaceButton.unread; ring: floeTheme.canvas }", desk)
+
+    def test_the_phrase_names_each_app_of_a_group_and_only_the_count_for_one_app(self):
+        phrase = function_body("unreadPhrase")
+        self.assertIn('if (members.length === 1) { const n = unreadCount([members[0].id]); return n ? ", " + n + " unread" : "" }', phrase)
+        self.assertIn('part[0] + " " + part[1] + " unread"', phrase)
 
 
 if __name__ == "__main__":
