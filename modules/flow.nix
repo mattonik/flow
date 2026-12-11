@@ -151,25 +151,17 @@ let
     export FLOW_SHELL_CONFIG=/etc/flow/shell.qml
     exec ${apiPython}/bin/python3 -P -m flow_api
   '';
-  # Log out (docs/engineering/ADR-0022-trial-apps.md): the apps Flow opened close before Niri goes, so
-  # an app does not crash when its display does (Firefox did, and its crash reporter opened in the next session). The
-  # shell stops first, so no automatic save records the apps closing; then the apps' scopes, up to 10 s; then Niri,
-  # which ends the session. An app Flow opens has an app-*.scope (session/launching.py), as do Niri's spawns and
-  # Chromium's own; one D-Bus starts (Files) is a D-Bus service instead, and still ends with Niri. Not all of
-  # app.slice: systemd puts dbus.socket there too, and the next login failed without it. A failed scope stays listed,
-  # so only those still running are waited for.
-  # Firefox takes a scope stop's SIGTERM as a crash: it writes no session, and the second time in a row opens on its
-  # Restore Session page. Chromium records the exit as a session's end, or dumped core and recorded a crash. So their
-  # windows close first, through Niri, as their close buttons do; each quits when its last window closes, and up to 10 s
-  # are given for them to exit (Firefox with one window took 0.3 s, with two 5 s). Known by their executables: other
-  # apps aren't asked, as one that runs on without windows (a tray app, or xwayland-satellite for an X11 window) would
-  # hold every log out 10 s. Closed one after another, a Firefox that reopens its last session (by Flow's default,
-  # below) gets back one window of several: in the probe, the one opened first, whichever closed last. A window that
-  # asks first (a page's leave prompt) keeps its browser running, and the scope's stop then ends it.
-  # Run as a unit of its own in session.slice: it may be started from an app's scope, which it stops.
-  logoutNow = pkgs.writeShellScript "flow-logout-now" ''
-    export PATH="${lib.makeBinPath [ config.programs.niri.package pkgs.systemd pkgs.coreutils pkgs.jq ]}:$PATH"
-    systemctl --user stop flow-shell
+  # Firefox takes systemd's SIGTERM (a scope's stop at a log out, or the stop of every unit at a restart) as a crash: it
+  # writes no session, and the second time in a row opens on its Restore Session page. Chromium records the exit as a
+  # session's end, or dumped core and recorded a crash (docs/engineering/ADR-0022-trial-apps.md). So before a log out,
+  # restart or power off their windows close, through Niri, as their close buttons do; each quits when its last window
+  # closes, and up to 10 s are given for them to exit (Firefox with one window took 0.3 s, with two 5 s). Known by their
+  # executables: other apps aren't asked, as one that runs on without windows (a tray app, or xwayland-satellite for an
+  # X11 window) would hold every log out 10 s. Closed one after another, a Firefox that reopens its last session (by
+  # Flow's default, below) gets back one window of several: in the probe, the one opened first, whichever closed last. A
+  # window that asks first (a page's leave prompt) keeps its browser running, and systemd's stop then ends it.
+  closeBrowsers = pkgs.writeShellScript "flow-close-browsers" ''
+    export PATH="${lib.makeBinPath [ config.programs.niri.package pkgs.coreutils pkgs.jq ]}:$PATH"
     browsers=
     for window in $(niri msg -j windows | jq -r '.[] | select(.pid != null) | "\(.id):\(.pid)"'); do
       pid=''${window#*:}
@@ -185,6 +177,19 @@ let
       [ -n "$running" ] || break
       sleep 0.1
     done
+  '';
+  # Log out (ADR-0022): the apps Flow opened close before Niri goes, so an app does not crash when its display does
+  # (Firefox did, and its crash reporter opened in the next session). The shell stops first, so no automatic save
+  # records the apps closing; then the browsers' windows close; then the apps' scopes stop, up to 10 s; then Niri, which
+  # ends the session. An app Flow opens has an app-*.scope (session/launching.py), as do Niri's spawns and Chromium's
+  # own; one D-Bus starts (Files) is a D-Bus service instead, and still ends with Niri. Not all of app.slice: systemd
+  # puts dbus.socket there too, and the next login failed without it. A failed scope stays listed, so only those still
+  # running are waited for.
+  # Run as a unit of its own in session.slice: it may be started from an app's scope, which it stops.
+  logoutNow = pkgs.writeShellScript "flow-logout-now" ''
+    export PATH="${lib.makeBinPath [ config.programs.niri.package pkgs.systemd pkgs.coreutils ]}:$PATH"
+    systemctl --user stop flow-shell
+    ${closeBrowsers}
     systemctl --user stop --no-block 'app-*.scope'
     for _ in $(seq 100); do
       [ -n "$(systemctl --user list-units --plain --no-legend --state=active,activating,deactivating 'app-*.scope')" ] || break
@@ -194,6 +199,27 @@ let
   '';
   flowLogout = pkgs.writeShellScriptBin "flow-logout" ''
     exec ${pkgs.systemd}/bin/systemd-run --user --quiet --collect --slice=session.slice --unit="flow-logout-$$" ${logoutNow}
+  '';
+  # Restart and Power off (Search's, session/search.py): as a log out, the shell stops first, so no automatic save
+  # records the apps closing and recovery brings them back after the restart; then the browsers' windows close; then
+  # systemd stops everything else. From a unit of its own in session.slice, as the shell, which it stops, starts it.
+  # Only when logind would go ahead without asking (polkit lets a unit of the active session's user restart, but not
+  # while another user is logged in, nor past an inhibitor): otherwise systemctl runs at once, as before, so a refused
+  # restart leaves the shell and the browsers as they were.
+  powerNow = pkgs.writeShellScript "flow-power-now" ''
+    ${pkgs.systemd}/bin/systemctl --user stop flow-shell
+    ${closeBrowsers}
+    ${pkgs.systemd}/bin/systemctl "$1" || exec ${pkgs.systemd}/bin/systemctl --user start flow-shell
+  '';
+  flowPower = pkgs.writeShellScriptBin "flow-power" ''
+    case "$1" in
+      reboot) can=CanReboot ;;
+      poweroff) can=CanPowerOff ;;
+      *) echo "usage: flow-power reboot|poweroff" >&2; exit 2 ;;
+    esac
+    answer=$(${pkgs.systemd}/bin/busctl call org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager $can)
+    [ "$answer" = 's "yes"' ] || exec ${pkgs.systemd}/bin/systemctl "$1"
+    exec ${pkgs.systemd}/bin/systemd-run --user --quiet --collect --slice=session.slice --unit="flow-power-$$" ${powerNow} "$1"
   '';
   # Super+Shift+E (session/niri.kdl): Search's Log out, chosen and armed, so Enter runs flow-logout (ADR-0022). The shell
   # answers "asked"; a shell that is not running, or one started before it knew the call, does not, and Niri asks
@@ -666,8 +692,9 @@ in {
       foot quickshell swaylock firefox nautilus gnome-control-center (lib.hiPrio gnomeSettings) connectionEditor spaces appmenu keyboard wvkbd wifiSettings niriAppearanceSync grim
       # Search's Lock screen runs it as Super+L does.
       flowLock lockPin
-      # Search's Log out.
+      # Search's Log out, Restart and Power off.
       flowLogout
+      flowPower
       xwayland-satellite mesa-demos wayland-utils recovery search wireplumber networkmanager flowCli controller
       displaysReader
     ]) ++ lib.optionals config.services.desktopManager.plasma6.enable [ (lib.hiPrio kdeSettings) ]

@@ -1,14 +1,14 @@
 #!/bin/sh
 # ADR-0020's three places with the trial's apps (tests/niri_trial_apps_smoke.py), on the installed system, run from the
-# host: prepare, lock and unlock, reboot, check, log out through Search and back in, check, log out by Niri's
-# Super+Shift+E and back in, check, put everything back.
+# host: prepare, lock and unlock, restart through Search, check, log out through Search and back in, check, log out by
+# Niri's Super+Shift+E and back in, check, put everything back.
 #
 #   FLOW_GUEST="ssh -i KEY -p 41222 floe@127.0.0.1" tests/run_trial_apps_smoke.sh [SCREENSHOTS_DIR [NEUTRALISE]]
 #
 # FLOW_GUEST reaches the guest as the user of its Niri session. FLOW_GUEST_DIR is the guest folder the test files go
 # to (default ~/flow-trial-apps); its run folder is removed once put back. NEUTRALISE is one of web, figma-name,
-# figma-page1, logout, logout-shell, logout-browsers, logout-chromium, logout-nowait and browser-page1 (see the
-# test). The screenshots are copied to SCREENSHOTS_DIR when given.
+# figma-page1, logout, logout-shell, logout-browsers, logout-chromium, logout-nowait, restart-browsers and
+# browser-page1 (see the test). The screenshots are copied to SCREENSHOTS_DIR when given.
 #
 # The guest's screen lock (/tmp/floe-screen.lock) is held from prepare through the reboot, and from the first ssh after
 # it to the end. Exit 2 means the guest did not come back after the reboot: nothing was put back, and the run folder

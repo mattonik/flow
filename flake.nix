@@ -75,6 +75,7 @@
         config.environment.systemPackages).text;
       webApps = map trialApp [ "teams" "chatgpt" "messages" ];
       logout = lib.findFirst (p: lib.getName p == "flow-logout") (throw "no flow-logout") config.environment.systemPackages;
+      power = lib.findFirst (p: lib.getName p == "flow-power") (throw "no flow-power") config.environment.systemPackages;
       # Switched off, the option takes them all away, Chromium too.
       withoutTrialAppsConfig = (self.nixosConfigurations.test.extendModules { modules = [ {
         services.flow.trialApps.enable = false;
@@ -214,18 +215,41 @@
         "$rules/70-flow-touchpad.rules" || { echo "no touchpad rule for the seat's user" >&2; exit 1; }
       grep -q 'RUN{builtin}+="uaccess"' "$rules/73-seat-late.rules" || { echo "73-seat-late.rules no longer applies uaccess" >&2; exit 1; }
       grep -qF 'IMPORT{builtin}="input_id"' "$rules/60-input-id.rules" || { echo "nothing before 70 sets ID_INPUT_TOUCHPAD" >&2; exit 1; }
-      # Log out (ADR-0022): the shell stops, then the browsers' windows close, then the apps' scopes stop, and only then
-      # Niri; from a unit of its own.
+      # Log out, Restart and Power off (ADR-0022): the shell stops, then the browsers' windows close (flow-close-browsers
+      # closes them, then waits for them to quit); at a log out then the apps' scopes stop, and only then Niri; at a
+      # restart or power off then systemctl. Each from a unit of its own.
+      # A step not found leaves its number empty instead of ending the builder (set -e), so the message below shows.
+      line() { grep -n -- "$1" "$2" | cut -d: -f1 || true; }
       grep -q -- '--slice=session.slice' ${logout}/bin/flow-logout || { echo "flow-logout runs in its caller's unit" >&2; exit 1; }
       now=$(grep -o '/nix/store/[^ ]*-flow-logout-now' ${logout}/bin/flow-logout)
-      # A step not found leaves its number empty instead of ending the builder (set -e), so the message below shows.
-      shell=$(grep -n 'systemctl --user stop flow-shell$' "$now" | cut -d: -f1 || true)
-      close=$(grep -n 'niri msg action close-window --id "''${window%:\*}"$' "$now" | cut -d: -f1 || true)
-      apps=$(grep -n "systemctl --user stop --no-block 'app-\*.scope'$" "$now" | cut -d: -f1 || true)
-      quit=$(grep -n 'niri msg action quit --skip-confirmation$' "$now" | cut -d: -f1 || true)
+      closer=$(grep -o '/nix/store/[^ ]*-flow-close-browsers$' "$now" || true)
+      [ -n "$closer" ] || { echo "flow-logout does not run flow-close-browsers" >&2; exit 1; }
+      close=$(line 'niri msg action close-window --id "''${window%:\*}"$' "$closer")
+      waits=$(line '\[ -n "$running" \] || break$' "$closer")
+      [ -n "$close" ] && [ -n "$waits" ] && [ "$close" -lt "$waits" ] \
+        || { echo "flow-close-browsers does not close the browsers' windows, then wait for them to quit" >&2; exit 1; }
+      shell=$(line 'systemctl --user stop flow-shell$' "$now")
+      close=$(line "^ *$closer\$" "$now")
+      apps=$(line "systemctl --user stop --no-block 'app-\*.scope'$" "$now")
+      quit=$(line 'niri msg action quit --skip-confirmation$' "$now")
       [ -n "$shell" ] && [ -n "$close" ] && [ -n "$apps" ] && [ -n "$quit" ] \
         && [ "$shell" -lt "$close" ] && [ "$close" -lt "$apps" ] && [ "$apps" -lt "$quit" ] \
         || { echo "flow-logout does not stop the shell, then close the browsers' windows, then stop the apps, then Niri" >&2; exit 1; }
+      grep -q -- '--slice=session.slice' ${power}/bin/flow-power || { echo "flow-power runs in its caller's unit" >&2; exit 1; }
+      powerNow=$(grep -o '/nix/store/[^ ]*-flow-power-now' ${power}/bin/flow-power)
+      shell=$(line '/bin/systemctl --user stop flow-shell$' "$powerNow")
+      close=$(line "^ *$closer\$" "$powerNow")
+      stop=$(line '/bin/systemctl "$1" || exec ' "$powerNow")
+      [ -n "$shell" ] && [ -n "$close" ] && [ -n "$stop" ] && [ "$shell" -lt "$close" ] && [ "$close" -lt "$stop" ] \
+        || { echo "flow-power does not stop the shell, then close the browsers' windows, then restart or power off" >&2; exit 1; }
+      # Only when logind would go ahead without asking, asked about the right one; otherwise systemctl at once, as before.
+      asks=$(line '^answer=$(/nix/store/[^ ]*/bin/busctl call org.freedesktop.login1 .* $can)$' ${power}/bin/flow-power)
+      guard=$(line '^\[ "$answer" = .s "yes". \] || exec /nix/store/[^ ]*/bin/systemctl "$1"$' ${power}/bin/flow-power)
+      unit=$(line '^exec /nix/store/[^ ]*/bin/systemd-run ' ${power}/bin/flow-power)
+      grep -q '^ *reboot) can=CanReboot ;;$' ${power}/bin/flow-power \
+        && grep -q '^ *poweroff) can=CanPowerOff ;;$' ${power}/bin/flow-power \
+        && [ -n "$asks" ] && [ -n "$guard" ] && [ -n "$unit" ] && [ "$asks" -lt "$guard" ] && [ "$guard" -lt "$unit" ] \
+        || { echo "flow-power closes the browsers though logind would ask or refuse" >&2; exit 1; }
       # Niri's Super+Shift+E asks in Search, whose Log out runs flow-logout, not Niri's quit with the apps running;
       # only a shell that doesn't answer "asked" leaves it to Niri's own question.
       ask=$(grep -E '^\s*Super\+Shift\+E .*\{ spawn "/nix/store/[^"]*-flow-logout-ask"; \}$' ${niriConfig} | grep -o '/nix/store/[^"]*') \
