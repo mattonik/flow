@@ -1,0 +1,9 @@
+# firefox-tabs-probe.sh, in the guest on this branch's build (w7m5rmya), Firefox 159.0.1, default prefs
+== term
+ opened: ['Gort! Klaatu barada nikto! — Mozilla Firefox']
+ start 1 after it: ['Gort! Klaatu barada nikto! — Mozilla Firefox']
+ start 2 after it: ['Restore Session — Mozilla Firefox']
+== close
+ opened: ['Gort! Klaatu barada nikto! — Mozilla Firefox']
+ start 1 after it: ['Mozilla Firefox']
+ start 2 after it: ['Mozilla Firefox']

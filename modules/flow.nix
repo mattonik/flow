@@ -146,17 +146,40 @@ let
     export FLOW_SHELL_CONFIG=/etc/flow/shell.qml
     exec ${apiPython}/bin/python3 -P -m flow_api
   '';
-  # Log out (docs/engineering/ADR-0022-trial-apps.md): the apps Flow opened close as at a reboot, before Niri goes, so
+  # Log out (docs/engineering/ADR-0022-trial-apps.md): the apps Flow opened close before Niri goes, so
   # an app does not crash when its display does (Firefox did, and its crash reporter opened in the next session). The
   # shell stops first, so no automatic save records the apps closing; then the apps' scopes, up to 10 s; then Niri,
   # which ends the session. An app Flow opens has an app-*.scope (session/launching.py), as do Niri's spawns and
   # Chromium's own; one D-Bus starts (Files) is a D-Bus service instead, and still ends with Niri. Not all of
   # app.slice: systemd puts dbus.socket there too, and the next login failed without it. A failed scope stays listed,
   # so only those still running are waited for.
+  # Firefox takes a scope stop's SIGTERM as a crash: it writes no session, and the second time in a row opens on its
+  # Restore Session page. Chromium records the exit as a session's end, or dumped core and recorded a crash. So their
+  # windows close first, through Niri, as their close buttons do; each quits when its last window closes, and up to 10 s
+  # are given for them to exit (Firefox with one window took 0.3 s, with two 5 s). Known by their executables: other
+  # apps aren't asked, as one that runs on without windows (a tray app, or xwayland-satellite for an X11 window) would
+  # hold every log out 10 s. Closed one after another, a Firefox that reopens its last session (by Flow's default,
+  # below) gets back one window of several: in the probe, the one opened first, whichever closed last. A window that
+  # asks first (a page's leave prompt) keeps its browser running, and the scope's stop then ends it.
   # Run as a unit of its own in session.slice: it may be started from an app's scope, which it stops.
   logoutNow = pkgs.writeShellScript "flow-logout-now" ''
-    export PATH="${lib.makeBinPath [ config.programs.niri.package pkgs.systemd pkgs.coreutils ]}:$PATH"
+    export PATH="${lib.makeBinPath [ config.programs.niri.package pkgs.systemd pkgs.coreutils pkgs.jq ]}:$PATH"
     systemctl --user stop flow-shell
+    browsers=
+    for window in $(niri msg -j windows | jq -r '.[] | select(.pid != null) | "\(.id):\(.pid)"'); do
+      pid=''${window#*:}
+      case $(readlink "/proc/$pid/exe") in
+        */firefox|*/.firefox-wrapped|*/firefox-bin|*/chromium|*/chrome)
+          niri msg action close-window --id "''${window%:*}"
+          browsers="$browsers $pid" ;;
+      esac
+    done
+    for _ in $(seq 100); do
+      running=
+      for pid in $browsers; do [ -e "/proc/$pid" ] && running=1; done
+      [ -n "$running" ] || break
+      sleep 0.1
+    done
     systemctl --user stop --no-block 'app-*.scope'
     for _ in $(seq 100); do
       [ -n "$(systemctl --user list-units --plain --no-legend --state=active,activating,deactivating 'app-*.scope')" ] || break
@@ -371,6 +394,7 @@ let
       StartupWMClass=flow-figma
     '';
   };
+  firefoxStartPage = { Value = 3; Status = "default"; };
   trialApps = [
     pkgs.chromium figma figmaEntry
     (webApp "Teams" "https://teams.microsoft.com/")
@@ -423,7 +447,10 @@ in {
     description = ''
       Whether to install the apps of the Floe or Omarchy trial (docs/engineering/ADR-0020-floe-or-omarchy-trial.md,
       ADR-0022-trial-apps.md): Chromium, with Teams, ChatGPT and Google Messages as web apps, each with an app ID and a
-      desktop entry of its own, and Figma (`flow-figma`), Firefox in a profile of its own. On while the trial runs.
+      desktop entry of its own, and Figma (`flow-figma`), Firefox in a profile of its own. Firefox reopens its last
+      windows and tabs by default (`browser.startup.page` 3, as a policy's default, which the user's own setting
+      overrides), so the browser comes back with its tabs after a log out (of several windows, only one). On
+      while the trial runs.
 
       The web apps keep their sign-in in Chromium's default profile, whose cookie key is in the login keyring: with a
       password login PAM unlocks it; with automatic login, Chromium asks for it at every login.
@@ -685,6 +712,14 @@ in {
     };
     environment.etc."niri/config.kdl".source = niriConfig;
     environment.etc."flow".source = shellFiles;
+    # The browser place (ADR-0022) comes back with its tabs: a log out quits Firefox as its close buttons do, and
+    # Firefox's own default (browser.startup.page=1) then opens its home page. A policy's "default" sets the default
+    # only, so the user's own choice in Firefox's settings wins. Through programs.firefox when a configuration uses
+    # it, as its policies are that same file; otherwise the file itself.
+    programs.firefox.policies.Preferences = lib.mkIf cfg.trialApps.enable { "browser.startup.page" = firefoxStartPage; };
+    environment.etc."firefox/policies/policies.json" = lib.mkIf (cfg.trialApps.enable && !config.programs.firefox.enable) {
+      text = builtins.toJSON { policies.Preferences."browser.startup.page" = firefoxStartPage; };
+    };
     environment.sessionVariables.NIXOS_OZONE_WL = "1";
   };
 }

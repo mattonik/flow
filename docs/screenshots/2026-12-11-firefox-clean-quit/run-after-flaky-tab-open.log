@@ -1,0 +1,10 @@
+system: /nix/store/3wbp1xw344vfkbf0cn8lwrry5rb8wlwq-nixos-system-floe-test-26.11.20261107.f4a03c0
+{"check": "prepare: the installed shell runs with automatic recovery on, ready", "ok": true}
+Trial apps test failed: Failed: Timed out waiting for the browser on about:robots
+system: /nix/store/3wbp1xw344vfkbf0cn8lwrry5rb8wlwq-nixos-system-floe-test-26.11.20261107.f4a03c0
+{"check": "put-back: the apps' folders and keyring files back (the same ones, by inode), and none the run made", "ok": true, "detail": "{\"/home/floe/.config/mozilla\": 1573137, \"/home/floe/.cache/mozilla\": 1573143, \"/home/floe/.config/chromium\": 1573425}"}
+{"check": "put-back: the real state, settings and desktop entries back byte for byte (the real session.json.current removed if recovery is paused); the shell started", "ok": true}
+{"result": "put back", "niri": "Compositor version: 26.04 (Nixpkgs)\nCLI version:        26.04 (Nixpkgs)"}
+tar: *.png: Cannot stat: No such file or directory
+tar: Exiting with failure status due to previous errors
+exit 1

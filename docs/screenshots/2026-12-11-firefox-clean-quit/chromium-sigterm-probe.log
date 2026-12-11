@@ -1,0 +1,9 @@
+# chromium-sigterm-probe.sh, in the guest on main@1dced5b (bjf61rms), Chromium 157.0.8103.38, Niri 26.04
+/nix/store/bjf61rmmsslxpdnyrjz735q2gxp6vpwl-nixos-system-floe-test-26.11.20261107.f4a03c0
+== term: 1 window(s)
+  still running: 
+  exit_type: Crashed
+/home/floe/work-firefox-quit-20261211/chromium-sigterm-probe.sh: line 18:  4267 Trace/breakpoint trap      (core dumped) systemd-run --user --scope --quiet --collect --unit="app-probe-chromium-$way.scope" "$chromium" --ozone-platform=wayland --user-data-dir="$work" --no-first-run --password-store=basic about:blank > /dev/null 2>&1
+== close: 1 window(s)
+  still running: 
+  exit_type: Normal

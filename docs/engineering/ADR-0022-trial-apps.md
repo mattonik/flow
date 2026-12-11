@@ -24,8 +24,9 @@ name (`spaces.desktop_file`). Teams, ChatGPT and Google Messages have no Linux a
   Firefox (`firefox`), as a separate process. After it was killed, it came back on Firefox's welcome page; with
   `browser.startup.page=3` and the welcome page off, its Figma tab came back. Measured again on 11 December
   (`docs/screenshots/2026-12-11-trial-apps/figma-restore-probe.sh`): after a clean quit (its window closed), Figma's tab
-  came back only with `browser.startup.page=3`, not with Firefox's default of 1. A reboot and a log out stop the whole
-  app, and Firefox brought the tab back either way.
+  came back only with `browser.startup.page=3`, not with Firefox's default of 1. A reboot stops the whole app, and
+  Firefox brought the tab back either way; a log out did too until it became a clean quit (3 below), and since then
+  it needs the 3.
 - **Start times.** The first window came 0.3 to 2.0 s after the launch, also with the page cache dropped. Recovery
   waits 15 s for each app. A real reboot is measured by the smoke below.
 - **The keyring.** Chromium keeps its cookie key in the login keyring. With SDDM's automatic login, as in the guest,
@@ -50,7 +51,11 @@ name (`spaces.desktop_file`). Teams, ChatGPT and Google Messages have no Linux a
      `$XDG_DATA_HOME/flow/figma-firefox`. Its first start makes the profile, with `browser.startup.page=3` and Firefox's
      welcome and first-run privacy pages off, and opens figma.com; later starts open nothing, and Firefox brings the
      tabs back.
-   - The browser place is Firefox's own entry (`firefox`), unchanged.
+   - The browser place is Firefox's own entry (`firefox`), unchanged. Firefox reopens its last windows and tabs by
+     default (`browser.startup.page=3`, the user's choice, 11 December 2026): a Firefox policy,
+     `/etc/firefox/policies/policies.json` (or `programs.firefox.policies` where a configuration uses it), sets it with
+     the status `default`, which changes the default only, so a choice the user makes in Firefox's settings wins.
+     Without it a log out, now a clean quit (3 below), lost the browser's tabs.
 2. **Recovery waits up to 10 s, not about 1.2 s, for a side-by-side Group's apps to take their widths**
    (`restore.WIDTH_POLLS`). The smoke below found it after a real reboot, twice: recovery reopened all five windows,
    then paused with *Application size constraints prevented recovery of Group proportions*. Teams, the first
@@ -65,8 +70,7 @@ name (`spaces.desktop_file`). Teams, ChatGPT and Google Messages have no Linux a
    since systemd stops the apps with SIGTERM. Now Search runs `flow-logout`, which, from a unit of its own in
    `session.slice`, stops the shell (so no automatic save records the apps closing), stops the apps' scopes
    (`app-*.scope`: each app Flow opens has one, as do Niri's spawns and Chromium's own), waits up to 10 s for them, and
-   then quits Niri. Firefox and Chromium exit as at a reboot: with a SIGTERM, which Firefox takes as an unclean exit
-   (see Consequences). Not all of `app.slice`: systemd puts the user's
+   then quits Niri. Not all of `app.slice`: systemd puts the user's
    `dbus.socket` there too, and stopping it took D-Bus with it, so the next login's Niri couldn't start (the smoke's
    first run of this).
    Niri's Super+Shift+E logs out the same way, and still asks first (11 December 2026). It quit Niri directly, after
@@ -78,6 +82,18 @@ name (`spaces.desktop_file`). Teams, ChatGPT and Google Messages have no Linux a
    IPC); the shell answers "asked". When it doesn't within 2 s (stopped, hung, or started before it knew the call),
    Niri's own question comes instead, and its quit leaves the apps running as before, so the session can still end
    without the shell.
+   The browsers' windows close before the scopes stop (11 December 2026). A scope's stop sends SIGTERM, and Firefox 159
+   takes that as a crash, windowed or headless: it writes no session and no shutdown checkpoints, and after a second
+   one soon after the first it opens on its *Restore Session* page ("Sorry. We're having trouble getting your pages
+   back"), which the browser place did after log outs. Chromium 157 records `exit_type` SessionEnded, and a fresh
+   profile dumped core and recorded Crashed.
+   Neither has a command that asks it to quit, but closing a window through Niri (`niri msg action close-window`) is
+   its close button, and each quits as the user quits it when its last window closes: Firefox in 0.3 s with one window and 5 s with
+   two, Chromium with `exit_type` Normal (`docs/screenshots/2026-12-11-firefox-clean-quit`, the two probes). So
+   `flow-logout`, after stopping the shell, closes each window whose process is Firefox or Chromium (by its
+   executable), waits up to 10 s for those processes to exit, and then stops the scopes as before, which still ends a
+   browser that didn't quit. Other apps' windows aren't closed: one that runs on without windows (a tray app, or
+   xwayland-satellite for an X11 window) would hold every log out for the 10 s.
 4. **The guest smoke** `tests/niri_trial_apps_smoke.py`, beside the reboot smoke and using its helpers, with
    `tests/run_trial_apps_smoke.sh` to run it from the host:
    - It opens the five apps from the installed entries, makes Teams, ChatGPT and Messages a side-by-side Group with
@@ -85,7 +101,9 @@ name (`spaces.desktop_file`). Teams, ChatGPT and Google Messages have no Linux a
    - Then a lock and unlock (the installed `flow-lock` with the lock smoke's test PAM service), a real reboot, a log
      out and back in through Search's Log out, and another by Niri's Super+Shift+E, pressed on a uinput keyboard, then
      Enter (since 11 December 2026). At each log out, no Firefox or Chromium process may still run once Niri has
-     ended (under Niri's own quit, 23 did). After each: one window per app; the columns; the Group's ID, name,
+     ended (under Niri's own quit, 23 did), both Firefox profiles must have Firefox's shutdown checkpoints (a scope's
+     SIGTERM leaves none), and Chromium's profile `exit_type` Normal. After each: the browser on the tab the smoke
+     opened (`about:robots`), not on *Restore Session*; one window per app; the columns; the Group's ID, name,
      members, layout and widths; the three pins bound to the new windows; Super+1 to 3; the state files; and Figma's
      tab title as before. After the lock, the same windows (same Niri IDs), not reopened ones.
    - It moves aside for the run, and puts back: Flow's state and settings byte for byte, as the reboot smoke does
@@ -98,14 +116,18 @@ name (`spaces.desktop_file`). Teams, ChatGPT and Google Messages have no Linux a
      `--ozone-platform=wayland`, and `flow-figma` without `--name`. Each fails at the start: the app's window never
      comes with its ID.
    - In a copy of `flow-logout`'s steps: without stopping the apps, the next login has Firefox's two crash reporters.
+     Without closing the browsers' windows, both Firefox profiles lack the shutdown checkpoints after the first log
+     out, or the browser opens on *Restore Session*; closing Firefox's only, Chromium's profile says SessionEnded.
      Without stopping the shell first, the smoke still passes: the apps closed within a second, before the automatic
      save's 2 s. The step is for an app slower to close.
    - In the module check: the web apps' flag, `--name`, `browser.startup.page=3`, the option's gate and the log out's
      order each fail the evaluation or the build.
    - The width wait: with recovery's old wait, the smoke failed at the reboot, twice; with `WIDTH_POLLS = 10` the unit
      test fails.
-   - `browser.startup.page=3` doesn't fail the smoke: Firefox brings its tabs back after a reboot and a log out either
-     way. The probe above shows what it buys, after a clean quit.
+   - `browser.startup.page=3` didn't fail the smoke while a log out stopped Firefox's scope, as it brings its tabs back
+     after that crash either way. Since the log out closes its window, a clean quit, it does: Figma's profile made
+     with 1 (`figma-page1`), and the browser's profile set to 1 (`browser-page1`), each lose their tab at the first
+     log out.
 
 ## Consequences
 
@@ -122,13 +144,21 @@ name (`spaces.desktop_file`). Teams, ChatGPT and Google Messages have no Linux a
   login beside the places. An app D-Bus starts (Files) isn't in a scope `flow-logout` stops, and still ends with Niri.
 - The chord's question is Search's: a row, not a dialog. An Enter more than 5 s after the chord only arms the row again,
   and a second Enter logs out.
-- Firefox takes the SIGTERM a scope stop sends as an unclean exit, so a log out is only as clean as a reboot: in the
-  smoke the browser came back on Firefox's *Restore Session* page after log outs through `flow-logout`, by Search
-  and by the chord alike (`docs/IMPLEMENTATION_STATUS.md`, *Super+Shift+E logs out as Search does*). Figma's
-  profile, which reopens its tabs, came back with them. Asking Firefox to quit would avoid it; not done.
+- A log out quits Firefox and Chromium as the user does, so the browser place comes back as Firefox's settings say:
+  with Flow's default, with its tabs. With Firefox's own default (`browser.startup.page=1`), which a user can choose
+  in its settings, on its home page, the tabs under History's *Restore previous session* (measured:
+  `firefox-tabs-probe.sh`). Before, a log out was a crash, and Firefox brought the tabs back by itself once, then
+  offered them on its *Restore Session* page.
+- Every Firefox profile on the machine gets the default, not just the browser place's: another profile of the user's
+  reopens its tabs too, unless set otherwise in it.
+- Closing windows one after another isn't one quit: a Firefox that reopens its last session gets back one window of
+  several, the others under History's recently closed windows. In the probe it was the window opened first, whether it
+  closed first or last, so the order of closing doesn't choose it. The browser place and Figma have one window each.
+  Before, a log out's crash brought every window back, once. A window that asks before it closes (a page's leave prompt) keeps its
+  browser running past the 10 s, and the scope's stop then ends it as a crash, as before.
+- A reboot or power off (Search's run `systemctl`) still stops the browsers with SIGTERM, Firefox's as a crash. Other apps
+  still get the scope's SIGTERM at a log out, which is a clean exit only for those that handle it.
 - A shell that answers the chord later than 2 s gets there after Niri's question has come too: both ask, and Enter goes
   to whichever has the keyboard.
-- The browser place is the user's own Firefox, with Firefox's default `browser.startup.page=1`: after a clean quit its
-  window comes back without its tabs. The smoke checks the window, not its tabs.
 - A stacked Group of these apps wasn't run: recovery still waits about 1.1 s for a stack's heights
   (`spaces.restore_heights`), and a cold boot's first Chromium window may be later than that.

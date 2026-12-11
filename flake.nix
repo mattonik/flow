@@ -76,15 +76,20 @@
       webApps = map trialApp [ "teams" "chatgpt" "messages" ];
       logout = lib.findFirst (p: lib.getName p == "flow-logout") (throw "no flow-logout") config.environment.systemPackages;
       # Switched off, the option takes them all away, Chromium too.
-      withoutTrialApps = map lib.getName (self.nixosConfigurations.test.extendModules { modules = [ {
+      withoutTrialAppsConfig = (self.nixosConfigurations.test.extendModules { modules = [ {
         services.flow.trialApps.enable = false;
-      } ]; }).config.environment.systemPackages;
+      } ]; }).config;
+      withoutTrialApps = map lib.getName withoutTrialAppsConfig.environment.systemPackages;
     in assert wrappers != [ ];
       assert builtins.all (text: lib.hasInfix "/bin/chromium --ozone-platform=wayland --app=https://" text) webApps;
       assert lib.hasInfix "/bin/firefox --name flow-figma --profile \"$profile\"" (trialApp "figma");
       assert lib.hasInfix "user_pref(\"browser.startup.page\", 3);" (trialApp "figma");
+      # The browser place's Firefox reopens its tabs by default, a default the user's own setting overrides.
+      assert (builtins.fromJSON config.environment.etc."firefox/policies/policies.json".text).policies.Preferences
+        ."browser.startup.page" == { Value = 3; Status = "default"; };
       assert lib.hasInfix "-trial-app-figma/bin/flow-figma %U\n" (trialApp "figma-entry");
       assert !(builtins.any (n: lib.hasPrefix "trial-app-" n || n == "chromium") withoutTrialApps);
+      assert !(withoutTrialAppsConfig.environment.etc ? "firefox/policies/policies.json");
       assert config.services.gnome.at-spi2-core.enable;
       assert config.systemd.oomd.enable && !config.systemd.oomd.enableUserSlices && !config.systemd.oomd.enableRootSlice;
       assert builtins.all (u: config.systemd.user.services.${u}.serviceConfig.Slice == "session.slice")
@@ -196,14 +201,18 @@
       ${lib.getExe pkgs.python3} -c 'import json; rows = json.load(open("files.json")); assert [r["title"] for r in rows] == ["Quarterly report.txt"], rows'
       rc=0; HOME=$TMPDIR PATH=/no-such ${search}/bin/flow-search --open file file:///no-such || rc=$?
       [ "$rc" -ne 0 ] && [ "$rc" -ne 127 ] || { echo "flow-search --open exited $rc: gio missing or a missing file opened"; exit 1; }
-      # Log out (ADR-0022): the shell stops, then the apps' scopes, and only then Niri; from a unit of its own.
+      # Log out (ADR-0022): the shell stops, then the browsers' windows close, then the apps' scopes stop, and only then
+      # Niri; from a unit of its own.
       grep -q -- '--slice=session.slice' ${logout}/bin/flow-logout || { echo "flow-logout runs in its caller's unit" >&2; exit 1; }
       now=$(grep -o '/nix/store/[^ ]*-flow-logout-now' ${logout}/bin/flow-logout)
-      shell=$(grep -n 'systemctl --user stop flow-shell$' "$now" | cut -d: -f1)
-      apps=$(grep -n "systemctl --user stop --no-block 'app-\*.scope'$" "$now" | cut -d: -f1)
-      quit=$(grep -n 'niri msg action quit --skip-confirmation$' "$now" | cut -d: -f1)
-      [ -n "$shell" ] && [ -n "$apps" ] && [ -n "$quit" ] && [ "$shell" -lt "$apps" ] && [ "$apps" -lt "$quit" ] \
-        || { echo "flow-logout does not stop the shell, then the apps, then Niri" >&2; exit 1; }
+      # A step not found leaves its number empty instead of ending the builder (set -e), so the message below shows.
+      shell=$(grep -n 'systemctl --user stop flow-shell$' "$now" | cut -d: -f1 || true)
+      close=$(grep -n 'niri msg action close-window --id "''${window%:\*}"$' "$now" | cut -d: -f1 || true)
+      apps=$(grep -n "systemctl --user stop --no-block 'app-\*.scope'$" "$now" | cut -d: -f1 || true)
+      quit=$(grep -n 'niri msg action quit --skip-confirmation$' "$now" | cut -d: -f1 || true)
+      [ -n "$shell" ] && [ -n "$close" ] && [ -n "$apps" ] && [ -n "$quit" ] \
+        && [ "$shell" -lt "$close" ] && [ "$close" -lt "$apps" ] && [ "$apps" -lt "$quit" ] \
+        || { echo "flow-logout does not stop the shell, then close the browsers' windows, then stop the apps, then Niri" >&2; exit 1; }
       # Niri's Super+Shift+E asks in Search, whose Log out runs flow-logout, not Niri's quit with the apps running;
       # only a shell that doesn't answer "asked" leaves it to Niri's own question.
       ask=$(grep -E '^\s*Super\+Shift\+E .*\{ spawn "/nix/store/[^"]*-flow-logout-ask"; \}$' ${niriConfig} | grep -o '/nix/store/[^"]*') \

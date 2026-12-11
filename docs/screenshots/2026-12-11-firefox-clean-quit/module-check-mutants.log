@@ -1,0 +1,9 @@
+# module-check-mutants.sh on this branch's tree at 07aa42c, in the guest
+== as it is
+  exit 0
+== no-close: 1 lines changed
+flow-logout does not stop the shell, then close the browsers' windows, then stop the apps, then Niri
+  exit 1
+== close-after-scopes: 5 lines changed
+flow-logout does not stop the shell, then close the browsers' windows, then stop the apps, then Niri
+  exit 1

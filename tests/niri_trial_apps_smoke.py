@@ -16,11 +16,15 @@ helpers this uses):
   page). Opens the five apps, makes the Group and the pins, waits for the automatic save, and checks the baseline.
   ``--neutralise`` puts a copy of an installed entry in ``~/.local/share/applications`` (which comes first) without one
   of ADR-0022's choices: ``web`` (the web apps without ``--ozone-platform=wayland``), ``figma-name`` (flow-figma without
-  ``--name flow-figma``). Put-back removes it. (``browser.startup.page=3`` in Figma's profile can't be neutralised here:
-  a reboot and Flow's log out stop Firefox's whole scope, and it brings its tabs back either way. It matters after a
-  clean quit; see docs/screenshots/2026-12-11-trial-apps/figma-restore-probe.sh.)
-  ``--neutralise logout`` makes the log out phase run a copy of flow-logout's steps that leaves the apps running, and
-  ``--neutralise logout-shell`` one that leaves the shell running while the apps close.
+  ``--name flow-figma``), ``figma-page1`` (flow-figma making its profile with ``browser.startup.page=1``, so a clean
+  quit, as Flow's log out is, loses its tab; a reboot's crash doesn't). Put-back removes it.
+  ``--neutralise logout`` makes the log out phase run a copy of flow-logout's steps that leaves the apps running,
+  ``--neutralise logout-shell`` one that leaves the shell running while the apps close, ``--neutralise
+  logout-browsers`` one that doesn't close Firefox's and Chromium's windows, so their scopes' stop ends them, and
+  ``--neutralise logout-chromium`` one that closes Firefox's only, and ``--neutralise logout-nowait`` one that stops the
+  scopes without waiting for the browsers to quit. ``--neutralise browser-page1`` writes
+  ``browser.startup.page=1`` (Firefox's own default) into the browser's profile once Firefox has made it, as a user's
+  own setting overrides Flow's default of 3.
 - ``lock RUN``: locks the session with the installed ``flow-lock`` and unlocks it, through the lock smoke's test PAM
   service (``tests/niri_flow_lock_smoke.py``); the same windows, by their Niri IDs, in the same places and sizes after.
 - ``reboot RUN``: as the reboot smoke's.
@@ -29,8 +33,12 @@ helpers this uses):
   (``tests/uinput.py``, ``sudo -n``: Niri's bindings act on real input only), checks that the chord alone ended nothing,
   then answers its question with Enter. Whatever asks, the phase then checks that the apps closed
   first: no Firefox or Chromium process may still run once Niri has ended (under Niri's own quit, Firefox ran on
-  without its display, and its crash reporters opened beside the places at the next login).
-- ``check RUN --after reboot|relogin``: waits for automatic recovery and checks the places again.
+  without its display, and its crash reporters opened beside the places at the next login). And that the browsers
+  quit, not crashed, as read when Niri ends and checked after the next login: each Firefox profile's
+  ``sessionCheckpoints.json`` has Firefox's shutdown checkpoints, and Chromium's profile has ``exit_type`` Normal (a
+  SIGTERM, as a scope's stop sends, leaves no checkpoints, and Chromium's SessionEnded or Crashed).
+- ``check RUN --after reboot|relogin``: waits for automatic recovery and checks the places again, and that the browser
+  isn't on Firefox's *Restore Session* page (where a second crash in a row brings it) but on the tab it had.
 - ``put-back RUN``: closes the apps, puts their folders back where they were (the same folders, by inode) and the real
   state as the reboot smoke's put-back does.
 
@@ -71,11 +79,26 @@ KEYRING = ("[keyring]\ndisplay-name=Login\nctime=0\nmtime=0\nlock-on-idle=false\
 NEUTRALISE = {
     "web": ("chrome-", " --ozone-platform=wayland", ""),
     "figma-name": ("flow-figma", "--name flow-figma ", ""),
-    # Not entries: the log out phase runs a copy of flow-logout's steps that leaves the apps running, or that leaves the
-    # shell running while the apps close.
+    "figma-page1": ("flow-figma", 'user_pref("browser.startup.page", 3);', 'user_pref("browser.startup.page", 1);'),
+    # Not entries: the log out phase runs a copy of flow-logout's steps that leaves the apps running, that leaves the
+    # shell running while the apps close, that doesn't close the browsers' windows or Chromium's, or that doesn't wait
+    # for the browsers to quit.
     "logout": ("", "systemctl --user stop --no-block 'app-*.scope'", ":"),
     "logout-shell": ("", "systemctl --user stop flow-shell\n", ""),
+    "logout-browsers": ("", 'niri msg action close-window --id "${window%:*}"', ":"),
+    "logout-chromium": ("", "|*/chromium|*/chrome)", ")"),
+    "logout-nowait": ("", '[ -n "$running" ] || break', "break"),
+    # Not an entry either: the browser's profile gets browser.startup.page=1 (Firefox's own default) in its user.js
+    # once it has made the profile, as a user who chose it in Firefox's settings would have.
+    "browser-page1": ("", "", 'user_pref("browser.startup.page", 1);\n'),
 }
+# The tab the browser has open, and its window title: a page Firefox never opens by itself.
+BROWSER_TAB = "about:robots"
+BROWSER_TAB_TITLE = "Gort! Klaatu barada nikto! — Mozilla Firefox"
+# Firefox's window title on its page for a session it could not bring back on its own.
+RESTORE_SESSION = "Restore Session — Mozilla Firefox"
+# The checkpoints Firefox writes into sessionCheckpoints.json as it quits; it writes the file anew at each start.
+SHUTDOWN = ["quit-application", "sessionstore-final-state-write-complete", "profile-before-change"]
 
 
 # Windows ---------------------------------------------------------------------------------------------------------
@@ -234,6 +257,17 @@ def verify(how, record, session):
     title = window("figma")["title"]
     check(f"{how}: Figma's tab is the one it had (Firefox brought it back)", title == record["figma_title"],
           f"{title!r} (before: {record['figma_title']!r})")
+    # The browser's tab comes back too: after a crash (the reboot) by Firefox's own recovery, after a log out's clean
+    # quit by browser.startup.page=3, the default Flow's policy sets. Its title, "Mozilla Firefox" while a page loads.
+    try:
+        wait_for(lambda: window("browser")["title"] == record["titles"]["browser"], "the browser's tab", timeout=30)
+    except Failed:
+        pass
+    title = window("browser")["title"]
+    check(f"{how}: the browser isn't on Firefox's Restore Session page", title != RESTORE_SESSION, repr(title))
+    check(f"{how}: the browser's tab is the one it had ({BROWSER_TAB})",
+          title == record["titles"]["browser"] == BROWSER_TAB_TITLE,
+          f"{title!r} (before: {record['titles']['browser']!r})")
 
     for name in base.STATE_FILES:
         try:
@@ -255,6 +289,9 @@ def verify(how, record, session):
 
 def neutralise(what, record):
     prefix, old, new = NEUTRALISE[what]
+    if what == "browser-page1":
+        record["entries"] = []
+        return
     if what.startswith("logout"):
         record["entries"] = []
         check(f"prepare: neutralised ({what}): the log out phase runs a copy of flow-logout without {old.strip()!r}",
@@ -357,6 +394,27 @@ def prepare(run, what=None):
     check("prepare: the installed shell runs with automatic recovery on, ready", True)
 
     took = {name: round(open_app(name), 1) for name in APPS}
+    # A tab Firefox never opens by itself, chosen in the browser, so its title after a restart shows the tabs came back
+    # (its first-run page may come by itself). Through the running browser, as a link opened from another app is. A
+    # new profile's first-run tabs can open later and take the choice, so it is opened again until it keeps it 5 s.
+    for attempt in range(1, 4):
+        subprocess.run(["firefox", "--name", APPS["browser"], BROWSER_TAB], check=True, timeout=30)
+        try:
+            wait_for(lambda: window("browser")["title"] == BROWSER_TAB_TITLE, "the tab", timeout=10)
+            time.sleep(5)
+        except Failed:
+            pass
+        if window("browser")["title"] == BROWSER_TAB_TITLE:
+            break
+    title = window("browser")["title"]
+    check(f"prepare: the browser opened {BROWSER_TAB} in a new tab and kept it chosen",
+          title == BROWSER_TAB_TITLE, f"{title!r}, after {attempt} opening(s)")
+    if what == "browser-page1":
+        profiles = browser_profiles()
+        if len(profiles) != 1:
+            raise Failed(f"neutralise {what}: {len(profiles)} browser profiles, not one: {profiles}")
+        (profiles[0] / "user.js").write_text(NEUTRALISE[what][2])
+        check(f"prepare: neutralised ({what}): {profiles[0] / 'user.js'} sets browser.startup.page=1", True)
     check("prepare: each app opened from its installed entry", True,
           ", ".join(f"{name} {entries[name]} in {took[name]} s" for name in APPS))
     wait_for(lambda: columns() == [[n] for n in APPS], lambda: f"the five apps in a row, have {columns()}")
@@ -533,6 +591,8 @@ def logout(run, by="search"):
     # The apps close first: none may outlive Niri. Under Niri's own quit both Firefoxes and Chromium ran on after it,
     # without their display, and sometimes crashed (their crash reporters open at the next login, which verify sees).
     left = app_processes()
+    record["browser_exits"] = browser_exits()
+    base.write_record(run, record)
     check(f"logout: Flow's log out ({' '.join(command)}) ended the Niri session", True)
     # Checked once logged in again, so that a failure leaves a session for put-back.
     subprocess.run(["sudo", "-n", "systemctl", "restart", "display-manager"], check=True, timeout=60)
@@ -581,6 +641,15 @@ def check_after(run, how):
           f"{time.monotonic() - started:.0f} s after this check started"
           + (f", {since:.0f} s after Niri started" if since else "") + f"; {state['message']}")
     verify(how, record, session)
+    if how == "relogin":
+        exits = record.get("browser_exits") or {}
+        firefoxes = exits.get("firefox", {})
+        check("relogin: both Firefoxes quit at the log out, not crashed (shutdown checkpoints in each profile)",
+              len(firefoxes) == 2 and all(e and all(e.get(c) for c in SHUTDOWN) for e in firefoxes.values()),
+              json.dumps(firefoxes))
+        check("relogin: Chromium quit at the log out as when its windows close (its profile's exit_type Normal, not "
+              "SessionEnded or Crashed as after a SIGTERM)",
+              exits.get("chromium") == "Normal", json.dumps(exits.get("chromium")))
     shot = {"reboot": "3-after-reboot", "relogin": "4-after-relogin"}[how]
     if how == "relogin" and record.get("logout_by") == "chord":
         shot = "6-after-chord-relogin"
@@ -592,6 +661,32 @@ def check_after(run, how):
     record["checked"] = {"boot": base.boot_id(), "session": session}
     base.write_record(run, record)
     return {"result": "pass", "after": how, "system": system}
+
+
+def browser_profiles():
+    """The browser's Firefox profile folders (those with a prefs.js or sessionCheckpoints.json), wherever Firefox made
+    them."""
+    return sorted({f.parent for folder in (".mozilla/firefox", ".config/mozilla/firefox")
+                   for name in ("prefs.js", "sessionCheckpoints.json") for f in HOME.glob(f"{folder}/*/{name}")})
+
+
+def browser_exits():
+    """How the browsers last exited: each Firefox profile's sessionCheckpoints.json (None where it has none), the
+    browser's wherever Firefox made it and Figma's; and the exit_type in Chromium's default profile (Normal or
+    Crashed)."""
+    data = Path(os.environ.get("XDG_DATA_HOME") or HOME / ".local/share")
+    profiles = browser_profiles() + [data / "flow/figma-firefox"]
+    found = {}
+    for profile in profiles:
+        try:
+            found[str(profile)] = json.loads((profile / "sessionCheckpoints.json").read_text())
+        except (OSError, ValueError):
+            found[str(profile)] = None
+    try:
+        chromium = json.loads((HOME / ".config/chromium/Default/Preferences").read_text())["profile"].get("exit_type")
+    except (OSError, ValueError, KeyError):
+        chromium = None
+    return {"firefox": found, "chromium": chromium}
 
 
 def app_processes():
