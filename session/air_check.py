@@ -347,8 +347,9 @@ def check_battery(machine):
     if conf.get("UsePercentageForPolicy") != "true":
         problems.append("UPower decides by time left (UsePercentageForPolicy isn't true), Floe by percentage")
     if None in (low, critical, action) or not action < critical < low:
-        problems.append(f"UPower's PercentageLow {low}, PercentageCritical {critical} and PercentageAction {action} "
-                        "aren't in falling order, so UPower uses its own defaults")
+        shown = ["unset" if value is None else value for value in (low, critical, action)]
+        problems.append(f"UPower's PercentageLow {shown[0]}, PercentageCritical {shown[1]} and PercentageAction "
+                        f"{shown[2]} aren't in falling order, so UPower uses its own defaults")
     if shell is None:
         problems.append("no Floe shell of yours is running (quickshell -p /etc/flow/shell.qml)")
     elif shell != (str(low), str(critical)):

@@ -47,7 +47,8 @@ profile, `nixosModules.intel-mac` ([modules/intel-mac.nix](../modules/intel-mac.
 1. **Get Floe's installer ISO.** CI builds it: the artifact `floe-air-installer` of the latest successful run of
    *Intel Mac installer ISO* on main ([the runs](https://github.com/mattonik/flow/actions/workflows/intel-mac-iso.yml?query=branch%3Amain+is%3Asuccess)).
    It holds `nixos-floe-air-<release>-x86_64-linux.iso` (NixOS's minimal ISO with Broadcom's wl, git, and the Floe it
-   was built from in `/etc/floe`, this guide included) and its `SHA256SUMS`. With the GitHub CLI, signed in:
+   was built from in `/etc/floe`, this guide included) and its `SHA256SUMS`. The ISO is 1.4 GB (1442 MB in
+   [the first build](https://github.com/mattonik/flow/actions/runs/48839675081), which took under 5 minutes). With the GitHub CLI, signed in:
 
    ```bash
    run=$(gh run list -R mattonik/flow -w intel-mac-iso.yml -b main -s success -L 1 --json databaseId -q '.[0].databaseId')

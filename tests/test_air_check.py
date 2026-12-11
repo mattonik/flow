@@ -476,7 +476,8 @@ class OtherFailuresTest(unittest.TestCase):
         fake.write("etc/UPower/UPower.conf", UPOWER_CONF.replace("PercentageLow=20", "PercentageLow=5"))
         self.assertEqual(fake.report()["check 5", "battery warnings"][0], "FAIL")
         fake.remove("etc/UPower/UPower.conf")
-        self.assertEqual(fake.report()["check 5", "battery warnings"][0], "FAIL")
+        self.assertIn("UPower's PercentageLow unset, PercentageCritical unset and PercentageAction unset aren't",
+                      fake.report()["check 5", "battery warnings"][1])
 
     def test_machine_unreadable(self):
         fake = air(self)

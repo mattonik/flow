@@ -82,7 +82,8 @@ Fixes and features the MVP bar needs are on the path.
      Wi-Fi and camera drivers for kernel 6.18.62 and the camera's firmware from Apple included
      ([run](https://github.com/mattonik/flow/actions/runs/48612026824), 10 December 2026). It hasn't booted on an Air.
    - **The installer and the first boot** (11 December 2026): Floe's installer ISO, NixOS's minimal one with Broadcom's
-     wl, so the Air joins Wi-Fi during the install (`nmtui`), built and uploaded by `intel-mac-iso.yml`; and
+     wl, so the Air joins Wi-Fi during the install (`nmtui`), built and uploaded by `intel-mac-iso.yml` (1442 MB,
+     [run](https://github.com/mattonik/flow/actions/runs/48839675081); the runner had 87 GB free before the build and 77 GB after); and
      `flow-air-check`, which the Air's profile installs, to run once after the first boot: it records the machine and
      reports checks 1, 4, 5, 6 and 8 as far as the machine can tell, one PASS, FAIL or MANUAL line each. Neither has run
      on an Air; the report's run in the guest is in `docs/screenshots/2026-12-11-intel-air-installer/`.
