@@ -10,19 +10,28 @@
 { config, lib, pkgs, ... }:
 let
   cfg = config.services.flow.intelMac;
+  # flow-air-check (session/air_check.py): the first-boot report of ADR-0020's hardware checks, compiled once like Flow's
+  # other Python. It reads only, runs the system's own nmcli, upower, pw-dump, niri and busctl, and compares with what
+  # this system was built with: UPower's thresholds (which Floe's shell warns at), the two options, and the EFI partition.
+  airCheckPython = pkgs.runCommand "flow-air-check-python" { nativeBuildInputs = [ pkgs.python3 ]; } ''
+    mkdir $out
+    cp ${../session/air_check.py} $out/air_check.py
+    python3 -m compileall -q --invalidation-mode unchecked-hash $out
+  '';
+  airCheck = pkgs.writeShellScriptBin "flow-air-check" ''
+    export PYTHONPATH="${airCheckPython}"
+    export PATH="${lib.makeBinPath [ config.networking.networkmanager.package config.services.upower.package
+      config.services.pipewire.package config.programs.niri.package config.systemd.package ]}:$PATH"
+    export FLOW_BATTERY_LOW=${toString config.services.upower.percentageLow}
+    export FLOW_BATTERY_CRITICAL=${toString config.services.upower.percentageCritical}
+    export FLOW_AIR_BROADCOM_WIFI=${if cfg.broadcomWifi then "1" else "0"}
+    export FLOW_AIR_CAMERA=${if cfg.camera then "1" else "0"}
+    export FLOW_AIR_ESP=${config.boot.loader.efi.efiSysMountPoint}
+    exec ${pkgs.python3}/bin/python3 -S -P -m air_check "$@"
+  '';
 in {
-  options.services.flow.intelMac.broadcomWifi = lib.mkOption {
-    type = lib.types.bool;
-    default = false;
-    description = ''
-      Broadcom's own Wi-Fi driver, wl (nixpkgs' broadcom-sta), for the BCM4360 chip of the 2013 to 2017 MacBook Airs
-      (PCI id 14e4:43a0), which no driver in the kernel supports. The driver is unfree and unmaintained, with two
-      known heap overflows that a nearby attacker can reach with crafted Wi-Fi packets (CVE-2019-9501, CVE-2019-9502),
-      so nixpkgs marks it insecure. Turning this on allows that one package and keeps the kernel's own Broadcom
-      drivers from loading, as other distributions' wl packages do. For the BCM4360 only: the 2011 and 2012 Airs have
-      other chips, and nothing here has tried them.
-    '';
-  };
+  # services.flow.intelMac.broadcomWifi, which the installer ISO uses too.
+  imports = [ ./intel-mac-wifi.nix ];
 
   options.services.flow.intelMac.camera = lib.mkOption {
     type = lib.types.bool;
@@ -51,19 +60,10 @@ in {
       networking.networkmanager.enable = true;
 
       nix.settings.experimental-features = [ "nix-command" "flakes" ];
-      # lspci, to find the Wi-Fi chip and GPU when recording the machine (docs/intel-mac-install.md).
-      environment.systemPackages = [ pkgs.pciutils ];
+      # lspci, to find the Wi-Fi chip and GPU when recording the machine, and flow-air-check, which records it and reads
+      # the trial's hardware checks at the first boot (docs/intel-mac-install.md).
+      environment.systemPackages = [ pkgs.pciutils airCheck ];
     }
-    (lib.mkIf cfg.broadcomWifi {
-      boot.kernelModules = [ "wl" ];
-      boot.extraModulePackages = [ config.boot.kernelPackages.broadcom_sta ];
-      boot.blacklistedKernelModules = [ "b43" "bcma" "ssb" "brcmsmac" ];
-      # The package's name ends in the kernel's version, so it can't be listed in permittedInsecurePackages without
-      # changing at every kernel update. A machine with an allowInsecurePredicate of its own must allow broadcom-sta
-      # in it too: NixOS keeps only one of the two predicates.
-      nixpkgs.config.allowUnfreePackages = [ "broadcom-sta" ];
-      nixpkgs.config.allowInsecurePredicate = p: lib.getName p == "broadcom-sta";
-    })
     (lib.mkIf cfg.camera {
       hardware.facetimehd.enable = true;
       nixpkgs.config.allowUnfreePackages = [ "facetimehd-firmware" ];
