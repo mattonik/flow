@@ -1,0 +1,33 @@
+# module-check-mutants.sh on this branch's tree at 783cff3, in the guest
+== as it is
+  exit 0
+== power-no-close: 1 lines changed
+flow-power does not stop the shell, then close the browsers' windows, then restart or power off
+  exit 1
+== power-close-after: 2 lines changed
+flow-power does not stop the shell, then close the browsers' windows, then restart or power off
+  exit 1
+== power-no-shell: 1 lines changed
+flow-power does not stop the shell, then close the browsers' windows, then restart or power off
+  exit 1
+== power-no-guard: 1 lines changed
+flow-power closes the browsers though logind would ask or refuse
+  exit 1
+== power-guard-after: 2 lines changed
+flow-power closes the browsers though logind would ask or refuse
+  exit 1
+== power-guard-mapping: 2 lines changed
+flow-power closes the browsers though logind would ask or refuse
+  exit 1
+== power-guard-constant: 2 lines changed
+flow-power closes the browsers though logind would ask or refuse
+  exit 1
+== power-no-slice: 2 lines changed
+flow-power runs in its caller's unit
+  exit 1
+== close-wait-unbroken: 1 lines changed
+flow-close-browsers does not close the browsers' windows, then wait for them to quit
+  exit 1
+== logout-no-close: 1 lines changed
+flow-logout does not run flow-close-browsers
+  exit 1

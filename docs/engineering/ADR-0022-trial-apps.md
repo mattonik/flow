@@ -94,15 +94,36 @@ name (`spaces.desktop_file`). Teams, ChatGPT and Google Messages have no Linux a
    executable), waits up to 10 s for those processes to exit, and then stops the scopes as before, which still ends a
    browser that didn't quit. Other apps' windows aren't closed: one that runs on without windows (a tray app, or
    xwayland-satellite for an X11 window) would hold every log out for the 10 s.
+   Restart and Power off close them the same way (11 December 2026). Search ran `systemctl reboot` and `systemctl
+   poweroff`, and systemd's stop of the user's units at a shutdown is the same SIGTERM, so each restart was a crash
+   for both browsers. The close-and-wait step is now a script of its own, `flow-close-browsers`, which `flow-logout`
+   runs as before, and Search's Restart and Power off now run `flow-power reboot` and `flow-power poweroff`: from a
+   unit of its own in `session.slice` (the shell starts it, and it stops the shell), it stops the shell, so no
+   automatic save records the browsers closing and recovery brings them back, runs `flow-close-browsers`, then
+   `systemctl`. Only when logind answers that it would go ahead without asking (`CanReboot`, `CanPowerOff`: yes for a
+   unit of the active session's user, but not while another user is logged in or past an inhibitor); otherwise it
+   runs `systemctl` at once, as before, so a restart that asks or is refused leaves the shell and the browsers as
+   they were (the smoke tries it from an ssh session, where logind asks). Logind is asked up to 10 s before
+   `systemctl` runs: refused in between, the shell is started again, but the browsers stay closed, and Search shows no
+   *Couldn't restart*, since `flow-power` returned once its unit started.
+   Not chosen, for now: a delay inhibitor, through which logind tells a resident process (`PrepareForShutdown`) once
+   it has allowed a shutdown and waits for it up to `InhibitDelayMaxSec`. It would cover every restart, a terminal's
+   and the power button's too, without asking logind beforehand; but the wait would need raising from its 5 s, and the
+   shell's stop would have to come from that process. The task was Search's two commands.
 4. **The guest smoke** `tests/niri_trial_apps_smoke.py`, beside the reboot smoke and using its helpers, with
    `tests/run_trial_apps_smoke.sh` to run it from the host:
    - It opens the five apps from the installed entries, makes Teams, ChatGPT and Messages a side-by-side Group with
      unequal widths (Teams one step wider), and pins Figma, the browser and the Group, in that order.
-   - Then a lock and unlock (the installed `flow-lock` with the lock smoke's test PAM service), a real reboot, a log
-     out and back in through Search's Log out, and another by Niri's Super+Shift+E, pressed on a uinput keyboard, then
+   - Then a lock and unlock (the installed `flow-lock` with the lock smoke's test PAM service), a real reboot through
+     Search's Restart (since 11 December 2026; before, `sudo systemctl reboot`), a log out and back in through Search's
+     Log out, and another by Niri's Super+Shift+E, pressed on a uinput keyboard, then
      Enter (since 11 December 2026). At each log out, no Firefox or Chromium process may still run once Niri has
-     ended (under Niri's own quit, 23 did), both Firefox profiles must have Firefox's shutdown checkpoints (a scope's
-     SIGTERM leaves none), and Chromium's profile `exit_type` Normal. After each: the browser on the tab the smoke
+     ended (under Niri's own quit, 23 did). At the restart and each log out, both Firefox profiles must have Firefox's
+     shutdown checkpoints (a SIGTERM leaves none), and Chromium's profile `exit_type` Normal. At the restart they are
+     read by a system unit the smoke starts, ordered before the user's manager, so the shutdown stops it, and it
+     reads them, only after every app has stopped; the smoke checks that no Firefox or Chromium process ran then.
+     Before the restart, `flow-power reboot` from the smoke's ssh session, where logind asks, must fail and leave the
+     shell, the windows and the pins as they were. After each: the browser on the tab the smoke
      opened (`about:robots`), not on *Restore Session*; one window per app; the columns; the Group's ID, name,
      members, layout and widths; the three pins bound to the new windows; Super+1 to 3; the state files; and Figma's
      tab title as before. After the lock, the same windows (same Niri IDs), not reopened ones.
@@ -118,16 +139,20 @@ name (`spaces.desktop_file`). Teams, ChatGPT and Google Messages have no Linux a
    - In a copy of `flow-logout`'s steps: without stopping the apps, the next login has Firefox's two crash reporters.
      Without closing the browsers' windows, both Firefox profiles lack the shutdown checkpoints after the first log
      out, or the browser opens on *Restore Session*; closing Firefox's only, Chromium's profile says SessionEnded.
+   - In a copy of `flow-power`'s steps: without closing the browsers' windows (`restart-browsers`), both Firefox
+     profiles lack the shutdown checkpoints after the restart; closing Firefox's only (`restart-chromium`), Chromium's
+     profile doesn't say Normal.
      Without stopping the shell first, the smoke still passes: the apps closed within a second, before the automatic
      save's 2 s. The step is for an app slower to close.
-   - In the module check: the web apps' flag, `--name`, `browser.startup.page=3`, the option's gate and the log out's
-     order each fail the evaluation or the build.
+   - In the module check: the web apps' flag, `--name`, `browser.startup.page=3`, the option's gate, the log out's
+     order, and `flow-power`'s order and logind guard each fail the evaluation or the build.
    - The width wait: with recovery's old wait, the smoke failed at the reboot, twice; with `WIDTH_POLLS = 10` the unit
      test fails.
    - `browser.startup.page=3` didn't fail the smoke while a log out stopped Firefox's scope, as it brings its tabs back
      after that crash either way. Since the log out closes its window, a clean quit, it does: Figma's profile made
-     with 1 (`figma-page1`), and the browser's profile set to 1 (`browser-page1`), each lose their tab at the first
-     log out.
+     with 1 (`figma-page1`), and the browser's profile set to 1 (`browser-page1`), each lost their tab at the first
+     log out. Search's Restart quits it cleanly too, and comes first: `browser-page1`, run again, lost the tab at the
+     restart.
 
 ## Consequences
 
@@ -156,8 +181,13 @@ name (`spaces.desktop_file`). Teams, ChatGPT and Google Messages have no Linux a
   closed first or last, so the order of closing doesn't choose it. The browser place and Figma have one window each.
   Before, a log out's crash brought every window back, once. A window that asks before it closes (a page's leave prompt) keeps its
   browser running past the 10 s, and the scope's stop then ends it as a crash, as before.
-- A reboot or power off (Search's run `systemctl`) still stops the browsers with SIGTERM, Firefox's as a crash. Other apps
-  still get the scope's SIGTERM at a log out, which is a clean exit only for those that handle it.
+- Search's Restart and Power off quit the browsers as a log out does, and so can take up to 10 s longer to begin (a
+  page's leave prompt holds them that long, then systemd's SIGTERM ends the browser, as before). They have a log
+  out's costs too: a Firefox with several windows gets back one, and with `browser.startup.page=1` its home page, the
+  tabs under History. Before, the restart's crash brought every window and tab back, once. A restart from
+  elsewhere (`systemctl reboot` in a terminal, or logind's for the power button) still stops them with SIGTERM, as
+  a crash. A restart logind would ask about (another user logged in, an inhibitor) goes the old way too. Other apps
+  still get systemd's SIGTERM at a log out or a restart, which is a clean exit only for those that handle it.
 - A shell that answers the chord later than 2 s gets there after Niri's question has come too: both ask, and Enter goes
   to whichever has the keyboard.
 - A stacked Group of these apps wasn't run: recovery still waits about 1.1 s for a stack's heights

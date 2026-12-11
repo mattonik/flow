@@ -263,9 +263,10 @@ COMMANDS = [("Open Desk", "Flow", "action", "desk"), ("Overview", "Flow", "actio
 ASKS_FIRST = {"logout", "restart", "poweroff"}
 # Flow's lock screen, as Super+L starts it; -f returns once the screen is locked.
 SYSTEM_COMMANDS = {"lock": ["flow-lock", "-f"], "suspend": ["systemctl", "suspend"],
-                   # The apps close first, then Niri (modules/flow.nix, flow-logout; ADR-0022).
+                   # Firefox's and Chromium's windows close first, so they quit rather than crash (modules/flow.nix:
+                   # flow-logout, flow-power; ADR-0022); a log out then stops the apps, then Niri.
                    "logout": ["flow-logout"],
-                   "restart": ["systemctl", "reboot"], "poweroff": ["systemctl", "poweroff"]}
+                   "restart": ["flow-power", "reboot"], "poweroff": ["flow-power", "poweroff"]}
 
 
 def results(snapshot, apps, files=()):

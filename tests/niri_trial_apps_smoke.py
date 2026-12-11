@@ -17,17 +17,31 @@ helpers this uses):
   ``--neutralise`` puts a copy of an installed entry in ``~/.local/share/applications`` (which comes first) without one
   of ADR-0022's choices: ``web`` (the web apps without ``--ozone-platform=wayland``), ``figma-name`` (flow-figma without
   ``--name flow-figma``), ``figma-page1`` (flow-figma making its profile with ``browser.startup.page=1``, so a clean
-  quit, as Flow's log out is, loses its tab; a reboot's crash doesn't). Put-back removes it.
+  quit, as Flow's restart and log out are, loses its tab; a crash doesn't). Put-back removes it.
   ``--neutralise logout`` makes the log out phase run a copy of flow-logout's steps that leaves the apps running,
   ``--neutralise logout-shell`` one that leaves the shell running while the apps close, ``--neutralise
   logout-browsers`` one that doesn't close Firefox's and Chromium's windows, so their scopes' stop ends them, and
   ``--neutralise logout-chromium`` one that closes Firefox's only, and ``--neutralise logout-nowait`` one that stops the
-  scopes without waiting for the browsers to quit. ``--neutralise browser-page1`` writes
+  scopes without waiting for the browsers to quit (the last three change its copy of flow-close-browsers).
+  ``--neutralise restart-browsers`` makes the reboot phase run a copy of flow-power's steps whose flow-close-browsers
+  doesn't close the browsers' windows, so systemd's stop at the restart ends them, and ``--neutralise
+  restart-chromium`` one that closes Firefox's only. ``--neutralise browser-page1`` writes
   ``browser.startup.page=1`` (Firefox's own default) into the browser's profile once Firefox has made it, as a user's
   own setting overrides Flow's default of 3.
 - ``lock RUN``: locks the session with the installed ``flow-lock`` and unlocks it, through the lock smoke's test PAM
   service (``tests/niri_flow_lock_smoke.py``); the same windows, by their Niri IDs, in the same places and sizes after.
-- ``reboot RUN``: as the reboot smoke's.
+- ``reboot RUN``: first, where logind would ask before a restart from this ssh session (it answers CanReboot with
+  "challenge"; from the session's own units "yes"), ``flow-power reboot`` from here: it must fail and change nothing,
+  the shell running, the same windows (Niri IDs), places and pins (skipped where there is no ``flow-power``). Then
+  Flow's own Restart, as Search runs it (``flow-search --open command restart``, from a user unit in session.slice as
+  the shell's own: ``flow-power reboot``, which stops the shell, closes the browsers' windows and waits for them, then
+  reboots), after the shell's stop and settings change of the reboot smoke's reboot, so the shell is already stopped
+  when flow-power runs (its own stop of the shell is the module check's). First it starts
+  ``watch-exits RUN`` as a system unit (``sudo -n systemd-run``) ordered before the user's manager, so that the
+  shutdown stops it only once the user's manager, and with it every app, has stopped: it then records how the browsers
+  exited, as the log out phase does, and whether any of their processes still ran then; ``check --after reboot``
+  checks both. (A watch in this ssh session can't see that: systemd stops the session before the user's manager,
+  whose stop is what sends Firefox SIGTERM.)
 - ``logout RUN [--by search|chord]``: Flow's own Log out, as Search runs it (``flow-logout``: the shell, then the
   apps, then Niri), then SDDM logs in again. ``--by chord`` presses Niri's Super+Shift+E on a uinput keyboard
   (``tests/uinput.py``, ``sudo -n``: Niri's bindings act on real input only), checks that the chord alone ended nothing,
@@ -38,7 +52,8 @@ helpers this uses):
   ``sessionCheckpoints.json`` has Firefox's shutdown checkpoints, and Chromium's profile has ``exit_type`` Normal (a
   SIGTERM, as a scope's stop sends, leaves no checkpoints, and Chromium's SessionEnded or Crashed).
 - ``check RUN --after reboot|relogin``: waits for automatic recovery and checks the places again, and that the browser
-  isn't on Firefox's *Restore Session* page (where a second crash in a row brings it) but on the tab it had.
+  isn't on Firefox's *Restore Session* page (where a second crash in a row brings it) but on the tab it had; and that
+  the browsers quit, not crashed, at the restart or log out before it.
 - ``put-back RUN``: closes the apps, puts their folders back where they were (the same folders, by inode) and the real
   state as the reboot smoke's put-back does.
 
@@ -82,12 +97,15 @@ NEUTRALISE = {
     "figma-page1": ("flow-figma", 'user_pref("browser.startup.page", 3);', 'user_pref("browser.startup.page", 1);'),
     # Not entries: the log out phase runs a copy of flow-logout's steps that leaves the apps running, that leaves the
     # shell running while the apps close, that doesn't close the browsers' windows or Chromium's, or that doesn't wait
-    # for the browsers to quit.
+    # for the browsers to quit (the last three in its copy of flow-close-browsers). The reboot phase runs a copy of
+    # flow-power's steps that doesn't close the browsers' windows.
     "logout": ("", "systemctl --user stop --no-block 'app-*.scope'", ":"),
     "logout-shell": ("", "systemctl --user stop flow-shell\n", ""),
     "logout-browsers": ("", 'niri msg action close-window --id "${window%:*}"', ":"),
     "logout-chromium": ("", "|*/chromium|*/chrome)", ")"),
     "logout-nowait": ("", '[ -n "$running" ] || break', "break"),
+    "restart-browsers": ("", 'niri msg action close-window --id "${window%:*}"', ":"),
+    "restart-chromium": ("", "|*/chromium|*/chrome)", ")"),
     # Not an entry either: the browser's profile gets browser.startup.page=1 (Firefox's own default) in its user.js
     # once it has made the profile, as a user who chose it in Firefox's settings would have.
     "browser-page1": ("", "", 'user_pref("browser.startup.page", 1);\n'),
@@ -257,8 +275,9 @@ def verify(how, record, session):
     title = window("figma")["title"]
     check(f"{how}: Figma's tab is the one it had (Firefox brought it back)", title == record["figma_title"],
           f"{title!r} (before: {record['figma_title']!r})")
-    # The browser's tab comes back too: after a crash (the reboot) by Firefox's own recovery, after a log out's clean
-    # quit by browser.startup.page=3, the default Flow's policy sets. Its title, "Mozilla Firefox" while a page loads.
+    # The browser's tab comes back too: after the restart's and the log out's clean quits by browser.startup.page=3,
+    # the default Flow's policy sets (after a crash, by Firefox's own recovery). Its title, "Mozilla Firefox" while a
+    # page loads.
     try:
         wait_for(lambda: window("browser")["title"] == record["titles"]["browser"], "the browser's tab", timeout=30)
     except Failed:
@@ -292,10 +311,10 @@ def neutralise(what, record):
     if what == "browser-page1":
         record["entries"] = []
         return
-    if what.startswith("logout"):
+    if what.startswith(("logout", "restart")):
         record["entries"] = []
-        check(f"prepare: neutralised ({what}): the log out phase runs a copy of flow-logout without {old.strip()!r}",
-              True)
+        phase, command = ("log out", "flow-logout") if what.startswith("logout") else ("reboot", "flow-power")
+        check(f"prepare: neutralised ({what}): the {phase} phase runs a copy of {command} without {old.strip()!r}", True)
         return
     for app in APPS.values():
         if not app.startswith(prefix):
@@ -524,6 +543,100 @@ def diagnose(how, record):
               flush=True)
 
 
+def neutralised_steps(run, record, wrapper):
+    """A copy, in the run folder, of the steps ``wrapper`` (flow-logout or flow-power) runs in its unit, changed as
+    ``record``'s neutralisation says: in the steps, or else in their flow-close-browsers, of which it then runs a changed
+    copy."""
+    name = {"flow-logout": "flow-logout-now", "flow-power": "flow-power-now"}[wrapper]
+    path = Path(re.search(rf"/nix/store/\S*-{name}", Path(shutil.which(wrapper)).read_text()).group(0))
+    steps = path.read_text()
+    old, new = NEUTRALISE[record["neutralised"]][1:]
+    if old not in steps:
+        closer = re.search(r"/nix/store/\S*-flow-close-browsers", steps)
+        text = Path(closer.group(0)).read_text() if closer else ""
+        if old not in text:
+            raise Failed(f"neutralise {record['neutralised']}: {old!r} not in {path} or its flow-close-browsers")
+        copy = run / "flow-close-browsers"
+        copy.write_text(text.replace(old, new))
+        copy.chmod(0o755)
+        old, new = closer.group(0), str(copy)
+    copy = run / name
+    copy.write_text(steps.replace(old, new))
+    copy.chmod(0o755)
+    return copy
+
+
+def reboot(run):
+    """Search's Restart, as the shell runs it, with a watch of how the browsers exit (see the module's docstring)."""
+    record = base.read_record(run)
+    if record["phase"] not in ("prepared", "checked reboot", "checked relogin"):
+        raise Failed(f"Not ready for a reboot: {record['phase']}")
+    refused(run)
+    base.without_recovery_key("reboot")
+    record["phase"] = "rebooting"
+    record.pop("browser_exits", None)  # the last log out's
+    record.pop("browsers_left", None)
+    base.write_record(run, record)
+    watch = f"flow-trial-restart-watch-{os.getpid()}"
+    subprocess.run(["sudo", "-n", "systemd-run", "--quiet", "--collect", f"--unit={watch}",
+                    f"--property=Before=user@{os.getuid()}.service", f"--property=User={os.getuid()}",
+                    "--property=TimeoutStopSec=30", sys.executable, str(Path(__file__).resolve()), "watch-exits",
+                    str(run)], check=True, timeout=60)
+    wait_for(lambda: (run / "watching").exists(), f"the watch {watch} to start", timeout=15)
+    unit = ["systemd-run", "--user", "--quiet", "--collect", "--wait", "--slice=session.slice",
+            f"--unit=flow-restart-test-{os.getpid()}"]
+    if (record.get("neutralised") or "").startswith("restart"):
+        command = [str(neutralised_steps(run, record, "flow-power")), "reboot"]
+    else:
+        command = ["flow-search", "--open", "command", "restart"]
+    record["restart_by"] = command
+    base.write_record(run, record)
+    print(json.dumps({"rebooting": base.boot_id(), "by": " ".join(command), "watch": watch}), flush=True)
+    # Not checked: the shutdown may end this ssh session before systemd-run returns. The runner waits for a new boot.
+    subprocess.run(unit + command, timeout=60, stdout=subprocess.DEVNULL)
+    return {"result": "rebooting"}
+
+
+def refused(run):
+    """flow-power where logind would ask (this ssh session): systemctl at once, refused, and nothing closed."""
+    if not shutil.which("flow-power"):
+        print(json.dumps({"note": "reboot: no flow-power installed; its refusal not tried"}), flush=True)
+        return
+    asked = subprocess.run(["busctl", "call", "org.freedesktop.login1", "/org/freedesktop/login1",
+                            "org.freedesktop.login1.Manager", "CanReboot"], text=True, stdout=subprocess.PIPE,
+                           timeout=30).stdout.strip()
+    if asked == 's "yes"':
+        print(json.dumps({"note": "reboot: logind would restart from this ssh session; the refusal not tried"}),
+              flush=True)
+        return
+    before, boot = places(), base.boot_id()
+    tried = subprocess.run(["flow-power", "reboot"], stdin=subprocess.DEVNULL, text=True, stdout=subprocess.PIPE,
+                           stderr=subprocess.STDOUT, timeout=60)
+    time.sleep(2)
+    shell = subprocess.run(["systemctl", "--user", "is-active", "--quiet", "flow-shell"]).returncode == 0
+    check(f"reboot: where logind asks ({asked}), flow-power reboot fails and closes nothing: the same boot, the shell "
+          "running, the same windows, places and pins",
+          tried.returncode != 0 and base.boot_id() == boot and shell and places() == before,
+          f"exit {tried.returncode}: {tried.stdout.strip()!r}; shell running: {shell}")
+
+
+def watch_exits(run):
+    """Run by the reboot phase as a system unit: once the shutdown stops it, after the user's manager, records how the
+    browsers exited and whether any of their processes were left."""
+    stopped = []
+    signal.signal(signal.SIGTERM, lambda *_: stopped.append(time.monotonic()))
+    (run / "watching").write_text(str(os.getpid()))
+    while not stopped:
+        time.sleep(0.5)
+    record = base.read_record(run)
+    record["browser_exits"] = browser_exits()
+    record["browsers_left"] = app_processes()
+    base.write_record(run, record)
+    (run / "watching").unlink(missing_ok=True)
+    os.sync()
+    return {"result": "recorded"}
+
+
 def logout_armed():
     try:
         rows = json.loads(ipc("search_view"))["rows"]
@@ -566,22 +679,15 @@ def logout(run, by="search"):
     before = base.niri_session()
     record["phase"] = "logging out"
     record["logout_by"] = by
+    record.pop("browser_exits", None)  # the restart's or the last log out's
     base.write_record(run, record)
     alone = None
     if by == "chord":
         command = ["Super+Shift+E", "Enter"]
         alone = by_chord(run, before)
     elif (record.get("neutralised") or "").startswith("logout"):
-        wrapper = Path(shutil.which("flow-logout")).read_text()
-        steps = Path(re.search(r"/nix/store/\S*-flow-logout-now", wrapper).group(0)).read_text()
-        old, new = NEUTRALISE[record["neutralised"]][1:]
-        if old not in steps:
-            raise Failed(f"neutralise logout: {old!r} not in flow-logout's steps")
-        copy = run / "flow-logout-now"
-        copy.write_text(steps.replace(old, new))
-        copy.chmod(0o755)
         command = ["systemd-run", "--user", "--quiet", "--collect", "--slice=session.slice",
-                   f"--unit=flow-logout-test-{os.getpid()}", str(copy)]
+                   f"--unit=flow-logout-test-{os.getpid()}", str(neutralised_steps(run, record, "flow-logout"))]
     else:
         command = ["flow-search", "--open", "command", "logout"]
     if by != "chord":
@@ -641,15 +747,19 @@ def check_after(run, how):
           f"{time.monotonic() - started:.0f} s after this check started"
           + (f", {since:.0f} s after Niri started" if since else "") + f"; {state['message']}")
     verify(how, record, session)
-    if how == "relogin":
-        exits = record.get("browser_exits") or {}
-        firefoxes = exits.get("firefox", {})
-        check("relogin: both Firefoxes quit at the log out, not crashed (shutdown checkpoints in each profile)",
-              len(firefoxes) == 2 and all(e and all(e.get(c) for c in SHUTDOWN) for e in firefoxes.values()),
-              json.dumps(firefoxes))
-        check("relogin: Chromium quit at the log out as when its windows close (its profile's exit_type Normal, not "
-              "SessionEnded or Crashed as after a SIGTERM)",
-              exits.get("chromium") == "Normal", json.dumps(exits.get("chromium")))
+    exits = record.get("browser_exits") or {}
+    firefoxes = exits.get("firefox", {})
+    at = {"reboot": "the restart", "relogin": "the log out"}[how]
+    if how == "reboot":
+        # Read too soon, a running browser's files look like a crash's: the watch must have read after them.
+        check("reboot: the restart's watch read after every Firefox and Chromium process had gone",
+              "browsers_left" in record and record["browsers_left"] == [], json.dumps(record.get("browsers_left")))
+    check(f"{how}: both Firefoxes quit at {at}, not crashed (shutdown checkpoints in each profile)",
+          len(firefoxes) == 2 and all(e and all(e.get(c) for c in SHUTDOWN) for e in firefoxes.values()),
+          json.dumps(firefoxes))
+    check(f"{how}: Chromium quit at {at} as when its windows close (its profile's exit_type Normal, not "
+          "SessionEnded or Crashed as after a SIGTERM)",
+          exits.get("chromium") == "Normal", json.dumps(exits.get("chromium")))
     shot = {"reboot": "3-after-reboot", "relogin": "4-after-relogin"}[how]
     if how == "relogin" and record.get("logout_by") == "chord":
         shot = "6-after-chord-relogin"
@@ -707,6 +817,8 @@ def put_back(run):
     record = base.read_record(run)
     if record["phase"] == "put back":
         return {"result": "already put back"}
+    # A restart's watch, where the restart didn't come (it records on its stop, before the record is put back).
+    subprocess.run(["sudo", "-n", "systemctl", "stop", "flow-trial-restart-watch-*"], check=False, timeout=60)
     for w in ours():
         niri("action", "close-window", "--id", w["id"])
     try:
@@ -751,7 +863,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--screen-lock")
     phases = parser.add_subparsers(dest="phase", required=True)
-    for name in ("prepare", "lock", "reboot", "logout", "check", "put-back"):
+    for name in ("prepare", "lock", "reboot", "watch-exits", "logout", "check", "put-back"):
         phase = phases.add_parser(name)
         phase.add_argument("run", type=Path)
         if name == "prepare":
@@ -764,13 +876,16 @@ def main():
     held = base.held(args.screen_lock) if args.screen_lock else None
     if args.phase == "check":
         base.wait_for_session()
-    else:
+    elif args.phase != "watch-exits":  # a system unit's, with no session
         base.session_environment()
     run = args.run.expanduser().resolve()
     result = {"prepare": lambda: prepare(run, args.neutralise), "lock": lambda: lock(run),
-              "reboot": lambda: base.reboot(run), "logout": lambda: logout(run, args.by),
-              "check": lambda: check_after(run, args.after), "put-back": lambda: put_back(run)}[args.phase]()
-    print(json.dumps({**result, "niri": niri("version").strip()}), flush=True)
+              "reboot": lambda: reboot(run), "watch-exits": lambda: watch_exits(run),
+              "logout": lambda: logout(run, args.by), "check": lambda: check_after(run, args.after),
+              "put-back": lambda: put_back(run)}[args.phase]()
+    if args.phase != "watch-exits":
+        result["niri"] = niri("version").strip()
+    print(json.dumps(result), flush=True)
     del held
 
 
