@@ -450,6 +450,9 @@ class Smoke:
                                        ("desk", "toggle", "leave")):
             self.ipc(toggle)
             time.sleep(1.5)
+            if surface == "overview":
+                self.ipc("overview_move", 2)  # the Group's card, third
+                time.sleep(1)
             subprocess.run(["grim", "-o", self.output(), str(self.out / f"dot-{surface}.png")], check=False, timeout=30)
             self.ipc(close)
             time.sleep(1)
@@ -459,7 +462,8 @@ class Smoke:
         self.findings["chat_click"] = {"page_handled": handled, "focused": focused, "on_screen": row}
         self.check("the click reached ChatGPT's page (its default action)", handled)
         self.check("the click focused ChatGPT", focused == self.ids["chat"], f"focused {focused}, ChatGPT {self.ids['chat']}")
-        whole = all(row[a] >= 0.15 for a in GROUP) and row["firefox"] == 0
+        # The browser may show at the very edge: the Group's widths can fall a pixel or two short of the screen.
+        whole = all(row[a] >= 0.15 for a in GROUP) and row["firefox"] <= 0.01
         self.check("the whole Group is on screen", whole, json.dumps(row))
         view = self.unread()
         self.check("ChatGPT's dot went when it took the focus", not view.get("windows"), json.dumps(view.get("windows")))
@@ -506,7 +510,7 @@ class Smoke:
         handled, focused, row = self.after_click("chat", "Chat two", clicked, "after-focused-click.png")
         self.findings["focused_click"] = {"page_handled": handled, "focused": focused, "on_screen": row}
         self.check("its click leaves ChatGPT focused and the Group in view",
-                   focused == self.ids["chat"] and all(row[a] >= 0.15 for a in GROUP), json.dumps(row))
+                   focused == self.ids["chat"] and all(row[a] >= 0.15 for a in GROUP) and row["firefox"] <= 0.01, json.dumps(row))
 
     def finish(self):
         if self.shell and self.shell.poll() is None:
