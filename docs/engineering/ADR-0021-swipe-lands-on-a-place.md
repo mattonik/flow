@@ -221,16 +221,18 @@ focused window is in the expected place, that place fills at least 95% of the ro
 quarter of it, and any other place no more than 4 px (Niri's rounding of thirds leaves a 2 px sliver). With a Layer
 up, the row is read below it, at 85% of the height.
 
-**Results, 10 December 2026,** on the branch's build installed in the guest (5d2513a, `guest-run.log`): every landing
-was where expected, 51 swipe landings (54 swipes: 33 landings right, 18 left) and 28 Super+N presses, the three
-known-limit cases among them. From the fingers lifting to the screen being still took 336 ms at the median and 439 ms
-at most, Niri's animation included; with the landing switched off, Niri's own snap took 314 ms at the median. No
-landing showed Niri's snap winning the race in *Against*. That run's controller had the ssh session's id, which
-logind calls active whatever the seat shows, so that run didn't test the session check. The installed controller, read in
-the guest without stopping it, has the seat's graphical session (Wayland, seat0, tty1), which logind calls active; the
-smoke now gives its own controller that session and checks the installed one has it. Two of the back-to-back flicks began while a landing ran and started from where it landed
-(the controller's log). The controller used 0.02% of a core with the touchpad still and 1.8% while one finger moved
-the pointer for a minute (62 strokes of about 100 motion events, each waking it).
+**Results, 11 December 2026,** on the branch's build installed in the guest (3817307, with main's 1dced5b merged in;
+`guest-run.log`): every landing was where expected, 52 swipe landings (55 swipes: 34 landings right, 18 left) and 29
+Super+N presses, the three known-limit cases among them. From the fingers lifting to the screen being still took 338 ms
+at the median and 426 ms at most, Niri's animation included; with the landing switched off, Niri's own snap took 318 ms
+at the median. No landing showed Niri's snap winning the race in *Against*. The smoke's controller and the installed
+one both had the seat's graphical session (Wayland, seat0), which logind called active. Two of the back-to-back flicks
+began while a landing ran and started from where it landed (the controller's log). With a Layer focused over Figma on
+the first display, a swipe on Virtual-2 landed there and the Layer stayed the first display's active window. The
+controller used 0.05% of a core with the touchpad still and 1.9% while one finger moved the pointer for a minute (62
+strokes of about 100 motion events, each waking it). An earlier run on 10 December (5d2513a) had the same results
+without that Layer case, but its controller had the ssh session's id, which logind calls active whatever the seat
+shows, so it didn't test the session check.
 
 **The known limits, shown.** With two displays, Floe goes by which display's active window Niri changed, as Niri's IPC
 doesn't say where the pointer is.
@@ -245,7 +247,7 @@ doesn't say where the pointer is.
   over a side-by-side Group it can stop inside it.
 
 **The fix neutralised,** symbols kept, each a run of the same smoke on the same installed build:
-- **The controller starts `true` instead of `flow-spaces navigate`:** 34 landings off target. Niri stopped inside the
+- **The controller starts `true` instead of `flow-spaces navigate`:** 35 landings off target. Niri stopped inside the
   Group (a third of Figma, two of its apps), flicks passed two or three places, slow and half swipes stopped in the
   Group, two quick swipes stopped in it, swipes from a Layer ended on the fourth place or inside the Group, and on
   Virtual-2 Niri's snap stood, with focus left on the first display. Keys stayed on target, and so did the three
@@ -253,22 +255,29 @@ doesn't say where the pointer is.
 - **`focus_space` focuses only the app, not the Group's ends first:** 8 off. Super+2 twice and six swipes onto the
   Group showed Figma's last two thirds and one app of the Group, since Niri scrolls only as far as the focused column
   needs.
-- **No display's active window is seen to change:** 3 off. The swipes on Virtual-2 and the flick from a Layer on the
-  first display moved nothing.
+- **No display's active window is seen to change:** 4 off. The swipes on Virtual-2, with and without a Layer focused on
+  the first display, and the flick from a Layer on the first display moved nothing.
 - **Ambiguous: with nothing changed, the swipe lands on the focused display anyway:** 5 off. The half swipe on
   Virtual-2, the swipe from its last app and the swipe under its Layer each moved the first display from Figma to the
   Group, and the two half swipes on the first display landed on the fourth place (the first known limit's other
   side).
 - **No `focus-tiling` beneath a Layer on the focused display:** 1 off. With Virtual-2 on, the flick from the Layer
   over Figma moved nothing.
-- **No space beneath a Layer:** 4 off. Each swipe from the Layer on one display kept Niri's snap.
+- **A swipe on the other display doesn't give the Layer back the focus `focus-tiling` took:** 1 off. With a Layer
+  focused over Figma on the first display, the swipe on Virtual-2 landed there, but the first display's active window
+  was then Figma, not the Layer. Only focus differs, so the screenshots are the same as the branch's.
+- **No space beneath a Layer:** 3 off. Each swipe from the Layer that should have moved (flick, half, and the flick
+  raised at once) kept Niri's snap.
 - **The space beneath a Layer from Niri's record of focus, not the controller's:** 1 off. The flick from the Layer
   over the browser landed on the Group, the place after Figma.
-- **A swipe that ends while a landing runs lands at once instead of waiting:** none off, and not reached. The guest's
-  landings finish within a flick (about 60 ms), so no swipe ended during one; the order of waiting swipes is shown by
-  the unit tests only.
+- **A swipe that begins while a landing runs starts from where Niri is now and lands at once, beside that landing:**
+  none off. The waiting was reached: two of the back-to-back flicks began while a landing ran (the controller's log).
+  The run's first form of this neutralisation passed the waiting marker on to `navigate` and stopped the controller
+  with a TypeError (`landing-queue-crash-shell.log`), which isn't counted. Rewritten (`guest-queue.sh`,
+  `guest-queue.log`), the three flicks still landed on the fourth place, so the smoke can't tell the two apart here;
+  the waiting is shown by the unit tests only.
 
-The unit tests catch 56 neutralised behaviours of the controller, the reader and `navigate`, one at a time
+The unit tests catch 70 neutralised behaviours of the controller, the reader and `navigate`, one at a time
 (`unit-mutants.log`).
 
 **The set distance.** The guest's uinput touchpad gives about 9.7 of libinput's units per millimetre (a 1600-unit swipe
@@ -279,7 +288,7 @@ travelled 386, a 500-unit one 99, a 260-unit one 34). The set distance is 60 uni
 - The trial's Intel MacBook Air touchpad (the kernel's bcm5974 driver, through libinput): untested on the Air. Its
   units per millimetre, palm rejection, jitter and acceleration are not the uinput touchpad's.
 - A real second monitor through the dock (Virtual-2 is virtio-gpu's).
-- The controller's CPU on the Air: 0.02% and 1.84% of a core are the guest's, on its host's processor.
+- The controller's CPU on the Air: 0.05% and 1.93% of a core are the guest's, on its host's processor.
 - Typing and the window switcher. Floe's libinput sees no keyboard, so libinput's disable-while-typing, which keeps a
   palm's touch from moving the pointer just after a key, doesn't apply to Floe's reading: a three-finger swipe that
   Niri ignores just after typing is landed by Floe. Floe also lands swipes while Niri's window switcher is open,

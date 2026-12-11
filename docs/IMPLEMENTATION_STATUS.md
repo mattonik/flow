@@ -2348,16 +2348,17 @@ keyboards. If libinput can't be loaded, the controller says so in its log and sw
 
 **Shown in the guest** (Niri 26.04, 1280×800, the branch's build installed), by `tests/niri_swipe_places_smoke.py
 --layer --displays` with a uinput touchpad. The places were a Figma-like app, a three-app side-by-side Group, a
-browser-like app and a stacked Group. 51 swipe landings and 28 Super+N presses were all where expected: slow, quick,
+browser-like app and a stacked Group. 52 swipe landings and 29 Super+N presses were all where expected: slow, quick,
 half, short of the distance, two and three in a row, four from a Layer (one raised over a place before Niri had
 recorded its focus), and with Virtual-2 on and focus on the first display: two that landed on Virtual-2, two there
 that Niri snapped back or had nowhere to go and that moved nothing, a flick from a Layer on the first display that
-landed, and the three known-limit cases below. They were judged from the screen's pixels: the place whole on the display and nothing
-else but a 4 px sliver. Landing took 336 ms at the median from the fingers lifting, Niri's animation included. Each
-part switched off failed the same smoke: the landing, 34 landings off target; the Group's ends, 8; finding the display
-Niri moved, 3; moving nothing when that isn't known, 5; `focus-tiling` beneath a Layer, 1; the space beneath a Layer,
-4; the controller's record of it, 1. A swipe that ends while a landing runs waits for it; the guest's landings were too
-quick for that to happen, so only the unit tests show it. Screenshots and logs are in
+landed, one on Virtual-2 while a Layer had focus on the first display, which stayed its active window, and the three known-limit cases below. They were judged from the screen's pixels: the place whole on the display and nothing
+else but a 4 px sliver. Landing took 338 ms at the median from the fingers lifting, Niri's animation included. Each
+part switched off failed the same smoke: the landing, 35 landings off target; the Group's ends, 8; finding the display
+Niri moved, 4; moving nothing when that isn't known, 5; `focus-tiling` beneath a Layer, 1; giving that Layer its focus
+back after a swipe on the other display, 1; the space beneath a Layer, 3; the controller's record of it, 1. A swipe
+that begins or ends while a landing runs waits for it; two flicks did begin during one, but starting them from Niri's
+state instead landed them on the same place, so only the unit tests show the waiting matters. Screenshots and logs are in
 [2026-12-10-swipe-places](screenshots/2026-12-10-swipe-places).
 
 **Not shown, or not right:**
@@ -2374,7 +2375,7 @@ quick for that to happen, so only the unit tests show it. Screenshots and logs a
     moving focus to that display. On the focused display Floe asks (`focus-tiling`), so a Layer there is handled.
 - Typing and Niri's window switcher: Floe's libinput sees no keyboard, so disable-while-typing doesn't hold back a
   three-finger swipe just after a key, and Floe lands swipes while the window switcher is open, which Niri ignores.
-- The controller's CPU (0.02% at rest, 1.84% while a finger moves) is the guest's, on its host's processor, not
+- The controller's CPU (0.05% at rest, 1.93% while a finger moves) is the guest's, on its host's processor, not
   the Air's.
 - Any process of the seat's user can open the touchpad read and write under the udev rule (logind's ACL): it could
   write touchpad clicks or grab the touchpad (ADR-0021, Exposure).
