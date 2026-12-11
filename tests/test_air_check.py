@@ -1,7 +1,8 @@
 """flow-air-check (session/air_check.py), the first-boot report on the Intel MacBook Air (ADR-0020).
 
 Each machine is a temporary folder of sysfs, procfs and /run files, and the output of nmcli, upower, pw-dump, niri msg and
-busctl. The UTM guest's are recorded there (11 December 2026; Niri's mode lists cut). A 2017 Air's are in the same
+busctl. The UTM guest's are adapted from what it gave on 11 December 2026 (Niri's mode lists cut, Virtual-2 on, two
+generations kept of its 64). A 2017 Air's are in the same
 formats with the Air's values (a MacBookAir7,2 with the BCM4360 and the FaceTime HD camera): no Air has run this yet.
 Nothing here writes outside the temporary folders."""
 
@@ -24,8 +25,7 @@ GUID = air_check.LOADER_GUID
 SYSTEM = "/nix/store/0n5w1ilx9d4m1sxqkd2l8jy1vfj6rr2q-nixos-system-air-26.11.20261107.f4a03c0"
 OLDER = "/nix/store/m8a0qbzb4v1fa1cw4v8xg1z1qdxv7wmd-nixos-system-air-26.11.20261107.f4a03c0"
 UPOWER_CONF = "[UPower]\nUsePercentageForPolicy=true\nPercentageLow=20\nPercentageCritical=5\nPercentageAction=2\n"
-ENV = {"FLOW_BATTERY_LOW": "20", "FLOW_BATTERY_CRITICAL": "5", "FLOW_AIR_BROADCOM_WIFI": "1", "FLOW_AIR_CAMERA": "1",
-       "FLOW_AIR_ESP": "/boot"}
+ENV = {"FLOW_AIR_BROADCOM_WIFI": "1", "FLOW_AIR_CAMERA": "1", "FLOW_AIR_ESP": "/boot"}
 LOGIND = ("busctl", "--system", "get-property", "org.freedesktop.login1", "/org/freedesktop/login1",
           "org.freedesktop.login1.Manager", "HandleLidSwitch", "HandleLidSwitchExternalPower", "HandleLidSwitchDocked",
           "InhibitDelayMaxUSec")
@@ -34,6 +34,20 @@ CAN_SUSPEND = ("busctl", "--system", "call", "org.freedesktop.login1", "/org/fre
 NMCLI = ("nmcli", "-t", "-f", "DEVICE,TYPE,STATE", "device")
 UPOWER = ("upower", "-i", "/org/freedesktop/UPower/devices/DisplayDevice")
 NIRI = ("niri", "msg", "-j", "outputs")
+INHIBITORS = ("busctl", "--system", "--json=short", "call", "org.freedesktop.login1", "/org/freedesktop/login1",
+              "org.freedesktop.login1.Manager", "ListInhibitors")
+# The guest's, 11 December 2026: swayidle's delay is Floe's lock before sleep (modules/flow.nix).
+INHIBITORS_OUT = json.dumps({"type": "a(ssssuu)", "data": [[
+    ["sleep", "swayidle", "Swayidle is preventing sleep", "delay", 1000, 920],
+    ["sleep", "NetworkManager", "NetworkManager needs to turn off networks", "delay", 0, 689],
+    ["sleep", "UPower", "Pause device polling", "delay", 0, 1009],
+    ["handle-power-key", "niri", "Power key handling", "block", 1000, 880]]]})
+SHELL_CMDLINE = b"/nix/store/rnp95immrcprpwka9d1hjdw2vjs28nrw-quickshell-0.3.2/bin/quickshell\0-p\0/etc/flow/shell.qml\0"
+
+
+def shell_environ(low="20", critical="5"):
+    return (b"HOME=/home/you\0FLOW_APP_SCOPES=1\0" + f"FLOW_BATTERY_CRITICAL={critical}\0".encode()
+            + f"FLOW_BATTERY_LOW={low}\0".encode() + b"PATH=/run/current-system/sw/bin\0")
 
 
 def efi_variable(text):
@@ -79,6 +93,11 @@ AIR_FILES = {
     "sys/class/power_supply/BAT0/type": "Battery\n",
     "sys/class/power_supply/BAT0/capacity": "84\n",
     "etc/UPower/UPower.conf": UPOWER_CONF,
+    "proc/1/cmdline": b"/run/current-system/systemd/lib/systemd/systemd\0",
+    "proc/2817/cmdline": b"/nix/store/q2-quickshell-0.3.2/bin/quickshell\0-p\0/etc/flow/lock.qml\0",
+    "proc/2817/environ": shell_environ("99", "98"),
+    "proc/3104/cmdline": SHELL_CMDLINE,
+    "proc/3104/environ": shell_environ(),
     "sys/power/mem_sleep": "s2idle [deep]\n",
     "boot/EFI/BOOT/BOOTX64.EFI": b"MZ\x90\x00 ... systemd-boot 258 ...",
     f"sys/firmware/efi/efivars/LoaderImageIdentifier-{GUID}": efi_variable("\\EFI\\BOOT\\BOOTX64.EFI"),
@@ -125,9 +144,10 @@ AIR_COMMANDS = {
     ]),
     LOGIND: 's "suspend"\ns ""\ns "ignore"\nt 20000000\n',
     CAN_SUSPEND: 's "yes"\n',
+    INHIBITORS: INHIBITORS_OUT,
 }
 
-# The UTM guest, recorded 11 December 2026: QEMU's aarch64 machine, Virtual-2 on, booted through UTM's own boot entry.
+# The UTM guest, adapted from 11 December 2026's: QEMU's aarch64 machine, Virtual-2 on, booted through UTM's own boot entry.
 GUEST = "/nix/store/wlw4699s5addj7z6hhq2x0b445zb0mlk-nixos-system-floe-test-26.11.20261107.f4a03c0"
 GUEST_BOOTED = "/nix/store/bjf61rmmsslxpdnyrjz735q2gxp6vpwl-nixos-system-floe-test-26.11.20261107.f4a03c0"
 GUEST_FILES = {
@@ -143,7 +163,10 @@ GUEST_FILES = {
     "sys/bus/pci/devices/0000:00:01.0/vendor": "0x1af4\n",
     "sys/bus/pci/devices/0000:00:01.0/device": "0x1000\n",
     "sys/bus/pci/devices/0000:00:02.0/class": "0x038000\n",
-    "etc/UPower/UPower.conf": "PercentageAction=2\nPercentageCritical=5\nPercentageLow=20\n",
+    "etc/UPower/UPower.conf": "[UPower]\nPercentageAction=2\nPercentageCritical=5\nPercentageLow=20\nTimeAction=120\n"
+                              "UsePercentageForPolicy=true\n",
+    "proc/76996/cmdline": SHELL_CMDLINE,
+    "proc/76996/environ": shell_environ(),
     "sys/power/mem_sleep": "[s2idle]\n",
     "boot/EFI/BOOT/BOOTAA64.EFI": b"MZ ... systemd-boot 262 ...",
     f"sys/firmware/efi/efivars/LoaderImageIdentifier-{GUID}": efi_variable("\\EFI\\systemd\\systemd-bootaa64.efi"),
@@ -184,6 +207,7 @@ GUEST_COMMANDS = {
     ]),
     LOGIND: 's "suspend"\ns ""\ns "ignore"\nt 20000000\n',
     CAN_SUSPEND: 's "challenge"\n',
+    INHIBITORS: INHIBITORS_OUT,
 }
 
 
@@ -259,7 +283,8 @@ class Air2017Test(unittest.TestCase):
             ("machine", "GPU driver"): "PASS",
             ("machine", "Wi-Fi chip"): "PASS",
             ("check 1", "booted generation"): "PASS",
-            ("check 1", "fallback boot file"): "PASS",
+            ("check 1", "fallback generation"): "PASS",
+            ("check 1", "EFI fallback loader"): "PASS",
             ("check 5", "wl driver"): "PASS",
             ("check 5", "Wi-Fi device"): "PASS",
             ("check 5", "Wi-Fi connection"): "PASS",
@@ -271,6 +296,7 @@ class Air2017Test(unittest.TestCase):
             ("check 6", "call"): "MANUAL",
             ("check 8", "outputs"): "MANUAL",
             ("check 4", "lid and suspend"): "PASS",
+            ("check 4", "lock before sleep"): "PASS",
             ("check 4", "suspend and resume"): "MANUAL",
         })
 
@@ -286,8 +312,9 @@ class Air2017Test(unittest.TestCase):
     def test_boot(self):
         report = air(self).report()
         self.assertEqual(report["check 1", "booted generation"][1],
-                         f"2, the current one ({SYSTEM}); 1 earlier generations kept")
-        self.assertEqual(report["check 1", "fallback boot file"][1],
+                         f"2, the current one ({SYSTEM})")
+        self.assertEqual(report["check 1", "fallback generation"][1], "1 earlier, the latest 1: systemd-boot's menu lists them")
+        self.assertEqual(report["check 1", "EFI fallback loader"][1],
                          "/boot/EFI/BOOT/BOOTX64.EFI is systemd-boot; this boot started \\EFI\\BOOT\\BOOTX64.EFI")
 
     def test_wifi_battery_camera_and_lid(self):
@@ -358,7 +385,7 @@ class WlMissingTest(unittest.TestCase):
         self.assertTrue(lines[0].startswith("flow-air-check, "))
         self.assertIn("FAIL    check 5  wl driver: not loaded: try sudo modprobe -r wl && sudo modprobe wl "
                       "(the install guide's step 10)", lines)
-        self.assertEqual(lines[-1], "13 PASS, 3 FAIL, 4 MANUAL")
+        self.assertEqual(lines[-1], "15 PASS, 3 FAIL, 4 MANUAL")
 
 
 class OtherFailuresTest(unittest.TestCase):
@@ -369,35 +396,37 @@ class OtherFailuresTest(unittest.TestCase):
         with mock.patch.object(air_check, "Machine", lambda: machine), \
                 contextlib.redirect_stdout(io.StringIO()) as out:
             self.assertEqual(air_check.main([]), 0)
-        self.assertEqual(out.getvalue().splitlines()[-1], "16 PASS, 0 FAIL, 4 MANUAL")
+        self.assertEqual(out.getvalue().splitlines()[-1], "18 PASS, 0 FAIL, 4 MANUAL")
 
     @unittest.skipIf(hasattr(os, "geteuid") and os.geteuid() == 0, "root reads a folder of mode 000")
     def test_an_esp_only_root_reads(self):
         fake = air(self)
         os.chmod(fake.root / "boot", 0)
-        self.assertEqual(fake.report()["check 1", "fallback boot file"],
+        self.assertEqual(fake.report()["check 1", "EFI fallback loader"],
                          ("PASS", "\\EFI\\BOOT\\BOOTX64.EFI, which this boot started from"))
         fake.write(f"sys/firmware/efi/efivars/LoaderImageIdentifier-{GUID}", efi_variable("\\EFI\\systemd\\systemd-bootx64.efi"))
-        self.assertEqual(fake.report()["check 1", "fallback boot file"][0], "MANUAL")
+        self.assertEqual(fake.report()["check 1", "EFI fallback loader"][0], "MANUAL")
 
     def test_no_fallback_file(self):
         fake = air(self)
         fake.remove("boot/EFI/BOOT/BOOTX64.EFI")
         fake.write("boot/EFI/BOOT/fbx64.efi", b"MZ systemd-boot")
-        self.assertEqual(fake.report()["check 1", "fallback boot file"],
+        self.assertEqual(fake.report()["check 1", "EFI fallback loader"],
                          ("FAIL", "none in /boot/EFI/BOOT; this boot started \\EFI\\BOOT\\BOOTX64.EFI"))
         fake.write("boot/EFI/BOOT/BOOTX64.EFI", b"MZ grub")
-        self.assertEqual(fake.report()["check 1", "fallback boot file"][0], "FAIL")
+        self.assertEqual(fake.report()["check 1", "EFI fallback loader"][0], "FAIL")
 
     def test_a_switch_since_boot_and_not_nixos(self):
         fake = air(self)
         fake.link("run/current-system", "/nix/store/x-nixos-system-air-next")
         self.assertEqual(fake.report()["check 1", "booted generation"],
-                         ("PASS", f"2, since switched to /nix/store/x-nixos-system-air-next ({SYSTEM}); "
-                                  "1 earlier generations kept"))
+                         ("PASS", f"2, since switched to /nix/store/x-nixos-system-air-next ({SYSTEM})"))
         fake.link("run/booted-system", OLDER)
-        self.assertEqual(fake.report()["check 1", "booted generation"][1],
-                         f"1, since switched to /nix/store/x-nixos-system-air-next ({OLDER}); 0 earlier generations kept")
+        report = fake.report()
+        self.assertEqual(report["check 1", "booted generation"][1],
+                         f"1, since switched to /nix/store/x-nixos-system-air-next ({OLDER})")
+        self.assertEqual(report["check 1", "fallback generation"][0], "MANUAL")
+        self.assertTrue(report["check 1", "fallback generation"][1].startswith("none earlier yet: "))
         fake.remove("run/booted-system")
         self.assertEqual(fake.report()["check 1", "booted generation"][0], "FAIL")
 
@@ -419,16 +448,72 @@ class OtherFailuresTest(unittest.TestCase):
         fake.remove("sys/class/power_supply/BAT0")
         self.assertEqual(fake.report()["check 5", "battery"], ("FAIL", "UPower has no battery"))
 
-    def test_thresholds_differing_from_upower(self):
+    def test_thresholds(self):
         fake = air(self)
-        fake.env["FLOW_BATTERY_LOW"] = "30"
         self.assertEqual(fake.report()["check 5", "battery warnings"],
-                         ("FAIL", "Floe warns at 30% and 5%, but UPower's thresholds are 20% and 5%"))
-        fake.env["FLOW_BATTERY_LOW"] = "20"
-        fake.env["FLOW_BATTERY_CRITICAL"] = "10"
+                         ("PASS", "Floe's running shell warns at 20% and 5%, UPower's PercentageLow and PercentageCritical"))
+        # A shell started before a switch that changed UPower's thresholds.
+        fake.write("proc/3104/environ", shell_environ("30", "5"))
+        self.assertEqual(fake.report()["check 5", "battery warnings"],
+                         ("FAIL", "Floe's running shell warns at 30% and 5%, not UPower's 20% and 5%: log out and back in"))
+        fake.write("proc/3104/environ", shell_environ("20", "10"))
         self.assertEqual(fake.report()["check 5", "battery warnings"][0], "FAIL")
-        del fake.env["FLOW_BATTERY_CRITICAL"]
+        fake.write("proc/3104/environ", b"HOME=/home/you\0")
+        self.assertTrue(fake.report()["check 5", "battery warnings"][1].startswith(
+            "Floe's running shell warns at unset% and unset%"))
+        fake.remove("proc/3104")
+        self.assertEqual(fake.report()["check 5", "battery warnings"],
+                         ("FAIL", "no Floe shell of yours is running (quickshell -p /etc/flow/shell.qml)"))
+
+    def test_upower_policy(self):
+        fake = air(self)
+        fake.write("etc/UPower/UPower.conf", UPOWER_CONF.replace("UsePercentageForPolicy=true", "UsePercentageForPolicy=false"))
+        self.assertEqual(fake.report()["check 5", "battery warnings"],
+                         ("FAIL", "UPower decides by time left (UsePercentageForPolicy isn't true), Floe by percentage"))
+        fake.write("etc/UPower/UPower.conf", UPOWER_CONF.replace("PercentageAction=2", "PercentageAction=5"))
+        self.assertTrue(fake.report()["check 5", "battery warnings"][1].startswith(
+            "UPower's PercentageLow 20, PercentageCritical 5 and PercentageAction 5 aren't in falling order"))
+        fake.write("etc/UPower/UPower.conf", UPOWER_CONF.replace("PercentageLow=20", "PercentageLow=5"))
         self.assertEqual(fake.report()["check 5", "battery warnings"][0], "FAIL")
+        fake.remove("etc/UPower/UPower.conf")
+        self.assertEqual(fake.report()["check 5", "battery warnings"][0], "FAIL")
+
+    def test_machine_unreadable(self):
+        fake = air(self)
+        fake.remove("proc/sys/kernel/osrelease")
+        fake.write("proc/meminfo", "MemFree: 1 kB\n")
+        report = fake.report()
+        self.assertEqual(report["machine", "kernel"][0], "FAIL")
+        self.assertEqual(report["machine", "memory"][0], "FAIL")
+
+    def test_no_output_on(self):
+        fake = air(self)
+        fake.commands[NIRI] = json.dumps({"eDP-1": dict(niri_output("eDP-1", "Apple", "Color LCD", 1440, 900), logical=None)})
+        self.assertEqual(fake.report()["check 8", "outputs"], ("FAIL", "Niri has no output on"))
+        fake.commands[NIRI] = "not json"
+        self.assertEqual(fake.report()["check 8", "outputs"][0], "FAIL")
+
+    def test_unreadable_pw_dump(self):
+        fake = air(self)
+        fake.commands[("pw-dump",)] = "garbage"
+        self.assertEqual(fake.report()["check 6", "microphone"], ("FAIL", "pw-dump's answer wasn't JSON"))
+
+    def test_lock_before_sleep(self):
+        fake = air(self)
+        held = json.loads(INHIBITORS_OUT)
+        rows = held["data"][0]
+        held["data"][0] = [row for row in rows if row[1] != "swayidle"]
+        fake.commands[INHIBITORS] = json.dumps(held)
+        self.assertEqual(fake.report()["check 4", "lock before sleep"],
+                         ("FAIL", "swayidle holds no delay on sleep: the lid would suspend before Floe's lock shows"))
+        held["data"][0] = [["shutdown", "swayidle", "x", "delay", 1000, 920], ["sleep", "swayidle", "x", "block", 1000, 920]]
+        fake.commands[INHIBITORS] = json.dumps(held)
+        self.assertEqual(fake.report()["check 4", "lock before sleep"][0], "FAIL")
+        held["data"][0] = [["shutdown:sleep", "swayidle", "x", "delay", 1000, 920]]
+        fake.commands[INHIBITORS] = json.dumps(held)
+        self.assertEqual(fake.report()["check 4", "lock before sleep"][0], "PASS")
+        fake.commands[INHIBITORS] = "{}"
+        self.assertEqual(fake.report()["check 4", "lock before sleep"][0], "FAIL")
 
     def test_camera_missing_or_off(self):
         fake = air(self)
@@ -453,10 +538,16 @@ class OtherFailuresTest(unittest.TestCase):
         self.assertTrue(detail[1].startswith("closing the lid does 'ignore', not a suspend; on power it does 'ignore'."))
         fake.commands[LOGIND] = 's "suspend"\ns "lock"\ns "ignore"\nt 20000000\n'
         self.assertTrue(fake.report()["check 4", "lid and suspend"][1].startswith("on power it does 'lock'."))
+        fake.commands[LOGIND] = 's "hybrid-sleep"\ns ""\ns "ignore"\nt 20000000\n'
+        self.assertEqual(fake.report()["check 4", "lid and suspend"][0], "PASS")
+        fake.commands[LOGIND] = 's "suspend"\ns ""\ns "ignore"\nt 19999999\n'
+        self.assertEqual(fake.report()["check 4", "lid and suspend"][0], "FAIL")
         fake.commands[LOGIND] = 's "suspend"\ns ""\ns "ignore"\nt 5000000\n'
         self.assertTrue(fake.report()["check 4", "lid and suspend"][1].startswith(
             "logind waits 5 s for the lock, not 20."))
         fake.commands[LOGIND] = 's "suspend"\ns ""\ns "ignore"\nt 20000000\n'
+        fake.commands[CAN_SUSPEND] = 's "maybe" "twice"\n'
+        self.assertEqual(fake.report()["check 4", "lid and suspend"], ("FAIL", "logind's answer wasn't understood"))
         fake.commands[CAN_SUSPEND] = 's "na"\n'
         self.assertTrue(fake.report()["check 4", "lid and suspend"][1].startswith("logind may not suspend (na)."))
 
@@ -468,10 +559,25 @@ class OtherFailuresTest(unittest.TestCase):
                     ("check 6", "microphone"), ("check 8", "outputs"), ("check 4", "lid and suspend")]:
             self.assertEqual(report[key][0], "FAIL", key)
         self.assertEqual(report["check 5", "Wi-Fi device"][1], "nmcli isn't installed")
+        self.assertEqual(report["check 4", "lid and suspend"][1], "busctl failed (127): is logind running?")
+        self.assertEqual(report["check 4", "lock before sleep"], ("FAIL", "busctl failed (127): is logind running?"))
+
+
+class RunCommandTest(unittest.TestCase):
+    """The commands' exit status, as the report and the flake's build check read it: 127 for one that isn't installed."""
+
+    def test_output_and_status(self):
+        self.assertEqual(air_check.run_command([sys.executable, "-c", "print('out'); import sys; sys.exit(3)"]), (3, "out\n"))
+
+    def test_not_installed(self):
+        self.assertEqual(air_check.run_command(["/no-such-folder/no-such-command"]), (127, ""))
+
+    def test_hanging(self):
+        self.assertEqual(air_check.run_command([sys.executable, "-c", "import time; time.sleep(5)"], timeout=0.2), (124, ""))
 
 
 class GuestTest(unittest.TestCase):
-    """The UTM guest's recorded state: FAIL for what a virtual machine lacks, the rest read as it is."""
+    """The UTM guest's state: FAIL for what a virtual machine lacks, the rest read as it is."""
 
     def test_guest(self):
         fake = FakeMachine(GUEST_FILES, GUEST_LINKS, GUEST_COMMANDS)
@@ -485,8 +591,8 @@ class GuestTest(unittest.TestCase):
         self.assertEqual(report["machine", "GPU driver"][1],
                          "simple-framebuffer, virtio-pci (1af4:1050); the Air's Intel graphics use i915")
         self.assertEqual(report["check 1", "booted generation"],
-                         ("PASS", f"224, since switched to {GUEST} ({GUEST_BOOTED}); 1 earlier generations kept"))
-        self.assertEqual(report["check 1", "fallback boot file"],
+                         ("PASS", f"224, since switched to {GUEST} ({GUEST_BOOTED})"))
+        self.assertEqual(report["check 1", "EFI fallback loader"],
                          ("PASS", "/boot/EFI/BOOT/BOOTAA64.EFI is systemd-boot; "
                                   "this boot started \\EFI\\systemd\\systemd-bootaa64.efi"))
         self.assertEqual(report["check 5", "Wi-Fi device"][1], "NetworkManager has none")

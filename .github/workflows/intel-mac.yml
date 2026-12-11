@@ -4,9 +4,8 @@ name: Intel Mac system
 # trial machine), built on an x86_64 runner: Flow's own pieces for x86_64, which no other job builds, Broadcom's wl
 # driver and the camera's facetimehd driver for the default kernel, and the camera's firmware, which nixpkgs fetches
 # from Apple. The rest comes from cache.nixos.org. Flow's code and the lock trigger it, as the Air is the only x86_64
-# system Flow is built for; floe-tests.yml evaluates the system and its check's assertions on every PR. A second job
-# builds the Air's installer ISO, NixOS's minimal one with Broadcom's wl, and uploads it with its SHA-256 as the
-# artifact docs/intel-mac-install.md downloads.
+# system Flow is built for; floe-tests.yml evaluates the system and its check's assertions on every PR. The Air's installer ISO
+# is intel-mac-iso.yml's.
 on:
   pull_request:
     paths: [flake.nix, flake.lock, modules/**, session/**, packages/**, patches/**, tests/intel-mac-configuration.nix, .github/workflows/intel-mac.yml]
@@ -38,30 +37,3 @@ jobs:
           nix path-info -S ./system | awk '{ printf "closure: %.1f GiB\n", $2 / 2^30 }'
           df -h /
 
-  installer:
-    name: Build the Intel Mac installer ISO
-    runs-on: ubuntu-latest
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@v4
-      - uses: cachix/install-nix-action@v31
-      - name: Build the ISO and its check
-        run: |
-          df -h /
-          time nix build -L --out-link iso .#packages.x86_64-linux.intel-mac-iso
-          nix build -L --no-link .#checks.x86_64-linux.intel-mac-installer
-          mkdir upload
-          cp -L iso/iso/*.iso upload/
-          cd upload
-          sha256sum *.iso > SHA256SUMS
-          cat SHA256SUMS
-          ls -l *.iso | awk '{ printf "ISO: %s, %.0f MB\n", $NF, $5 / 2^20 }'
-          df -h /
-      # Already compressed (squashfs), so stored as it is. A run's artifacts are kept for the repository's retention
-      # period (90 days unless changed), so the guide points at the latest run on main.
-      - uses: actions/upload-artifact@v4
-        with:
-          name: floe-air-installer
-          path: upload/
-          compression-level: 0
-          if-no-files-found: error

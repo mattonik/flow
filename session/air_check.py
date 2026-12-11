@@ -3,23 +3,24 @@
 One line per item, PASS, FAIL or MANUAL, for what the trial's bar can read from the machine itself:
 
     the machine    model, chip, memory, kernel, GPU driver and Wi-Fi chip (ADR-0020's *Record the machine*)
-    check 1        the booted generation, and systemd-boot's fallback file on the EFI partition
+    check 1        the booted generation, an earlier one to fall back to, and the EFI fallback loader the Mac starts
     check 5        Broadcom's wl driver, NetworkManager's Wi-Fi device and connection, UPower's battery, and the
-                   thresholds Floe warns at
+                   thresholds Floe's running shell warns at beside UPower's own
     check 6        the FaceTime HD camera, and a microphone in PipeWire
     check 8        Niri's outputs: MANUAL, with what to do, until a second monitor is plugged in
-    check 4        what logind does when the lid closes, and whether it may suspend
+    check 4        what logind does when the lid closes, whether it may suspend, and that swayidle holds the suspend
+                   until Floe's lock is up
 
 MANUAL marks what only a person can see (a warning on screen, a call, the places after a resume) or a step to take
 first. It reads and runs only read-only things; with -o it also writes the report to that file, to commit with the
 trial's log. Run it as the user, in Floe's session: PipeWire and Niri answer only there. The EFI partition is often
-readable only by root, so the fallback file is then judged by what systemd-boot recorded at boot.
+readable only by root, so the fallback loader is then judged by what systemd-boot recorded at boot.
 
     flow-air-check [-o FILE]
 
 Exit status: 0 with no FAIL, 1 with one or more. nixosModules.intel-mac installs it, and sets what it compares with:
-FLOW_BATTERY_LOW and FLOW_BATTERY_CRITICAL (UPower's thresholds, as Floe's shell gets them), FLOW_AIR_BROADCOM_WIFI
-and FLOW_AIR_CAMERA (the module's two options, 1 or 0) and FLOW_AIR_ESP (the EFI partition's mount point).
+FLOW_AIR_BROADCOM_WIFI and FLOW_AIR_CAMERA (the module's two options, 1 or 0) and FLOW_AIR_ESP (the EFI partition's
+mount point).
 """
 
 import argparse
@@ -42,10 +43,10 @@ LOCK_DELAY_USEC = 20_000_000
 SUSPENDING = ("suspend", "suspend-then-hibernate", "hybrid-sleep")
 
 
-def run_command(argv):
+def run_command(argv, timeout=10):
     """(exit status, standard output) of a read-only command; 127 when it isn't installed, 124 when it hangs."""
     try:
-        done = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=10)
+        done = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout)
     except FileNotFoundError:
         return 127, ""
     except subprocess.TimeoutExpired:
@@ -189,10 +190,17 @@ def check_boot(machine):
                              if (m := re.fullmatch(r"system-(\d+)-link", name)))
         number = next((n for n in generations if machine.link(f"{profiles}/system-{n}-link") == booted), None)
         status = "the current one" if booted == current else f"since switched to {current}"
-        earlier = len([n for n in generations if number is not None and n < number])
         lines.append(line(PASS, "check 1", "booted generation",
-                          f"{number if number is not None else 'not in the profile'}, {status} ({booted}); "
-                          f"{earlier} earlier generations kept"))
+                          f"{number if number is not None else 'not in the profile'}, {status} ({booted})"))
+        # ADR-0020's fallback: an earlier generation in systemd-boot's menu (macOS, if kept, is another).
+        earlier = [n for n in generations if number is not None and n < number]
+        if earlier:
+            lines.append(line(PASS, "check 1", "fallback generation",
+                              f"{len(earlier)} earlier, the latest {earlier[-1]}: systemd-boot's menu lists them"))
+        else:
+            lines.append(line(MANUAL, "check 1", "fallback generation",
+                              "none earlier yet: after the next nixos-rebuild switch, start the older generation once "
+                              "from systemd-boot's menu"))
 
     esp = machine.env.get("FLOW_AIR_ESP") or "/boot"
     loaded = machine.efi_variable("LoaderImageIdentifier")
@@ -207,23 +215,23 @@ def check_boot(machine):
     if names is None:
         # Mounted for root only (umask=077): what systemd-boot recorded is the evidence left to a user.
         if loaded and re.fullmatch(r"\\EFI\\BOOT\\BOOT\w+\.EFI", loaded, re.I):
-            lines.append(line(PASS, "check 1", "fallback boot file", f"{loaded}, which this boot started from"))
+            lines.append(line(PASS, "check 1", "EFI fallback loader", f"{loaded}, which this boot started from"))
         else:
-            lines.append(line(MANUAL, "check 1", "fallback boot file",
-                              f"{esp} is readable only by root and {started}: run sudo flow-air-check"))
+            lines.append(line(MANUAL, "check 1", "EFI fallback loader",
+                              f"{esp} is readable only by root and {started}: look with sudo ls {folder}"))
         return lines
     fallback = next((n for n in names if re.fullmatch(r"boot\w+\.efi", n, re.I)), None)
     if not fallback:
-        lines.append(line(FAIL, "check 1", "fallback boot file", f"none in {folder}; {started}"))
+        lines.append(line(FAIL, "check 1", "EFI fallback loader", f"none in {folder}; {started}"))
         return lines
     try:
         is_systemd_boot = b"systemd-boot" in machine.path(f"{folder}/{fallback}").read_bytes()
     except OSError:
         is_systemd_boot = False
     if is_systemd_boot:
-        lines.append(line(PASS, "check 1", "fallback boot file", f"{folder}/{fallback} is systemd-boot; {started}"))
+        lines.append(line(PASS, "check 1", "EFI fallback loader", f"{folder}/{fallback} is systemd-boot; {started}"))
     else:
-        lines.append(line(FAIL, "check 1", "fallback boot file", f"{folder}/{fallback} isn't systemd-boot; {started}"))
+        lines.append(line(FAIL, "check 1", "EFI fallback loader", f"{folder}/{fallback} isn't systemd-boot; {started}"))
     return lines
 
 
@@ -288,8 +296,31 @@ def battery_capacity(machine):
 
 
 def upower_thresholds(machine):
+    """UPower.conf's percentages, as numbers, and UsePercentageForPolicy, as written."""
     conf = machine.read("/etc/UPower/UPower.conf") or ""
-    return {key: int(value) for key, value in re.findall(r"^(Percentage\w+)=(\d+)\s*$", conf, re.M)}
+    values = {key: int(value) for key, value in re.findall(r"^(Percentage\w+)=(\d+)\s*$", conf, re.M)}
+    policy = re.search(r"^UsePercentageForPolicy=(\S+)\s*$", conf, re.M)
+    if policy:
+        values["UsePercentageForPolicy"] = policy.group(1)
+    return values
+
+
+def shell_thresholds(machine):
+    """FLOW_BATTERY_LOW and FLOW_BATTERY_CRITICAL in the environment of the user's running Floe shell: what it warns at
+    (session/shell.qml reads them once, at its start). None without such a shell; another user's can't be read."""
+    for pid in machine.listdir("/proc"):
+        if not pid.isdigit():
+            continue
+        try:
+            argv = machine.path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")
+            if os.path.basename(argv[0]) != b"quickshell" or b"/etc/flow/shell.qml" not in argv:
+                continue
+            environ = machine.path(f"/proc/{pid}/environ").read_bytes().split(b"\0")
+        except OSError:
+            continue
+        values = dict(item.decode(errors="replace").split("=", 1) for item in environ if b"=" in item)
+        return values.get("FLOW_BATTERY_LOW"), values.get("FLOW_BATTERY_CRITICAL")
+    return None
 
 
 def check_battery(machine):
@@ -309,17 +340,26 @@ def check_battery(machine):
         # UPower's level is energy over full energy; the battery's own may round another way.
         lines.append(line(PASS if abs(level - capacity) <= 3 else FAIL, "check 5", "battery", detail))
 
-    thresholds = upower_thresholds(machine)
-    low, critical = machine.env.get("FLOW_BATTERY_LOW"), machine.env.get("FLOW_BATTERY_CRITICAL")
-    wanted = (str(thresholds.get("PercentageLow")), str(thresholds.get("PercentageCritical")))
-    if (low, critical) == wanted:
-        lines.append(line(PASS, "check 5", "battery warnings",
-                          f"Floe warns at {low}% and {critical}%, UPower's PercentageLow and PercentageCritical"))
+    conf = upower_thresholds(machine)
+    low, critical, action = (conf.get(k) for k in ("PercentageLow", "PercentageCritical", "PercentageAction"))
+    shell = shell_thresholds(machine)
+    problems = []
+    if conf.get("UsePercentageForPolicy") != "true":
+        problems.append("UPower decides by time left (UsePercentageForPolicy isn't true), Floe by percentage")
+    if None in (low, critical, action) or not action < critical < low:
+        problems.append(f"UPower's PercentageLow {low}, PercentageCritical {critical} and PercentageAction {action} "
+                        "aren't in falling order, so UPower uses its own defaults")
+    if shell is None:
+        problems.append("no Floe shell of yours is running (quickshell -p /etc/flow/shell.qml)")
+    elif shell != (str(low), str(critical)):
+        problems.append(f"Floe's running shell warns at {shell[0] or 'unset'}% and {shell[1] or 'unset'}%, not UPower's "
+                        f"{low}% and {critical}%: log out and back in")
+    if problems:
+        lines.append(line(FAIL, "check 5", "battery warnings", "; ".join(problems)))
     else:
-        lines.append(line(FAIL, "check 5", "battery warnings",
-                          f"Floe warns at {low or 'unset'}% and {critical or 'unset'}%, but UPower's thresholds are "
-                          f"{wanted[0]}% and {wanted[1]}%"))
-    action = thresholds.get("PercentageAction")
+        lines.append(line(PASS, "check 5", "battery warnings",
+                          f"Floe's running shell warns at {low}% and {critical}%, UPower's PercentageLow and "
+                          "PercentageCritical"))
     lines.append(line(MANUAL, "check 5", "low-battery warning",
                       f"on battery, at {low or '?'}% Floe's warning shows, and at {critical or '?'}% its critical one"
                       + (f"; UPower acts at {action}%" if action is not None else "")
@@ -352,7 +392,8 @@ def check_call(machine):
         objects = None
     if objects is None:
         lines.append(line(FAIL, "check 6", "microphone",
-                          f"pw-dump failed ({rc}): run this as your own user, in Floe's session"))
+                          f"pw-dump failed ({rc}): run this as your own user, in Floe's session" if rc != 0
+                          else "pw-dump's answer wasn't JSON"))
     else:
         sources = [props.get("node.description") or props.get("node.name") or "unnamed"
                    for obj in objects if obj.get("type") == "PipeWire:Interface:Node"
@@ -398,7 +439,7 @@ def check_outputs(machine):
 def busctl_values(text):
     values = []
     for row in text.splitlines():
-        match = re.fullmatch(r'\s*[st]\s+(?:"(.*)"|(\d+))\s*', row)
+        match = re.fullmatch(r'\s*[st]\s+(?:"([^"]*)"|(\d+))\s*', row)
         if match:
             values.append(match.group(1) if match.group(1) is not None else int(match.group(2)))
     return values
@@ -415,8 +456,11 @@ def check_lid(machine):
     can = busctl_values(can_out) if can_rc == 0 else []
     sleep = re.search(r"\[(\w+)\]", machine.read("/sys/power/mem_sleep") or "")
     lines = []
-    if len(values) != 4 or len(can) != 1:
-        lines.append(line(FAIL, "check 4", "lid and suspend", f"logind didn't answer (busctl {rc}, {can_rc})"))
+    if rc != 0 or can_rc != 0:
+        lines.append(line(FAIL, "check 4", "lid and suspend",
+                          f"busctl failed ({rc if rc != 0 else can_rc}): is logind running?"))
+    elif len(values) != 4 or len(can) != 1:
+        lines.append(line(FAIL, "check 4", "lid and suspend", "logind's answer wasn't understood"))
     else:
         lid, external, docked, delay = values
         # An empty HandleLidSwitchExternalPower means it does what HandleLidSwitch does.
@@ -434,6 +478,21 @@ def check_lid(machine):
                   f"sleep state {sleep.group(1) if sleep else 'unknown'}; waits {delay / 1e6:g} s for the lock")
         lines.append(line(FAIL if problems else PASS, "check 4", "lid and suspend",
                           ("; ".join(problems) + ". " if problems else "") + detail))
+    # Floe locks before a suspend through swayidle's before-sleep, which holds a delay lock until flow-lock is up.
+    rc, out = machine.run(["busctl", "--system", "--json=short", "call", "org.freedesktop.login1",
+                           "/org/freedesktop/login1", "org.freedesktop.login1.Manager", "ListInhibitors"])
+    try:
+        inhibitors = json.loads(out)["data"][0] if rc == 0 else None
+    except (json.JSONDecodeError, KeyError, IndexError, TypeError):
+        inhibitors = None
+    if inhibitors is None:
+        lines.append(line(FAIL, "check 4", "lock before sleep", f"busctl failed ({rc}): is logind running?"))
+    elif any(len(row) >= 4 and "sleep" in row[0].split(":") and row[1] == "swayidle" and row[3] == "delay"
+             for row in inhibitors):
+        lines.append(line(PASS, "check 4", "lock before sleep", "swayidle delays sleep until Floe's lock is up"))
+    else:
+        lines.append(line(FAIL, "check 4", "lock before sleep",
+                          "swayidle holds no delay on sleep: the lid would suspend before Floe's lock shows"))
     lines.append(line(MANUAL, "check 4", "suspend and resume",
                       "with the three places open, close the lid for a minute, then open it and unlock: "
                       "the places are back, the Group in its layout and sizes"))

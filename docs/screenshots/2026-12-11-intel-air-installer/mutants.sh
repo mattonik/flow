@@ -26,7 +26,9 @@ I flake.nix own-wpa-supplicant 's/          networking.networkmanager.enable = t
 I flake.nix no-git 's/environment.systemPackages = \[ pkgs.git pkgs.pciutils \];/programs.git.enable = nixpkgs.lib.mkForce false;/'
 I flake.nix no-pciutils 's/environment.systemPackages = \[ pkgs.git pkgs.pciutils \];/environment.systemPackages = nixpkgs.lib.mkForce [ pkgs.git ];/'
 I flake.nix no-flakes 's/nix.settings.experimental-features = \[ "nix-command" "flakes" \];//'
-I flake.nix no-etc-floe '/environment.etc.floe.source = self.outPath;/d'
+I flake.nix no-etc-floe 's/environment.etc.floe.source = nixpkgs.lib.cleanSourceWith {/environment.etc.floe-unused.source = nixpkgs.lib.cleanSourceWith {/'
+I flake.nix screenshots-on-iso 's|filter = path: _: !(nixpkgs.lib.hasSuffix "/docs/screenshots" path);|filter = path: _: true;|'
+I flake.nix predicate-as-function 's/services.flow.intelMac.broadcomWifi = true;/services.flow.intelMac.broadcomWifi = true; nixpkgs.config = pkgs: { allowInsecurePredicate = p: true; };/'
 I flake.nix not-efi 's/isoImage.edition = "floe-air";/isoImage.edition = "floe-air"; isoImage.makeEfiBootable = nixpkgs.lib.mkForce false;/'
 # The extra packages are on NixOS's installer anyway: removing only this line leaves them (an equivalent mutant).
 I flake.nix packages-line-only '/environment.systemPackages = \[ pkgs.git pkgs.pciutils \];/d'
@@ -36,7 +38,5 @@ A $M air-check-not-installed 's/\[ pkgs.pciutils airCheck \]/[ pkgs.pciutils ]/'
 A $M air-check-wifi-fixed 's/FLOW_AIR_BROADCOM_WIFI=${if cfg.broadcomWifi then "1" else "0"}/FLOW_AIR_BROADCOM_WIFI=1/'
 A $M air-check-camera-fixed 's/FLOW_AIR_CAMERA=${if cfg.camera then "1" else "0"}/FLOW_AIR_CAMERA=0/'
 A $M air-check-no-esp '/FLOW_AIR_ESP=/d'
-A $M air-check-low-fixed 's/FLOW_BATTERY_LOW=${toString config.services.upower.percentageLow}/FLOW_BATTERY_LOW=25/'
-A $M air-check-critical-unset '/FLOW_BATTERY_CRITICAL=/d'
 rm -f /tmp/mutant.orig
 N eval --raw path:.#checks.x86_64-linux.intel-mac-installer.drvPath >/dev/null && N eval --raw path:.#checks.x86_64-linux.intel-mac.drvPath >/dev/null && echo "restored: both pass"

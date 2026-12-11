@@ -11,8 +11,8 @@
 let
   cfg = config.services.flow.intelMac;
   # flow-air-check (session/air_check.py): the first-boot report of ADR-0020's hardware checks, compiled once like Flow's
-  # other Python. It reads only, runs the system's own nmcli, upower, pw-dump, niri and busctl, and compares with what
-  # this system was built with: UPower's thresholds (which Floe's shell warns at), the two options, and the EFI partition.
+  # other Python. It reads only, runs the system's own nmcli, upower, pw-dump, niri and busctl, and is told the two options
+  # and the EFI partition's mount point.
   airCheckPython = pkgs.runCommand "flow-air-check-python" { nativeBuildInputs = [ pkgs.python3 ]; } ''
     mkdir $out
     cp ${../session/air_check.py} $out/air_check.py
@@ -22,8 +22,6 @@ let
     export PYTHONPATH="${airCheckPython}"
     export PATH="${lib.makeBinPath [ config.networking.networkmanager.package config.services.upower.package
       config.services.pipewire.package config.programs.niri.package config.systemd.package ]}:$PATH"
-    export FLOW_BATTERY_LOW=${toString config.services.upower.percentageLow}
-    export FLOW_BATTERY_CRITICAL=${toString config.services.upower.percentageCritical}
     export FLOW_AIR_BROADCOM_WIFI=${if cfg.broadcomWifi then "1" else "0"}
     export FLOW_AIR_CAMERA=${if cfg.camera then "1" else "0"}
     export FLOW_AIR_ESP=${config.boot.loader.efi.efiSysMountPoint}
