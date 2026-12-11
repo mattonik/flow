@@ -303,9 +303,10 @@
     # ten generations without writing the Mac's boot variables, a login screen to Niri, NetworkManager with
     # wpa_supplicant, flakes, sudo's password, nixos-hardware's fan daemon, and no unfree package. With them on (the
     # 2013 to 2017 Airs): Broadcom's wl driver for the default kernel, that one insecure package and nothing else, and
-    # the FaceTime HD camera's driver and firmware. The 2011 to 2014 models' systems must evaluate too. Evaluated on
-    # every PR (floe-tests.yml); building it validates the rendered Niri config, and intel-mac.yml builds it with the
-    # whole system on an x86_64 runner.
+    # the FaceTime HD camera's driver and firmware. The 2011 to 2014 models' systems must evaluate too. flow-air-check,
+    # the first-boot report, is installed with the options and UPower's thresholds it compares with. Evaluated on every
+    # PR (floe-tests.yml); building it validates the rendered Niri config and runs flow-air-check in the build, and
+    # intel-mac.yml builds it with the whole system on an x86_64 runner.
     checks.x86_64-linux.intel-mac = let
       inherit (nixpkgs) lib;
       air = self.nixosConfigurations.intel-mac-check;
@@ -379,6 +380,9 @@
     checks.x86_64-linux.intel-mac-installer = let
       inherit (nixpkgs) lib;
       iso = self.nixosConfigurations.intel-mac-installer.config;
+      # NixOS keeps one allowInsecurePredicate of several, whichever it merges last: the ISO must define only wl's.
+      predicates = builtins.filter (d: d ? allowInsecurePredicate)
+        self.nixosConfigurations.intel-mac-installer.options.nixpkgs.config.definitions;
       wl = iso.boot.kernelPackages.broadcom_sta;
       allowedInsecure = name: iso.nixpkgs.config.allowInsecurePredicate { pname = name; version = "1"; };
       names = map lib.getName iso.environment.systemPackages;
@@ -389,7 +393,7 @@
         && iso.networking.wireless.dbusControlled && iso.networking.wireless.networks == { };
       assert lib.getName iso.networking.networkmanager.package == "networkmanager";  # with nmtui
       assert allowedInsecure "broadcom-sta" && !(allowedInsecure "olm") && !(iso.nixpkgs.config.allowUnfree or false)
-        && iso.nixpkgs.config.allowUnfreePackages == [ "broadcom-sta" ];
+        && iso.nixpkgs.config.allowUnfreePackages == [ "broadcom-sta" ] && builtins.length predicates == 1;
       assert builtins.elem "git" names && builtins.elem "pciutils" names;
       assert builtins.elem "flakes" iso.nix.settings.experimental-features;
       assert iso.environment.etc.floe.source == self.outPath;
