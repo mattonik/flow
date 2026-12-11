@@ -345,6 +345,15 @@
       # hardware.firmware merges into one package; its definitions are the packages given to it.
       assert builtins.any (p: lib.getName p == "facetimehd-firmware" && p.drvPath != "")
         (lib.flatten air.options.hardware.firmware.definitions);
+      # flow-air-check compares with what the system was built with: the options, UPower's thresholds and the EFI partition.
+      assert builtins.all (line: lib.hasInfix "\n${line}\n" (airCheck full).text) [
+        "export FLOW_AIR_BROADCOM_WIFI=1" "export FLOW_AIR_CAMERA=1" "export FLOW_AIR_ESP=/boot"
+        "export FLOW_BATTERY_LOW=${toString full.services.upower.percentageLow}"
+        "export FLOW_BATTERY_CRITICAL=${toString full.services.upower.percentageCritical}"
+      ];
+      assert builtins.all (line: lib.hasInfix "\n${line}\n" (airCheck config).text) [
+        "export FLOW_AIR_BROADCOM_WIFI=0" "export FLOW_AIR_CAMERA=0"
+      ];
       assert builtins.all (d: d != "") [
         (model "6" { services.flow.intelMac = { broadcomWifi = true; camera = true; }; })
         (model "5" { })
@@ -352,26 +361,19 @@
       ];
       nixpkgs.legacyPackages.x86_64-linux.runCommand "flow-intel-mac-check" { } ''
         ${lib.getExe config.programs.niri.package} validate -c ${config.environment.etc."niri/config.kdl".source}
-        # One grep per line: in `a && b` a failing `a` does not stop a build that runs under set -e.
-        for line in 'export FLOW_AIR_BROADCOM_WIFI=1' 'export FLOW_AIR_CAMERA=1' 'export FLOW_AIR_ESP=/boot' \
-                    'export FLOW_BATTERY_LOW=${toString full.services.upower.percentageLow}' \
-                    'export FLOW_BATTERY_CRITICAL=${toString full.services.upower.percentageCritical}'; do
-          grep -qxF "$line" ${airCheck full}/bin/flow-air-check || { echo "flow-air-check lacks: $line" >&2; exit 1; }
-        done
-        for line in 'export FLOW_AIR_BROADCOM_WIFI=0' 'export FLOW_AIR_CAMERA=0'; do
-          grep -qxF "$line" ${airCheck config}/bin/flow-air-check || { echo "flow-air-check with both options off lacks: $line" >&2; exit 1; }
-        done
-        # It runs, here with no Air, no session and no network: every line is read, and the failures make it exit 1.
+        # flow-air-check runs, here with no Air, no session and no network: every line is read, the failures make it exit
+        # 1, and each command it runs is on its PATH (one that isn't exits 127).
         rc=0; ${airCheck full}/bin/flow-air-check > report || rc=$?
         cat report
         [ "$rc" -eq 1 ] || { echo "flow-air-check exited $rc in the build" >&2; exit 1; }
         [ "$(grep -cE '^(PASS|FAIL|MANUAL) ' report)" -ge 20 ] || { echo "flow-air-check printed too few lines" >&2; exit 1; }
         tail -1 report | grep -qE '^[0-9]+ PASS, [0-9]+ FAIL, [0-9]+ MANUAL$'
+        if grep -E "\(127\)|isn't installed" report; then echo "flow-air-check lacks a command on its PATH" >&2; exit 1; fi
         touch $out
       '';
     # The installer ISO for an Intel MacBook Air (nixosConfigurations.intel-mac-installer, docs/intel-mac-install.md): NixOS's
     # minimal installer with Broadcom's wl loaded and built for the ISO's own kernel, the kernel's Broadcom drivers blocked,
-    # NetworkManager (nmtui) without the installer's own wpa_supplicant service, broadcom-sta the one insecure package and
+    # NetworkManager (nmtui) driving the one wpa_supplicant over D-Bus, broadcom-sta the one insecure package and
     # no other unfree one, git and lspci, flakes, and this flake's source in /etc/floe. Evaluated on every PR
     # (floe-tests.yml); building it builds wl for that kernel, and intel-mac.yml builds the ISO itself.
     checks.x86_64-linux.intel-mac-installer = let
@@ -384,7 +386,7 @@
       assert builtins.any (p: p.drvPath == wl.drvPath) iso.boot.extraModulePackages;
       assert lib.all (m: builtins.elem m iso.boot.blacklistedKernelModules) [ "b43" "bcma" "ssb" "brcmsmac" ];
       assert iso.networking.networkmanager.enable && iso.networking.networkmanager.wifi.backend == "wpa_supplicant"
-        && !iso.networking.wireless.enable;
+        && iso.networking.wireless.dbusControlled && iso.networking.wireless.networks == { };
       assert lib.getName iso.networking.networkmanager.package == "networkmanager";  # with nmtui
       assert allowedInsecure "broadcom-sta" && !(allowedInsecure "olm") && !(iso.nixpkgs.config.allowUnfree or false)
         && iso.nixpkgs.config.allowUnfreePackages == [ "broadcom-sta" ];
@@ -452,9 +454,8 @@
         ./modules/intel-mac-wifi.nix
         ({ pkgs, ... }: {
           services.flow.intelMac.broadcomWifi = true;
-          # NetworkManager's own wpa_supplicant, not the installer's: NixOS refuses both at once.
+          # NixOS's installer has it already, and NetworkManager runs the one wpa_supplicant over D-Bus.
           networking.networkmanager.enable = true;
-          networking.wireless.enable = false;
           nix.settings.experimental-features = [ "nix-command" "flakes" ];
           environment.systemPackages = [ pkgs.git pkgs.pciutils ];
           environment.etc.floe.source = self.outPath;
