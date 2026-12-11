@@ -272,7 +272,9 @@ class TouchTargetTest(unittest.TestCase):
         heights = re.findall(r"\bimplicitHeight: ([^;\n]+)", props)
         self.assertTrue(heights, f"{name} has no height")
         for value in heights:
-            self.assertTrue(value.isdigit() and int(value) >= 44, f"{name}: implicitHeight {value}")
+            # A notification grows with its text, never below 44 px.
+            self.assertTrue((value.isdigit() and int(value) >= 44) or value.startswith("Math.max(44,"),
+                            f"{name}: implicitHeight {value}")
         for value in re.findall(r"(?<![\w.])width: ([^;\n]+)", props):
             plain = value.isdigit() and int(value) >= 44
             if value.endswith(".buttonWidth"):  # a Row's shared button width

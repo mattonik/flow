@@ -379,6 +379,48 @@ ShellRoot {
         for (let i = 0; i < tracked.length - 20; i++) tracked[i].dismiss()
     }
     PwObjectTracker { objects: [root.audioSink, root.audioSource].filter(node => !!node) }
+    // Notifications not yet seen, by the window each came from: the controller's {"unread": ...}, which maps each
+    // notification's sender to a window (session/notify_sender.py) and drops those whose app has been focused.
+    // The switcher, Overview and Desk show a dot on a space or pin that holds one.
+    property var unreadWindows: ({})
+    function unreadCount(ids) { return (ids || []).reduce((sum, id) => sum + (unreadWindows[String(id)] || 0), 0) }
+    // For a name: ", 2 unread" for one app's space or pin, ", Teams 2 unread" for each app of a Group's that has some.
+    function unreadPhrase(members) {
+        if (!members || !members.length) return ""
+        if (members.length === 1) { const n = unreadCount([members[0].id]); return n ? ", " + n + " unread" : "" }
+        const parts = members.map(m => [m.app_name || m.label, unreadCount([m.id])]).filter(part => part[1] > 0)
+        return parts.length ? ", " + parts.map(part => part[0] + " " + part[1] + " unread").join(", ") : ""
+    }
+    function notificationSender(notification) {
+        const pid = notification.hints ? notification.hints["sender-pid"] : undefined
+        return { id: notification.id, app_name: notification.appName, desktop_entry: notification.desktopEntry,
+                 pid: typeof pid === "number" && pid > 0 ? Math.trunc(pid) : null, body: notification.body }
+    }
+    // Every tracked notification goes to the controller whenever the list changes, and again when it reconnects;
+    // renewed: one replaced with new text (a chat's next message), which is unseen again.
+    function tellNotifications(renewed) {
+        if (!controller.connected) return
+        controller.write(JSON.stringify({ notifications: [...notificationServer.trackedNotifications.values].map(root.notificationSender),
+                                          renewed: renewed === undefined ? [] : [renewed] }) + "\n")
+        controller.flush()
+    }
+    Connections {
+        target: notificationServer.trackedNotifications
+        function onValuesChanged() { root.tellNotifications() }
+    }
+    // A click on a notification in the panel: the app's default action, as freedesktop apps expect (a chat opens the
+    // conversation), then Flow goes to the window that sent it, on its display, with its whole space in view as
+    // Super+number shows a pinned Group (flow-spaces focus-sender). Under Niri an app's own activation does not
+    // focus its window (docs/IMPLEMENTATION_STATUS.md, *Notifications to their place*). Without a default action the
+    // notification is dismissed: it has been acted on.
+    function openNotification(notification) {
+        const sender = JSON.stringify(notificationSender(notification))
+        const action = notification.actions.find(a => a.identifier === "default")
+        notificationsOpen = false
+        if (action) action.invoke()
+        else notification.dismiss()
+        spaceAction("focus-sender", sender)
+    }
     NotificationServer {
         id: notificationServer
         actionsSupported: true
@@ -390,7 +432,7 @@ ShellRoot {
             // A notification that replaces this one (replaces_id: a chat's next message, a download's
             // progress) updates this object in place, with no new signal: show it again when its text
             // changes. The connections end with the object.
-            const changed = () => root.showBanner(notification)
+            const changed = () => { root.showBanner(notification); root.tellNotifications(notification.id) }
             notification.summaryChanged.connect(changed)
             notification.bodyChanged.connect(changed)
             // Quickshell adds the notification to its model after this handler returns.
@@ -701,7 +743,7 @@ ShellRoot {
         path: Quickshell.env("XDG_RUNTIME_DIR")
             ? Quickshell.env("XDG_RUNTIME_DIR") + "/flow-controller-" + Qt.md5(root.stateHome).slice(0, 12) + ".sock" : ""
         onConnectionStateChanged: {
-            if (connected) { write('{"watch": true, "auto_save": ' + root.autoSaveWanted + '}\n'); flush(); controllerHealthy.restart(); root.tellInputIdle() }
+            if (connected) { write('{"watch": true, "auto_save": ' + root.autoSaveWanted + '}\n'); flush(); controllerHealthy.restart(); root.tellInputIdle(); root.tellNotifications() }
             else { controllerHealthy.stop(); controllerConnect.restart() }
         }
         parser: SplitParser {
@@ -716,6 +758,7 @@ ShellRoot {
                     }
                 } else if (message.event) root.niriEvent(message.event)
                 else if (message.auto_saved) root.autoSaved(message.auto_saved)
+                else if (message.unread) { if (JSON.stringify(root.unreadWindows) !== JSON.stringify(message.unread)) root.unreadWindows = message.unread }
                 else if (message.oom_killed) root.appClosedForMemory(message.oom_killed)
                 // A Group app resized with the mouse that Flow put back (below the minimum, or refused by an app).
                 else if (message.resize_refused) root.showToast(message.resize_refused)
@@ -2155,6 +2198,20 @@ ShellRoot {
             }
         }
     }
+    // Notifications not yet seen in a space, a pin or a Group's app (root.unreadWindows): a small dot in the accent,
+    // at the host's top right, ringed in the surface under it so it reads on a snapshot too. It grows in over the quick
+    // motion, or appears at once with Reduce motion. Not read on its own: the host's name says "2 unread".
+    component UnreadDot: Rectangle {
+        id: unreadDot
+        property int count: 0
+        property color ring: floeTheme.surfaceRaised
+        visible: count > 0
+        width: 12; height: 12; radius: 6
+        color: floeTheme.accent; border.width: 2; border.color: ring
+        Accessible.ignored: true
+        onVisibleChanged: if (visible && root.motionQuick) unreadAppear.restart()
+        NumberAnimation { id: unreadAppear; target: unreadDot; property: "scale"; from: 0.4; to: 1; duration: root.motionQuick; easing.type: Easing.BezierSpline; easing.bezierCurve: root.standardCurve }
+    }
     // Small capitals that name a section; they never compete with the content below them.
     component SectionLabel: Text {
         textFormat: Text.PlainText; color: floeTheme.textMuted
@@ -3498,8 +3555,11 @@ ShellRoot {
                                                 }
                                             }
                                             enabled: !root.spacesWorking
+                                            readonly property int unread: root.unreadCount(modelData.window_ids)
                                             Accessible.name: (modelData.available ? "Focus " : modelData.kind === "group" ? "Unavailable Group " : "Open ") + modelData.label + ", pinned space " + (index + 1)
+                                                + (unread ? ", " + unread + " unread" : "")
                                             onClicked: root.spaceAction("focus", modelData.id)
+                                            UnreadDot { x: pinnedSpaceButton.width - width - 8; y: 8; count: pinnedSpaceButton.unread; ring: floeTheme.canvas }
                                         }
                                         FlowButton { id: pinLeftButton; visible: root.editPins; width: 44; implicitHeight: 64; variant: "quiet"; glyph: "left"; text: "‹"; Accessible.name: "Move " + modelData.label + " left"; enabled: !root.spacesWorking; onClicked: root.spaceAction("left", modelData.id) }
                                         FlowButton { id: pinRightButton; visible: root.editPins; width: 44; implicitHeight: 64; variant: "quiet"; glyph: "right"; text: "›"; Accessible.name: "Move " + modelData.label + " right"; enabled: !root.spacesWorking; onClicked: root.spaceAction("right", modelData.id) }
@@ -4253,8 +4313,9 @@ ShellRoot {
                             onClicked: spaceCard.selected ? root.chooseOverviewSpace(spaceCard.index) : root.selectOverview(spaceCard.index)
                             onDoubleClicked: root.chooseOverviewSpace(spaceCard.index)
                         }
+                        UnreadDot { x: card.width - width - 10; y: 10; count: root.unreadCount(spaceCard.modelData.members.map(m => m.id)) }
                         Accessible.role: Accessible.Button
-                        Accessible.name: "Return to " + spaceCard.modelData.label
+                        Accessible.name: "Return to " + spaceCard.modelData.label + root.unreadPhrase(spaceCard.modelData.members)
                         Accessible.description: spaceCard.selected ? "Current" : ""
                     }
                     Row {
@@ -4703,7 +4764,9 @@ ShellRoot {
                                             }
                                         }
                                         Accessible.name: "Switch to " + modelData.label + (spaceCard.groupPin ? ", pinned Group" : "")
+                                            + root.unreadPhrase(modelData.members)
                                         onClicked: root.spaceAction("focus-window", String(modelData.id))
+                                        UnreadDot { x: spaceButton.width - width - 6; y: 6; count: root.unreadCount(spaceCard.modelData.members.map(m => m.id)) }
                                     }
                                     Row {
                                         visible: modelData.members.length > 1; spacing: 4
@@ -4720,8 +4783,9 @@ ShellRoot {
                                                     id: memberButton
                                                     width: 140; implicitHeight: 44; radius: 10; selected: memberColumn.modelData.active
                                                     text: memberColumn.modelData.label.slice(0, 14)
-                                                    Accessible.name: "Focus " + memberColumn.modelData.label + " in group"
+                                                    Accessible.name: "Focus " + memberColumn.modelData.label + " in group" + root.unreadPhrase([memberColumn.modelData])
                                                     onClicked: root.spaceAction("focus-window", String(memberColumn.modelData.id))
+                                                    UnreadDot { x: memberButton.width - width - 4; y: 4; count: root.unreadCount([memberColumn.modelData.id]) }
                                                 }
                                                 Row {
                                                     visible: memberColumn.grouped; spacing: 4
@@ -5440,37 +5504,51 @@ ShellRoot {
                     y: 10; width: parent.width; spacing: 2
                     Row {
                         width: parent.width; spacing: 8
-                        Column {
-                            width: parent.width - dismiss.width - parent.spacing; anchors.verticalCenter: parent.verticalCenter; spacing: 2
-                            SectionLabel {
-                                visible: modelData.appName !== ""; width: parent.width; elide: Text.ElideRight
-                                text: modelData.appName.toUpperCase()
-                            }
-                            Text {
-                                width: parent.width; text: modelData.summary; textFormat: Text.PlainText; wrapMode: Text.Wrap
-                                maximumLineCount: 3; elide: Text.ElideRight
-                                color: floeTheme.textPrimary; font.weight: Font.DemiBold; font.pixelSize: 14; font.family: floeTheme.interfaceFont
+                        FlowButton {
+                            // The notification itself: a click opens it (root.openNotification).
+                            id: openNotificationButton
+                            width: parent.width - dismiss.width - parent.spacing
+                            implicitHeight: Math.max(44, notificationText.implicitHeight + 12); radius: 12
+                            variant: "plain"; leftPadding: 8; rightPadding: 8; topPadding: 6; bottomPadding: 6
+                            text: modelData.summary
+                            Accessible.name: "Open " + (modelData.appName ? modelData.appName + ": " : "") + modelData.summary
+                            Accessible.description: modelData.body
+                            onClicked: root.openNotification(modelData)
+                            contentItem: Column {
+                                id: notificationText
+                                spacing: 2
+                                SectionLabel {
+                                    visible: modelData.appName !== ""; width: parent.width; elide: Text.ElideRight
+                                    text: modelData.appName.toUpperCase()
+                                }
+                                Text {
+                                    width: parent.width; text: modelData.summary; textFormat: Text.PlainText; wrapMode: Text.Wrap
+                                    maximumLineCount: 3; elide: Text.ElideRight
+                                    color: floeTheme.textPrimary; font.weight: Font.DemiBold; font.pixelSize: 14; font.family: floeTheme.interfaceFont
+                                }
+                                Text {
+                                    visible: modelData.body !== ""; width: parent.width
+                                    text: modelData.body; textFormat: Text.PlainText; wrapMode: Text.Wrap; maximumLineCount: 6; elide: Text.ElideRight
+                                    color: floeTheme.textSecondary; font.pixelSize: 13; font.family: floeTheme.interfaceFont
+                                }
                             }
                         }
                         FlowButton {
                             id: dismiss; width: 44; implicitHeight: 44; radius: 12; variant: "plain"; glyph: "close"; text: "×"
+                            anchors.top: parent.top
                             Accessible.name: "Dismiss notification"; onClicked: modelData.dismiss()
                         }
                     }
-                    Text {
-                        visible: modelData.body !== ""; width: parent.width; rightPadding: 52
-                        text: modelData.body; textFormat: Text.PlainText; wrapMode: Text.Wrap; maximumLineCount: 6; elide: Text.ElideRight
-                        color: floeTheme.textSecondary; font.pixelSize: 13; font.family: floeTheme.interfaceFont
-                    }
                     Flow {
-                        visible: modelData.actions.some(action => action.text !== "")
+                        visible: modelData.actions.some(action => action.text !== "" && action.identifier !== "default")
                         width: parent.width; spacing: 6; topPadding: 6
                         Repeater {
                             model: modelData.actions
                             delegate: FlowButton {
                                 required property var modelData
-                                // An action without a label (often "default") would be a blank, nameless button.
-                                visible: modelData.text !== ""
+                                // An action without a label would be a blank, nameless button; the default action is the
+                                // notification's own click.
+                                visible: modelData.text !== "" && modelData.identifier !== "default"
                                 width: Math.max(44, Math.min(200, implicitWidth)); implicitHeight: 44
                                 text: modelData.text; Accessible.name: modelData.text
                                 onClicked: modelData.invoke()
