@@ -1,0 +1,6 @@
+# module check with firefoxStartPage's Value set to 1 (in a copy of this branch's tree at a4a4842 (flake.nix and the policy unchanged since)), in the guest
+1
+error:
+       … while evaluating the condition of the assertion '((((builtins).fromJSON (config).environment.etc."firefox/policies/policies.json".text)).policies.Preferences."browser.startup.page" == { Status = "default"; Value = 3; })'
+       error: an integer with value '1' is not equal to an integer with value '3'
+exit 1

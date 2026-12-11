@@ -7,7 +7,8 @@
 #
 # FLOW_GUEST reaches the guest as the user of its Niri session. FLOW_GUEST_DIR is the guest folder the test files go
 # to (default ~/flow-trial-apps); its run folder is removed once put back. NEUTRALISE is one of web, figma-name,
-# logout and logout-shell (see the test). The screenshots are copied to SCREENSHOTS_DIR when given.
+# figma-page1, logout, logout-shell, logout-browsers, logout-chromium, logout-nowait and browser-page1 (see the
+# test). The screenshots are copied to SCREENSHOTS_DIR when given.
 #
 # The guest's screen lock (/tmp/floe-screen.lock) is held from prepare through the reboot, and from the first ssh after
 # it to the end. Exit 2 means the guest did not come back after the reboot: nothing was put back, and the run folder
