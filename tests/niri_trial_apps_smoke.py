@@ -1,0 +1,782 @@
+#!/usr/bin/env python3
+"""ADR-0020's three places with the trial's own apps (ADR-0022), on the installed system: after a lock and unlock, a
+real reboot, and a log out and back in.
+
+The places: Figma (``flow-figma``, Firefox in a profile of its own) pinned first, the browser (Firefox) pinned second,
+and Teams, ChatGPT and Google Messages, Chromium web apps from the installed entries, as a pinned side-by-side Group
+with unequal widths (Teams one step wider). Every app opens from the desktop entry the installed system has for it.
+
+Phases, one command each, sharing a run folder that outlives the reboot (as ``tests/niri_reboot_pins_smoke.py``, whose
+helpers this uses):
+
+- ``prepare RUN [--neutralise WHAT]``: backs up the real Flow state, settings and recovery markers, and moves aside the
+  apps' own folders (Firefox's and Chromium's profiles and caches, the Figma profile, the keyrings, Chromium's NSS
+  database). Writes a plain-text login keyring: the guest logs in automatically, so nothing unlocks the real one, which a
+  password login's PAM does on the trial machine (without it Chromium asks for it, floating over the places, and loads no
+  page). Opens the five apps, makes the Group and the pins, waits for the automatic save, and checks the baseline.
+  ``--neutralise`` puts a copy of an installed entry in ``~/.local/share/applications`` (which comes first) without one
+  of ADR-0022's choices: ``web`` (the web apps without ``--ozone-platform=wayland``), ``figma-name`` (flow-figma without
+  ``--name flow-figma``), ``figma-page1`` (flow-figma making its profile with ``browser.startup.page=1``, so a clean
+  quit, as Flow's log out is, loses its tab; a reboot's crash doesn't). Put-back removes it.
+  ``--neutralise logout`` makes the log out phase run a copy of flow-logout's steps that leaves the apps running,
+  ``--neutralise logout-shell`` one that leaves the shell running while the apps close, ``--neutralise
+  logout-browsers`` one that doesn't close Firefox's and Chromium's windows, so their scopes' stop ends them, and
+  ``--neutralise logout-chromium`` one that closes Firefox's only, and ``--neutralise logout-nowait`` one that stops the
+  scopes without waiting for the browsers to quit. ``--neutralise browser-page1`` writes
+  ``browser.startup.page=1`` (Firefox's own default) into the browser's profile once Firefox has made it, as a user's
+  own setting overrides Flow's default of 3.
+- ``lock RUN``: locks the session with the installed ``flow-lock`` and unlocks it, through the lock smoke's test PAM
+  service (``tests/niri_flow_lock_smoke.py``); the same windows, by their Niri IDs, in the same places and sizes after.
+- ``reboot RUN``: as the reboot smoke's.
+- ``logout RUN [--by search|chord]``: Flow's own Log out, as Search runs it (``flow-logout``: the shell, then the
+  apps, then Niri), then SDDM logs in again. ``--by chord`` presses Niri's Super+Shift+E on a uinput keyboard
+  (``tests/uinput.py``, ``sudo -n``: Niri's bindings act on real input only), checks that the chord alone ended nothing,
+  then answers its question with Enter. Whatever asks, the phase then checks that the apps closed
+  first: no Firefox or Chromium process may still run once Niri has ended (under Niri's own quit, Firefox ran on
+  without its display, and its crash reporters opened beside the places at the next login). And that the browsers
+  quit, not crashed, as read when Niri ends and checked after the next login: each Firefox profile's
+  ``sessionCheckpoints.json`` has Firefox's shutdown checkpoints, and Chromium's profile has ``exit_type`` Normal (a
+  SIGTERM, as a scope's stop sends, leaves no checkpoints, and Chromium's SessionEnded or Crashed).
+- ``check RUN --after reboot|relogin``: waits for automatic recovery and checks the places again, and that the browser
+  isn't on Firefox's *Restore Session* page (where a second crash in a row brings it) but on the tab it had.
+- ``put-back RUN``: closes the apps, puts their folders back where they were (the same folders, by inode) and the real
+  state as the reboot smoke's put-back does.
+
+Prints one JSON line per check; exits 1 at the first that fails. ``tests/run_trial_apps_smoke.sh`` runs the phases from
+the host.
+"""
+
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import time
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import niri_reboot_pins_smoke as base  # noqa: E402
+from niri_reboot_pins_smoke import Failed, check, wait_for, niri, read, ipc, load  # noqa: E402
+
+APPS = {"figma": "flow-figma", "browser": "firefox", "teams": "chrome-teams.microsoft.com__-Default",
+        "chatgpt": "chrome-chatgpt.com__-Default", "messages": "chrome-messages.google.com__web_-Default"}
+NAMES = {app: name for name, app in APPS.items()}
+GROUP = ["teams", "chatgpt", "messages"]
+COLUMNS = [["figma"], ["browser"], ["teams"], ["chatgpt"], ["messages"]]
+GROUP_LABEL = "Talk"
+FOCUS = "chatgpt"  # focused when saved; the Group's last focused member, which Super+3 reaches
+HOME = Path.home()
+# The apps' own folders, moved aside for the run and back after it.
+APP_DIRS = [HOME / ".mozilla", HOME / ".config/mozilla", HOME / ".cache/mozilla", HOME / ".config/chromium",
+            HOME / ".cache/chromium", HOME / ".pki", HOME / ".local/share/flow"]
+# The login keyring's files, moved aside the same way. Not the folder: the running keyring daemon watches it.
+KEYRINGS = HOME / ".local/share/keyrings"
+KEYRING_FILES = [KEYRINGS / "login.keyring", KEYRINGS / "default"]
+KEYRING = ("[keyring]\ndisplay-name=Login\nctime=0\nmtime=0\nlock-on-idle=false\nlock-after=false\n")
+NEUTRALISE = {
+    "web": ("chrome-", " --ozone-platform=wayland", ""),
+    "figma-name": ("flow-figma", "--name flow-figma ", ""),
+    "figma-page1": ("flow-figma", 'user_pref("browser.startup.page", 3);', 'user_pref("browser.startup.page", 1);'),
+    # Not entries: the log out phase runs a copy of flow-logout's steps that leaves the apps running, that leaves the
+    # shell running while the apps close, that doesn't close the browsers' windows or Chromium's, or that doesn't wait
+    # for the browsers to quit.
+    "logout": ("", "systemctl --user stop --no-block 'app-*.scope'", ":"),
+    "logout-shell": ("", "systemctl --user stop flow-shell\n", ""),
+    "logout-browsers": ("", 'niri msg action close-window --id "${window%:*}"', ":"),
+    "logout-chromium": ("", "|*/chromium|*/chrome)", ")"),
+    "logout-nowait": ("", '[ -n "$running" ] || break', "break"),
+    # Not an entry either: the browser's profile gets browser.startup.page=1 (Firefox's own default) in its user.js
+    # once it has made the profile, as a user who chose it in Firefox's settings would have.
+    "browser-page1": ("", "", 'user_pref("browser.startup.page", 1);\n'),
+}
+# The tab the browser has open, and its window title: a page Firefox never opens by itself.
+BROWSER_TAB = "about:robots"
+BROWSER_TAB_TITLE = "Gort! Klaatu barada nikto! — Mozilla Firefox"
+# Firefox's window title on its page for a session it could not bring back on its own.
+RESTORE_SESSION = "Restore Session — Mozilla Firefox"
+# The checkpoints Firefox writes into sessionCheckpoints.json as it quits; it writes the file anew at each start.
+SHUTDOWN = ["quit-application", "sessionstore-final-state-write-complete", "profile-before-change"]
+
+
+# Windows ---------------------------------------------------------------------------------------------------------
+
+def ours():
+    return [w for w in read("windows") if w.get("app_id") in NAMES]
+
+
+def window(name):
+    found = [w for w in read("windows") if w.get("app_id") == APPS[name]]
+    if len(found) != 1:
+        raise Failed(f"{name}: {len(found)} windows of {APPS[name]}, not one: "
+                     f"{[(w.get('app_id'), w.get('title')) for w in read('windows')]}")
+    return found[0]
+
+
+def columns():
+    focused = next(w for w in read("workspaces") if w["is_focused"])
+    placed = sorted((w["layout"]["pos_in_scrolling_layout"], NAMES.get(w.get("app_id"), f"other:{w.get('app_id')}"))
+                    for w in read("windows") if w["workspace_id"] == focused["id"] and not w["is_floating"]
+                    and w["layout"].get("pos_in_scrolling_layout"))
+    found = {}
+    for (column, _), name in placed:
+        found.setdefault(column, []).append(name)
+    return [found[c] for c in sorted(found)]
+
+
+def floating():
+    return [(w.get("app_id"), w.get("title")) for w in read("windows") if w.get("is_floating")]
+
+
+def focused_name():
+    ident = next(w for w in read("workspaces") if w["is_focused"])["active_window_id"]
+    return next((NAMES[w["app_id"]] for w in ours() if w["id"] == ident), None)
+
+
+def focus(name):
+    niri("action", "focus-window", "--id", window(name)["id"])
+    wait_for(lambda: focused_name() == name, f"focus on {name}")
+
+
+def widths():
+    return {name: window(name)["layout"]["tile_size"][0] for name in GROUP}
+
+
+def installed_entry(app):
+    """The system's own desktop entry for ``app`` (not a user's copy)."""
+    for folder in os.environ.get("XDG_DATA_DIRS", "").split(":"):
+        path = Path(folder) / "applications" / f"{app}.desktop"
+        if path.is_file():
+            return path
+    return None
+
+
+def open_app(name, timeout=30):
+    app = APPS[name]
+    started = time.monotonic()
+    base.launch(base.desktop_file(app))
+    wait_for(lambda: any(w["app_id"] == app for w in read("windows")), f"a window of {app}", timeout=timeout)
+    took = time.monotonic() - started
+    wait_for(lambda: focused_name() == name, f"{name} to take focus", timeout=10)
+    return took
+
+
+def screenshot(run, name, group=False):
+    """The Group's place as the screen shows it (``group``), or Niri's overview of the row from its first column."""
+    before = focused_name()
+    if group:
+        base.key(3)
+        wait_for(lambda: focused_name() in GROUP, "the Group's place")
+        time.sleep(1)
+        subprocess.run(["grim", str(run / name)], check=False, timeout=30)
+    else:
+        focus("figma")
+        niri("action", "open-overview")
+        time.sleep(1.5)
+        subprocess.run(["grim", str(run / name)], check=False, timeout=30)
+        niri("action", "close-overview")
+        time.sleep(0.5)
+    focus(before)
+
+
+# State ----------------------------------------------------------------------------------------------------------
+
+def session_shape(data):
+    return {"windows": [(e.get("app_id"), e.get("column"), e.get("focused")) for e in data["windows"]],
+            "groups": [(g.get("id"), g.get("label"), g.get("members"), g.get("layout", "stack"))
+                       for g in data.get("groups", [])]}
+
+
+def expected_session(record):
+    rows = [(APPS[name], index, name == FOCUS) for index, column in enumerate(COLUMNS, 1) for name in column]
+    return {"windows": rows, "groups": [(record["group"]["id"], GROUP_LABEL, [APPS[n] for n in GROUP], "side-by-side")]}
+
+
+def verify(how, record, session):
+    """The three places, in Niri session ``session``."""
+    wait_for(lambda: columns() == COLUMNS, lambda: f"{how}: columns {COLUMNS}, have {columns()}", timeout=30)
+    check(f"{how}: Figma, the browser, then Teams, ChatGPT and Messages, and no other window",
+          columns() == COLUMNS and not floating(), f"{columns()}; floating: {floating()}")
+    ids = {name: window(name)["id"] for name in APPS}
+    check(f"{how}: one window per app, from the installed entries' app IDs", True,
+          ", ".join(f"{name} {APPS[name]} {ident}" for name, ident in ids.items()))
+    check(f"{how}: focus on {FOCUS}, as saved", focused_name() == FOCUS, str(focused_name()))
+
+    group_id = record["group"]["id"]
+    mine = [g for g in load("groups.json")["groups"] if set(g["members"]) & {APPS[n] for n in GROUP}]
+    check(f"{how}: one Group holds Teams, ChatGPT and Messages", len(mine) == 1 and mine[0]["id"] == group_id,
+          json.dumps(mine))
+    check(f"{how}: the Group keeps its ID, name, members, layout and proportions",
+          base.group_identity(mine[0]) == record["group"], f"{base.group_identity(mine[0])} (before: {record['group']})")
+    wanted = {APPS[n]: ids[n] for n in GROUP}
+
+    def bound_here():
+        found = next((g for g in load("groups.json")["groups"] if g["id"] == group_id), {}).get("bound") or {}
+        return found if found.get("session") == session and found.get("windows") == wanted else None
+    try:
+        bound = wait_for(bound_here, f"{how}: the Group bound", timeout=15)
+    except Failed:
+        bound = None
+    check(f"{how}: the Group is bound to the new windows in this Niri session", bound is not None,
+          json.dumps(bound or next((g for g in load("groups.json")["groups"] if g["id"] == group_id), {}).get("bound")))
+    # Recovery sets the widths and waits for the apps to take them; a pixel either way is Niri's rounding.
+    wait_for(lambda: all(abs(widths()[n] - record["widths"][n]) <= 1 for n in GROUP),
+             lambda: f"{how}: the Group's widths {record['widths']}, have {widths()}", timeout=15)
+    check(f"{how}: the Group's widths as before, unequal", len(set(record["widths"].values())) > 1,
+          f"{widths()} (before: {record['widths']})")
+
+    pins = load("spaces.json")["pins"]
+    check(f"{how}: the same three pins, in the same order", [base.pin_identity(p) for p in pins] == record["pins"],
+          f"{[base.pin_identity(p) for p in pins]} (before: {record['pins']})")
+    expected = [[ids[n] for n in GROUP] if "members" in p else [ids[NAMES[p["app_id"]]]] for p in pins]
+    bound_pins = [(p.get("session"), p.get("window_ids") if "members" in p else [p.get("window_id")]) for p in pins]
+    check(f"{how}: each pin reaches its new windows in this Niri session",
+          bound_pins == [(session, e) for e in expected], json.dumps(bound_pins))
+
+    def shown():
+        return [(p["id"], p["window_ids"]) for p in json.loads(ipc("spaces_view"))["pins"]]
+    want = [(p["id"], e) for p, e in zip(pins, expected)]
+    wait_for(lambda: shown() == want, lambda: f"{how}: the shell to show {want}, it shows {shown()}")
+    check(f"{how}: the shell shows the three pins with their windows", True)
+    check(f"{how}: no Flow error in the shell", ipc("spaces_error") == "", ipc("spaces_error"))
+
+    reached = []
+    for digit, name in ((1, "figma"), (2, "browser"), (3, FOCUS)):
+        base.key(digit)
+        wait_for(lambda: focused_name() == name, lambda: f"{how}: Super+{digit} to focus {name}, focus is on "
+                                                         f"{focused_name()}", timeout=10)
+        reached.append(f"Super+{digit}: {name}")
+    check(f"{how}: Super+1 to 3 reach Figma, the browser and the Group's last focused member", True, ", ".join(reached))
+
+    try:
+        wait_for(lambda: window("figma")["title"] == record["figma_title"], "Figma's title", timeout=30)
+    except Failed:
+        pass
+    title = window("figma")["title"]
+    check(f"{how}: Figma's tab is the one it had (Firefox brought it back)", title == record["figma_title"],
+          f"{title!r} (before: {record['figma_title']!r})")
+    # The browser's tab comes back too: after a crash (the reboot) by Firefox's own recovery, after a log out's clean
+    # quit by browser.startup.page=3, the default Flow's policy sets. Its title, "Mozilla Firefox" while a page loads.
+    try:
+        wait_for(lambda: window("browser")["title"] == record["titles"]["browser"], "the browser's tab", timeout=30)
+    except Failed:
+        pass
+    title = window("browser")["title"]
+    check(f"{how}: the browser isn't on Firefox's Restore Session page", title != RESTORE_SESSION, repr(title))
+    check(f"{how}: the browser's tab is the one it had ({BROWSER_TAB})",
+          title == record["titles"]["browser"] == BROWSER_TAB_TITLE,
+          f"{title!r} (before: {record['titles']['browser']!r})")
+
+    for name in base.STATE_FILES:
+        try:
+            load(name)
+        except ValueError as exc:
+            raise Failed(f"{how}: {name} is not valid JSON: {exc}") from None
+    wait_for(lambda: not base.stray(), lambda: f"{how}: no unknown file in the state folder: {base.stray()}", timeout=5)
+    check(f"{how}: the state files parse, and nothing else is in the folder", True)
+    wait_for(lambda: session_shape(load("session.json")) == expected_session(record),
+             lambda: f"{how}: session.json to hold {expected_session(record)}, it holds "
+                     f"{session_shape(load('session.json'))}", timeout=60)
+    check(f"{how}: session.json holds the five apps in their columns and the Group", True)
+    wait_for(lambda: (base.state_folder() / base.CURRENT).exists(), f"{how}: {base.CURRENT}", timeout=60)
+    check(f"{how}: {base.CURRENT} beside session.json", True)
+    return ids
+
+
+# Phases ----------------------------------------------------------------------------------------------------------
+
+def neutralise(what, record):
+    prefix, old, new = NEUTRALISE[what]
+    if what == "browser-page1":
+        record["entries"] = []
+        return
+    if what.startswith("logout"):
+        record["entries"] = []
+        check(f"prepare: neutralised ({what}): the log out phase runs a copy of flow-logout without {old.strip()!r}",
+              True)
+        return
+    for app in APPS.values():
+        if not app.startswith(prefix):
+            continue
+        source = installed_entry(app)
+        text = source.read_text()
+        if what.startswith("figma"):
+            # The entry runs the launcher: a copy of the launcher, changed, in the run folder.
+            launcher = Path(re.search(r"^Exec=(\S+)", text, re.M).group(1))
+            script = launcher.read_text()
+            if old not in script:
+                raise Failed(f"neutralise {what}: {old!r} not in {launcher}")
+            copy = Path(record["run"]) / "flow-figma"
+            copy.write_text(script.replace(old, new))
+            copy.chmod(0o755)
+            text = text.replace(str(launcher), str(copy))
+        elif old not in text:
+            raise Failed(f"neutralise {what}: {old!r} not in {source}")
+        else:
+            text = text.replace(old, new)
+        target = base.applications() / f"{app}.desktop"
+        target.write_text(text)
+        record["entries"].append(str(target))
+    check(f"prepare: neutralised ({what}): {', '.join(record['entries'])}", bool(record["entries"]))
+
+
+def prepare(run, what=None):
+    if (run / "record.json").exists():
+        raise Failed(f"{run} holds an earlier run: put it back first (put-back {run})")
+    if subprocess.run(["systemctl", "--user", "is-active", "--quiet", "flow-shell"]).returncode:
+        raise Failed("The installed shell, the flow-shell unit, must be running")
+    if read("windows"):
+        raise Failed("No window may be open: the reboot would close it")
+    if len([o for o in read("outputs").values() if o.get("current_mode") is not None]) != 1:
+        raise Failed("Connect one display only")
+    entries = {name: installed_entry(app) for name, app in APPS.items()}
+    if not all(entries.values()):
+        raise Failed(f"The installed system lacks entries: {[n for n, p in entries.items() if not p]}")
+    if any((base.applications() / f"{app}.desktop").exists() for app in APPS.values()):
+        raise Failed("A user's copy of a trial app's entry would hide the installed one")
+    state, settings = base.state_folder(), base.settings_file()
+    run.mkdir(parents=True, exist_ok=True)
+    start = next(w for w in read("workspaces") if w["is_focused"])
+    record = {"phase": "backing up", "run": str(run), "created": time.time(), "boot": base.boot_id(),
+              "session": base.niri_session(), "state": str(state), "state_existed": state.exists(),
+              "settings": str(settings), "settings_existed": settings.exists(), "entries": [],
+              "markers": sorted(p.name for p in base.runtime().glob("flow-recovery-*")),
+              "start": [start["output"], start["idx"]], "aside": {}, "neutralised": what}
+    base.write_record(run, record)
+    base.stop_shell()
+    backup = run / "backup"
+    shutil.rmtree(backup, ignore_errors=True)
+    backup.mkdir()
+    if state.exists():
+        shutil.copytree(state, backup / "flow", symlinks=True)
+    if settings.exists():
+        shutil.copy2(settings, backup / "flow-settings.ini")
+    for name in record["markers"]:
+        shutil.copy2(base.runtime() / name, backup / name)
+    # The apps' folders: renamed into the run folder (the same file system), so they come back as they were.
+    aside = run / "aside"
+    aside.mkdir()
+    record["keyrings_existed"] = KEYRINGS.exists()
+    for index, path in enumerate(APP_DIRS + KEYRING_FILES):
+        if path.exists():
+            target = aside / str(index)
+            path.rename(target)
+            record["aside"][str(path)] = [str(target), target.stat().st_ino]
+            base.write_record(run, record)
+    record["phase"] = "backed up"
+    base.write_record(run, record)
+
+    for name in record["markers"]:
+        (base.runtime() / name).unlink(missing_ok=True)
+    shutil.rmtree(state, ignore_errors=True)
+    state.mkdir(mode=0o700, parents=True)
+    text = settings.read_text() if settings.exists() else "[General]\n"
+    text = re.sub(r"(?m)^(autoRecovery|sessionRecovery)=.*\n?", "", text)
+    lines = "[General]\nautoRecovery=false\nsessionRecovery=true\n"
+    text = text.replace("[General]\n", lines, 1) if "[General]\n" in text else lines + text
+    settings.parent.mkdir(parents=True, exist_ok=True)
+    settings.write_text(text)
+    KEYRINGS.mkdir(mode=0o700, parents=True, exist_ok=True)
+    (KEYRINGS / "login.keyring").write_text(KEYRING)
+    (KEYRINGS / "login.keyring").chmod(0o600)
+    (KEYRINGS / "default").write_text("login")
+    base.applications().mkdir(parents=True, exist_ok=True)
+    if what:
+        neutralise(what, record)
+        base.write_record(run, record)
+
+    subprocess.run(["systemctl", "--user", "start", "flow-shell"], check=True, timeout=60)
+    base.wait_for_session(timeout=60)
+    wait_for(lambda: (lambda r: r["setting"] and not r["paused"] and not r["working"])(base.recovery()),
+             lambda: f"automatic recovery ready: {base.recovery()}", timeout=30)
+    check("prepare: the installed shell runs with automatic recovery on, ready", True)
+
+    took = {name: round(open_app(name), 1) for name in APPS}
+    # A tab Firefox never opens by itself, chosen in the browser, so its title after a restart shows the tabs came back
+    # (its first-run page may come by itself). Through the running browser, as a link opened from another app is. A
+    # new profile's first-run tabs can open later and take the choice, so it is opened again until it keeps it 5 s.
+    for attempt in range(1, 4):
+        subprocess.run(["firefox", "--name", APPS["browser"], BROWSER_TAB], check=True, timeout=30)
+        try:
+            wait_for(lambda: window("browser")["title"] == BROWSER_TAB_TITLE, "the tab", timeout=10)
+            time.sleep(5)
+        except Failed:
+            pass
+        if window("browser")["title"] == BROWSER_TAB_TITLE:
+            break
+    title = window("browser")["title"]
+    check(f"prepare: the browser opened {BROWSER_TAB} in a new tab and kept it chosen",
+          title == BROWSER_TAB_TITLE, f"{title!r}, after {attempt} opening(s)")
+    if what == "browser-page1":
+        profiles = browser_profiles()
+        if len(profiles) != 1:
+            raise Failed(f"neutralise {what}: {len(profiles)} browser profiles, not one: {profiles}")
+        (profiles[0] / "user.js").write_text(NEUTRALISE[what][2])
+        check(f"prepare: neutralised ({what}): {profiles[0] / 'user.js'} sets browser.startup.page=1", True)
+    check("prepare: each app opened from its installed entry", True,
+          ", ".join(f"{name} {entries[name]} in {took[name]} s" for name in APPS))
+    wait_for(lambda: columns() == [[n] for n in APPS], lambda: f"the five apps in a row, have {columns()}")
+    check("prepare: one window per app, no floating window (no keyring prompt)", not floating(), str(floating()))
+    focus("teams")
+    base.spaces("stack")
+    base.spaces("stack")
+    wait_for(lambda: columns() == [["figma"], ["browser"], GROUP], lambda: f"the three web apps stacked: {columns()}")
+    group_id = next(s["group_id"] for s in base.spaces("create-group")["spaces"] if s.get("group_id"))
+    renamed = subprocess.run(["flow-recovery", "rename-group", group_id, GROUP_LABEL], text=True,
+                             stdout=subprocess.PIPE, timeout=60)
+    if renamed.returncode or "error" in json.loads(renamed.stdout):
+        raise Failed(f"rename-group: {renamed.stdout}")
+    # Pins change only while no Group is side by side, so the pins come first.
+    focus("figma")
+    base.spaces("pin")
+    focus("browser")
+    base.spaces("pin")
+    base.spaces("pin-group", group_id)
+    focus("teams")  # a layout change acts on the Group that has focus
+    base.spaces("group-layout", group_id)
+    wait_for(lambda: columns() == COLUMNS, lambda: f"the Group side by side: {columns()}")
+    base.spaces("member-wider", str(window("teams")["id"]))
+    focus(FOCUS)
+    wait_for(lambda: next(g for g in load("groups.json")["groups"] if g["id"] == group_id).get("last_focused_app")
+             == APPS[FOCUS], f"the Group to remember {FOCUS} as focused")
+    base.spaces("refresh")
+    # Firefox titles its window once the page has loaded (here, an error page: the guest's network inspects TLS).
+    time.sleep(10)
+    record["group"] = base.group_identity(next(g for g in load("groups.json")["groups"] if g["id"] == group_id))
+    record["pins"] = [base.pin_identity(p) for p in load("spaces.json")["pins"]]
+    record["widths"] = widths()
+    record["figma_title"] = window("figma")["title"]
+    record["titles"] = {name: window(name)["title"] for name in APPS}
+    check("prepare: the Group is Teams, ChatGPT and Messages side by side, Teams one step wider",
+          record["group"].get("members") == [APPS[n] for n in GROUP] and record["group"].get("layout") == "side-by-side"
+          and record["widths"]["teams"] > record["widths"]["chatgpt"], json.dumps([record["group"], record["widths"]]))
+    check("prepare: three pins, Figma, the browser, then the Group",
+          [p.get("app_id") for p in record["pins"]] == [APPS["figma"], APPS["browser"], APPS["teams"]]
+          and record["pins"][2].get("group_id") == group_id, json.dumps(record["pins"]))
+    wait_for(lambda: (base.state_folder() / "session.json").exists()
+             and session_shape(load("session.json")) == expected_session(record),
+             lambda: "the automatic save: " + (json.dumps(session_shape(load("session.json")))
+                                               if (base.state_folder() / "session.json").exists() else "none yet"),
+             timeout=90, step=0.5)
+    check("prepare: the controller's automatic save holds the session", True)
+    verify("before the restarts", record, base.niri_session())
+    screenshot(run, "1-before.png")
+    screenshot(run, "1-before-group.png", group=True)
+    wait_for(lambda: session_shape(load("session.json")) == expected_session(record),
+             lambda: f"session.json back to {FOCUS} focused: {session_shape(load('session.json'))}", timeout=60, step=0.5)
+    record["phase"] = "prepared"
+    record["checked"] = {"boot": base.boot_id(), "session": base.niri_session()}
+    base.write_record(run, record)
+    return {"result": "prepared", "group": group_id, "titles": record["titles"]}
+
+
+def places():
+    """What a lock must not change: each window's ID, place and size, focus, and the pins' windows."""
+    return {"windows": sorted((w["id"], w["app_id"], w["workspace_id"], tuple(w["layout"]["pos_in_scrolling_layout"]),
+                               tuple(w["layout"]["tile_size"])) for w in ours()),
+            "focus": focused_name(), "columns": columns(),
+            "pins": [(p["id"], p.get("window_ids") or [p.get("window_id")]) for p in load("spaces.json")["pins"]]}
+
+
+def lock(run):
+    import niri_flow_lock_smoke as locking
+
+    record = base.read_record(run)
+    if record["phase"] != "prepared":
+        raise Failed(f"Not ready for the lock: {record['phase']}")
+    before = places()
+
+    class Places(locking.Smoke):
+        def group_places(self):
+            process = self.start()
+            pid, state = self.secure_lock(process.pid, "places")
+            self.step("places.locked", f"Flow's lock {pid} is secure, PAM service {state['pam_service']}")
+            time.sleep(2)
+            run_shot = run / "2-locked.png"
+            subprocess.run(["grim", str(run_shot)], check=False, timeout=30)
+            self.unlock(process, process.pid, "places")
+            self.step("places.unlocked", "the right token unlocked it")
+
+    smoke = Places(argparse.Namespace(lock="flow-lock", work=str(run / "lock"), shots=None, only=None, installed=True))
+    smoke.run(["places"])
+    check("lock: locked with Flow's lock and unlocked", True)
+    after = wait_for(lambda: (p := places()) == before and p, lambda: f"lock: the places as before: {before}, "
+                                                                     f"have {places()}", timeout=10)
+    check("lock: the same windows (Niri IDs), places, sizes, focus and pins after the unlock", True,
+          json.dumps(after["columns"]))
+    check("lock: no Flow error in the shell", ipc("spaces_error") == "", ipc("spaces_error"))
+    shutil.rmtree(run / "lock", ignore_errors=True)
+    return {"result": "pass", "after": "lock"}
+
+
+def diagnose(how, record):
+    """What the Group's apps measure, against the saved shares, now and a few seconds later: a refusal or a late
+    width."""
+    output = next(iter(o for o in read("outputs").values() if o.get("logical")), {}).get("logical", {})
+    for wait in (0, 2, 5):
+        time.sleep(wait)
+        found = {NAMES.get(w["app_id"]): (w["layout"]["tile_size"], w["layout"]["window_size"],
+                                         w["layout"].get("pos_in_scrolling_layout")) for w in ours()}
+        print(json.dumps({"diagnose": how, "after_s": wait, "display": output.get("width"),
+                          "saved_widths": record.get("widths"), "saved_group": record.get("group"), "now": found}),
+              flush=True)
+
+
+def logout_armed():
+    try:
+        rows = json.loads(ipc("search_view"))["rows"]
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+        return False
+    return any(r["title"] == "Log out" and r["armed"] for r in rows)
+
+
+def by_chord(run, before):
+    """Super+Shift+E on a real (uinput) keyboard, then Enter to what asks. What asked is noted, not required: the
+    process check shows whether the apps closed first. Returns whether the chord alone left the session running,
+    checked once logged in again."""
+    import uinput
+    devices = uinput.Devices()
+    try:
+        devices.keys("super", "leftshift", "e")
+        try:
+            wait_for(logout_armed, "Search's Log out armed", timeout=3, step=0.1)
+            asked = "Flow's Search, its Log out chosen and armed"
+        except Failed:
+            asked = "not Flow's Search (no Log out row armed)"
+        time.sleep(1)
+        alone = (subprocess.run(["systemctl", "--user", "is-active", "--quiet", "niri"]).returncode == 0
+                 and base.niri_session() == before)
+        print(json.dumps({"note": f"logout: Super+Shift+E asked: {asked}"}), flush=True)
+        if alone:
+            subprocess.run(["grim", str(run / "5-chord-asks.png")], check=False, timeout=30)
+            devices.keys("enter")
+    finally:
+        devices.close()
+    return alone
+
+
+def logout(run, by="search"):
+    """Flow's own Log out, as Search runs it (flow-search --open command logout, which runs flow-logout), or by Niri's
+    Super+Shift+E (``by="chord"``); then SDDM logs in again, as the reboot smoke's log out does."""
+    record = base.read_record(run)
+    if record["phase"] not in ("prepared", "checked reboot", "checked relogin"):
+        raise Failed(f"Not ready for a log out: {record['phase']}")
+    before = base.niri_session()
+    record["phase"] = "logging out"
+    record["logout_by"] = by
+    base.write_record(run, record)
+    alone = None
+    if by == "chord":
+        command = ["Super+Shift+E", "Enter"]
+        alone = by_chord(run, before)
+    elif (record.get("neutralised") or "").startswith("logout"):
+        wrapper = Path(shutil.which("flow-logout")).read_text()
+        steps = Path(re.search(r"/nix/store/\S*-flow-logout-now", wrapper).group(0)).read_text()
+        old, new = NEUTRALISE[record["neutralised"]][1:]
+        if old not in steps:
+            raise Failed(f"neutralise logout: {old!r} not in flow-logout's steps")
+        copy = run / "flow-logout-now"
+        copy.write_text(steps.replace(old, new))
+        copy.chmod(0o755)
+        command = ["systemd-run", "--user", "--quiet", "--collect", "--slice=session.slice",
+                   f"--unit=flow-logout-test-{os.getpid()}", str(copy)]
+    else:
+        command = ["flow-search", "--open", "command", "logout"]
+    if by != "chord":
+        subprocess.run(command, check=True, timeout=30, stdout=subprocess.DEVNULL)
+    wait_for(lambda: subprocess.run(["systemctl", "--user", "is-active", "--quiet", "niri"]).returncode != 0,
+             "the Niri session to end", timeout=60, step=0.05)
+    # The apps close first: none may outlive Niri. Under Niri's own quit both Firefoxes and Chromium ran on after it,
+    # without their display, and sometimes crashed (their crash reporters open at the next login, which verify sees).
+    left = app_processes()
+    record["browser_exits"] = browser_exits()
+    base.write_record(run, record)
+    check(f"logout: Flow's log out ({' '.join(command)}) ended the Niri session", True)
+    # Checked once logged in again, so that a failure leaves a session for put-back.
+    subprocess.run(["sudo", "-n", "systemctl", "restart", "display-manager"], check=True, timeout=60)
+
+    def new_session():
+        try:
+            base.session_environment()
+            return base.niri_session() != before
+        except (Failed, OSError, subprocess.SubprocessError):
+            return False
+    wait_for(new_session, "a new Niri session", timeout=120, step=1)
+    check("logout: logged in again, a new Niri session", True)
+    if alone is not None:
+        check("logout: Super+Shift+E alone ended nothing", alone)
+    check("logout: no Firefox or Chromium process outlived Niri (the apps closed first)", not left,
+          f"still running as Niri ended: {len(left)} processes, {left}")
+    return {"result": "logged in again"}
+
+
+def check_after(run, how):
+    record = base.read_record(run)
+    expected = {"reboot": "rebooting", "relogin": "logging out"}[how]
+    if record["phase"] != expected:
+        raise Failed(f"The run's phase is {record['phase']!r}, not {expected!r}")
+    started = time.monotonic()
+    session = base.niri_session()
+    if how == "reboot":
+        check("reboot: a new boot", base.boot_id() != record["checked"]["boot"], base.boot_id())
+    else:
+        check("relogin: the same boot, a new Niri session",
+              base.boot_id() == record["checked"]["boot"] and session != record["checked"]["session"], session)
+    system = os.readlink("/run/current-system")
+    check(f"{how}: the installed system", True, system)
+
+    def recovered():
+        state = base.recovery()
+        if state["paused"] and state["message"] and not state["working"]:
+            diagnose(how, record)
+            raise Failed(f"{how}: automatic recovery paused: {state['message']}")
+        return state["setting"] and not state["paused"] and not state["working"] and state
+    state = wait_for(recovered, lambda: f"{how}: automatic recovery to finish: {base.recovery()}", timeout=180, step=0.5)
+    niri_up = subprocess.run(["systemctl", "--user", "show", "niri", "-p", "ActiveEnterTimestampMonotonic", "--value"],
+                             text=True, stdout=subprocess.PIPE).stdout.strip()
+    since = time.clock_gettime(time.CLOCK_MONOTONIC) - int(niri_up) / 1e6 if niri_up.isdigit() and niri_up != "0" else None
+    check(f"{how}: automatic recovery finished on its own", True,
+          f"{time.monotonic() - started:.0f} s after this check started"
+          + (f", {since:.0f} s after Niri started" if since else "") + f"; {state['message']}")
+    verify(how, record, session)
+    if how == "relogin":
+        exits = record.get("browser_exits") or {}
+        firefoxes = exits.get("firefox", {})
+        check("relogin: both Firefoxes quit at the log out, not crashed (shutdown checkpoints in each profile)",
+              len(firefoxes) == 2 and all(e and all(e.get(c) for c in SHUTDOWN) for e in firefoxes.values()),
+              json.dumps(firefoxes))
+        check("relogin: Chromium quit at the log out as when its windows close (its profile's exit_type Normal, not "
+              "SessionEnded or Crashed as after a SIGTERM)",
+              exits.get("chromium") == "Normal", json.dumps(exits.get("chromium")))
+    shot = {"reboot": "3-after-reboot", "relogin": "4-after-relogin"}[how]
+    if how == "relogin" and record.get("logout_by") == "chord":
+        shot = "6-after-chord-relogin"
+    screenshot(run, f"{shot}.png")
+    screenshot(run, f"{shot}-group.png", group=True)
+    check(f"{how}: automatic recovery on and not paused",
+          (lambda r: r["setting"] and not r["paused"])(base.recovery()), json.dumps(base.recovery()))
+    record["phase"] = f"checked {how}"
+    record["checked"] = {"boot": base.boot_id(), "session": session}
+    base.write_record(run, record)
+    return {"result": "pass", "after": how, "system": system}
+
+
+def browser_profiles():
+    """The browser's Firefox profile folders (those with a prefs.js or sessionCheckpoints.json), wherever Firefox made
+    them."""
+    return sorted({f.parent for folder in (".mozilla/firefox", ".config/mozilla/firefox")
+                   for name in ("prefs.js", "sessionCheckpoints.json") for f in HOME.glob(f"{folder}/*/{name}")})
+
+
+def browser_exits():
+    """How the browsers last exited: each Firefox profile's sessionCheckpoints.json (None where it has none), the
+    browser's wherever Firefox made it and Figma's; and the exit_type in Chromium's default profile (Normal or
+    Crashed)."""
+    data = Path(os.environ.get("XDG_DATA_HOME") or HOME / ".local/share")
+    profiles = browser_profiles() + [data / "flow/figma-firefox"]
+    found = {}
+    for profile in profiles:
+        try:
+            found[str(profile)] = json.loads((profile / "sessionCheckpoints.json").read_text())
+        except (OSError, ValueError):
+            found[str(profile)] = None
+    try:
+        chromium = json.loads((HOME / ".config/chromium/Default/Preferences").read_text())["profile"].get("exit_type")
+    except (OSError, ValueError, KeyError):
+        chromium = None
+    return {"firefox": found, "chromium": chromium}
+
+
+def app_processes():
+    """This user's Firefox and Chromium processes, by their executable."""
+    found = []
+    for proc in Path("/proc").iterdir():
+        try:
+            if proc.name.isdigit() and proc.stat().st_uid == os.getuid():
+                exe = os.readlink(proc / "exe")
+                if re.search(r"-(firefox|chromium)[^/]*/", exe):
+                    found.append(int(proc.name))
+        except OSError:
+            pass
+    return found
+
+
+def put_back(run):
+    record = base.read_record(run)
+    if record["phase"] == "put back":
+        return {"result": "already put back"}
+    for w in ours():
+        niri("action", "close-window", "--id", w["id"])
+    try:
+        wait_for(lambda: not app_processes(), "Firefox and Chromium to exit", timeout=30)
+    except Failed:
+        for pid in app_processes():
+            os.kill(pid, signal.SIGTERM)
+        try:
+            wait_for(lambda: not app_processes(), "Firefox and Chromium to exit after SIGTERM", timeout=10)
+        except Failed:
+            for pid in app_processes():
+                os.kill(pid, signal.SIGKILL)
+    for w in read("windows"):  # a keyring prompt, in a neutralised run
+        if w.get("app_id") == "gcr-prompter":
+            niri("action", "close-window", "--id", w["id"])
+    def remove(path):
+        if path.is_dir() and not path.is_symlink():
+            shutil.rmtree(path)
+        else:
+            path.unlink(missing_ok=True)
+    back = True
+    for path in APP_DIRS + KEYRING_FILES:
+        aside = record["aside"].get(str(path))
+        if aside and Path(aside[0]).exists():
+            remove(path)
+            Path(aside[0]).rename(path)
+        elif not aside:  # what the run made where nothing was
+            remove(path)
+        back = back and (path.exists() and path.stat().st_ino == aside[1] if aside else not path.exists())
+    if not record.get("keyrings_existed", True) and KEYRINGS.exists() and not any(KEYRINGS.iterdir()):
+        KEYRINGS.rmdir()
+    check("put-back: the apps' folders and keyring files back (the same ones, by inode), and none the run made",
+          back and KEYRINGS.exists() == record.get("keyrings_existed", True),
+          json.dumps({p: v[1] for p, v in record["aside"].items()}))
+    # The reboot smoke's put-back closes its own test windows (none here), then puts back the state and settings,
+    # removes the entries, and the markers.
+    base.test_windows = lambda run: []
+    return base.put_back(run)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--screen-lock")
+    phases = parser.add_subparsers(dest="phase", required=True)
+    for name in ("prepare", "lock", "reboot", "logout", "check", "put-back"):
+        phase = phases.add_parser(name)
+        phase.add_argument("run", type=Path)
+        if name == "prepare":
+            phase.add_argument("--neutralise", choices=sorted(NEUTRALISE))
+        if name == "logout":
+            phase.add_argument("--by", choices=("search", "chord"), default="search")
+        if name == "check":
+            phase.add_argument("--after", required=True, choices=("reboot", "relogin"))
+    args = parser.parse_args()
+    held = base.held(args.screen_lock) if args.screen_lock else None
+    if args.phase == "check":
+        base.wait_for_session()
+    else:
+        base.session_environment()
+    run = args.run.expanduser().resolve()
+    result = {"prepare": lambda: prepare(run, args.neutralise), "lock": lambda: lock(run),
+              "reboot": lambda: base.reboot(run), "logout": lambda: logout(run, args.by),
+              "check": lambda: check_after(run, args.after), "put-back": lambda: put_back(run)}[args.phase]()
+    print(json.dumps({**result, "niri": niri("version").strip()}), flush=True)
+    del held
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, RuntimeError, StopIteration, subprocess.SubprocessError, ValueError, KeyError) as exc:
+        print(f"Trial apps test failed: {type(exc).__name__}: {exc}", file=sys.stderr)
+        sys.exit(1)

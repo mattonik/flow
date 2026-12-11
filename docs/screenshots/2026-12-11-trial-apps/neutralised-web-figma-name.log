@@ -1,0 +1,24 @@
+== web
+system: /nix/store/h1cwnvr75ff25a192jsl8il1f97i64pb-nixos-system-floe-test-26.11.20261107.f4a03c0
+{"check": "prepare: neutralised (web): /home/floe/.local/share/applications/chrome-teams.microsoft.com__-Default.desktop, /home/floe/.local/share/applications/chrome-chatgpt.com__-Default.desktop, /home/floe/.local/share/applications/chrome-messages.google.com__web_-Default.desktop", "ok": true}
+{"check": "prepare: the installed shell runs with automatic recovery on, ready", "ok": true}
+Trial apps test failed: Failed: Timed out waiting for a window of chrome-teams.microsoft.com__-Default
+system: /nix/store/h1cwnvr75ff25a192jsl8il1f97i64pb-nixos-system-floe-test-26.11.20261107.f4a03c0
+{"check": "put-back: the apps' folders and keyring files back (the same ones, by inode), and none the run made", "ok": true, "detail": "{\"/home/floe/.config/mozilla\": 1573137, \"/home/floe/.cache/mozilla\": 1573143, \"/home/floe/.config/chromium\": 1573024}"}
+{"check": "put-back: the real state, settings and desktop entries back byte for byte (the real session.json.current removed if recovery is paused); the shell started", "ok": true}
+{"result": "put back", "niri": "Compositor version: 26.04 (Nixpkgs)\nCLI version:        26.04 (Nixpkgs)"}
+tar: *.png: Cannot stat: No such file or directory
+tar: Exiting with failure status due to previous errors
+exit=1
+== figma-name
+system: /nix/store/h1cwnvr75ff25a192jsl8il1f97i64pb-nixos-system-floe-test-26.11.20261107.f4a03c0
+{"check": "prepare: neutralised (figma-name): /home/floe/.local/share/applications/flow-figma.desktop", "ok": true}
+{"check": "prepare: the installed shell runs with automatic recovery on, ready", "ok": true}
+Trial apps test failed: Failed: Timed out waiting for a window of flow-figma
+system: /nix/store/h1cwnvr75ff25a192jsl8il1f97i64pb-nixos-system-floe-test-26.11.20261107.f4a03c0
+{"check": "put-back: the apps' folders and keyring files back (the same ones, by inode), and none the run made", "ok": true, "detail": "{\"/home/floe/.config/mozilla\": 1573137, \"/home/floe/.cache/mozilla\": 1573143, \"/home/floe/.config/chromium\": 1573024}"}
+{"check": "put-back: the real state, settings and desktop entries back byte for byte (the real session.json.current removed if recovery is paused); the shell started", "ok": true}
+{"result": "put back", "niri": "Compositor version: 26.04 (Nixpkgs)\nCLI version:        26.04 (Nixpkgs)"}
+tar: *.png: Cannot stat: No such file or directory
+tar: Exiting with failure status due to previous errors
+exit=1

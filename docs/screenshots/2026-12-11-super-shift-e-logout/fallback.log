@@ -1,0 +1,7 @@
+system: /nix/store/bjf61rmmsslxpdnyrjz735q2gxp6vpwl-nixos-system-floe-test-26.11.20261107.f4a03c0
+{"binding": "Super+Shift+E hotkey-overlay-title=\"Log out\" repeat=false { spawn \"/nix/store/pvj02zrh5lza10q3a371dl1nnabxz0ll-flow-logout-ask\"; }"}
+{"check": "no app window open", "ok": true}
+{"check": "without the shell, Super+Shift+E alone ended nothing", "ok": true}
+{"check": "Escape dismissed Niri's question; the same Niri session runs", "ok": true}
+{"check": "the chord again, then Enter, ended the session (Niri's quit)", "ok": true}
+{"logged in again": true, "flow-shell": "active"}

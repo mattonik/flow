@@ -151,6 +151,57 @@ let
     export FLOW_SHELL_CONFIG=/etc/flow/shell.qml
     exec ${apiPython}/bin/python3 -P -m flow_api
   '';
+  # Log out (docs/engineering/ADR-0022-trial-apps.md): the apps Flow opened close before Niri goes, so
+  # an app does not crash when its display does (Firefox did, and its crash reporter opened in the next session). The
+  # shell stops first, so no automatic save records the apps closing; then the apps' scopes, up to 10 s; then Niri,
+  # which ends the session. An app Flow opens has an app-*.scope (session/launching.py), as do Niri's spawns and
+  # Chromium's own; one D-Bus starts (Files) is a D-Bus service instead, and still ends with Niri. Not all of
+  # app.slice: systemd puts dbus.socket there too, and the next login failed without it. A failed scope stays listed,
+  # so only those still running are waited for.
+  # Firefox takes a scope stop's SIGTERM as a crash: it writes no session, and the second time in a row opens on its
+  # Restore Session page. Chromium records the exit as a session's end, or dumped core and recorded a crash. So their
+  # windows close first, through Niri, as their close buttons do; each quits when its last window closes, and up to 10 s
+  # are given for them to exit (Firefox with one window took 0.3 s, with two 5 s). Known by their executables: other
+  # apps aren't asked, as one that runs on without windows (a tray app, or xwayland-satellite for an X11 window) would
+  # hold every log out 10 s. Closed one after another, a Firefox that reopens its last session (by Flow's default,
+  # below) gets back one window of several: in the probe, the one opened first, whichever closed last. A window that
+  # asks first (a page's leave prompt) keeps its browser running, and the scope's stop then ends it.
+  # Run as a unit of its own in session.slice: it may be started from an app's scope, which it stops.
+  logoutNow = pkgs.writeShellScript "flow-logout-now" ''
+    export PATH="${lib.makeBinPath [ config.programs.niri.package pkgs.systemd pkgs.coreutils pkgs.jq ]}:$PATH"
+    systemctl --user stop flow-shell
+    browsers=
+    for window in $(niri msg -j windows | jq -r '.[] | select(.pid != null) | "\(.id):\(.pid)"'); do
+      pid=''${window#*:}
+      case $(readlink "/proc/$pid/exe") in
+        */firefox|*/.firefox-wrapped|*/firefox-bin|*/chromium|*/chrome)
+          niri msg action close-window --id "''${window%:*}"
+          browsers="$browsers $pid" ;;
+      esac
+    done
+    for _ in $(seq 100); do
+      running=
+      for pid in $browsers; do [ -e "/proc/$pid" ] && running=1; done
+      [ -n "$running" ] || break
+      sleep 0.1
+    done
+    systemctl --user stop --no-block 'app-*.scope'
+    for _ in $(seq 100); do
+      [ -n "$(systemctl --user list-units --plain --no-legend --state=active,activating,deactivating 'app-*.scope')" ] || break
+      sleep 0.1
+    done
+    exec niri msg action quit --skip-confirmation
+  '';
+  flowLogout = pkgs.writeShellScriptBin "flow-logout" ''
+    exec ${pkgs.systemd}/bin/systemd-run --user --quiet --collect --slice=session.slice --unit="flow-logout-$$" ${logoutNow}
+  '';
+  # Super+Shift+E (session/niri.kdl): Search's Log out, chosen and armed, so Enter runs flow-logout (ADR-0022). The shell
+  # answers "asked"; a shell that is not running, or one started before it knew the call, does not, and Niri asks
+  # instead, with its own quit: the session can always end, though then with the apps running.
+  logoutAsk = pkgs.writeShellScript "flow-logout-ask" ''
+    asked=$(${pkgs.coreutils}/bin/timeout 2 ${lib.getExe pkgs.quickshell} ipc -p /etc/flow/shell.qml call desk logout 2>/dev/null)
+    [ "$asked" = asked ] || exec ${lib.getExe config.programs.niri.package} msg action quit
+  '';
   flowCli = pkgs.writeShellScriptBin "flow" ''
     export PYTHONPATH="${sessionPython}"
     export GI_TYPELIB_PATH="${apiTypelibs}"
@@ -284,7 +335,77 @@ let
     shellConfig = "/etc/flow/shell.qml";
     spaces = lib.getExe spaces;
     keyboard = lib.getExe keyboard;
+    inherit logoutAsk;
   };
+  # ADR-0020's apps (docs/engineering/ADR-0022-trial-apps.md). Flow knows an app by its Wayland app ID and opens it from
+  # the desktop entry of that name. A Chromium --app window's ID is chrome-<host>_<path>-Default, and only on Wayland:
+  # through XWayland every one is Chromium-browser.
+  webApp = name: url: let
+    # As Chromium names an --app window: host, "_", path, with every "/" an "_" (https://chatgpt.com/ is
+    # chrome-chatgpt.com__-Default).
+    rest = lib.removePrefix "https://" url;
+    host = builtins.head (lib.splitString "/" rest);
+    id = "chrome-${host}_${builtins.replaceStrings [ "/" ] [ "_" ] (lib.removePrefix host rest)}-Default";
+  in pkgs.writeTextFile {
+    name = "trial-app-${lib.toLower name}";
+    destination = "/share/applications/${id}.desktop";
+    text = ''
+      [Desktop Entry]
+      Type=Application
+      Name=${name}
+      Comment=${name} in Chromium, as an app
+      Exec=${lib.getExe pkgs.chromium} --ozone-platform=wayland --app=${url}
+      Icon=internet-chat
+      Categories=Network;Chat;
+      StartupWMClass=${id}
+    '';
+  };
+  # Figma in a Firefox profile of its own, so it is an app of its own (flow-figma) beside the browser (firefox). Its
+  # first start makes the profile, opening its tabs again at each start and without Firefox's welcome page, and opens
+  # Figma; later starts open nothing, and Firefox brings the tabs back.
+  figma = pkgs.writeTextFile {
+    name = "trial-app-figma";
+    destination = "/bin/flow-figma";
+    executable = true;
+    text = ''
+      #!${pkgs.runtimeShell}
+      profile="''${XDG_DATA_HOME:-$HOME/.local/share}/flow/figma-firefox"
+      if [ ! -e "$profile/user.js" ]; then
+        mkdir -p "$profile"
+        printf '%s\n' \
+          'user_pref("browser.startup.page", 3);' \
+          'user_pref("browser.aboutwelcome.enabled", false);' \
+          'user_pref("trailhead.firstrun.didSeeAboutWelcome", true);' \
+          'user_pref("browser.startup.homepage_override.mstone", "ignore");' \
+          'user_pref("browser.shell.checkDefaultBrowser", false);' \
+          'user_pref("datareporting.policy.firstRunURL", "");' > "$profile/user.js.new"
+        mv "$profile/user.js.new" "$profile/user.js"
+        set -- "$@" https://www.figma.com/
+      fi
+      exec ${lib.getExe pkgs.firefox} --name flow-figma --profile "$profile" "$@"
+    '';
+  };
+  figmaEntry = pkgs.writeTextFile {
+    name = "trial-app-figma-entry";
+    destination = "/share/applications/flow-figma.desktop";
+    text = ''
+      [Desktop Entry]
+      Type=Application
+      Name=Figma
+      Comment=Figma in a Firefox profile of its own
+      Exec=${figma}/bin/flow-figma %U
+      Icon=applications-graphics
+      Categories=Graphics;
+      StartupWMClass=flow-figma
+    '';
+  };
+  firefoxStartPage = { Value = 3; Status = "default"; };
+  trialApps = [
+    pkgs.chromium figma figmaEntry
+    (webApp "Teams" "https://teams.microsoft.com/")
+    (webApp "ChatGPT" "https://chatgpt.com/")
+    (webApp "Messages" "https://messages.google.com/web/")
+  ];
 in {
   options.services.flow.enable = lib.mkEnableOption "the experimental Flow session";
   options.services.flow.niriResizeEdges.enable = lib.mkOption {
@@ -323,6 +444,21 @@ in {
 
       Settings, Displays & Docks shows whether the driver, EVDI and the service work. Flow promises support only for
       docks tested by name (docs/IMPLEMENTATION_STATUS.md, F-019).
+    '';
+  };
+  options.services.flow.trialApps.enable = lib.mkOption {
+    type = lib.types.bool;
+    default = true;
+    description = ''
+      Whether to install the apps of the Floe or Omarchy trial (docs/engineering/ADR-0020-floe-or-omarchy-trial.md,
+      ADR-0022-trial-apps.md): Chromium, with Teams, ChatGPT and Google Messages as web apps, each with an app ID and a
+      desktop entry of its own, and Figma (`flow-figma`), Firefox in a profile of its own. Firefox reopens its last
+      windows and tabs by default (`browser.startup.page` 3, as a policy's default, which the user's own setting
+      overrides), so the browser comes back with its tabs after a log out (of several windows, only one). On
+      while the trial runs.
+
+      The web apps keep their sign-in in Chromium's default profile, whose cookie key is in the login keyring: with a
+      password login PAM unlocks it; with automatic login, Chromium asks for it at every login.
     '';
   };
   config = lib.mkIf cfg.enable {
@@ -530,9 +666,12 @@ in {
       foot quickshell swaylock firefox nautilus gnome-control-center (lib.hiPrio gnomeSettings) connectionEditor spaces appmenu keyboard wvkbd wifiSettings niriAppearanceSync grim
       # Search's Lock screen runs it as Super+L does.
       flowLock lockPin
+      # Search's Log out.
+      flowLogout
       xwayland-satellite mesa-demos wayland-utils recovery search wireplumber networkmanager flowCli controller
       displaysReader
-    ]) ++ lib.optionals config.services.desktopManager.plasma6.enable [ (lib.hiPrio kdeSettings) ];
+    ]) ++ lib.optionals config.services.desktopManager.plasma6.enable [ (lib.hiPrio kdeSettings) ]
+      ++ lib.optionals cfg.trialApps.enable trialApps;
     services.dbus.packages = [ flowApiActivation ];
     # Started on first use by D-Bus activation; it reads Flow state through flow-spaces.
     systemd.user.services.flow-api = {
@@ -591,6 +730,14 @@ in {
     };
     environment.etc."niri/config.kdl".source = niriConfig;
     environment.etc."flow".source = shellFiles;
+    # The browser place (ADR-0022) comes back with its tabs: a log out quits Firefox as its close buttons do, and
+    # Firefox's own default (browser.startup.page=1) then opens its home page. A policy's "default" sets the default
+    # only, so the user's own choice in Firefox's settings wins. Through programs.firefox when a configuration uses
+    # it, as its policies are that same file; otherwise the file itself.
+    programs.firefox.policies.Preferences = lib.mkIf cfg.trialApps.enable { "browser.startup.page" = firefoxStartPage; };
+    environment.etc."firefox/policies/policies.json" = lib.mkIf (cfg.trialApps.enable && !config.programs.firefox.enable) {
+      text = builtins.toJSON { policies.Preferences."browser.startup.page" = firefoxStartPage; };
+    };
     environment.sessionVariables.NIXOS_OZONE_WL = "1";
   };
 }

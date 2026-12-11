@@ -1,0 +1,96 @@
+# firefox-quit-probe.sh, in the guest on main@013ebf3 (5bw77m9x), Firefox 159.0.1, Niri 26.04; first all four ways, then close-2 again with each window's close timed, and two ways with browser.startup.page=3; the last run on this branch's build 3wbp1xw3 (a4a4842), with the probe closing windows in focus order
+$ firefox-quit-probe.sh WORK  (term close close-2 kill-main)
+== term
+ round 1: 1 window(s) ['Gort! Klaatu barada nikto! — Mozilla Firefox']; ending by term
+  exited after 112 ms
+  sessionCheckpoints.json: {"profile-after-change":true,"final-ui-startup":true,"sessionstore-windows-restored":true}
+  sessionstore.jsonlz4: absent
+ round 2: 1 window(s) ['Gort! Klaatu barada nikto! — Mozilla Firefox']; ending by term
+  exited after 110 ms
+  sessionCheckpoints.json: {"profile-after-change":true,"final-ui-startup":true,"sessionstore-windows-restored":true}
+  sessionstore.jsonlz4: absent
+ third start: ['Restore Session — Mozilla Firefox']
+== close
+ round 1: 1 window(s) ['Gort! Klaatu barada nikto! — Mozilla Firefox']; ending by close
+  exited after 340 ms
+  sessionCheckpoints.json: {"profile-after-change":true,"final-ui-startup":true,"sessionstore-windows-restored":true,"quit-application-granted":true,"quit-application":true,"sessionstore-final-state-write-complete":true,"profile-change-net-teardown":true,"profile-change-teardown":true,"profile-before-change":true}
+  sessionstore.jsonlz4: present
+ round 2: 1 window(s) ['Gort! Klaatu barada nikto! — Mozilla Firefox']; ending by close
+  exited after 328 ms
+  sessionCheckpoints.json: {"profile-after-change":true,"final-ui-startup":true,"sessionstore-windows-restored":true,"quit-application-granted":true,"quit-application":true,"sessionstore-final-state-write-complete":true,"profile-change-net-teardown":true,"profile-change-teardown":true,"profile-before-change":true}
+  sessionstore.jsonlz4: present
+ third start: ['Mozilla Firefox']
+== close-2
+ round 1: 2 window(s) ['Gort! Klaatu barada nikto! — Mozilla Firefox', 'Licenses — Mozilla Firefox']; ending by close-2
+  exited after 5425 ms
+  sessionCheckpoints.json: {"profile-after-change":true,"final-ui-startup":true,"sessionstore-windows-restored":true,"quit-application-granted":true,"quit-application":true,"sessionstore-final-state-write-complete":true,"profile-change-net-teardown":true,"profile-change-teardown":true,"profile-before-change":true}
+  sessionstore.jsonlz4: present
+ round 2: 2 window(s) ['Licenses — Mozilla Firefox', 'Gort! Klaatu barada nikto! — Mozilla Firefox']; ending by close-2
+  exited after 5292 ms
+  sessionCheckpoints.json: {"profile-after-change":true,"final-ui-startup":true,"sessionstore-windows-restored":true,"quit-application-granted":true,"quit-application":true,"profile-change-net-teardown":true,"sessionstore-final-state-write-complete":true,"profile-change-teardown":true,"profile-before-change":true}
+  sessionstore.jsonlz4: present
+ third start: ['Mozilla Firefox']
+== kill-main
+ round 1: 1 window(s) ['Gort! Klaatu barada nikto! — Mozilla Firefox']; ending by kill-main
+  exited after 114 ms
+  sessionCheckpoints.json: {"profile-after-change":true,"final-ui-startup":true,"sessionstore-windows-restored":true}
+  sessionstore.jsonlz4: absent
+ round 2: 1 window(s) ['Gort! Klaatu barada nikto! — Mozilla Firefox']; ending by kill-main
+  exited after 115 ms
+  sessionCheckpoints.json: {"profile-after-change":true,"final-ui-startup":true,"sessionstore-windows-restored":true}
+  sessionstore.jsonlz4: absent
+ third start: ['Restore Session — Mozilla Firefox']
+
+$ firefox-quit-probe.sh WORK close-2 close-2-page3 close-page3
+== close-2
+ round 1: 2 window(s) ['Gort! Klaatu barada nikto! — Mozilla Firefox', 'Licenses — Mozilla Firefox']; ending by close-2
+  windows gone after 140 ms
+  exited after 5169 ms
+  sessionCheckpoints.json: {"profile-after-change":true,"final-ui-startup":true,"sessionstore-windows-restored":true,"quit-application-granted":true,"quit-application":true,"sessionstore-final-state-write-complete":true,"profile-change-net-teardown":true,"profile-change-teardown":true,"profile-before-change":true}
+  sessionstore.jsonlz4: present
+ round 2: 2 window(s) ['Licenses — Mozilla Firefox', 'Gort! Klaatu barada nikto! — Mozilla Firefox']; ending by close-2
+  windows gone after 133 ms
+  exited after 5166 ms
+  sessionCheckpoints.json: {"profile-after-change":true,"final-ui-startup":true,"sessionstore-windows-restored":true,"quit-application-granted":true,"quit-application":true,"sessionstore-final-state-write-complete":true,"profile-change-net-teardown":true,"profile-change-teardown":true,"profile-before-change":true}
+  sessionstore.jsonlz4: present
+ third start: ['Mozilla Firefox']
+== close-2-page3
+ round 1: 2 window(s) ['Gort! Klaatu barada nikto! — Mozilla Firefox', 'Licenses — Mozilla Firefox']; ending by close-2
+  windows gone after 135 ms
+  exited after 5273 ms
+  sessionCheckpoints.json: {"profile-after-change":true,"final-ui-startup":true,"sessionstore-windows-restored":true,"quit-application-granted":true,"quit-application":true,"sessionstore-final-state-write-complete":true,"profile-change-net-teardown":true,"profile-change-teardown":true,"profile-before-change":true}
+  sessionstore.jsonlz4: present
+ round 2: 2 window(s) ['Licenses — Mozilla Firefox', 'Gort! Klaatu barada nikto! — Mozilla Firefox']; ending by close-2
+  windows gone after 138 ms
+  exited after 5196 ms
+  sessionCheckpoints.json: {"profile-after-change":true,"final-ui-startup":true,"sessionstore-windows-restored":true,"quit-application-granted":true,"quit-application":true,"sessionstore-final-state-write-complete":true,"profile-change-net-teardown":true,"profile-change-teardown":true,"profile-before-change":true}
+  sessionstore.jsonlz4: present
+ third start: ['Gort! Klaatu barada nikto! — Mozilla Firefox']
+== close-page3
+ round 1: 1 window(s) ['Gort! Klaatu barada nikto! — Mozilla Firefox']; ending by close
+  windows gone after 46 ms
+  exited after 328 ms
+  sessionCheckpoints.json: {"profile-after-change":true,"final-ui-startup":true,"sessionstore-windows-restored":true,"quit-application-granted":true,"quit-application":true,"sessionstore-final-state-write-complete":true,"profile-change-net-teardown":true,"profile-change-teardown":true,"profile-before-change":true}
+  sessionstore.jsonlz4: present
+ round 2: 1 window(s) ['Gort! Klaatu barada nikto! — Mozilla Firefox']; ending by close
+  windows gone after 141 ms
+  exited after 114 ms
+  sessionCheckpoints.json: {"profile-after-change":true,"final-ui-startup":true,"sessionstore-windows-restored":true,"quit-application-granted":true,"quit-application":true,"sessionstore-final-state-write-complete":true,"profile-change-net-teardown":true,"profile-change-teardown":true,"profile-before-change":true}
+  sessionstore.jsonlz4: present
+ third start: ['Gort! Klaatu barada nikto! — Mozilla Firefox']
+
+$ firefox-quit-probe.sh WORK close-2-page3   (closing in the order the windows last had focus, Licenses last)
+== close-2-page3
+ round 1: 2 window(s) ['Gort! Klaatu barada nikto! — Mozilla Firefox', 'Licenses — Mozilla Firefox']; ending by close-2
+  closing in focus order: ['Gort! Klaatu barada nikto! — Mozilla Firefox', 'Licenses — Mozilla Firefox']
+  windows gone after 128 ms
+  exited after 5153 ms
+  sessionCheckpoints.json: {"profile-after-change":true,"final-ui-startup":true,"sessionstore-windows-restored":true,"quit-application-granted":true,"quit-application":true,"sessionstore-final-state-write-complete":true,"profile-change-net-teardown":true,"profile-change-teardown":true,"profile-before-change":true}
+  sessionstore.jsonlz4: present
+ round 2: 2 window(s) ['Licenses — Mozilla Firefox', 'Gort! Klaatu barada nikto! — Mozilla Firefox']; ending by close-2
+  closing in focus order: ['Gort! Klaatu barada nikto! — Mozilla Firefox', 'Licenses — Mozilla Firefox']
+  windows gone after 139 ms
+  exited after 5184 ms
+  sessionCheckpoints.json: {"profile-after-change":true,"final-ui-startup":true,"sessionstore-windows-restored":true,"quit-application-granted":true,"quit-application":true,"sessionstore-final-state-write-complete":true,"profile-change-net-teardown":true,"profile-change-teardown":true,"profile-before-change":true}
+  sessionstore.jsonlz4: present
+ third start: ['Gort! Klaatu barada nikto! — Mozilla Firefox']

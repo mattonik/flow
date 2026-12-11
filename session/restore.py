@@ -784,6 +784,11 @@ def save_windows(path, workspace, windows, session, pins, registered, display, i
 # comes later than this still takes its record by title, in one more settle after the launches; the window started
 # for it is named. In polls of 0.5 s.
 SETTLE_POLLS = 4
+# How long recovery waits for a side-by-side Group's apps to take the widths it asked for, before it says an app's size
+# limits refused them; in polls of 0.1 s, after 0.2 s. An app that refuses looks the same as one that is late, so only
+# time tells them apart. In the guest, a Chromium web app's first window after a cold boot took its width between 1.2
+# and 2 s after the request (docs/engineering/ADR-0022-trial-apps.md), so a wait of about 1.2 s paused recovery there.
+WIDTH_POLLS = 100
 
 
 def pair_windows(saved, live):
@@ -1081,7 +1086,7 @@ def restore_windows(data, workspace, windows, dirs, launch, get_snapshot, action
                         action("action", "set-window-width", "--id", ident, f"{round(ratios[index] * 100, 2):g}%")
                     # Niri acknowledges width requests before the client commits its new size.
                     wait(0.2)
-                    for attempt in range(11):
+                    for attempt in range(WIDTH_POLLS + 1):
                         current, live = checked_snapshot()
                         pair = spaces.group_windows(candidate, current, live, session or "", registered)
                         if not pair or [w["id"] for w in pair] != ids or current.get("active_window_id") != active:
@@ -1096,7 +1101,7 @@ def restore_windows(data, workspace, windows, dirs, launch, get_snapshot, action
                                 break
                         if not widths or spaces.widths_settled(widths, ratios, display):
                             break
-                        if attempt == 10:
+                        if attempt == WIDTH_POLLS:
                             report.append("Application size constraints prevented recovery of Group proportions")
                         else:
                             wait(0.1)

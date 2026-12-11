@@ -69,7 +69,28 @@
       # Memory pressure (ADR-0019): the desktop's units in session.slice, which never swaps and gets CPU first; systemd-oomd
       # closes only apps, in app.slice, when memory runs out or an app thrashes.
       userUnit = name: config.systemd.user.units.${name}.text;
-    in assert wrappers != [ ]; assert config.services.gnome.at-spi2-core.enable;
+      # The trial's apps (ADR-0022): each web app native on Wayland, where its window gets an app ID of its own (through
+      # XWayland every one is Chromium-browser); Figma a Firefox of its own name, whose profile reopens its tabs.
+      trialApp = name: (lib.findFirst (p: lib.getName p == "trial-app-${name}") (throw "no trial-app-${name}")
+        config.environment.systemPackages).text;
+      webApps = map trialApp [ "teams" "chatgpt" "messages" ];
+      logout = lib.findFirst (p: lib.getName p == "flow-logout") (throw "no flow-logout") config.environment.systemPackages;
+      # Switched off, the option takes them all away, Chromium too.
+      withoutTrialAppsConfig = (self.nixosConfigurations.test.extendModules { modules = [ {
+        services.flow.trialApps.enable = false;
+      } ]; }).config;
+      withoutTrialApps = map lib.getName withoutTrialAppsConfig.environment.systemPackages;
+    in assert wrappers != [ ];
+      assert builtins.all (text: lib.hasInfix "/bin/chromium --ozone-platform=wayland --app=https://" text) webApps;
+      assert lib.hasInfix "/bin/firefox --name flow-figma --profile \"$profile\"" (trialApp "figma");
+      assert lib.hasInfix "user_pref(\"browser.startup.page\", 3);" (trialApp "figma");
+      # The browser place's Firefox reopens its tabs by default, a default the user's own setting overrides.
+      assert (builtins.fromJSON config.environment.etc."firefox/policies/policies.json".text).policies.Preferences
+        ."browser.startup.page" == { Value = 3; Status = "default"; };
+      assert lib.hasInfix "-trial-app-figma/bin/flow-figma %U\n" (trialApp "figma-entry");
+      assert !(builtins.any (n: lib.hasPrefix "trial-app-" n || n == "chromium") withoutTrialApps);
+      assert !(withoutTrialAppsConfig.environment.etc ? "firefox/policies/policies.json");
+      assert config.services.gnome.at-spi2-core.enable;
       assert config.systemd.oomd.enable && !config.systemd.oomd.enableUserSlices && !config.systemd.oomd.enableRootSlice;
       assert builtins.all (u: config.systemd.user.services.${u}.serviceConfig.Slice == "session.slice")
         [ "flow-shell" "flow-api" "flow-screenshot-portal" ];
@@ -193,6 +214,24 @@
         "$rules/70-flow-touchpad.rules" || { echo "no touchpad rule for the seat's user" >&2; exit 1; }
       grep -q 'RUN{builtin}+="uaccess"' "$rules/73-seat-late.rules" || { echo "73-seat-late.rules no longer applies uaccess" >&2; exit 1; }
       grep -qF 'IMPORT{builtin}="input_id"' "$rules/60-input-id.rules" || { echo "nothing before 70 sets ID_INPUT_TOUCHPAD" >&2; exit 1; }
+      # Log out (ADR-0022): the shell stops, then the browsers' windows close, then the apps' scopes stop, and only then
+      # Niri; from a unit of its own.
+      grep -q -- '--slice=session.slice' ${logout}/bin/flow-logout || { echo "flow-logout runs in its caller's unit" >&2; exit 1; }
+      now=$(grep -o '/nix/store/[^ ]*-flow-logout-now' ${logout}/bin/flow-logout)
+      # A step not found leaves its number empty instead of ending the builder (set -e), so the message below shows.
+      shell=$(grep -n 'systemctl --user stop flow-shell$' "$now" | cut -d: -f1 || true)
+      close=$(grep -n 'niri msg action close-window --id "''${window%:\*}"$' "$now" | cut -d: -f1 || true)
+      apps=$(grep -n "systemctl --user stop --no-block 'app-\*.scope'$" "$now" | cut -d: -f1 || true)
+      quit=$(grep -n 'niri msg action quit --skip-confirmation$' "$now" | cut -d: -f1 || true)
+      [ -n "$shell" ] && [ -n "$close" ] && [ -n "$apps" ] && [ -n "$quit" ] \
+        && [ "$shell" -lt "$close" ] && [ "$close" -lt "$apps" ] && [ "$apps" -lt "$quit" ] \
+        || { echo "flow-logout does not stop the shell, then close the browsers' windows, then stop the apps, then Niri" >&2; exit 1; }
+      # Niri's Super+Shift+E asks in Search, whose Log out runs flow-logout, not Niri's quit with the apps running;
+      # only a shell that doesn't answer "asked" leaves it to Niri's own question.
+      ask=$(grep -E '^\s*Super\+Shift\+E .*\{ spawn "/nix/store/[^"]*-flow-logout-ask"; \}$' ${niriConfig} | grep -o '/nix/store/[^"]*') \
+        && grep -q 'call desk logout' "$ask" \
+        && grep -q '^\[ "$asked" = asked \] || exec /nix/store/[^ ]*/bin/niri msg action quit$' "$ask" \
+        || { echo "Super+Shift+E does not ask in Search's Log out" >&2; exit 1; }
       mkdir $out
       ln -s ${niriConfig} $out/niri.kdl
       printf '%s\n' ${lib.escapeShellArgs wrappers} > $out/wrappers
