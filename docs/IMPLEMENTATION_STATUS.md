@@ -467,7 +467,7 @@ Before this, a notification that arrived with its panel closed showed only as a 
   - The notification's own expiry time is ignored; it governs the notification, not the banner.
 - **Where it shows:** only in the plain work view, as the work indicator. Desk, Overview and the switcher would cover it (the surface mapped later is on top), and the panels, search and the app menu sit where it does. While any of them is open the banner waits, without counting, and shows when it closes.
 - **Opening the panel:** this takes the banner, so it doesn't come back. A notification that arrives with the panel open shows no banner.
-- **Clicking:** a click runs the notification's default action, as freedesktop clients expect (a chat opens its conversation), or else opens the panel. × dismisses the notification.
+- **Clicking:** superseded on 27 November 2026 by ADR-0014: the banner takes no clicks (a click there is the app's beneath), and has no × of its own. Since 11 December 2026 a click on a notification in the panel (Super+N) runs its default action and takes the user to the app that sent it (see *Notifications to their place*). The tests below describe the first version.
 - **Keyboard:** the banner never takes the keyboard, so a notification cannot pull typing away from an app. The new Super+N opens the panel, which also takes the banner. The banner is announced as an alert, with the body as its description.
 - **Display:** the banner shows on the display niri chooses, normally the focused one; neither it nor the Island names a screen.
 - **IPC:** `banner` returns the summary (or app name) the banner is set to show, or "" when it is hidden. It reports the shell's state, not what the compositor draws.
