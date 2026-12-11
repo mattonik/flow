@@ -3261,6 +3261,9 @@ ShellRoot {
         // unread counts as the controller sent them and as each place shows them (a pin, a space, a Group's app).
         function unread_view(): string {
             return JSON.stringify({ notifications: notificationServer.trackedNotifications.values.map(root.notificationSender),
+                                    details: notificationServer.trackedNotifications.values.map(n => ({ summary: n.summary,
+                                        actions: n.actions.map(a => [a.identifier, a.text]), hints: Object.keys(n.hints || {}),
+                                        resident: n.resident })),
                                     windows: root.unreadWindows,
                                     pins: root.pins.map(p => ({ label: p.label, unread: root.unreadCount(p.window_ids) })),
                                     spaces: root.displaySpaces.map(s => ({ label: s.label, unread: root.unreadCount(s.members.map(m => m.id)),

@@ -383,6 +383,13 @@ class Smoke:
                  f"{self.pages.said(app, 'error') or self.pages.said(app, 'exception')})", timeout=20)
         return since
 
+    def sent(self, title):
+        """What the shell got from the app for ``title``: the sender it passes on, and the actions and hints."""
+        view = self.unread()
+        index = [d["summary"] for d in view["details"]].index(title)
+        notification = view["notifications"][index]
+        return {k: notification[k] for k in ("app_name", "desktop_entry", "pid", "body")}, view["details"][index]
+
     def unread(self):
         return self.json("unread_view") or {}
 
@@ -413,8 +420,7 @@ class Smoke:
         # 1. From Figma's place, a notification from ChatGPT's page.
         self.focus(self.ids["figma"])
         self.notify("chat", "Chat one")
-        notification = self.unread()["notifications"][0]
-        self.findings["chromium_sender"] = {k: notification[k] for k in ("app_name", "desktop_entry", "pid", "body")}
+        self.findings["chromium_sender"], self.findings["chromium_details"] = self.sent("Chat one")
         time.sleep(0.3)
         subprocess.run(["grim", "-o", self.output(), str(self.out / "banner.png")], check=False, timeout=30)
         self.check("the banner shows ChatGPT's notification", self.ipc("banner") == "Chat one", self.ipc("banner"))
@@ -448,9 +454,7 @@ class Smoke:
         # 2. From Figma's place, a notification from the browser's page.
         self.focus(self.ids["figma"])
         self.notify("firefox", "Browser one")
-        notification = next(n for n in self.unread()["notifications"] if n.get("body", "").endswith("for the test")
-                            and n["app_name"] != "Chromium")
-        self.findings["firefox_sender"] = {k: notification[k] for k in ("app_name", "desktop_entry", "pid", "body")}
+        self.findings["firefox_sender"], self.findings["firefox_details"] = self.sent("Browser one")
         clicked = self.click("Browser one")
         handled, focused, row = self.after_click("firefox", "Browser one", clicked, "after-browser-click.png")
         self.findings["firefox_click"] = {"page_handled": handled, "focused": focused, "on_screen": row}
