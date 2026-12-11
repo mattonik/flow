@@ -74,5 +74,7 @@ binds {
     Super+Tab { spawn "@shell@" "ipc" "-p" "@shellConfig@" "call" "desk" "switcher"; }
     Super+H { spawn "@shell@" "ipc" "-p" "@shellConfig@" "call" "desk" "toggle"; }
     Super+Shift+Slash { show-hotkey-overlay; }
-    Super+Shift+E { quit; }
+    // Log out asks first, in Search: Log out chosen and armed, so Enter logs out the way Search's Log out does, the apps
+    // closing before Niri (flow-logout, ADR-0022). Niri's own quit would end the session with them running.
+    Super+Shift+E hotkey-overlay-title="Log out" repeat=false { spawn "@logoutAsk@"; }
 }

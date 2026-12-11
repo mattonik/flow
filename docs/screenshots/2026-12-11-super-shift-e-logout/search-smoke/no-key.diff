@@ -1,0 +1,14 @@
+--- session/shell.qml	2026-12-11 11:04:15
++++ /private/tmp/claude-502/s/330356226459/scratchpad/mutants/no-key.qml	2026-12-11 11:04:34
+@@ -2031,11 +2031,6 @@
+     function askLogout() {
+         if (!searchOpen || searchAppsOnly) openSearchPanel(false)
+         searchQuery = "Log out"   // disarms
+-        searchChosenKey = "command\nlogout"
+-        searchChosenFor = searchQuery
+-        const listed = searchMatches.findIndex(r => r.kind === "command" && r.value === "logout")
+-        if (listed >= 0) { searchIndex = listed; searchIndexChanged() }
+-        searchChoiceWaits = listed < 0
+         searchArmed = "logout"
+         searchArmedAt = Date.now()
+         searchArmTimer.restart()

@@ -24,8 +24,12 @@ helpers this uses):
 - ``lock RUN``: locks the session with the installed ``flow-lock`` and unlocks it, through the lock smoke's test PAM
   service (``tests/niri_flow_lock_smoke.py``); the same windows, by their Niri IDs, in the same places and sizes after.
 - ``reboot RUN``: as the reboot smoke's.
-- ``logout RUN``: Flow's own Log out, as Search runs it (``flow-logout``: the shell, then the apps, then Niri), then
-  SDDM logs in again.
+- ``logout RUN [--by search|chord]``: Flow's own Log out, as Search runs it (``flow-logout``: the shell, then the
+  apps, then Niri), then SDDM logs in again. ``--by chord`` presses Niri's Super+Shift+E on a uinput keyboard
+  (``tests/uinput.py``, ``sudo -n``: Niri's bindings act on real input only), checks that the chord alone ended nothing,
+  then answers its question with Enter. Whatever asks, the phase then checks that the apps closed
+  first: no Firefox or Chromium process may still run once Niri has ended (under Niri's own quit, Firefox ran on
+  without its display, and its crash reporters opened beside the places at the next login).
 - ``check RUN --after reboot|relogin``: waits for automatic recovery and checks the places again.
 - ``put-back RUN``: closes the apps, puts their folders back where they were (the same folders, by inode) and the real
   state as the reboot smoke's put-back does.
@@ -462,16 +466,54 @@ def diagnose(how, record):
               flush=True)
 
 
-def logout(run):
-    """Flow's own Log out, as Search runs it (flow-search --open command logout, which runs flow-logout); then SDDM
-    logs in again, as the reboot smoke's log out does."""
+def logout_armed():
+    try:
+        rows = json.loads(ipc("search_view"))["rows"]
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+        return False
+    return any(r["title"] == "Log out" and r["armed"] for r in rows)
+
+
+def by_chord(run, before):
+    """Super+Shift+E on a real (uinput) keyboard, then Enter to what asks. What asked is noted, not required: the
+    process check shows whether the apps closed first. Returns whether the chord alone left the session running,
+    checked once logged in again."""
+    import uinput
+    devices = uinput.Devices()
+    try:
+        devices.keys("super", "leftshift", "e")
+        try:
+            wait_for(logout_armed, "Search's Log out armed", timeout=3, step=0.1)
+            asked = "Flow's Search, its Log out chosen and armed"
+        except Failed:
+            asked = "not Flow's Search (no Log out row armed)"
+        time.sleep(1)
+        alone = (subprocess.run(["systemctl", "--user", "is-active", "--quiet", "niri"]).returncode == 0
+                 and base.niri_session() == before)
+        print(json.dumps({"note": f"logout: Super+Shift+E asked: {asked}"}), flush=True)
+        if alone:
+            subprocess.run(["grim", str(run / "5-chord-asks.png")], check=False, timeout=30)
+            devices.keys("enter")
+    finally:
+        devices.close()
+    return alone
+
+
+def logout(run, by="search"):
+    """Flow's own Log out, as Search runs it (flow-search --open command logout, which runs flow-logout), or by Niri's
+    Super+Shift+E (``by="chord"``); then SDDM logs in again, as the reboot smoke's log out does."""
     record = base.read_record(run)
     if record["phase"] not in ("prepared", "checked reboot", "checked relogin"):
         raise Failed(f"Not ready for a log out: {record['phase']}")
     before = base.niri_session()
     record["phase"] = "logging out"
+    record["logout_by"] = by
     base.write_record(run, record)
-    if (record.get("neutralised") or "").startswith("logout"):
+    alone = None
+    if by == "chord":
+        command = ["Super+Shift+E", "Enter"]
+        alone = by_chord(run, before)
+    elif (record.get("neutralised") or "").startswith("logout"):
         wrapper = Path(shutil.which("flow-logout")).read_text()
         steps = Path(re.search(r"/nix/store/\S*-flow-logout-now", wrapper).group(0)).read_text()
         old, new = NEUTRALISE[record["neutralised"]][1:]
@@ -484,10 +526,15 @@ def logout(run):
                    f"--unit=flow-logout-test-{os.getpid()}", str(copy)]
     else:
         command = ["flow-search", "--open", "command", "logout"]
-    subprocess.run(command, check=True, timeout=30, stdout=subprocess.DEVNULL)
+    if by != "chord":
+        subprocess.run(command, check=True, timeout=30, stdout=subprocess.DEVNULL)
     wait_for(lambda: subprocess.run(["systemctl", "--user", "is-active", "--quiet", "niri"]).returncode != 0,
-             "the Niri session to end", timeout=60, step=0.5)
+             "the Niri session to end", timeout=60, step=0.05)
+    # The apps close first: none may outlive Niri. Under Niri's own quit both Firefoxes and Chromium ran on after it,
+    # without their display, and sometimes crashed (their crash reporters open at the next login, which verify sees).
+    left = app_processes()
     check(f"logout: Flow's log out ({' '.join(command)}) ended the Niri session", True)
+    # Checked once logged in again, so that a failure leaves a session for put-back.
     subprocess.run(["sudo", "-n", "systemctl", "restart", "display-manager"], check=True, timeout=60)
 
     def new_session():
@@ -498,6 +545,10 @@ def logout(run):
             return False
     wait_for(new_session, "a new Niri session", timeout=120, step=1)
     check("logout: logged in again, a new Niri session", True)
+    if alone is not None:
+        check("logout: Super+Shift+E alone ended nothing", alone)
+    check("logout: no Firefox or Chromium process outlived Niri (the apps closed first)", not left,
+          f"still running as Niri ended: {len(left)} processes, {left}")
     return {"result": "logged in again"}
 
 
@@ -530,8 +581,11 @@ def check_after(run, how):
           f"{time.monotonic() - started:.0f} s after this check started"
           + (f", {since:.0f} s after Niri started" if since else "") + f"; {state['message']}")
     verify(how, record, session)
-    screenshot(run, {"reboot": "3-after-reboot.png", "relogin": "4-after-relogin.png"}[how])
-    screenshot(run, {"reboot": "3-after-reboot-group.png", "relogin": "4-after-relogin-group.png"}[how], group=True)
+    shot = {"reboot": "3-after-reboot", "relogin": "4-after-relogin"}[how]
+    if how == "relogin" and record.get("logout_by") == "chord":
+        shot = "6-after-chord-relogin"
+    screenshot(run, f"{shot}.png")
+    screenshot(run, f"{shot}-group.png", group=True)
     check(f"{how}: automatic recovery on and not paused",
           (lambda r: r["setting"] and not r["paused"])(base.recovery()), json.dumps(base.recovery()))
     record["phase"] = f"checked {how}"
@@ -607,6 +661,8 @@ def main():
         phase.add_argument("run", type=Path)
         if name == "prepare":
             phase.add_argument("--neutralise", choices=sorted(NEUTRALISE))
+        if name == "logout":
+            phase.add_argument("--by", choices=("search", "chord"), default="search")
         if name == "check":
             phase.add_argument("--after", required=True, choices=("reboot", "relogin"))
     args = parser.parse_args()
@@ -617,7 +673,7 @@ def main():
         base.session_environment()
     run = args.run.expanduser().resolve()
     result = {"prepare": lambda: prepare(run, args.neutralise), "lock": lambda: lock(run),
-              "reboot": lambda: base.reboot(run), "logout": lambda: logout(run),
+              "reboot": lambda: base.reboot(run), "logout": lambda: logout(run, args.by),
               "check": lambda: check_after(run, args.after), "put-back": lambda: put_back(run)}[args.phase]()
     print(json.dumps({**result, "niri": niri("version").strip()}), flush=True)
     del held

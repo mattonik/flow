@@ -19,6 +19,9 @@ Checked, through the shell's ``search_view`` and ``toast`` IPC calls and the sta
 - a query that matches nothing says so, in its own space above the footer;
 - commands: Restart runs only when chosen twice within 5 s (its row says so), Lock screen at once through
   ``flow-search --open command``, and Open Desk opens Desk;
+- the ``logout`` call (Super+Shift+E) opens search with Log out chosen and armed, so one Return runs it, though a file
+  walk answers before a slow listing (a Return then runs nothing) and an app of the same title ranks above it; search
+  opened afresh chooses its first row, not the one chosen when it last closed;
 - typing three letters or more walks the user folders for files by name (``flow-search --files``); a found file
   is listed and opens; a slow walk for an older query is dropped; the row chosen with the arrow keys stays
   chosen when a walk's answer arrives;
@@ -405,6 +408,51 @@ def main():
             type_keys("-k", "Escape")
             steps.append("two Returns 50 ms apart and a double-click only armed Restart; choosing another row and "
                          "back, or closing search, disarmed it")
+
+            # Super+Shift+E (the desk IPC's logout): Search opens with Log out chosen and armed, so one Return runs it.
+            # The listing comes 2 s late, after a file walk has answered with output.log (every word of "log out" is in
+            # its name), and an app of the same title ranks above the command: the row is chosen by its key.
+            log_out = {"title": "Log out", "detail": "System · asks first", "kind": "command", "value": "logout",
+                       "icon": "", "confirm": True}
+            namesake = {"title": "Log out", "detail": "Application", "kind": "app", "value": "/apps/Log out.desktop",
+                        "icon": ""}
+            (tmp / "rows").write_text(json.dumps(ROWS[:1] + [namesake] + ROWS[1:] + commands + [log_out]))
+            (tmp / "files").write_text(json.dumps([file_row("output.log")]))
+            (tmp / "slow").write_text("2")
+            before = len(opened_lines())
+            if ipc("logout") != "asked":
+                raise RuntimeError("The shell's logout call did not answer \"asked\"")
+            wait_for(lambda: (v := view()) and [r["title"] for r in v["rows"]] == ["output.log"],
+                     lambda: f"the walk's file, before the listing ({view()})")
+            type_keys("-k", "Return")  # before Log out is listed: nothing is chosen, so nothing runs
+            time.sleep(0.5)
+            if len(opened_lines()) != before or ipc("search_state") != "open":
+                raise RuntimeError(f"Return before Log out was listed ran {opened_lines()[before:]}")
+            wait_for(lambda: (v := view()) and any(r["kind"] == "command" and r["armed"] for r in v["rows"]),
+                     lambda: f"Log out listed and armed ({view()})", timeout=5)
+            time.sleep(0.6)  # past the 500 ms in which a second choice counts as the first
+            type_keys("-k", "Return")
+            wait_for(lambda: opened_lines()[before:] == ["command logout"],
+                     lambda: f"Log out to run on one Return ({opened_lines()[before:]})")
+            (tmp / "slow").unlink()
+            (tmp / "files").unlink()
+            # Opened afresh, search chooses its first row (Notes Client here), not the one chosen when it last closed.
+            (tmp / "rows").write_text(json.dumps(ROWS[1:] + commands))
+            open_search()
+            wait_for(lambda: (v := view()) and v["rows"], "the results again")
+            type_keys("-k", "Down", "-k", "Down")
+            type_keys("-k", "Escape")
+            wait_for(lambda: ipc("search_state") == "closed", "Escape to close search")
+            open_search()
+            wait_for(lambda: (v := view()) and v["rows"], "the results again")
+            type_keys("-k", "Return")
+            wait_for(lambda: opened_lines()[-1:] == ["app /apps/Notes Client.desktop"],
+                     lambda: f"Return on the first row of a fresh search ({opened_lines()[-1:]})")
+            (tmp / "rows").write_text(json.dumps(ROWS + commands))
+            steps.append("the logout call opened search with Log out chosen and armed, though a file walk answered "
+                         "before the 2 s listing (a Return then ran nothing) and an app of the same title ranked above "
+                         "it; one Return ran flow-search --open command logout; search opened afresh chose its first "
+                         "row again")
             open_search()
             wait_for(lambda: (v := view()) and v["rows"], "the results again")
             type_keys("lock screen")

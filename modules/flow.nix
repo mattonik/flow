@@ -167,6 +167,13 @@ let
   flowLogout = pkgs.writeShellScriptBin "flow-logout" ''
     exec ${pkgs.systemd}/bin/systemd-run --user --quiet --collect --slice=session.slice --unit="flow-logout-$$" ${logoutNow}
   '';
+  # Super+Shift+E (session/niri.kdl): Search's Log out, chosen and armed, so Enter runs flow-logout (ADR-0022). The shell
+  # answers "asked"; a shell that is not running, or one started before it knew the call, does not, and Niri asks
+  # instead, with its own quit: the session can always end, though then with the apps running.
+  logoutAsk = pkgs.writeShellScript "flow-logout-ask" ''
+    asked=$(${pkgs.coreutils}/bin/timeout 2 ${lib.getExe pkgs.quickshell} ipc -p /etc/flow/shell.qml call desk logout 2>/dev/null)
+    [ "$asked" = asked ] || exec ${lib.getExe config.programs.niri.package} msg action quit
+  '';
   flowCli = pkgs.writeShellScriptBin "flow" ''
     export PYTHONPATH="${sessionPython}"
     export GI_TYPELIB_PATH="${apiTypelibs}"
@@ -300,6 +307,7 @@ let
     shellConfig = "/etc/flow/shell.qml";
     spaces = lib.getExe spaces;
     keyboard = lib.getExe keyboard;
+    inherit logoutAsk;
   };
   # ADR-0020's apps (docs/engineering/ADR-0022-trial-apps.md). Flow knows an app by its Wayland app ID and opens it from
   # the desktop entry of that name. A Chromium --app window's ID is chrome-<host>_<path>-Default, and only on Wayland:

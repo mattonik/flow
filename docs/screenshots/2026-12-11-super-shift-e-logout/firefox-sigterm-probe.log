@@ -1,0 +1,10 @@
+== SIGTERM to .firefox-wrappe
+sessionCheckpoints.json: {"profile-after-change":true,"final-ui-startup":true,"sessionstore-windows-restored":true}
+sessionstore.jsonlz4: absent
+sessionstore-backups: recovery.jsonlz4
+== SIGKILL to .firefox-wrappe
+/home/floe/work-chord-logout-20261211/probe.sh: line 23:  5934 Killed                     setsid env HOME="$work" MOZ_CRASHREPORTER_DISABLE=1 firefox --headless --profile "$profile" about:blank > /dev/null 2>&1
+sessionCheckpoints.json: {"profile-after-change":true,"final-ui-startup":true,"sessionstore-windows-restored":true}
+sessionstore.jsonlz4: absent
+sessionstore-backups: recovery.jsonlz4
+left running: 0

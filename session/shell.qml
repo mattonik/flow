@@ -1871,7 +1871,11 @@ ShellRoot {
     // a new query chooses the first row again.
     property string searchChosenKey: ""
     property string searchChosenFor: ""
+    // Super+Shift+E's Log out, chosen before the listing has it: new rows keep the choice (and its arm), no row is
+    // drawn chosen and Enter does nothing until it comes. Choosing a row or typing ends the wait.
+    property bool searchChoiceWaits: false
     onSearchIndexChanged: {
+        searchChoiceWaits = false
         const chosen = searchMatches[searchIndex]
         // Choosing another row disarms a command armed to ask first; the same row moving down does not.
         if (!(chosen && chosen.confirm && chosen.value === searchArmed)) searchArmed = ""
@@ -1881,8 +1885,8 @@ ShellRoot {
     onSearchMatchesChanged: {
         const kept = searchChosenFor === searchQuery
             ? searchMatches.findIndex(r => r.kind + "\n" + r.value === searchChosenKey) : -1
-        if (kept >= 0) searchIndex = kept
-        else { searchIndex = 0; searchIndexChanged() }
+        if (kept >= 0) { searchIndex = kept; searchChoiceWaits = false }
+        else if (!searchChoiceWaits) { searchIndex = 0; searchIndexChanged() }
         // A new model scrolls the list back to its top; the chosen row stays in sight.
         if (searchMatches.length) Qt.callLater(() => searchView.positionViewAtIndex(searchIndex, ListView.Contain))
     }
@@ -1945,11 +1949,12 @@ ShellRoot {
     Timer { id: searchWalkTimer; interval: 150; onTriggered: root.walkSearchFiles() }
     onSearchQueryChanged: {
         searchArmed = ""
+        searchChoiceWaits = false
         dropSearchWalk()
         if (searchQuery.trim().length < 3) searchFileResults = []
         searchWalkTimer.restart()
     }
-    onSearchOpenChanged: if (!searchOpen) { searchArmed = ""; walkSearchFiles() }
+    onSearchOpenChanged: if (!searchOpen) { searchArmed = ""; searchChoiceWaits = false; walkSearchFiles() }
     function dropSearchWalk() {
         const stale = searchWalk
         searchWalk = null
@@ -2019,8 +2024,24 @@ ShellRoot {
     property string searchArmed: ""
     property real searchArmedAt: 0
     Timer { id: searchArmTimer; interval: 5000; onTriggered: root.searchArmed = "" }
+    // Super+Shift+E (session/niri.kdl, through the desk IPC's logout): Search with Log out chosen and armed, as if
+    // chosen once, so Enter logs out as Search's Log out does (flow-logout, ADR-0022) and a stray chord ends nothing.
+    // The arm lasts as a first choice's does; the chord again arms it again and never logs out. The row is chosen by
+    // its key, wherever it ranks; a file found by name or other rows listed before it don't take the choice.
+    function askLogout() {
+        if (!searchOpen || searchAppsOnly) openSearchPanel(false)
+        searchQuery = "Log out"   // disarms
+        searchChosenKey = "command\nlogout"
+        searchChosenFor = searchQuery
+        const listed = searchMatches.findIndex(r => r.kind === "command" && r.value === "logout")
+        if (listed >= 0) { searchIndex = listed; searchIndexChanged() }
+        searchChoiceWaits = listed < 0
+        searchArmed = "logout"
+        searchArmedAt = Date.now()
+        searchArmTimer.restart()
+    }
     function runSearchResult(result) {
-        if (!result) return
+        if (!result || searchChoiceWaits) return
         if (result.confirm && searchArmed !== result.value) {
             searchArmed = result.value
             searchArmedAt = Date.now()
@@ -3183,6 +3204,8 @@ ShellRoot {
         }
         function apps(): void { root.openApps() }
         function search(): void { root.openSearch() }
+        // Super+Shift+E: "asked" once Search asks; flow-logout-ask (modules/flow.nix) falls back to Niri's quit without it.
+        function logout(): string { root.askLogout(); return "asked" }
         function pin(): void { root.spaceAction("pin") }
         function focus_pin(id: string): void { root.spaceAction("focus", id) }
         function focus_window(id: string): void { root.spaceAction("focus-window", id) }
@@ -4411,7 +4434,7 @@ ShellRoot {
                     id: resultRow
                     required property var modelData
                     required property int index
-                    readonly property bool chosen: index === root.searchIndex
+                    readonly property bool chosen: index === root.searchIndex && !root.searchChoiceWaits
                     readonly property bool armed: !!modelData.confirm && root.searchArmed === modelData.value
                     // Drawn as under the pointer: tinted without being the chosen row (pointer_target).
                     readonly property bool tinted: !chosen && Qt.colorEqual(color, floeTheme.surfaceSelected)
