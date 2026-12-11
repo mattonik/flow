@@ -6,7 +6,7 @@ eval $(systemctl --user show-environment | grep -E "^(NIRI_SOCKET|WAYLAND_DISPLA
 N() { sudo -n nix --option ssl-cert-file /etc/floe-test/host-trust.pem --option flake-registry "" --extra-experimental-features "nix-command flakes" "$@"; }
 N build --impure --out-link $W/air-check --expr "let f = builtins.getFlake \"path:$W/tree\"; c = (f.nixosConfigurations.test.extendModules { modules = [ $W/tree/modules/intel-mac.nix { services.flow.intelMac = { broadcomWifi = true; camera = true; }; } ]; }).config; in f.inputs.nixpkgs.lib.findFirst (p: f.inputs.nixpkgs.lib.getName p == \"flow-air-check\") null c.environment.systemPackages" || exit 1
 exec 9>/tmp/floe-screen.lock
-flock -w 900 9 || { echo "lock busy"; exit 1; }
+flock -w 5400 9 || { echo "lock busy"; exit 1; }
 echo "system: $(readlink /run/current-system)"
 $W/air-check/bin/flow-air-check -o $W/guest-report.txt; echo "exit $?"
 niri msg output Virtual-1 mode 1440x900@59.887; sleep 2
