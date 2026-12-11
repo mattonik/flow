@@ -270,6 +270,11 @@ class NavigateFromTest(unittest.TestCase):
         self.run_op("right@~1,11", 1)
         self.assertEqual(command.call_args_list, [call("action", "focus-window", "--id", i) for i in (2, 4, 3)])
 
+    def test_with_two_displays_a_swipe_that_ended_during_a_landing_lands_on_the_display_niri_moved(self, command):
+        self.second_display(12)  # Niri moved B from 11, where it was when the swipe began
+        self.run_op("right@~1,11", 1)
+        self.assertEqual(command.call_args_list, [call("action", "focus-window", "--id", 12)])
+
     def test_with_two_displays_and_nothing_to_make_whole_here_nothing_is_done(self, command):
         self.second_display(11)
         self.run_op("right@11", None)  # the focused display had no window when the swipe began
@@ -372,12 +377,19 @@ class ControllerSwipeTest(unittest.TestCase):
         self.focus = [["1"]]  # each display's active window, the focused display's first
         self.asked = []  # (ask, landed) of each began_on
 
-        def began_on(_, ask=False, landed=None):
+        began_on = fc.Controller.began_on
+
+        def asked(controller, ask=False, landed=None, kept=None):
             self.asked.append((ask, landed))
-            return [str(landed)] + self.focus[0][1:] if landed is not None else self.focus[0]
-        patcher = patch.object(fc.Controller, "began_on", began_on)
-        patcher.start()
-        self.addCleanup(patcher.stop)
+            return began_on(controller, ask, landed, kept)
+
+        def display_starts(_, ask=False, landed=None):
+            focus = [str(landed)] + self.focus[0][1:] if landed is not None else self.focus[0]
+            return [(f"display-{n}", n == 0, start) for n, start in enumerate(focus)]
+        for name, fake in (("began_on", asked), ("display_starts", display_starts)):
+            patcher = patch.object(fc.Controller, name, fake)
+            patcher.start()
+            self.addCleanup(patcher.stop)
         self.started = []
         self.processes = []
 
@@ -455,6 +467,17 @@ class ControllerSwipeTest(unittest.TestCase):
         self.assertEqual([entry[1:4] for entry in self.controller.swipes],
                          [["right", ["1", "11"], 1], ["left", ["2", "11"], None]])
 
+    def test_a_swipe_on_the_other_display_that_ended_during_a_landing_lands_there(self):
+        self.focus[0] = ["1", "11"]
+        self.swipe((-400, 0))                       # swipe 1, on the focused display
+        self.swipe((-400, 0))                       # swipe 2, on the other display, ends during swipe 1's landing
+        self.focus[0] = ["7", "12"]                 # Niri moved the other display for swipe 2
+        self.processes[0].finish(0, landed=2)
+        self.controller.step(0.0)
+        # The other display is given as it was when swipe 2 began, so navigate sees that Niri moved it.
+        self.assertEqual(self.started[1], ["flow-spaces", "navigate", "right@~2,11"])
+        self.assertEqual([entry[5:] for entry in self.controller.swipes], [[False, False], [True, True]])
+
     def test_one_landing_runs_at_a_time_and_each_swipe_moves_one_place(self):
         self.swipe((-400, 0))                       # swipe 1 lands, from 1
         self.swipe((-400, 0))                       # swipe 2 ends during it: it waits
@@ -508,6 +531,7 @@ class ControllerSwipeTest(unittest.TestCase):
         self.controller.step(10.0 + fc.SWIPE_HOLD)  # the first waited the whole hold; the second lands
         self.assertEqual([argv[2] for argv in self.started], ["right@1", "left@~2"])
         self.assertEqual(self.controller.swipe_waiting, [])
+        self.assertEqual(self.controller.stats["swipes_dropped"], 1)
 
     def test_with_nowhere_to_start_from_the_waiting_swipes_are_dropped(self):
         self.swipe((-400, 0))
@@ -519,6 +543,7 @@ class ControllerSwipeTest(unittest.TestCase):
             self.controller.step(0.0)
         self.assertEqual(len(self.started), 1)
         self.assertEqual(self.controller.swipe_waiting, [])
+        self.assertEqual(self.controller.stats["swipes_dropped"], 2)
 
     def test_a_landing_that_did_not_start_is_counted(self):
         with patch.object(fc.subprocess, "Popen", side_effect=OSError("gone")), \

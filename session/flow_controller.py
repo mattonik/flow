@@ -81,7 +81,9 @@ BUSY_RETRY = 0.1  # An action holding Flow's locks is waited for by trying again
 # waited for.
 RESIZE_QUIET = 0.3
 LANDING_POLL = 0.02  # A swipe's landing is looked at this often while it runs: the next swipe may wait on it.
-SWIPE_HOLD = 5.0  # Refreshes wait for a swipe and its landing no longer than this, should its end never come.
+# Refreshes wait for a swipe and its landing no longer than this, should its end never come; and a swipe that waited
+# on a landing this long is dropped rather than landed late.
+SWIPE_HOLD = 5.0
 INBOX_LIMIT = 1 << 20  # no request is this long
 OUTBOX_LIMIT = 16 << 20  # a client this far behind has stopped reading
 # The events the shell reacts to itself: the app menu follows focus, and Niri's own overview hides the shell.
@@ -200,7 +202,8 @@ class Controller:
         self.stats = {"refreshes": 0, "observes": 0, "events": 0, "title_only": 0, "pushes": 0, "busy": 0,
                       "reshapes": 0, "failures": 0, "refresh_ms": 0.0, "first_watcher_ms": None,
                       "auto_saves": 0, "auto_save_writes": 0, "auto_save_ms": 0.0, "settles": 0,
-                      "settles_refused": 0, "swipes": 0, "swipe_failures": 0}
+                      "settles_refused": 0, "swipes": 0, "swipe_failures": 0,
+                      "swipes_dropped": 0}
         # When it began listening: how soon the first watcher came, for the smoke.
         self.started = time.monotonic() if listened is None else listened
         # systemd-oomd's kills (oom_notice.MONITOR's output), while oom_command is given: main() gives it.
@@ -214,7 +217,8 @@ class Controller:
         self.touchpads = touchpads
         self.swipe = swipe.Swipe()
         self.swipe_from = None  # the window the swipe in progress began on, LANDING while the last landing runs
-        self.swipe_waiting = []  # (time, direction) of swipes that ended while a landing ran, in order
+        self.swipe_waiting = []  # (time, direction, kept) of swipes that ended while a landing ran, in order
+        self.swipe_kept = {}  # each display's start when the swipe under way began while a landing ran (began_on)
         self.swipe_in_landing = False  # the swipe under way began while a landing ran
         self.swipe_travel = 0  # how far the last swipe's fingers went, for the log
         # The flow-spaces navigate landing a swipe, the file it prints to and its entry in ``swipes``, while it runs.
@@ -489,7 +493,7 @@ class Controller:
                 if window and not window.get("is_floating"):
                     self.tiled_active[workspace["id"]] = window["id"]
 
-    def began_on(self, ask=False, landed=None):
+    def began_on(self, ask=False, landed=None, kept=None):
         """Each display's active window, the focused display's first, as ``navigate`` takes them: where a swipe
         beginning now begins. Niri moves the display under the pointer, which Niri's IPC doesn't name, so ``navigate``
         finds it from these. A Layer is given with the tiled window beneath it ("<Layer>:<window>").
@@ -498,12 +502,20 @@ class Controller:
         Niri's snap: the order in which the loop reads Niri and the touchpad isn't guaranteed (ADR-0021, Not shown).
         Niri is asked when ``ask`` is given or its events haven't said yet. ``landed``, the window a landing that has
         just finished focused, stands for the focused display: Niri's snap of a swipe that ended meanwhile may have
-        moved its focus since. None when no display has a window."""
+        moved its focus since. ``kept``, the starts by display (``display_starts``) of a swipe that began while that
+        landing ran, stands for the other displays: Niri may since have moved the one the swipe was on, which
+        ``navigate`` then finds. None when no display has a window."""
+        starts = [kept[ident] if kept and not focused and ident in kept else start
+                  for ident, focused, start in self.display_starts(ask, landed)]
+        return starts or None
+
+    def display_starts(self, ask=False, landed=None):
+        """(workspace id, focused, start) of each display, the focused display's first (began_on)."""
         try:
             workspaces = list(self.niri.workspaces.values()) if self.niri.ready and not ask else \
                 spaces.query("Workspaces")[0]
         except (OSError, ValueError):
-            return None
+            return []
         active = sorted((w for w in workspaces if w.get("is_active") and w.get("active_window_id") is not None),
                         key=lambda w: not w.get("is_focused"))
         starts = []
@@ -513,8 +525,9 @@ class Controller:
                 ident = landed
             beneath = self.tiled_active.get(workspace["id"])
             floating = (self.niri.windows.get(ident) or {}).get("is_floating")
-            starts.append(f"{ident}:{beneath}" if floating and beneath is not None else str(ident))
-        return starts or None
+            start = f"{ident}:{beneath}" if floating and beneath is not None else str(ident)
+            starts.append((workspace["id"], bool(workspace.get("is_focused")), start))
+        return starts
 
     def read_touchpads(self, now):
         try:
@@ -527,6 +540,8 @@ class Controller:
                 if self.swipe.begin(event[1]) and not self.overview_open and self.touchpads.session_active():
                     self.swipe_from = LANDING if self.lander is not None else self.began_on()
                     self.swipe_in_landing = self.lander is not None
+                    self.swipe_kept = {ident: start for ident, _, start in self.display_starts()} \
+                        if self.swipe_in_landing else {}
                     self.swipe_since = now
                 else:
                     self.swipe_from = None
@@ -538,7 +553,8 @@ class Controller:
                 if direction is None or start is None or self.overview_open:
                     continue
                 if start is LANDING:
-                    self.swipe_waiting.append((now, direction))  # lands from where the running landing does, once it has
+                    # lands from where the running landing does, once it has
+                    self.swipe_waiting.append((now, direction, self.swipe_kept))
                 else:
                     self.land(direction, start, from_landing=self.swipe_in_landing)
 
@@ -555,7 +571,7 @@ class Controller:
         while that one ran (``spaces.swipe_start``)."""
         self.stats["swipes"] += 1
         self.swipe_since = time.monotonic()  # the hold on refreshes runs from the landing's start
-        entry = [time.time(), direction, start, None, self.swipe_travel, from_landing]
+        entry = [time.time(), direction, start, None, self.swipe_travel, from_landing, queued]
         self.swipes.append(entry)
         output = tempfile.TemporaryFile()
         try:
@@ -587,16 +603,25 @@ class Controller:
         landed = result.get("landed") if isinstance(result, dict) else None
         self.coalescer.now()
         # A landing held up (navigate waits on Flow's lock) doesn't replay swipes made long before.
-        self.swipe_waiting = [(at, d) for at, d in self.swipe_waiting if now - at < SWIPE_HOLD]
+        waiting = len(self.swipe_waiting)
+        self.swipe_waiting = [w for w in self.swipe_waiting if now - w[0] < SWIPE_HOLD]
+        self.drop_swipes(waiting - len(self.swipe_waiting), "held up")
         if self.swipe_waiting:
-            direction = self.swipe_waiting.pop(0)[1]
-            start = self.began_on(ask=True, landed=landed)
+            _, direction, kept = self.swipe_waiting.pop(0)
+            start = self.began_on(ask=True, landed=landed, kept=kept)
             if start is not None:
                 self.land(direction, start, from_landing=True, queued=True)
             else:
+                self.drop_swipes(len(self.swipe_waiting) + 1, "no display has a window")
                 self.swipe_waiting.clear()
         if self.swipe_from is LANDING and self.lander is None:
             self.swipe_from = self.began_on(ask=True, landed=landed)
+
+    def drop_swipes(self, count, why):
+        """Swipes that waited on a landing and won't land."""
+        if count > 0:
+            self.stats["swipes_dropped"] += count
+            print(f"flow-controller: {count} waiting swipe(s) dropped: {why}", file=sys.stderr, flush=True)
 
     # Flow's state --------------------------------------------------------------------------------------------
 

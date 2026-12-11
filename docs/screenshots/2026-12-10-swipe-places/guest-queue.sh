@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# In the guest, under one hold of the screen lock: install the branch build, run the swipe smoke on it, then on a copy
-# of its session Python with each part neutralised. Usage: guest-run.sh <work folder> <commit> [install|noinstall]
+# In the guest, under the screen lock, on the build guest-run.sh installed: rerun only the landing-queue
+# neutralisation in the form that runs. Installs nothing. Usage: guest-queue.sh <work folder> <commit>
 set -u
 W=$1; COMMIT=$2; MODE=${3:-install}
 exec 9>/tmp/floe-screen.lock

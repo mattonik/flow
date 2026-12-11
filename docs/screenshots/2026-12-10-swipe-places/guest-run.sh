@@ -51,6 +51,14 @@ neutral layer-beneath spaces.py 's|window = beneath if beneath in tiled else max
 neutral layer-record spaces.py 's|window = beneath if beneath in tiled else max(|window = max(|' '^        window = max(' --layer
 # A swipe that begins while a landing runs starts from where Niri is now and lands at once, beside that landing.
 neutral landing-queue flow_controller.py 's|self.swipe_from = LANDING if self.lander is not None else self.began_on()|self.swipe_from = self.began_on()|' 'self.swipe_from = self.began_on()$'
+# The runner finds no installed controller, so it reports no session for it: the smoke must refuse to run.
+echo "=== installed-session neutralised"
+sed 's|python3 -S -P -m flow_controller|python3 -S -P -m no_such_controller|' tests/run_swipe_places_smoke.sh > tests/run_swipe_places_smoke.neutral.sh
+chmod +x tests/run_swipe_places_smoke.neutral.sh
+echo "changed lines: $(grep -c no_such_controller tests/run_swipe_places_smoke.neutral.sh)"
+tests/run_swipe_places_smoke.neutral.sh --out "$W/out-installed-session" 9>&-
+echo "installed-session status $?"
+rm tests/run_swipe_places_smoke.neutral.sh
 echo "=== controller CPU"
 python3 docs/screenshots/2026-12-10-swipe-places/controller-cpu.py "$PWD"
 echo "done $(date -u +%FT%TZ)"

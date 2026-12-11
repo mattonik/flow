@@ -576,7 +576,8 @@ class Smoke:
         from where a running landing did."""
         stats = self.controller_stats()
         print(json.dumps({"controller": {k: stats.get(k) for k in ("swipes", "swipe_failures", "touchpads")},
-                          "from_landing": sum(1 for e in stats.get("swipe_log") or [] if e[5:6] == [True])}),
+                          "from_landing": sum(1 for e in stats.get("swipe_log") or [] if e[5:6] == [True]),
+                          "queued": sum(1 for e in stats.get("swipe_log") or [] if e[6:7] == [True])}),
               flush=True)
         (self.out / "swipe_log.json").write_text(json.dumps(stats.get("swipe_log"), indent=1))
 

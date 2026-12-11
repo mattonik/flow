@@ -160,7 +160,10 @@ What the build does:
   under the pointer, which need not have focus, and its IPC doesn't say which, so `navigate` lands on the display
   whose active window Niri changed. If none changed, it lands on the display when there is one. With two or more,
   none changing can mean a swipe on another display that Niri snapped back or that had no place to go, so nothing
-  moves: the focused display's place is only made whole again. The target is the neighbour of the place the swipe
+  moves: the focused display's place is only made whole again. A swipe that ended while another landed is the
+  exception: it starts on the focused display from where that landing went, which may have undone Niri's snap of it
+  there, so with nothing changed it lands on the focused display. The other displays are given as they were when it
+  began, so a move Niri made on one of them is still seen and the swipe lands there. The target is the neighbour of the place the swipe
   began on, not of whatever Niri has just focused. From a Layer it is the neighbour of the space beneath: the tiled
   window last active on that workspace, as the controller recorded it from Niri's events (Niri's own record of focus
   waits 750 ms for its window switcher). A short swipe there leaves the Layer focused. Niri's gesture leaves a Layer
@@ -177,8 +180,10 @@ What the build does:
   them, and swipes while its session isn't the seat's active one (logind's `sd_session_is_active`). It starts the focus without waiting on it, as it starts
   other actions, and holds its own refreshes from a swipe's first finger to its landing: a refresh in between
   would record the app Niri's snap focused as a Group's chosen app. One landing runs at a time: swipes that end
-  while one runs wait in order, and each lands from where the one before it did. It counts swipes and landings in
-  its stats, and logs each with whether it waited on a landing.
+  while one runs wait in order, and each lands from where the one before it did on the focused display, and from
+  where the other displays were when it began. A swipe that has waited 5 s (a landing held up on Flow's lock) is
+  dropped rather than landed late, counted and logged. It counts swipes, landings and dropped swipes in its stats,
+  and logs each swipe with whether it began during a landing and whether it ended during one.
 - **`modules/flow.nix`:** the udev rule, and libinput's library path for the controller.
 - **Nothing changes in `pin_store.py`:** the places, their order and which place Super+N reaches stay as they are.
 
@@ -221,7 +226,7 @@ focused window is in the expected place, that place fills at least 95% of the ro
 quarter of it, and any other place no more than 4 px (Niri's rounding of thirds leaves a 2 px sliver). With a Layer
 up, the row is read below it, at 85% of the height.
 
-**Results, 11 December 2026,** on the branch's build installed in the guest (3817307, with main's 1dced5b merged in;
+**Results, 11 December 2026,** on the branch's build installed in the guest (3817307, with main's e2634c2 merged in;
 `guest-run.log`): every landing was where expected, 52 swipe landings (55 swipes: 34 landings right, 18 left) and 29
 Super+N presses, the three known-limit cases among them. From the fingers lifting to the screen being still took 338 ms
 at the median and 426 ms at most, Niri's animation included; with the landing switched off, Niri's own snap took 318 ms

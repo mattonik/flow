@@ -1052,7 +1052,7 @@ def layer_to_probe(arg, workspace, workspaces, windows):
     direction, at, starts = (arg or "").partition("@")
     if not at or sum(1 for ws in workspaces if ws.get("is_active")) < 2:
         return None
-    first = starts.lstrip(QUEUED).split(",")[0].partition(":")[0]
+    first = starts.removeprefix(QUEUED).split(",")[0].partition(":")[0]
     window = next((w for w in windows if str(w["id"]) == first), None)
     return window if window and window.get("is_floating") and window["id"] == workspace.get("active_window_id") \
         else None
