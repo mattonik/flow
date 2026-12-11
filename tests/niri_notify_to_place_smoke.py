@@ -48,6 +48,9 @@ SESSION = HERE.parent / "session"
 APPS = {"teams": ("Teams", (200, 60, 60)), "chat": ("ChatGPT", (60, 170, 90)), "messages": ("Messages", (60, 90, 210)),
         "firefox": ("Browser", (230, 190, 40))}
 GROUP = ["teams", "chat", "messages"]
+# A host of its own for each page, as the real apps have (teams.microsoft.com, chatgpt.com, messages.google.com): a
+# notification names its page's origin, not its path, so two web apps on one host cannot be told apart.
+HOSTS = {"teams": "127.0.0.2", "chat": "127.0.0.3", "messages": "127.0.0.4", "firefox": "127.0.0.5"}
 NEUTRALISE = {
     "route": ("shell.qml", '        spaceAction("focus-sender", sender)\n', "        // neutralised: no focus-sender\n"),
     "in-view": ("spaces.py", '    for ident in [*ends, member["id"]]:\n', '    for ident in [member["id"]]:\n'),
@@ -133,6 +136,8 @@ class Pages:
                 url = urlparse(self.path)
                 query = {k: v[0] for k, v in parse_qs(url.query).items()}
                 app = query.get("app") or url.path.strip("/").split("/")[0]
+                if HOSTS.get(app) != self.server.server_address[0]:
+                    app = None
                 if url.path == "/control" and app in APPS:
                     after = int(query.get("after", "0"))
                     with pages.lock:
@@ -149,13 +154,16 @@ class Pages:
                 else:
                     self.send_error(404)
 
-        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        self.server.daemon_threads = True
-        self.port = self.server.server_address[1]
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.servers, self.port = [], 0
+        for host in HOSTS.values():
+            server = http.server.ThreadingHTTPServer((host, self.port), Handler)
+            server.daemon_threads = True
+            self.port = server.server_address[1]
+            self.servers.append(server)
+            threading.Thread(target=server.serve_forever, daemon=True).start()
 
     def url(self, app):
-        return f"http://127.0.0.1:{self.port}/{app}/"
+        return f"http://{HOSTS[app]}:{self.port}/{app}/"
 
     def send(self, app, title, body):
         with self.lock:
@@ -169,7 +177,8 @@ class Pages:
                     and (extra is None or e[3] == extra)]
 
     def close(self):
-        self.server.shutdown()
+        for server in self.servers:
+            server.shutdown()
 
 
 def screenshot_row(output, path=None):
@@ -277,9 +286,9 @@ class Smoke:
         notifications and asks nothing at first start."""
         profile = self.tmp / "chromium"
         (profile / "Default").mkdir(parents=True)
-        origin = f"http://127.0.0.1:{self.pages.port},*"
+        origins = {f"http://{HOSTS[app]}:{self.pages.port},*": {"setting": 1} for app in GROUP}
         (profile / "Default" / "Preferences").write_text(json.dumps({
-            "profile": {"content_settings": {"exceptions": {"notifications": {origin: {"setting": 1}}}}},
+            "profile": {"content_settings": {"exceptions": {"notifications": origins}}},
             "browser": {"has_seen_welcome_page": True, "check_default_browser": False}}))
         (profile / "First Run").touch()
         return profile

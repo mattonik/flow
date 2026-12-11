@@ -320,8 +320,9 @@ class ShellSourceTest(unittest.TestCase):
         self.assertIn("const changed = () => { root.showBanner(notification); root.tellNotifications(notification.id) }", SHELL)
         self.assertIn("root.tellInputIdle(); root.tellNotifications() }", SHELL)  # again on each connection
         sender = function_body("notificationSender")
-        for field in ("id: notification.id", "app_name: notification.appName", "desktop_entry: notification.desktopEntry",
-                      'notification.hints["sender-pid"]', "body: notification.body"):
+        for field in ("id: notification.id", "app_name: notification.appName",
+                      'desktop_entry: notification.desktopEntry || String(hints["desktop-entry"] || "")',
+                      'const pid = hints["sender-pid"]', "body: notification.body"):
             self.assertIn(field, sender)
         self.assertIn("else if (message.unread) {", SHELL)
 
