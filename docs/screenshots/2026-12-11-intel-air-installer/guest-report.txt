@@ -1,22 +1,24 @@
-flow-air-check, 2026-12-11 17:17 UTC
+flow-air-check, 2026-12-11 17:44 UTC
 FAIL    machine  model: QEMU Virtual Machine, not a MacBook Air
 FAIL    machine  chip: no model name in /proc/cpuinfo (4 processors)
 PASS    machine  memory: 7.7 GiB
 PASS    machine  kernel: 6.18.62
 FAIL    machine  GPU driver: simple-framebuffer, virtio-pci (1af4:1050); the Air's Intel graphics use i915
 FAIL    machine  Wi-Fi chip: no Wi-Fi controller on the PCI bus
-PASS    check 1  booted generation: 224, since switched to /nix/store/wlw4699s5addj7z6hhq2x0b445zb0mlk-nixos-system-floe-test-26.11.20261107.f4a03c0 (/nix/store/bjf61rmmsslxpdnyrjz735q2gxp6vpwl-nixos-system-floe-test-26.11.20261107.f4a03c0); 63 earlier generations kept
-PASS    check 1  fallback boot file: /boot/EFI/BOOT/BOOTAA64.EFI is systemd-boot; this boot started \EFI\systemd\systemd-bootaa64.efi
+PASS    check 1  booted generation: 224, since switched to /nix/store/l8iqrbrx1lwqrlb9rkmiafwv2sqm6mq9-nixos-system-floe-test-26.11.20261107.f4a03c0 (/nix/store/bjf61rmmsslxpdnyrjz735q2gxp6vpwl-nixos-system-floe-test-26.11.20261107.f4a03c0)
+PASS    check 1  fallback generation: 63 earlier, the latest 220: systemd-boot's menu lists them
+PASS    check 1  EFI fallback loader: /boot/EFI/BOOT/BOOTAA64.EFI is systemd-boot; this boot started \EFI\systemd\systemd-bootaa64.efi
 FAIL    check 5  wl driver: not loaded: try sudo modprobe -r wl && sudo modprobe wl (the install guide's step 10)
 FAIL    check 5  Wi-Fi device: NetworkManager has none
 FAIL    check 5  Wi-Fi connection: no Wi-Fi device
 FAIL    check 5  battery: UPower has no battery
-PASS    check 5  battery warnings: Floe warns at 20% and 5%, UPower's PercentageLow and PercentageCritical
+FAIL    check 5  battery warnings: no Floe shell of yours is running (quickshell -p /etc/flow/shell.qml)
 MANUAL  check 5  low-battery warning: on battery, at 20% Floe's warning shows, and at 5% its critical one; UPower acts at 2%: record the level and what showed
 FAIL    check 6  camera: no FaceTime HD video device; the facetimehd driver is not loaded
 FAIL    check 6  microphone: PipeWire has no audio source
 MANUAL  check 6  call: one real Teams call: you hear them, they hear you and see your camera, and your screen shares
 MANUAL  check 8  outputs: one on, Virtual-1 1280x800 at scale 1: plug a monitor into the Mini DisplayPort or Thunderbolt 2 port (an adapter for HDMI or DisplayPort) and run this again
 PASS    check 4  lid and suspend: lid closed: suspend, on power suspend, docked ignore; suspend allowed: challenge; sleep state s2idle; waits 20 s for the lock
+PASS    check 4  lock before sleep: swayidle delays sleep until Floe's lock is up
 MANUAL  check 4  suspend and resume: with the three places open, close the lid for a minute, then open it and unlock: the places are back, the Group in its layout and sizes
-6 PASS, 10 FAIL, 4 MANUAL
+7 PASS, 11 FAIL, 4 MANUAL
