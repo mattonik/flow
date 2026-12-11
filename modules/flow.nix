@@ -281,6 +281,10 @@ let
     export PATH="${lib.makeBinPath [ pkgs.gnome-control-center ]}:$PATH"
     ${lib.getExe pkgs.gnome-control-center} "$@"
   '';
+  # GNOME's Bluetooth panel learns whether there is Bluetooth at all from gnome-settings-daemon's rfkill service
+  # (org.gnome.SettingsDaemon.Rfkill, its BluetoothHasAirplaneMode): without it, it shows "No Bluetooth Found" whatever
+  # BlueZ says. GNOME starts that service with its session; here the panel's request starts it, over D-Bus, and it then
+  # stays for the session. It needs nothing of GNOME's session (it warns once that there is no session manager).
   gnomeSettings = pkgs.runCommand "gnome-control-center-flow" { } ''
     mkdir -p $out/bin $out/share/dbus-1/services
     ln -s ${gnomeSettingsBin}/bin/gnome-control-center $out/bin/gnome-control-center
@@ -289,9 +293,19 @@ let
     Name=org.gnome.Settings
     Exec=${gnomeSettingsBin}/bin/gnome-control-center --gapplication-service
     EOF
+    cat > $out/share/dbus-1/services/org.gnome.SettingsDaemon.Rfkill.service <<EOF
+    [D-BUS Service]
+    Name=org.gnome.SettingsDaemon.Rfkill
+    Exec=${pkgs.gnome-settings-daemon}/libexec/gsd-rfkill
+    EOF
   '';
   wifiSettings = pkgs.writeShellScriptBin "flow-wifi-settings" ''
     exec ${gnomeSettingsBin}/bin/gnome-control-center wifi
+  '';
+  # Quick settings' Bluetooth settings: GNOME's panel pairs a device that shows or asks for a code (its agent runs while
+  # it is open), which the Bluetooth page cannot.
+  bluetoothSettings = pkgs.writeShellScriptBin "flow-bluetooth-settings" ''
+    exec ${gnomeSettingsBin}/bin/gnome-control-center bluetooth
   '';
   connectionEditor = withSecretAgent "flow-connection-editor" ''
     ${pkgs.networkmanagerapplet}/bin/nm-connection-editor "$@"
@@ -645,7 +659,7 @@ in {
     systemd.user.services.at-spi-dbus-bus.serviceConfig.ExecStopPost =
       "-${pkgs.systemd}/bin/systemctl --user stop 'dbus-*-org.a11y.atspi.Registry@*.service'";
     environment.systemPackages = (with pkgs; [
-      foot quickshell swaylock firefox nautilus gnome-control-center (lib.hiPrio gnomeSettings) connectionEditor spaces appmenu keyboard wvkbd wifiSettings niriAppearanceSync grim
+      foot quickshell swaylock firefox nautilus gnome-control-center (lib.hiPrio gnomeSettings) connectionEditor spaces appmenu keyboard wvkbd wifiSettings bluetoothSettings niriAppearanceSync grim
       # Search's Lock screen runs it as Super+L does.
       flowLock lockPin
       # Search's Log out.
