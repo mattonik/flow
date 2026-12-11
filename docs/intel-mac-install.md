@@ -4,7 +4,7 @@ How to install Floe on the Intel MacBook Air for ADR-0020's trial: the Airs from
 The 2010 Air, with NVIDIA graphics, isn't covered. Nothing here has been tried on an Air yet. The flake's `intel-mac`
 check evaluates a 2015 or 2017 Air's system, and those of the 2011 to 2014 models, on every pull request;
 `.github/workflows/intel-mac.yml` builds the 2015 or 2017 one, Wi-Fi and camera drivers included, on an x86_64
-runner, and builds the installer ISO below. Neither has booted an Air.
+runner, and `.github/workflows/intel-mac-iso.yml` builds the installer ISO below. Neither has booted an Air.
 
 These Macs run NixOS's own kernel, which the binary cache has, so the install is one stage: Floe's installer ISO,
 which is NixOS's own with Broadcom's Wi-Fi driver added, then `nixos-install` straight from a flake that uses Floe's
@@ -45,21 +45,20 @@ profile, `nixosModules.intel-mac` ([modules/intel-mac.nix](../modules/intel-mac.
 ## 1. Install
 
 1. **Get Floe's installer ISO.** CI builds it: the artifact `floe-air-installer` of the latest successful run of
-   *Intel Mac system* on main ([the runs](https://github.com/mattonik/flow/actions/workflows/intel-mac.yml?query=branch%3Amain+is%3Asuccess)).
+   *Intel Mac installer ISO* on main ([the runs](https://github.com/mattonik/flow/actions/workflows/intel-mac-iso.yml?query=branch%3Amain+is%3Asuccess)).
    It holds `nixos-floe-air-<release>-x86_64-linux.iso` (NixOS's minimal ISO with Broadcom's wl, git, and the Floe it
-   was built from in `/etc/floe`) and its `SHA256SUMS`. With the GitHub CLI, signed in:
+   was built from in `/etc/floe`, this guide included) and its `SHA256SUMS`. With the GitHub CLI, signed in:
 
    ```bash
-   run=$(gh run list -R mattonik/flow -w intel-mac.yml -b main -s success -L 1 --json databaseId -q '.[0].databaseId')
+   run=$(gh run list -R mattonik/flow -w intel-mac-iso.yml -b main -s success -L 1 --json databaseId -q '.[0].databaseId')
    gh run download "$run" -R mattonik/flow -n floe-air-installer -D floe-air-installer
    cd floe-air-installer && shasum -a 256 -c SHA256SUMS
    ```
 
    In a browser: open the run, then *Artifacts*, `floe-air-installer`; it arrives as a zip to unpack. The check must
-   print `OK` beside the ISO's name. It finds a broken download; for a tampered one, compare the sum with the one the
-   run's log prints, in the step *Build the ISO and its check*. Artifacts are kept for 90 days: if the last run on main
-   is older, run it again (*Re-run all jobs*), or build the ISO on any x86_64 Linux machine with Nix:
-   `nix build github:mattonik/flow#packages.x86_64-linux.intel-mac-iso`.
+   print `OK` beside the ISO's name: the download is whole. Artifacts are kept for 90 days. When the last run's has
+   expired, start a fresh build: *Actions*, *Intel Mac installer ISO*, *Run workflow* on main, or
+   `gh workflow run intel-mac-iso.yml -R mattonik/flow --ref main`; it takes about as long as the last run did.
 
    Write it to the USB drive: `diskutil list` to find the drive's `N`, `diskutil unmountDisk /dev/diskN`, then
    `sudo dd if=<iso> of=/dev/rdiskN bs=4m` (`dd` overwrites whatever disk you name).
@@ -137,17 +136,19 @@ profile, `nixosModules.intel-mac` ([modules/intel-mac.nix](../modules/intel-mac.
 11. **Run `flow-air-check`.** Log in, open a terminal and run `flow-air-check -o machine.txt`. It changes nothing.
     It prints one line per item, PASS, FAIL or MANUAL, and writes the same lines to `machine.txt`:
     - *the machine*: model, chip, memory, kernel, GPU driver and Wi-Fi chip (*Record the machine*, below);
-    - *check 1*: the booted generation, and systemd-boot's fallback file on the EFI partition;
+    - *check 1*: the booted generation, an earlier one in systemd-boot's menu to fall back to (MANUAL on the first
+      boot, which has none yet), and the EFI fallback loader the Mac starts;
     - *check 5*: wl loaded, NetworkManager's Wi-Fi device and connection, UPower's battery level beside the battery's
-      own, and that Floe warns at UPower's thresholds;
+      own, and that Floe's running shell warns at UPower's thresholds;
     - *check 6*: the FaceTime HD camera's video device, and a microphone in PipeWire;
     - *check 8*: Niri's outputs. With the Air's screen alone this is MANUAL: plug in the monitor (section 2) and run it
       again;
-    - *check 4*: whether logind suspends when the lid closes, and waits for Floe's lock.
+    - *check 4*: whether logind suspends when the lid closes, and whether swayidle holds the suspend until Floe's
+      lock is up.
 
     MANUAL lines are what only you can see: the low-battery warning, a call, the places after a resume. A FAIL says
     what it found; fix it, or record it for that check. It exits 1 when any line fails. Run it as yourself, in Floe's
-    session: PipeWire and Niri answer only there. The guest's report, for what a virtual machine lacks, is in
+    session: PipeWire, Niri and Floe's shell answer only there. The guest's report, for what a virtual machine lacks, is in
     [docs/screenshots/2026-12-11-intel-air-installer/](screenshots/2026-12-11-intel-air-installer/guest-report.txt).
 
 The profile's choices, each in [modules/intel-mac.nix](../modules/intel-mac.nix):

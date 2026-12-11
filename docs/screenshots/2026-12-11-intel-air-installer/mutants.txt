@@ -14,12 +14,12 @@ killed no-git: error: assertion '(((builtins).elem "git" names) && ((builtins).e
 killed no-pciutils: error: assertion '(((builtins).elem "git" names) && ((builtins).elem "pciutils" names))' failed
 killed no-flakes: error: assertion '((builtins).elem "flakes" (iso).nix.settings.experimental-features)' failed
 killed no-etc-floe: error: attribute 'floe' missing
+killed screenshots-on-iso: error: assertion '(((builtins).pathExists ((iso).environment.etc.floe.source + "/docs/intel-mac-inst
+killed predicate-as-function: error: assertion '(((((allowedInsecure "broadcom-sta") && (! (allowedInsecure "olm"))) && (! (iso).n
 killed not-efi: error: assertion '((iso).isoImage.makeEfiBootable && (iso).isoImage.makeUsbBootable)' failed
 SURVIVED packages-line-only
 killed air-check-not-installed: error: no flow-air-check
 killed air-check-wifi-fixed: error: assertion '((builtins).all (line
 killed air-check-camera-fixed: error: assertion '((builtins).all (line
 killed air-check-no-esp: error: assertion '((builtins).all (line
-killed air-check-low-fixed: error: assertion '((builtins).all (line
-killed air-check-critical-unset: error: assertion '((builtins).all (line
 restored: both pass
