@@ -549,7 +549,7 @@ ShellRoot {
     Process {
         id: btProfiles
         property var device: null
-        stderr: SplitParser { onRead: line => console.warn("bluetooth: Connect: " + line) }
+        stderr: SplitParser { onRead: line => console.warn("bluetooth-connect: " + line) }
         // BlueZ answers an error when every profile is already connected: still connected is still a success.
         onExited: code => {
             const pending = root.btPending
