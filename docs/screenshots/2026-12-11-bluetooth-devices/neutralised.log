@@ -2,7 +2,10 @@
 # of the branch's tree (neutralise.py; neutnix.sh for modules/flow.nix, installed). The first pairable-restore and
 # keyboard-refocus runs failed in btvirt's set-up (btvirt crashed; the host adapter came up unpowered), before what
 # they test; after the set-up got its three tries they were run again, below, as was scan-stops-for-pair (its first
-# run failed at the right step; the rerun shows the same). rfkill-wait passed: see IMPLEMENTATION_STATUS.md.
+# run failed at the right step; the rerun shows the same). rfkill-wait passed: its smoke.log ends in "result": "pass";
+# the wait is tested by tests/test_system_panels.py instead. The last five, after the review's changes (commit e222fda),
+# are on that code; two earlier tries of them, at 18:34Z and 18:41Z, are left out: a development shell and a GNOME
+# Settings window left by an aborted run were still up, so every run stopped in its set-up.
 
 17:59:33Z pairable-for-pair: session/shell.qml: 'if (!btAdapter.pairable) { btAdapter.pairable = true; btPairableSet = true }' -> 'if (false && !btAdapter.pairable) { btAdapter.pairable = true; btPairableSet = true }'
     Bluetooth test failed: RuntimeError: After Pair BlueZ says {'Paired': True, 'Bonded': False, 'Trusted': True, 'Connected': True, 'ServicesResolved': True}: the pair kept no key, or the device is not trusted (after 8 passed steps)
@@ -36,3 +39,13 @@
  ->     Name=org.gnome.SettingsDaemon.Rfkill.Unused
  (installed)
     Bluetooth test failed: RuntimeError: GNOME's Bluetooth panel says No Bluetooth Found (after 15 passed steps)
+18:52:52Z profiles-connect: session/shell.qml: 'btProfiles.running = true' -> 'btProfiles.running = false'
+    Bluetooth test failed: RuntimeError: Timed out waiting for the row to show Connected ({'status': 'On', 'available': True, 'enabled': True, 'adapter': 'hci1', 'connected': 0, 'button_enabled': True, 'button_text': 'Off', 'error': '', 'page': 'bluetooth', 'title': 'Bluetooth', 'paired': [{'name': 'Flow Test Headset', 'address': '00:AA:01:00:00:00', 'paired': True, 'trusted': True, 'connected': False, 'state': 'Disconnected', 'value': 'Not connected', 'open': False}], 'nearby': [], 'open': '', 'ask': '', 'message': "Couldn't connect Flow Test Headset. Check that it is on and nearby.", 'pending': None, 'scanning': False, 'discovering': False, 'focus': '', 'sound': 'Audio unavailable', 'microphone': 'No microphone', 'sink': '', 'source': ''}) (after 8 passed steps)
+18:54:18Z pairable-timeout: session/shell.qml: 'btAdapter.pairableTimeout = btPairableSeconds' -> 'btAdapter.pairableTimeout = btAdapter.pairableTimeout'
+    Bluetooth test failed: RuntimeError: Timed out waiting for the adapter pairable, with a timeout, during the pair ({'status': 'On', 'available': True, 'enabled': True, 'adapter': 'hci1', 'connected': 0, 'button_enabled': True, 'button_text': 'Off', 'error': '', 'page': 'bluetooth', 'title': 'Bluetooth', 'paired': [], 'nearby': [], 'open': '', 'ask': '', 'message': "Couldn't pair Flow Test Headset. If it shows or asks for a code, pair it in Bluetooth settings.", 'pending': None, 'scanning': False, 'discovering': False, 'focus': '', 'sound': 'Audio unavailable', 'microphone': 'No microphone', 'sink': '', 'source': ''}) (after 13 passed steps)
+18:55:13Z cancel-pair: session/shell.qml: 'if (device.pairing) device.cancelPair()' -> 'if (false && device.pairing) device.cancelPair()'
+    Bluetooth test failed: RuntimeError: Timed out waiting for BlueZ to end the cancelled pair (a pair left to fail takes 6.2 s) (after 14 passed steps)
+18:56:10Z pairable-for-pair: session/shell.qml: 'if (!btAdapter.pairable) {' -> 'if (false && !btAdapter.pairable) {'
+    Bluetooth test failed: RuntimeError: After Pair BlueZ says {'Paired': True, 'Bonded': False, 'Trusted': True, 'Connected': True, 'ServicesResolved': True}: the pair kept no key, or the device is not trusted (after 8 passed steps)
+18:56:36Z pairable-restore: session/shell.qml: 'adapter.pairable = false' -> 'adapter.pairable = adapter.pairable'
+    Bluetooth test failed: RuntimeError: Timed out waiting for the adapter to be not pairable again after the pair (after 8 passed steps)

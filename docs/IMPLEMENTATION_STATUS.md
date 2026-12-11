@@ -1792,7 +1792,8 @@ tests.
 
 The Bluetooth row opens a *Bluetooth* page in Quick settings, built like the Wi-Fi picker on Quickshell 0.3.2's
 `Quickshell.Bluetooth`. The row's On/Off button stays beside it.
-- *My devices*: paired devices. A row opens to *Connect* or *Disconnect*, and *Forget…*, which asks before *Forget*.
+- *My devices*: paired devices. A row opens to *Connect* or *Disconnect*, and *Forget…*, which asks before *Forget*
+  (not while that device's connect is under way).
   A row says *Connected* (with the battery level when the device reports one), *Connecting…*, *Disconnecting…*,
   *Pairing…* or *Not connected*.
 - *Nearby*: devices a scan found that have a name (a scan finds many nameless ones). *Scan* runs discovery for a
@@ -1800,8 +1801,15 @@ The Bluetooth row opens a *Bluetooth* page in Quick settings, built like the Wi-
 - *Pair*. There is no pairing agent in Flow, so BlueZ pairs as NoInputNoOutput: a device that pairs with no code
   works. BlueZ's adapter is not pairable without an agent (`AlwaysPairable` is false), and a pair then keeps no key
   (`Paired` but not `Bonded`), so the page makes the adapter pairable for the pair's time and puts it back. After the
-  pair it marks the device trusted, so it reconnects by itself, and connects it. A pair leaves a bare link up, which
-  BlueZ reports as connected and Quickshell's `connect()` then skips: the page drops that link first, then connects.
+  pair it marks the device trusted, so it reconnects by itself, and connects it. A pair leaves a link up, which BlueZ
+  reports as connected and Quickshell's `connect()` then skips, so the page calls BlueZ's own `Device1.Connect`
+  (`busctl`): it adds the profiles the device has not opened itself and keeps any it has.
+- What that window exposes: while the adapter is pairable, with no agent, BlueZ also accepts a pair a nearby device
+  starts, with nobody asked (Just Works), and keeps its key. Such a device still cannot use a profile: it is not
+  trusted, and with no agent BlueZ refuses it. The window is the pair's own time (seconds; at most the minute of the
+  watchdog), and the page sets the adapter's `PairableTimeout` to 90 s before it makes it pairable, so BlueZ closes it
+  even if the shell dies in the pair; the timeout and the adapter's pairable state go back after, on the adapter the
+  pair began on. A pairing agent in Flow, asking about each pair, would close it; there is none yet.
 - A pair or connect that fails says so on the page, above *Bluetooth settings*: "Couldn't pair NAME. If it shows or
   asks for a code, pair it in Bluetooth settings." It is the page's message, not the row's, because BlueZ removes a
   device it never paired when its pair fails or is cancelled, and the row goes with it. A watchdog ends one BlueZ never
@@ -1811,7 +1819,9 @@ The Bluetooth row opens a *Bluetooth* page in Quick settings, built like the Wi-
   there: the panel's agent runs while it is open.
 - Keyboard and screen reader as the Wi-Fi picker: each row is a button that says what it is and that it expands;
   the actions name their device (*Disconnect NAME*); after an action from the keyboard, focus goes back to the row;
-  the list holds still while a row is open or has the keyboard.
+  the list's order holds while a row is open or has the keyboard. A device that becomes paired meanwhile (in GNOME's
+  panel, say) still moves from *Nearby* to *My devices* at once, and the rows are made again, so the keyboard's place
+  is lost then.
 - The Sound and Microphone rows add the name of a Bluetooth default (*100% · NAME*).
 
 Which panel, and why: GNOME Settings' Bluetooth panel, not `blueman-manager`. Outside GNOME it said *No Bluetooth
@@ -1821,7 +1831,8 @@ once that there is no session manager), but its systemd unit refuses a start out
 `modules/flow.nix` makes it D-Bus-activatable; it then stays for the session. It owns its bus name about 75 ms before
 it exports its object (measured in the guest), and a panel that reads in between gets no properties and stays on *No
 Bluetooth Found*. One smoke run with the service showed *No Bluetooth Found* while the panel itself had just started
-gsd-rfkill, which fits that race; 24 more cold starts in the guest (`race.sh`), 8 of them with the page cache dropped,
+gsd-rfkill, which fits that race; 24 more cold starts in the guest (16 by `race.sh`, 8 with the page cache dropped
+by `race-cold.sh`),
 did not, with or without the wait, so it is rare. `flow-bluetooth-settings` reads the property first, waiting at most
 3 s (one read, when the service answers), and then opens the panel. With that one service the panel lists and pairs
 devices, and it matches the Wi-Fi panel Flow already uses. Blueman needs its applet running for its agent, and would
@@ -1839,35 +1850,48 @@ runs BlueZ's emulator, `btvirt -l2` (built with `--enable-testing` by `tests/btv
 through `/dev/vhci`, one for the shell and one set up as the peer, *Flow Test Headset*. PipeWire offers the peer's
 roles, so a pair and connect reach real BlueZ, PipeWire and WirePlumber. With the pointer and the keyboard:
 - the Bluetooth row opens the page; *Scan* lists the peer under *Nearby*;
-- *Pair*: BlueZ says Paired, Bonded and Trusted and the device is connected; the adapter is not pairable again; the
-  scan stopped; the row is under *My devices* and says *Connected*; the Bluetooth row says *On · Flow Test Headset*;
+- *Pair*: BlueZ says Paired, Bonded and Trusted and the device is connected, its profiles through `Device1.Connect`;
+  the adapter is not pairable again; the scan stopped; the row is under *My devices* and says *Connected*; the
+  Bluetooth row says *On · Flow Test Headset*;
 - the peer's sink and microphone loopback are the defaults, and Sound and Microphone name it;
 - Tab to *Disconnect* and Return: BlueZ disconnects, the row says *Not connected*, focus is back on the row;
   *Connect* connects it again with the adapter not pairable (the pair's key was kept);
 - *Forget…* asks; *Forget* removes the device from BlueZ;
-- a pair with the peer turned off fails, and the page says so above *Bluetooth settings*; a pair started and
-  cancelled leaves no message, no pairing and no pairable adapter;
+- a pair with the peer turned off fails, and the page says so above *Bluetooth settings*; while it runs the adapter is
+  pairable with `PairableTimeout` 90, and after it not pairable, with its old timeout; BlueZ takes about 6 s to fail
+  it (6.2 s in one run);
+- the same pair cancelled: BlueZ ends it within 1.5 s of *Cancel*, well before it would fail by itself, with no
+  message and no pairable adapter;
 - *Bluetooth settings*, with gsd-rfkill stopped first, as at a session's first use: GNOME's panel opens and lists the
   other controller (read over AT-SPI; its adapter is whichever controller BlueZ lists first, so both are made
   discoverable for this step), and gsd-rfkill answers;
 - btvirt stopped: the row says *No Bluetooth*.
 
-Run on this branch's build (`i6q1aqni…`, commit a29b6a4) with this branch's shell: pass, the panel listing the peer
-(`docs/screenshots/2026-12-11-bluetooth-devices/smoke.log`). btvirt 5.87 is not steady: in about twenty runs it died
+Run on this branch's build (`i6q1aqni…`, commit a29b6a4) with that commit's shell: pass, the panel listing the peer
+(`docs/screenshots/2026-12-11-bluetooth-devices/smoke.log`, and screenshot `10-`). Run again after the review's changes
+(build `ngdikanv…`, commit e222fda): every step passed up to *Bluetooth settings*, and GNOME Settings opened (its window
+at 18:41:30 in the guest's journal), but the test then aborted in pyatspi, which could not reach the accessibility bus:
+another test's run had removed the bus's socket at 18:32, and a restart of that service, not ours, waits for the user.
+So that run left no step list, only screenshots `1-` to `9-`, which are the ones committed. The panel step is unchanged
+since a29b6a4. btvirt 5.87 is not steady: in about twenty runs it died
 mid-inquiry three times (SIGSEGV twice, SIGBUS once, systemd-coredump in the journal), and once the host controller came
 up unpowered. Neither is what is tested, so the set-up (btvirt, both controllers, the peer's fixture) gets three tries,
 each logged as a step. A crash after the set-up still fails the run, and the log then says "btvirt ended by itself".
 
 What a test could not show, and what proves it instead:
 - A code. btvirt's peer pairs with none, so the PIN and passkey path is GNOME's panel's, unexercised here.
-- The watchdog, the scan's minute and the gsd-rfkill race, which no run here reaches; they are checked as text.
+- The watchdog, the scan's minute, a failed pair with the page closed, a second action while one is under way, and
+  the gsd-rfkill race: no run here reaches them. `tests/test_system_panels.py` reads the lines that do them, as text
+  (below); the rfkill wait it runs.
 
 Neutralised runs (`neutralised.log`, `neutralise.py` and `neutnix.sh` in the screenshots folder), each undoing one
 behaviour with its symbols kept, `__pycache__` removed first, each failing at its own step:
 - the adapter made pairable for the pair: BlueZ says Paired, not Bonded;
 - it made not pairable again: the adapter stays pairable;
+- `PairableTimeout` set before it: no timeout during the pair;
 - the device marked trusted: Trusted false;
-- the bare link dropped before the connect: the row never says *Connected*;
+- the profiles connected after the pair (`Device1.Connect`): the row never says *Connected*;
+- *Cancel* cancelling in BlueZ: the pair is not ended within 1.5 s (left alone it fails after 6.2 s);
 - the scan stopped when the pair starts: still scanning;
 - the Bluetooth name on Sound and Microphone: the rows do not name it;
 - *Forget…* asking: the device goes at once;
@@ -1876,10 +1900,14 @@ behaviour with its symbols kept, `__pycache__` removed first, each failing at it
 - *Bluetooth settings* launching the panel: GNOME Settings does not open;
 - the rfkill D-Bus service (installed build): the panel says *No Bluetooth Found*.
 
-The wait for gsd-rfkill, neutralised and installed, passed: the smoke cannot make the race happen. It and the rest
-below are checked as text by `tests/test_system_panels.py`, each shown failing with its behaviour undone
-(`neutralised-unit.log`, `neutralise_unit.py`): the watchdog cancelling a stalled pair, the list held while a row is
-used, a removed device's row dropped, the scan ending after a minute, the rfkill service and the wait.
+The wait for gsd-rfkill, undone in an installed build, passed the smoke: the smoke does not make that race happen.
+`tests/test_system_panels.py` runs the wait's script instead, with stand-ins for `busctl` (failing twice) and GNOME
+Settings, and fails with the wait skipped or with no retry (`neutralised-unit.log`, `neutralise_unit.py`). The rest of
+that file reads the shell's lines as text: a changed line fails it, but it does not run the behaviour. That covers the
+watchdog cancelling a stalled pair, the list held while a row is used, a removed device's row dropped, the scan
+ending after a minute, *Forget* disabled while that device's connect is under way, and the rfkill service. Behaviours
+it cannot tell apart from text that stays, as the review showed (the watchdog stopped early, a pair failing with the
+page closed, a second action at once), are unverified.
 
 What only the Intel MacBook Air with a real headset can prove (ADR-0020's check 6):
 - a real adapter (the Air's own controller) and its rfkill switch;
