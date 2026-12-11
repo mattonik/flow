@@ -364,6 +364,10 @@ class Smoke:
         expected = [[self.ids[a]] for a in ("figma", "firefox", *GROUP)]
         wait_for(lambda: self.columns() == expected, lambda: f"one column each, have {self.columns()}")
         self.start_shell()
+        # Pinned in the trial's order, so the pins keep the columns where they are (pinned spaces go first).
+        for app in ("figma", "firefox"):
+            self.focus(self.ids[app])
+            self.spaces("pin")
         self.focus(self.ids["teams"])
         self.spaces("stack")
         self.spaces("stack")
