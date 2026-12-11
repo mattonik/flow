@@ -8,7 +8,7 @@
 # at-spi/bus_0 in XDG_RUNTIME_DIR and deletes it when it exits: with the real folder, no screen reader or AT-SPI client
 # could connect afterwards. The real at-spi folder is listed before and after, and must be the same.
 #
-#   tests/run_notify_to_place_smoke.sh OUT_DIR [--neutralise route|in-view|unread|seen] [--measure]
+#   tests/run_notify_to_place_smoke.sh OUT_DIR [--neutralise route|in-view|unread|seen|rest] [--measure]
 set -u
 cd "$(dirname "$0")/.."
 out=${1:?Name the folder for the record and screenshots}; shift

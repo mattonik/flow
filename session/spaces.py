@@ -1648,8 +1648,8 @@ def run(pins, op, arg, workspace, windows, socket, groups=(), display=None):
             member = next(w for w in space["members"] if w["id"] == window["id"])
             remember_focus(space, member)
     elif op == "focus-in-view":
-        # A notification's window (focus-sender, in _run_locked), with its whole space in view as Super+number
-        # shows a pinned Group: the Group's ends first, then the window.
+        # A notification's window (focus-sender, in _run_locked), with its whole space in view: the Group's ends
+        # first, then the window (focus_space).
         window = next((w for w in windows if str(w["id"]) == arg and w["workspace_id"] == workspace["id"]), None)
         if not window:
             raise ValueError("This window is no longer available")

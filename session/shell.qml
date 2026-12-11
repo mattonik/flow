@@ -394,7 +394,14 @@ ShellRoot {
     function notificationSender(notification) {
         const pid = notification.hints ? notification.hints["sender-pid"] : undefined
         return { id: notification.id, app_name: notification.appName, desktop_entry: notification.desktopEntry,
-                 pid: typeof pid === "number" && pid > 0 ? Math.trunc(pid) : null, body: notification.body }
+                 pid: typeof pid === "number" && pid > 0 ? Math.trunc(pid) : null, body: originHint(notification.body) }
+    }
+    // Of a notification's body, only what session/notify_sender.py reads: a first line that could be a web page's
+    // origin, and whether a blank line follows it. The message itself stays off flow-spaces' command line.
+    function originHint(body) {
+        const text = String(body || "").trim(), end = text.indexOf("\n"), first = (end < 0 ? text : text.slice(0, end)).trim()
+        if (first.length > 300 || !/^(?:https?:\/\/)?(?:[a-z0-9-]+\.)+[a-z0-9-]+(?::\d+)?\/?$/i.test(first)) return ""
+        return end < 0 ? first : first + (text.charAt(end + 1) === "\n" ? "\n\n" : "\n.")
     }
     // Every tracked notification goes to the controller whenever the list changes, and again when it reconnects;
     // renewed: one replaced with new text (a chat's next message), which is unseen again.

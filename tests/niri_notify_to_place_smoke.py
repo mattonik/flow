@@ -58,6 +58,10 @@ NEUTRALISE = {
                "            if ident not in self.known or ident in renewed:\n                pass\n"),
     "seen": ("notify_sender.py", "        for ident in gone:\n            del self.senders[ident]\n        return bool(gone)\n",
              "        return False\n"),
+    # Seen on every focus Niri reports, the passing ones of a Flow action too, not once the focus rests.
+    "rest": ("flow_controller.py", "            self.push_unread()\n            if name == \"WindowFocusChanged\" or self.seen_due is None:",
+             "            self.unread.seen(self.niri.windows.values(), spaces.app_name)\n"
+             "            self.push_unread()\n            if name == \"WindowFocusChanged\" or self.seen_due is None:"),
 }
 
 PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>{title}</title>
@@ -452,7 +456,8 @@ class Smoke:
         self.check("a dot on the Group's space, on ChatGPT in it, and on the Group's pin",
                    view.get("windows") == {str(self.ids["chat"]): 1} and space.get("unread") == 1 and member.get("unread") == 1
                    and pin.get("unread") == 1, json.dumps(view.get("windows")) + f", space {space.get('unread')}, pin {pin}")
-        self.check("the space's name says it", "ChatGPT 1 unread" in space.get("name", ""), space.get("name", ""))
+        self.check("the space's name says it", space.get("name") == "Return to Teams + ChatGPT + Messages, ChatGPT 1 unread",
+                   space.get("name", ""))
         for surface, toggle, close in (("overview", "overview", "overview_close"), ("switcher", "switcher", "switcher"),
                                        ("desk", "toggle", "leave")):
             self.ipc(toggle)
@@ -473,7 +478,10 @@ class Smoke:
         whole = all(row[a] >= 0.15 for a in GROUP) and row["firefox"] <= 0.01
         self.check("the whole Group is on screen", whole, json.dumps(row))
         view = self.unread()
-        self.check("ChatGPT's dot went when it took the focus", not view.get("windows"), json.dumps(view.get("windows")))
+        self.check("ChatGPT's dot went (the click dismissed it)", not view.get("windows"), json.dumps(view.get("windows")))
+        space = self.group_space(view) or {}
+        self.check("and the space's name no longer says it", space.get("name") == "Return to Teams + ChatGPT + Messages",
+                   space.get("name", ""))
 
         # 2. From Figma's place, a notification from the browser's page.
         self.focus(self.ids["figma"])
@@ -526,6 +534,22 @@ class Smoke:
         self.check("its click leaves ChatGPT focused and the Group in view",
                    focused == self.ids["chat"] and all(row[a] >= 0.15 for a in GROUP) and row["firefox"] <= 0.01, json.dumps(row))
 
+        # 5. One each from Teams and Messages, then ChatGPT's clicked from Figma's place: the way to ChatGPT focuses the
+        # Group's ends, and their dots stay, as the user never stopped at them.
+        self.focus(self.ids["figma"])
+        for app, title in (("teams", "Teams two"), ("messages", "Messages two"), ("chat", "Chat three")):
+            self.notify(app, title)
+        three = {str(self.ids[app]): 1 for app in ("teams", "messages", "chat")}
+        if not self.measure:
+            wait_for(lambda: self.unread().get("windows") == three, lambda: f"three dots ({self.unread().get('windows')})",
+                     timeout=5)
+        clicked = self.click("Chat three")
+        handled, focused, row = self.after_click("chat", "Chat three", clicked, "after-third-click.png")
+        windows = self.unread().get("windows")
+        self.check("going to ChatGPT through the Group's ends left Teams' and Messages' dots",
+                   focused == self.ids["chat"] and windows == {str(self.ids["teams"]): 1, str(self.ids["messages"]): 1},
+                   f"focused {focused}, dots {json.dumps(windows)}")
+
     def finish(self):
         if self.shell and self.shell.poll() is None:
             self.shell.terminate()
@@ -566,7 +590,9 @@ def main():
     args = parser.parse_args()
     if "unix:" not in os.environ.get("DBUS_SESSION_BUS_ADDRESS", "") or not os.environ.get("NIRI_SOCKET"):
         raise Failed("Run inside the Niri session, under dbus-run-session")
-    if subprocess.run(["systemctl", "--user", "is-active", "--quiet", "flow-shell"]).returncode == 0:
+    # The runner gives this a runtime folder of its own; the user's systemd is in the real one.
+    real = dict(os.environ, XDG_RUNTIME_DIR=os.environ.get("PIPEWIRE_RUNTIME_DIR") or os.environ["XDG_RUNTIME_DIR"])
+    if subprocess.run(["systemctl", "--user", "is-active", "--quiet", "flow-shell"], env=real).returncode == 0:
         raise Failed("Stop the installed shell first")
     ctypes.CDLL(None).prctl(36, 1, 0, 0, 0)  # PR_SET_CHILD_SUBREAPER: a leaked controller or browser is ours to end
     work = Path(args.out)

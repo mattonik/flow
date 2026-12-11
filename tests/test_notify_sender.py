@@ -1,11 +1,14 @@
 """A notification's sender to its window (session/notify_sender.py), the notifications not yet seen, the controller's
 ``{"unread": ...}``, and ``flow-spaces focus-sender``, which a click on a notification runs."""
 import contextlib
+import fcntl
 import io
 import json
 from pathlib import Path
 import re
+import shutil
 import socket
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -54,6 +57,9 @@ class ResolveTest(unittest.TestCase):
         for host, ident in (("teams.microsoft.com", 3), ("chatgpt.com", 4), ("messages.google.com", 5)):
             with self.subTest(host=host):
                 self.assertEqual(notify_sender.resolve(chromium(host), TRIAL), (TRIAL[ident - 1], "found"))
+        # A host is the whole host: chat.com isn't chatgpt.com, nor chat.com.au.
+        others = [window(6, "chrome-chatgpt.com__-Default", CHROMIUM_PID), window(7, "chrome-chat.com.au__-Default", CHROMIUM_PID)]
+        self.assertEqual(notify_sender.resolve(chromium("chat.com"), others), (None, "none"))
         # Chromium's pid (were it sent) names all three web apps: on its own it decides nothing.
         found, how = notify_sender.resolve(sender(pid=CHROMIUM_PID), TRIAL)
         self.assertEqual((found, how), (None, "ambiguous"))
@@ -74,8 +80,8 @@ class ResolveTest(unittest.TestCase):
         self.assertEqual(notify_sender.resolve(named, windows), (windows[2], "found"))
 
     def test_the_senders_process_tells_two_profiles_of_one_browser_apart(self):
-        # Figma's Firefox (its own profile and app ID, flow-figma) names Firefox's entry like the browser place
-        # (measured: a Firefox with --name of its own sent "Firefox", "firefox" and its pid).
+        # Figma's Firefox (its own profile and app ID, flow-figma) names Firefox's entry like the browser place, and
+        # sends its own pid.
         figma = sender(app_name="Firefox", desktop_entry="firefox", pid=300, body="figma.com\n\nComment")
         self.assertEqual(notify_sender.resolve(figma, TRIAL), (TRIAL[0], "found"))
         browser = sender(app_name="Firefox", desktop_entry="firefox", pid=200)
@@ -185,6 +191,43 @@ class ControllerUnreadTest(ControllerCase):
         self.ask({"notifications": rows[:2]})  # 6 dismissed
         self.wait_until(lambda seen: {} in self.unread(seen))
 
+    def test_only_the_app_the_focus_rests_on_is_seen(self):
+        # A notification from each of the Group's apps; a Flow action focuses its ends, then ChatGPT.
+        self.niri.windows += [{**controller_window(9, "ChatGPT", 2), "app_id": CHATGPT, "is_focused": False},
+                              {**controller_window(10, "Messages", 2), "app_id": MESSAGES, "is_focused": False}]
+        self.watching()
+        self.ask({"notifications": [chromium("teams.microsoft.com", ident=1), chromium("chatgpt.com", ident=2),
+                                    chromium("messages.google.com", ident=3)]})
+        self.wait_until(lambda seen: {"8": 1, "9": 1, "10": 1} in self.unread(seen))
+        for ident in (8, 10, 9):
+            self.niri.send({"WindowFocusChanged": {"id": ident}})
+        seen = self.wait_until(lambda seen: {"8": 1, "10": 1} in self.unread(seen))
+        self.assertNotIn({"10": 1}, self.unread(seen))
+        self.assertNotIn({"8": 1}, self.unread(seen))
+        self.assertEqual(self.unread(self.messages(flow_controller.SEEN_REST + 0.2)), [])
+
+    def test_no_app_is_seen_while_a_flow_action_runs(self):
+        self.watching()
+        self.ask({"notifications": [chromium("teams.microsoft.com")]})
+        self.wait_until(lambda seen: {"8": 1} in self.unread(seen))
+        with (self.controller.state_dir / "session.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            self.niri.send({"WindowFocusChanged": {"id": 8}})
+            self.assertEqual(self.unread(self.messages(flow_controller.SEEN_REST + 0.3)), [])
+        self.wait_until(lambda seen: {} in self.unread(seen))  # Teams still has the focus once the action is done
+
+    def test_a_window_opening_or_closing_moves_the_dot(self):
+        self.watching()
+        self.ask({"notifications": [chromium("chatgpt.com")]})  # no ChatGPT window yet: no dot
+        self.assertEqual(self.unread(self.messages(0.2)), [])
+        chat = {**controller_window(9, "ChatGPT", 2), "app_id": CHATGPT, "is_focused": False}
+        self.niri.windows.append(chat)
+        self.niri.send({"WindowOpenedOrChanged": {"window": chat}})
+        self.wait_until(lambda seen: {"9": 1} in self.unread(seen))
+        self.niri.windows.remove(chat)
+        self.niri.send({"WindowClosed": {"id": 9}})
+        self.wait_until(lambda seen: {} in self.unread(seen))
+
     def test_a_late_watcher_gets_the_current_count(self):
         self.watching()
         self.ask({"notifications": [chromium("teams.microsoft.com")]})
@@ -279,6 +322,19 @@ class FocusSenderTest(unittest.TestCase):
         self.assertEqual(self.focus_calls(), [3, 5])
         self.assertEqual(json.loads((self.state / "groups.json").read_text())["groups"][0]["last_focused_app"], MESSAGES)
 
+    def test_focus_taken_elsewhere_on_the_way_stops_it(self):
+        moves = self.niri
+
+        def niri(*args):
+            if args[:2] == ("action", "focus-window") and str(args[-1]) == "4":
+                self.actions.append(args)  # another client took the focus back: the view stays on workspace 1
+                return ""
+            return moves(*args)
+        self.niri = niri
+        with self.assertRaisesRegex(ValueError, "Focus changed"):
+            self.invoke("focus-sender", json.dumps(chromium("chatgpt.com")))
+        self.assertEqual(self.focus_calls(), [4])
+
     def test_a_single_app_place_is_focused_once(self):
         figma = sender(app_name="Firefox", desktop_entry="firefox", pid=300)
         self.workspaces[0]["is_focused"] = False
@@ -326,9 +382,27 @@ class ShellSourceTest(unittest.TestCase):
         self.assertIn("root.tellInputIdle(); root.tellNotifications() }", SHELL)  # again on each connection
         sender = function_body("notificationSender")
         for field in ("id: notification.id", "app_name: notification.appName", "desktop_entry: notification.desktopEntry",
-                      'notification.hints["sender-pid"]', "body: notification.body"):
+                      'notification.hints["sender-pid"]', "body: originHint(notification.body)"):
             self.assertIn(field, sender)
         self.assertIn("else if (message.unread) {", SHELL)
+
+    def test_only_what_names_a_web_page_leaves_the_shell_of_a_notifications_body(self):
+        if not shutil.which("node"):
+            self.skipTest("node is not installed")
+        bodies = ["chatgpt.com:443\n\nAda: are you free?", "chatgpt.com", "chatgpt.com\n", "chatgpt.com\nAda: hi",
+                  " teams.microsoft.com \n\nBob: lunch?", "Ada: are you free?\n\nchatgpt.com", "Ada\n\nsecret",
+                  "", "x" * 400 + "\n\nmore", "a.b\n\n" + "y" * 200_000, "\n chatgpt.com\n\nAda", "chatgpt.com\n \n"]
+        run = "const hint = " + function_body("originHint").strip().replace("function originHint", "function") + \
+              "\nlet input = ''; process.stdin.on('data', d => input += d).on('end', () => " \
+              "process.stdout.write(JSON.stringify(JSON.parse(input).map(hint))))"
+        result = subprocess.run(["node", "-e", run], input=json.dumps(bodies), text=True, capture_output=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for body, hint in zip(bodies, json.loads(result.stdout)):
+            with self.subTest(body=body[:40]):
+                self.assertEqual(notify_sender.origin({"body": hint}), notify_sender.origin({"body": body}))
+                self.assertLessEqual(len(hint), 302)  # an origin and a line break or two
+                for words in ("Ada", "Bob", "secret", "more", "yyy"):
+                    self.assertNotIn(words, hint)
 
     def test_the_dot_follows_the_theme_and_reduce_motion_and_is_not_read_on_its_own(self):
         dot = own(component("UnreadDot"))

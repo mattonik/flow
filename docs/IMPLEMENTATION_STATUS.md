@@ -830,7 +830,7 @@ with its own `--name`, as Figma's), with the Figma place (a Foot stand-in) focus
   labelled actions: Chromium's default action has no label, so it had no button at all; Firefox's had one, *Activate*.
 - **With the default action run** (a click on the notification's row, Flow's routing taken out), each page's click
   handler ran and called `window.focus()`, and Niri left the focus on the Figma place, for Chromium and Firefox alike
-  (`5-before-chat-click.png`, `7-before-browser-click.png`). The app's own activation doesn't move the user.
+  (`5-before-click.png`, the same screen before both clicks). The app's own activation doesn't move the user.
 - **With the app already focused**, its notification's click left the focus there, but Niri showed only part of the
   Group (Teams, ChatGPT and a third of the browser).
 - **What the apps send.** Chromium: no app name, an empty `desktop-entry` hint, no `sender-pid`, the actions `default`
@@ -851,13 +851,17 @@ with its own `--name`, as Figma's), with the Figma place (a Foot stand-in) focus
   app ID; the app name, as an app ID or as its installed entry's name. Evidence that names windows of several apps (a
   pid shared by Chromium's windows) is passed over. Of one app's several windows, the one focused now, else the one
   focused last. No window, or several apps that nothing tells apart: nothing moves (the app's own action has run).
-- **How it goes there:** Niri's `focus-window` takes the view to the window's workspace and display; then, as
-  Super+number shows a pinned Group, the Group's first and last apps are focused before the window, so the whole Group
-  is in view at its widths; the Group remembers the app; Niri's overview closes.
+- **How it goes there:** Niri's `focus-window` takes the view to the window's workspace and display; then the Group's
+  first and last apps are focused before the window (Niri scrolls only as far as the focused column needs, so from a
+  view showing part of the Group one focus would leave it cut), so the whole Group is in view at its widths; the Group
+  remembers the app; Niri's overview closes. Super+number, Desk's pin and Overview's card still focus a pinned Group's
+  app with one `focus-window`, so they may leave it cut the same way: not measured here.
 - **The dot.** The shell sends the controller every notification it tracks whenever the list changes (and again when it
   reconnects), each with its sender. The controller keeps those not yet seen and pushes `{"unread": {window: count}}`:
-  a notification is seen once a window of its app has the keyboard focus (at once if it arrives while that app has it),
-  and goes when it is dismissed or closed; one replaced with new text is unseen again. The switcher's space card and
+  a notification is seen once the keyboard focus has rested on a window of its app for half a second with no Flow action
+  running (at once if it arrives while that app has it), and goes when it is dismissed or closed; one replaced with new
+  text is unseen again. The rest matters: going to ChatGPT focuses Teams and Messages on the way, and holding
+  Super+Right passes over apps, and neither is the user looking at them. The switcher's space card and
   each Group member's button, Overview's card and Desk's pins show a 12 px dot in the accent, ringed in the surface under
   it; it grows in over the quick motion, or appears at once with Reduce motion. Names say it: "Return to Teams + ChatGPT +
   Messages, ChatGPT 1 unread", "Focus ChatGPT in group, 1 unread", "Focus Chat, pinned space 3, 2 unread".
@@ -866,8 +870,10 @@ with its own `--name`, as Figma's), with the Figma place (a Foot stand-in) focus
 - `tests/test_notify_sender.py` (25): the mapping (a web app by its origin, two Firefox profiles by their process, any
   app by its entry or name, duplicate windows to the one focused last, ambiguous evidence and no window moving nothing),
   the unread state (new, seen on focus or on arrival, dismissed, replaced, bounded), the controller's pushes, `flow-spaces
-  focus-sender` (to another workspace with the whole Group in view, on the same workspace, a single app, nothing to
-  find, an unreadable sender), and the shell's part from its source.
+  focus-sender` (to another workspace with the Group's ends focused before the app, on the same workspace, a single
+  app, nothing to find, an unreadable sender, the focus taken elsewhere on the way; the smoke checks the view), the
+  focus resting (a sweep across the Group's apps clears only the last one's dot; none while an action holds the lock),
+  and the shell's part from its source, its body filter run in Node against the Python reader.
 - `tests/notify_unit_mutants.py`: 29 neutralisations, each with every name kept (a tier dropped or reordered, the choice
   among one app's windows, ambiguity guessed, a new notification never unread, a replacement not renewed, focus never
   clearing, the controller not pushing on focus or on watch, the Group's ends not focused first, no workspace switch, the
@@ -883,6 +889,15 @@ with its own `--name`, as Figma's), with the Figma place (a Foot stand-in) focus
   click dismisses the notification, which took the dot with it, so the smoke now also focuses an app another way.
 
 Screenshots: [2026-12-11-notify-to-place](screenshots/2026-12-11-notify-to-place).
+
+Limits, as built:
+- Only a click on the notification's row (its default action) goes to the app. A labelled action's button (a chat's
+  *Reply*) runs only the app's own action, and is not routed; the default action alone moved nothing, as measured.
+- The dot only changes names; nothing is announced when it appears or clears. The banner itself is what tells the user.
+- A controller restart forgets what was seen: the notifications still in the panel are unread again.
+- Only Chromium's `chrome-` web app IDs are known (as measured); other Chromium browsers' prefixes aren't.
+- Of a notification's body, the shell passes on only a first line shaped like a web page's origin, so a message's text
+  isn't on `flow-spaces`' command line.
 
 Not covered: the real Teams, ChatGPT and Messages pages (the guest's network breaks them; their hosts differ, as the
 test pages' do); two web apps on one host, which a notification can't tell apart (no dot, nothing moves); a notification
