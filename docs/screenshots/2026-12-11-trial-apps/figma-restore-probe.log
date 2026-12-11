@@ -1,0 +1,11 @@
+# figma-restore-probe.sh on h1cwnvr7… (branch at 3b5582f), 11 December 2026: an 8 s wait after the restart
+shipped close: first ['Warning: Security Risk — Mozilla Firefox'] | after restart ['Warning: Security Risk — Mozilla Firefox']
+shipped term: first ['Warning: Security Risk — Mozilla Firefox'] | after restart ['Mozilla Firefox']
+page1 close: first ['Warning: Security Risk — Mozilla Firefox'] | after restart ['Mozilla Firefox']
+page1 term: first ['Warning: Security Risk — Mozilla Firefox'] | after restart ['Mozilla Firefox']
+nowelcome close: first ['Warning: Security Risk — Mozilla Firefox'] | after restart ['Warning: Security Risk — Mozilla Firefox']
+nowelcome term: first ['Warning: Security Risk — Mozilla Firefox'] | after restart ['Mozilla Firefox']
+# the SIGTERM cases again with a 30 s wait
+shipped term: after restart ['Mozilla Firefox']
+page1 term: after restart ['Mozilla Firefox']
+# Flow's state and settings, sha256 of the files before and after: b921805e… both times

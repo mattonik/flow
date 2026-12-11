@@ -1,0 +1,7 @@
+system: /nix/store/5bw77m9xby1dxz2ygd1vz21s5gkwznnn-nixos-system-floe-test-26.11.20261107.f4a03c0
+Trial apps test failed: Failed: The installed system lacks entries: ['figma', 'teams', 'chatgpt', 'messages']
+system: /nix/store/5bw77m9xby1dxz2ygd1vz21s5gkwznnn-nixos-system-floe-test-26.11.20261107.f4a03c0
+Trial apps test failed: FileNotFoundError: [Errno 2] No such file or directory: '/home/floe/work-trial-apps-20261210/smoke/run/record.json'
+bash: line 1: cd: /home/floe/work-trial-apps-20261210/smoke/run: No such file or directory
+grep: /home/floe/work-trial-apps-20261210/smoke/run/record.json: No such file or directory
+exit=1

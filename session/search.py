@@ -263,7 +263,8 @@ COMMANDS = [("Open Desk", "Flow", "action", "desk"), ("Overview", "Flow", "actio
 ASKS_FIRST = {"logout", "restart", "poweroff"}
 # Flow's lock screen, as Super+L starts it; -f returns once the screen is locked.
 SYSTEM_COMMANDS = {"lock": ["flow-lock", "-f"], "suspend": ["systemctl", "suspend"],
-                   "logout": ["niri", "msg", "action", "quit", "--skip-confirmation"],
+                   # The apps close first, then Niri (modules/flow.nix, flow-logout; ADR-0022).
+                   "logout": ["flow-logout"],
                    "restart": ["systemctl", "reboot"], "poweroff": ["systemctl", "poweroff"]}
 
 
