@@ -91,13 +91,13 @@ class Smoke:
         self.out.mkdir(parents=True, exist_ok=True)
         self.token = uuid.uuid4().hex[:6]
         self.config = Path(shell_config(tmp))
-        # XDG_SESSION_ID: the graphical session's, as the installed controller has it (the test runs over ssh, in a
-        # session of its own, which logind calls active whatever the seat shows).
+        # The graphical session, which the controller must watch (the test runs over ssh, in a session of its own,
+        # which logind calls active whatever the seat shows).
         self.session = subprocess.run(["loginctl", "show-user", os.environ.get("USER", "floe"), "-p", "Display",
                                        "--value"], text=True, stdout=subprocess.PIPE, timeout=10).stdout.strip()
         if not self.session:
             raise Failure("The user has no graphical logind session")
-        self.env = dict(os.environ, XDG_STATE_HOME=str(self.tmp), XDG_SESSION_ID=self.session)
+        self.env = dict(os.environ, XDG_STATE_HOME=str(self.tmp))
         bin_dir = self.tmp / "bin"
         bin_dir.mkdir()
         if session:
@@ -314,19 +314,16 @@ class Smoke:
         time.sleep(1.5)  # udev gives the seat's user the touchpad, and the controller's libinput adds it
         stats = self.controller_stats()
         print(json.dumps({"controller": {"touchpads": stats.get("touchpads"), "pid": stats.get("pid")}}), flush=True)
-        # The controller ignores swipes while logind says its session isn't the seat's active one: it must know the
-        # graphical session for that check to mean anything. The runner read the installed controller's before it
-        # stopped the installed shell.
-        environ = Path(f"/proc/{stats.get('pid')}/environ").read_bytes().split(b"\0")
-        session = next((e.split(b"=", 1)[1].decode() for e in environ if e.startswith(b"XDG_SESSION_ID=")), None)
-        installed = os.environ.get("FLOW_INSTALLED_CONTROLLER_SESSION")
+        # The controller ignores swipes while logind says its session isn't the seat's active one: it must watch the
+        # graphical session for that check to mean anything, though this smoke's environment is the ssh session's.
+        session = stats.get("session")
         state = subprocess.run(["loginctl", "show-session", self.session, "-p", "Type", "-p", "Seat", "-p", "Active"],
                                text=True, stdout=subprocess.PIPE, timeout=10).stdout.split()
-        print(json.dumps({"controller": {"session": session, "installed": installed, "graphical": self.session,
-                                         "logind": state}}), flush=True)
-        if session != self.session or installed != self.session:
-            raise Failure(f"The controllers' sessions ({session}, installed {installed}) aren't the graphical one "
-                          f"({self.session}): the logind session check would look at the wrong session")
+        print(json.dumps({"controller": {"session": session, "ssh": os.environ.get("XDG_SESSION_ID"),
+                                         "graphical": self.session, "logind": state}}), flush=True)
+        if session != self.session:
+            raise Failure(f"The controller watches session {session}, not the graphical one ({self.session}): the "
+                          f"logind session check would look at the wrong session")
         if "Active=yes" not in state or "Seat=" in state:
             raise Failure(f"The graphical session isn't the seat's active one: {state}")
         # Super+N from each side of the Group and from inside it.

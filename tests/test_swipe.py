@@ -1,6 +1,7 @@
 """A touchpad swipe lands on a place (ADR-0021): Floe reads the swipe as Niri does, and lands it from where it
 began through ``flow-spaces navigate``. The guest run is tests/niri_swipe_places_smoke.py."""
 import contextlib
+import ctypes
 import io
 import json
 import os
@@ -66,12 +67,31 @@ class SwipeTest(unittest.TestCase):
         self.assertTrue(pads.session_active("c2"))
         self.assertFalse(pads.session_active("c3"))
         self.assertTrue(pads.session_active("c4"))  # can't tell: as before
-        with patch.dict(os.environ, {"XDG_SESSION_ID": "c3"}):
-            self.assertFalse(pads.session_active())
-        with patch.dict(os.environ, {}, clear=True):
+        with patch.object(swipe.Touchpads, "session", return_value="c3"), patch.dict(os.environ, {"XDG_SESSION_ID": "c2"}):
+            self.assertFalse(pads.session_active())  # logind's graphical session, not the environment's
+        with patch.object(swipe.Touchpads, "session", return_value=None):
             self.assertTrue(pads.session_active())
         pads.sd = None
         self.assertTrue(pads.session_active("c3"))
+
+    def test_the_session_is_loginds_graphical_one(self):
+        pads = object.__new__(swipe.Touchpads)
+        name = ctypes.create_string_buffer(b"c7")
+        freed, asked = [], []
+
+        def display(uid, found):
+            asked.append(uid)
+            found._obj.value = ctypes.addressof(name)
+            return 0
+        pads.sd = type("Systemd", (), {"sd_uid_get_display": staticmethod(display)})()
+        pads.libc = type("Libc", (), {"free": staticmethod(lambda p: freed.append(p.value))})()
+        with patch.dict(os.environ, {"XDG_SESSION_ID": "c2"}):
+            self.assertEqual(pads.session(), "c7")
+        self.assertEqual((asked, freed), ([os.getuid()], [ctypes.addressof(name)]))
+        pads.sd = type("Systemd", (), {"sd_uid_get_display": staticmethod(lambda uid, found: -61)})()  # no display
+        self.assertIsNone(pads.session())
+        pads.sd = None
+        self.assertIsNone(pads.session())
 
     def test_travel_counts_from_the_update_that_decides(self):
         s = swipe.Swipe()
@@ -115,10 +135,9 @@ class SwipeTest(unittest.TestCase):
 
     def test_the_log_says_whether_the_session_check_is_on(self):
         libraries = {"FLOW_LIBINPUT": "libinput.so", "FLOW_LIBUDEV": "libudev.so"}
-        for session, sd, said in (("4", object(), "on"), ("", object(), "off"), ("4", None, "off")):
-            pads = type("Pads", (), {"sd": sd})()
-            with self.subTest(session=session, sd=sd), patch.dict(os.environ, {**libraries, "XDG_SESSION_ID": session},
-                                                                   clear=True), \
+        for session, said in (("4", "on, for session 4"), (None, "off")):
+            pads = type("Pads", (), {"session": lambda _, s=session: s})()
+            with self.subTest(session=session), patch.dict(os.environ, libraries, clear=True), \
                     patch.object(swipe, "Touchpads", return_value=pads), \
                     contextlib.redirect_stdout(io.StringIO()) as log:
                 self.assertIs(swipe.open_touchpads(), pads)
@@ -335,6 +354,9 @@ class Pad:
 
     def session_active(self):
         return self.active
+
+    def session(self):
+        return "1"
 
     def fileno(self):
         return self.r

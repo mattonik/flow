@@ -144,6 +144,13 @@ M = [
  ("queued not logged", "session/flow_controller.py", "from_landing, queued]", "from_landing, False]"),
  ("a queued swipe ignores the display Niri moved", "session/spaces.py",
   "    moved = next((b for b in began if", "    moved = None if queued else next((b for b in began if"),
+ # Round 6: the session is logind's graphical one, not the environment's.
+ ("session from the environment", "session/swipe.py",
+  "            return ctypes.string_at(found.value).decode()", '            return os.environ.get("XDG_SESSION_ID")'),
+ ("session_active asks the environment", "session/swipe.py",
+  "session = session if session is not None else self.session()", 'session = session if session is not None else os.environ.get("XDG_SESSION_ID")'),
+ ("logind's answer not freed", "session/swipe.py", "            self.libc.free(found)", "            pass"),
+ ("log names no session", "session/swipe.py", "f'on, for session {session}' if session else 'off'", "'on' if session else 'off'"),
  ("open_touchpads prints nothing", "session/swipe.py",
   "    print(f\"flow-controller: touchpad swipes on;", "    0 and print(f\"flow-controller: touchpad swipes on;"),
 ]

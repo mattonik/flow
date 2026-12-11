@@ -826,6 +826,7 @@ class Controller:
                                                         "settling": self.settler is not None,
                                                         "swipe_log": list(self.swipes),
                                                         "touchpads": self.touchpads is not None,
+                                                        "session": self.touchpads and self.touchpads.session(),
                                                         "oom_notices": list(self.oom_notices),
                                                         "pid": os.getpid()}}).encode() + b"\n")
 

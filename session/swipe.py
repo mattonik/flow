@@ -105,6 +105,9 @@ class Touchpads:
         self.sd = ctypes.CDLL(libsystemd) if libsystemd else None
         if self.sd is not None:
             self.sd.sd_session_is_active.argtypes = [ctypes.c_char_p]
+            self.sd.sd_uid_get_display.argtypes = [ctypes.c_uint, ctypes.POINTER(ctypes.c_void_p)]
+            self.libc = ctypes.CDLL(None)
+            self.libc.free.argtypes = [ctypes.c_void_p]
         li = self.li
         li.libinput_udev_create_context.restype = ctypes.c_void_p
         li.libinput_udev_create_context.argtypes = [ctypes.POINTER(Interface), ctypes.c_void_p, ctypes.c_void_p]
@@ -157,12 +160,26 @@ class Touchpads:
     def fileno(self):
         return self.li.libinput_get_fd(self.context)
 
+    def session(self):
+        """The user's graphical login session, as logind names it (``sd_uid_get_display``), or None. Not
+        ``XDG_SESSION_ID``: the controller is a user service, and the user manager's environment is whatever was last
+        imported into it, from an ssh session as readily as from the graphical one."""
+        if self.sd is None:
+            return None
+        found = ctypes.c_void_p()
+        if self.sd.sd_uid_get_display(os.getuid(), ctypes.byref(found)) < 0 or not found.value:
+            return None
+        try:
+            return ctypes.string_at(found.value).decode()
+        finally:
+            self.libc.free(found)
+
     def session_active(self, session=None):
-        """Whether this login session (``XDG_SESSION_ID``) is the seat's active one, as logind says
+        """Whether the user's graphical session (``session()``) is the seat's active one, as logind says
         (``sd_session_is_active``). Floe opens the touchpads itself, so logind doesn't take them away when another
-        session or a text console comes to the front. True when it can't tell: no libsystemd, no session ID, or an
-        error from logind."""
-        session = session if session is not None else os.environ.get("XDG_SESSION_ID")
+        session or a text console comes to the front. True when it can't tell: no libsystemd, no graphical session,
+        or an error from logind."""
+        session = session if session is not None else self.session()
         if self.sd is None or not session:
             return True
         return self.sd.sd_session_is_active(session.encode()) != 0
@@ -208,6 +225,7 @@ def open_touchpads():
     except Exception as exc:  # noqa: BLE001 — an optional reader must not stop the controller
         print(f"flow-controller: no touchpad swipes: {exc!r}", flush=True)
         return None
-    live = touchpads.sd is not None and bool(os.environ.get("XDG_SESSION_ID"))
-    print(f"flow-controller: touchpad swipes on; the session check is {'on' if live else 'off'}", flush=True)
+    session = touchpads.session()
+    print(f"flow-controller: touchpad swipes on; the session check is "
+          f"{f'on, for session {session}' if session else 'off'}", flush=True)
     return touchpads
