@@ -65,15 +65,27 @@ name (`spaces.desktop_file`). Teams, ChatGPT and Google Messages have no Linux a
    since systemd stops the apps with SIGTERM. Now Search runs `flow-logout`, which, from a unit of its own in
    `session.slice`, stops the shell (so no automatic save records the apps closing), stops the apps' scopes
    (`app-*.scope`: each app Flow opens has one, as do Niri's spawns and Chromium's own), waits up to 10 s for them, and
-   then quits Niri. Firefox and Chromium save and exit as at a reboot. Not all of `app.slice`: systemd puts the user's
+   then quits Niri. Firefox and Chromium exit as at a reboot: with a SIGTERM, which Firefox takes as an unclean exit
+   (see Consequences). Not all of `app.slice`: systemd puts the user's
    `dbus.socket` there too, and stopping it took D-Bus with it, so the next login's Niri couldn't start (the smoke's
-   first run of this). Niri's own Super+Shift+E still quits Niri directly, after Niri's own question.
+   first run of this).
+   Niri's Super+Shift+E logs out the same way, and still asks first (11 December 2026). It quit Niri directly, after
+   Niri's own question, so it left the apps to crash. A bare `spawn "flow-logout"` would let a stray chord end the
+   session, so the chord now opens Search with *Log out* chosen and armed, as if chosen once: Enter logs out through
+   `flow-logout`, as a second choice does in Search (from 0.5 s after the chord, while the arm lasts 5 s); typing,
+   another row, Escape or the chord again end nothing. The row is chosen by its key, so it stays chosen whatever ranks
+   above it and whenever the listing arrives. Niri runs `flow-logout-ask`, which calls the shell's `logout` (`desk`
+   IPC); the shell answers "asked". When it doesn't within 2 s (stopped, hung, or started before it knew the call),
+   Niri's own question comes instead, and its quit leaves the apps running as before, so the session can still end
+   without the shell.
 4. **The guest smoke** `tests/niri_trial_apps_smoke.py`, beside the reboot smoke and using its helpers, with
    `tests/run_trial_apps_smoke.sh` to run it from the host:
    - It opens the five apps from the installed entries, makes Teams, ChatGPT and Messages a side-by-side Group with
      unequal widths (Teams one step wider), and pins Figma, the browser and the Group, in that order.
-   - Then a lock and unlock (the installed `flow-lock` with the lock smoke's test PAM service), a real reboot, and a log
-     out and back in through Search's Log out. After each: one window per app; the columns; the Group's ID, name,
+   - Then a lock and unlock (the installed `flow-lock` with the lock smoke's test PAM service), a real reboot, a log
+     out and back in through Search's Log out, and another by Niri's Super+Shift+E, pressed on a uinput keyboard, then
+     Enter (since 11 December 2026). At each log out, no Firefox or Chromium process may still run once Niri has
+     ended (under Niri's own quit, 23 did). After each: one window per app; the columns; the Group's ID, name,
      members, layout and widths; the three pins bound to the new windows; Super+1 to 3; the state files; and Figma's
      tab title as before. After the lock, the same windows (same Niri IDs), not reopened ones.
    - It moves aside for the run, and puts back: Flow's state and settings byte for byte, as the reboot smoke does
@@ -105,9 +117,17 @@ name (`spaces.desktop_file`). Teams, ChatGPT and Google Messages have no Linux a
 - Memory: the three web apps were 1.0 to 1.5 GB resident in the guest, besides two Firefox processes. The Air has 2 to
   8 GB; on the smaller ones that is most of it. The daily log's crashes would show it.
 - Teams calls, screen sharing and Figma's fonts and shaders stay checks 6 and 7, on the trial machine.
-- Only Search's Log out closes the apps first. Niri's Super+Shift+E still quits with them running, and Firefox's crash
-  reporters then open at the next login beside the places; on the trial machine, log out through Search. An app D-Bus
-  starts (Files) isn't in a scope `flow-logout` stops, and still ends with Niri.
+- Search's Log out and Niri's Super+Shift+E close the apps first. Only when the shell doesn't answer does the chord fall
+  back to Niri's own quit, which leaves the apps running, and Firefox's crash reporters can then open at the next
+  login beside the places. An app D-Bus starts (Files) isn't in a scope `flow-logout` stops, and still ends with Niri.
+- The chord's question is Search's: a row, not a dialog. An Enter more than 5 s after the chord only arms the row again,
+  and a second Enter logs out.
+- Firefox takes the SIGTERM a scope stop sends as an unclean exit, so a log out is only as clean as a reboot: in the
+  smoke the browser came back on Firefox's *Restore Session* page after log outs through `flow-logout`, by Search
+  and by the chord alike (`docs/IMPLEMENTATION_STATUS.md`, *Super+Shift+E logs out as Search does*). Figma's
+  profile, which reopens its tabs, came back with them. Asking Firefox to quit would avoid it; not done.
+- A shell that answers the chord later than 2 s gets there after Niri's question has come too: both ask, and Enter goes
+  to whichever has the keyboard.
 - The browser place is the user's own Firefox, with Firefox's default `browser.startup.page=1`: after a clean quit its
   window comes back without its tabs. The smoke checks the window, not its tabs.
 - A stacked Group of these apps wasn't run: recovery still waits about 1.1 s for a stack's heights

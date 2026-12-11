@@ -204,6 +204,12 @@
       quit=$(grep -n 'niri msg action quit --skip-confirmation$' "$now" | cut -d: -f1)
       [ -n "$shell" ] && [ -n "$apps" ] && [ -n "$quit" ] && [ "$shell" -lt "$apps" ] && [ "$apps" -lt "$quit" ] \
         || { echo "flow-logout does not stop the shell, then the apps, then Niri" >&2; exit 1; }
+      # Niri's Super+Shift+E asks in Search, whose Log out runs flow-logout, not Niri's quit with the apps running;
+      # only a shell that doesn't answer "asked" leaves it to Niri's own question.
+      ask=$(grep -E '^\s*Super\+Shift\+E .*\{ spawn "/nix/store/[^"]*-flow-logout-ask"; \}$' ${niriConfig} | grep -o '/nix/store/[^"]*') \
+        && grep -q 'call desk logout' "$ask" \
+        && grep -q '^\[ "$asked" = asked \] || exec /nix/store/[^ ]*/bin/niri msg action quit$' "$ask" \
+        || { echo "Super+Shift+E does not ask in Search's Log out" >&2; exit 1; }
       mkdir $out
       ln -s ${niriConfig} $out/niri.kdl
       printf '%s\n' ${lib.escapeShellArgs wrappers} > $out/wrappers

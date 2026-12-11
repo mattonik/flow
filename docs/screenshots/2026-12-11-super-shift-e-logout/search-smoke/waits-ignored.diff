@@ -1,0 +1,11 @@
+--- session/shell.qml	2026-12-11 11:04:15
++++ /private/tmp/claude-502/s/330356226459/scratchpad/mutants/waits-ignored.qml	2026-12-11 11:04:34
+@@ -1886,7 +1886,7 @@
+         const kept = searchChosenFor === searchQuery
+             ? searchMatches.findIndex(r => r.kind + "\n" + r.value === searchChosenKey) : -1
+         if (kept >= 0) { searchIndex = kept; searchChoiceWaits = false }
+-        else if (!searchChoiceWaits) { searchIndex = 0; searchIndexChanged() }
++        else { searchIndex = 0; searchIndexChanged() }
+         // A new model scrolls the list back to its top; the chosen row stays in sight.
+         if (searchMatches.length) Qt.callLater(() => searchView.positionViewAtIndex(searchIndex, ListView.Contain))
+     }

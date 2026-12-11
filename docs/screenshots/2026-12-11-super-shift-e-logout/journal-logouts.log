@@ -1,0 +1,46 @@
+=== boot 89dc882b…: the first before run (earlier-before-crash-reporters-only.log), PR 139's build: Search's log out at 09:22:33, then Niri's quit by the chord at 09:23:07
+Dec 11 09:22:33.248209 floe-test systemd[830]: Started [systemd-run] /nix/store/9x3vh72sy3hi8dcvrwbssix93hac00vz-flow-logout-now.
+Dec 11 09:22:33.378847 floe-test systemd[830]: app-flow-firefox-50bad855.scope: Consumed 4.913s CPU time over 15.468s wall clock time, 440.9M memory peak.
+Dec 11 09:22:33.398214 floe-test systemd[830]: app-flow-chrome\x2dteams.microsoft.com__\x2dDefault-9994dd3f.scope: Consumed 5.697s CPU time over 13.431s wall clock time, 847M memory peak.
+Dec 11 09:22:33.407536 floe-test systemd[830]: Stopped app-org.chromium.Chromium-1640.scope.
+Dec 11 09:22:33.407616 floe-test systemd[830]: app-org.chromium.Chromium-1640.scope: Consumed 1.742s CPU time over 8.236s wall clock time, 191.6M memory peak.
+Dec 11 09:22:33.409536 floe-test systemd[830]: app-flow-flow\x2dfigma-c60fb4ef.scope: Consumed 6.950s CPU time over 17.818s wall clock time, 882.9M memory peak.
+Dec 11 09:22:33.455255 floe-test systemd[830]: niri.service: Consumed 2.599s CPU time over 23.436s wall clock time, 327.1M memory peak.
+Dec 11 09:23:07.834820 floe-test systemd[830]: niri.service: Consumed 3.464s CPU time over 33.586s wall clock time, 77.1M memory peak.
+Dec 11 09:23:07.912221 floe-test systemd[830]: app-org.chromium.Chromium-3082.scope: Consumed 2.614s CPU time over 24.901s wall clock time, 102M memory peak.
+Dec 11 09:23:07.923543 floe-test systemd[830]: app-flow-chrome\x2dteams.microsoft.com__\x2dDefault-da47305a.scope: Consumed 5.476s CPU time over 25.892s wall clock time, 450.6M memory peak.
+Dec 11 09:23:10.086221 floe-test flow-shell[3872]:  ERROR: Quickshell has crashed under pid 3878 (Coredumps will be available under that pid.)
+Dec 11 09:23:10.193527 floe-test systemd-coredump[3881]: Process 3878 (.quickshell-wra) of user 1000 dumped core.
+Dec 11 09:23:10.196790 floe-test systemd-coredump[3884]: Process 3880 (.quickshell-wra) of user 1000 dumped core.
+Dec 11 09:23:12.361700 floe-test flow-shell[3967]:  ERROR: Quickshell has crashed under pid 3973 (Coredumps will be available under that pid.)
+Dec 11 09:23:12.537754 floe-test systemd-coredump[3976]: Process 3973 (.quickshell-wra) of user 1000 dumped core.
+Dec 11 09:23:12.554923 floe-test systemd-coredump[3979]: Process 3974 (.quickshell-wra) of user 1000 dumped core.
+Dec 11 09:23:12.623707 floe-test systemd[830]: app-flow-flow\x2dfigma-8bb73cf1.scope: Consumed 11.845s CPU time over 34.320s wall clock time, 1G memory peak.
+Dec 11 09:23:12.915414 floe-test systemd[830]: app-flow-firefox-f2c41875.scope: Consumed 12.554s CPU time over 33.042s wall clock time, 1G memory peak.
+Dec 11 09:23:38.467857 floe-test systemd[830]: app-org.chromium.Chromium-4815.scope: Consumed 2.005s CPU time over 12.729s wall clock time, 112.6M memory peak.
+Dec 11 09:23:38.469336 floe-test systemd[830]: app-flow-chrome\x2dteams.microsoft.com__\x2dDefault-bfd01528.scope: Consumed 4.497s CPU time over 17.149s wall clock time, 448.1M memory peak.
+Dec 11 09:23:38.643696 floe-test systemd[830]: app-flow-flow\x2dfigma-5ce9a9f3.scope: Consumed 7.202s CPU time over 20.964s wall clock time, 439.9M memory peak.
+Dec 11 09:23:41.216546 floe-test systemd[830]: app-flow-firefox-8d92cd43.scope: Consumed 5.105s CPU time over 21.974s wall clock time, 422.5M memory peak.
+Dec 11 09:27:03.611946 floe-test systemd[830]: app-org.chromium.Chromium-7810.scope: Consumed 4.394s CPU time over 34.157s wall clock time, 152.1M memory peak.
+Dec 11 09:27:04.042611 floe-test systemd[830]: niri.service: Consumed 8.445s CPU time over 3min 50.872s wall clock time, 83.6M memory peak.
+=== boot 1f7ae89b…: an after run on fimqz3wc (earlier-after-restore-session-check.log): Search's log out, then the chord, both through flow-logout
+Dec 11 09:30:12.986874 floe-test systemd[831]: Started [systemd-run] /nix/store/9x3vh72sy3hi8dcvrwbssix93hac00vz-flow-logout-now.
+Dec 11 09:30:13.134336 floe-test systemd[831]: app-flow-chrome\x2dteams.microsoft.com__\x2dDefault-3500b398.scope: Consumed 5.693s CPU time over 14.505s wall clock time, 846.1M memory peak.
+Dec 11 09:30:13.147561 floe-test systemd[831]: app-flow-firefox-d57498e3.scope: Consumed 5.001s CPU time over 16.058s wall clock time, 446.2M memory peak.
+Dec 11 09:30:13.175431 floe-test systemd[831]: Stopped app-org.chromium.Chromium-1625.scope.
+Dec 11 09:30:13.175498 floe-test systemd[831]: app-org.chromium.Chromium-1625.scope: Consumed 1.826s CPU time over 9.714s wall clock time, 191M memory peak.
+Dec 11 09:30:13.175856 floe-test systemd[831]: app-flow-flow\x2dfigma-190734b1.scope: Consumed 6.321s CPU time over 18.295s wall clock time, 878.2M memory peak.
+Dec 11 09:30:13.302037 floe-test systemd[831]: niri.service: Consumed 2.060s CPU time over 23.487s wall clock time, 330.7M memory peak.
+Dec 11 09:30:37.579741 floe-test systemd[831]: Started [systemd-run] /nix/store/9x3vh72sy3hi8dcvrwbssix93hac00vz-flow-logout-now.
+Dec 11 09:30:37.684016 floe-test systemd[831]: app-flow-flow\x2dfigma-e66b1d54.scope: Consumed 5.533s CPU time over 19.577s wall clock time, 446.8M memory peak.
+Dec 11 09:30:37.685296 floe-test systemd[831]: app-flow-chrome\x2dteams.microsoft.com__\x2dDefault-45836406.scope: Consumed 4.976s CPU time over 15.958s wall clock time, 445.9M memory peak.
+Dec 11 09:30:37.717808 floe-test systemd[831]: Stopped app-org.chromium.Chromium-3130.scope.
+Dec 11 09:30:37.717878 floe-test systemd[831]: app-org.chromium.Chromium-3130.scope: Consumed 2.042s CPU time over 15.288s wall clock time, 106.3M memory peak.
+Dec 11 09:30:37.718293 floe-test systemd[831]: app-flow-firefox-3346e0e1.scope: Consumed 5.154s CPU time over 18.057s wall clock time, 445.5M memory peak.
+Dec 11 09:30:37.814342 floe-test systemd[831]: niri.service: Consumed 3.264s CPU time over 23.725s wall clock time, 79.8M memory peak.
+Dec 11 09:31:00.313450 floe-test systemd[831]: app-flow-flow\x2dfigma-0b111b2e.scope: Consumed 6.080s CPU time over 17.464s wall clock time, 444M memory peak.
+Dec 11 09:31:01.011215 floe-test systemd[831]: app-org.chromium.Chromium-4519.scope: Consumed 1.827s CPU time over 10.078s wall clock time, 110.7M memory peak.
+Dec 11 09:31:01.013105 floe-test systemd[831]: app-flow-chrome\x2dteams.microsoft.com__\x2dDefault-391996f9.scope: Consumed 4.599s CPU time over 15.035s wall clock time, 421.6M memory peak.
+Dec 11 09:31:01.144833 floe-test systemd[831]: app-flow-firefox-0680491b.scope: Consumed 5.318s CPU time over 16.744s wall clock time, 425.5M memory peak.
+Dec 11 09:33:28.783628 floe-test systemd[831]: app-org.chromium.Chromium-5998.scope: Consumed 3.627s CPU time over 34.702s wall clock time, 135.4M memory peak.
+Dec 11 09:33:29.475460 floe-test systemd[831]: niri.service: Consumed 7.676s CPU time over 2min 50.807s wall clock time, 84.6M memory peak.

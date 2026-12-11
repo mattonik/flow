@@ -1,6 +1,7 @@
 #!/bin/sh
 # ADR-0020's three places with the trial's apps (tests/niri_trial_apps_smoke.py), on the installed system, run from the
-# host: prepare, lock and unlock, reboot, check, log out and back in, check, put everything back.
+# host: prepare, lock and unlock, reboot, check, log out through Search and back in, check, log out by Niri's
+# Super+Shift+E and back in, check, put everything back.
 #
 #   FLOW_GUEST="ssh -i KEY -p 41222 floe@127.0.0.1" tests/run_trial_apps_smoke.sh [SCREENSHOTS_DIR [NEUTRALISE]]
 #
@@ -22,7 +23,7 @@ locked() { guest "exec 9>/tmp/floe-screen.lock; flock -w 1800 9 || exit 9; echo 
 boot() { guest cat /proc/sys/kernel/random/boot_id 2>/dev/null; }
 
 guest "mkdir -p $dir" || exit 1
-for file in niri_trial_apps_smoke.py niri_reboot_pins_smoke.py niri_flow_lock_smoke.py flow_lock_escape.qml; do
+for file in niri_trial_apps_smoke.py niri_reboot_pins_smoke.py niri_flow_lock_smoke.py flow_lock_escape.qml uinput.py; do
     guest "cat > $dir/$file" < "$here/$file" || exit 1
 done
 neutralise=${2:+--neutralise $2}
@@ -45,7 +46,8 @@ if [ $rc = 0 ]; then
         echo "The guest did not come back within 5 minutes of the reboot; nothing was put back" >&2
         exit 2
     fi
-    locked "$smoke check $run --after reboot && $smoke logout $run && $smoke check $run --after relogin; r=\$?; $smoke put-back $run || r=1; exit \$r"
+    locked "$smoke check $run --after reboot && $smoke logout $run && $smoke check $run --after relogin \
+        && $smoke logout $run --by chord && $smoke check $run --after relogin; r=\$?; $smoke put-back $run || r=1; exit \$r"
     rc=$?
 else
     locked "$smoke put-back $run"

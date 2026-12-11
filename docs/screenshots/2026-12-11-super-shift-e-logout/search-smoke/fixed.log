@@ -1,0 +1,22 @@
+{
+ "result": "pass",
+ "steps": [
+  "the panel listed flow-search's results in their order",
+  "search opened again during a slow listing said it was looking, then showed the new listing, not the old one's answer, and the old listing was stopped",
+  "a slow listing that ignored being stopped answered after the new one, and its answer was dropped",
+  "an exact title ranked first and ties kept flow-search's order; Return opened the Notes app through flow-search --open",
+  "with the pointer, only the row under it was tinted, and clicking the third row opened that row (Notes Client), not the chosen first one",
+  "a click on the shade, outside the palette, closed search and opened nothing",
+  "a query that matched nothing said so, above the footer",
+  "typing walked the user folders for the query, given on stdin (never fewer than three letters); the file found by name was listed once, though also a recent file, and Return opened it",
+  "a slow walk for an older query was dropped: only the new query's file was shown",
+  "the row chosen with the arrow keys stayed chosen when a file found later ranked above it, and Return opened it",
+  "Restart asked first: the first Return armed its row, the arming lapsed after 5 s, and only a second Return within them ran flow-search --open command restart",
+  "two Returns 50 ms apart and a double-click only armed Restart; choosing another row and back, or closing search, disarmed it",
+  "the logout call opened search with Log out chosen and armed, though a file walk answered before the 2 s listing (a Return then ran nothing) and an app of the same title ranked above it; one Return ran flow-search --open command logout; search opened afresh chose its first row again",
+  "Lock screen ran on one Return, Open Desk opened Desk, and Save session said 'Saved 0 open windows. Save documents in each app before restarting: Flow reopens the windows, and what is in them comes back only where the app reopens it itself.'",
+  "a result that failed to open showed a toast naming it",
+  "a flow-search that did not answer with results showed that search failed",
+  "with a flow-search that cannot start, opening a result showed a toast and listing said search failed"
+ ]
+}

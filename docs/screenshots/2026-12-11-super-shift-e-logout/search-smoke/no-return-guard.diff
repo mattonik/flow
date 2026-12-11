@@ -1,0 +1,11 @@
+--- session/shell.qml	2026-12-11 11:04:15
++++ /private/tmp/claude-502/s/330356226459/scratchpad/mutants/no-return-guard.qml	2026-12-11 11:04:34
+@@ -2041,7 +2041,7 @@
+         searchArmTimer.restart()
+     }
+     function runSearchResult(result) {
+-        if (!result || searchChoiceWaits) return
++        if (!result) return
+         if (result.confirm && searchArmed !== result.value) {
+             searchArmed = result.value
+             searchArmedAt = Date.now()
