@@ -35,10 +35,11 @@ def sender(ident=1, app_name="", desktop_entry="", pid=None, body=""):
     return {"id": ident, "app_name": app_name, "desktop_entry": desktop_entry, "pid": pid, "body": body}
 
 
-# What the trial's apps sent in the guest (docs/IMPLEMENTATION_STATUS.md, *Notifications to their place*): Chromium names
-# itself and its own entry, whichever web app sent it, with the page's origin as the first line of the body.
+# What Chromium 157 sent in the guest (docs/IMPLEMENTATION_STATUS.md, *Notifications to their place*): no app name, an
+# empty desktop-entry hint and no sender-pid, whichever web app sent it; the page's origin, with its port, is the first
+# line of the body.
 def chromium(host, text="Ada: are you free?", ident=1):
-    return sender(ident, "Chromium", "chromium-browser", None, f"{host}\n\n{text}")
+    return sender(ident, "", "", None, f"{host}:443\n\n{text}")
 
 
 TRIAL = [window(1, "flow-figma", 300, column=1, focused=True, stamp=50),
@@ -53,8 +54,8 @@ class ResolveTest(unittest.TestCase):
         for host, ident in (("teams.microsoft.com", 3), ("chatgpt.com", 4), ("messages.google.com", 5)):
             with self.subTest(host=host):
                 self.assertEqual(notify_sender.resolve(chromium(host), TRIAL), (TRIAL[ident - 1], "found"))
-        # Chromium's pid names all three web apps: on its own it decides nothing.
-        found, how = notify_sender.resolve(sender(app_name="Chromium", pid=CHROMIUM_PID), TRIAL)
+        # Chromium's pid (were it sent) names all three web apps: on its own it decides nothing.
+        found, how = notify_sender.resolve(sender(pid=CHROMIUM_PID), TRIAL)
         self.assertEqual((found, how), (None, "ambiguous"))
 
     def test_the_origin_is_only_a_bare_host_on_the_first_line_before_a_blank_one(self):
@@ -65,12 +66,16 @@ class ResolveTest(unittest.TestCase):
             with self.subTest(body=body):
                 self.assertEqual(notify_sender.origin({"body": body}), host)
 
-    def test_a_page_with_no_web_app_window_goes_to_the_browser_by_its_entry(self):
+    def test_a_page_with_no_web_app_window_has_no_window_chromium_names_nothing_else(self):
         windows = TRIAL[:2] + [window(6, "chromium-browser", CHROMIUM_PID, column=6)] + TRIAL[2:]
-        self.assertEqual(notify_sender.resolve(chromium("example.org"), windows), (windows[2], "found"))
+        self.assertEqual(notify_sender.resolve(chromium("example.org"), windows), (None, "none"))
+        # A Chromium that names its entry (CHROME_DESKTOP set) goes to the browser window.
+        named = {**chromium("example.org"), "desktop_entry": "chromium-browser"}
+        self.assertEqual(notify_sender.resolve(named, windows), (windows[2], "found"))
 
     def test_the_senders_process_tells_two_profiles_of_one_browser_apart(self):
-        # Figma's Firefox (its own profile and app ID, flow-figma) names Firefox's entry like the browser place.
+        # Figma's Firefox (its own profile and app ID, flow-figma) names Firefox's entry like the browser place
+        # (measured: a Firefox with --name of its own sent "Firefox", "firefox" and its pid).
         figma = sender(app_name="Firefox", desktop_entry="firefox", pid=300, body="figma.com\n\nComment")
         self.assertEqual(notify_sender.resolve(figma, TRIAL), (TRIAL[0], "found"))
         browser = sender(app_name="Firefox", desktop_entry="firefox", pid=200)
@@ -282,7 +287,7 @@ class FocusSenderTest(unittest.TestCase):
         self.assertEqual(self.focus_calls(), [1, 1])  # to its workspace, then in view
 
     def test_no_window_or_ambiguous_moves_nothing_and_is_no_error(self):
-        for who in (chromium("slack.com"), sender(app_name="Chromium", pid=CHROMIUM_PID)):
+        for who in (chromium("slack.com"), sender(pid=CHROMIUM_PID)):
             with self.subTest(who=who):
                 self.actions.clear()
                 result = self.invoke("focus-sender", json.dumps(who))
@@ -320,9 +325,8 @@ class ShellSourceTest(unittest.TestCase):
         self.assertIn("const changed = () => { root.showBanner(notification); root.tellNotifications(notification.id) }", SHELL)
         self.assertIn("root.tellInputIdle(); root.tellNotifications() }", SHELL)  # again on each connection
         sender = function_body("notificationSender")
-        for field in ("id: notification.id", "app_name: notification.appName",
-                      'desktop_entry: notification.desktopEntry || String(hints["desktop-entry"] || "")',
-                      'const pid = hints["sender-pid"]', "body: notification.body"):
+        for field in ("id: notification.id", "app_name: notification.appName", "desktop_entry: notification.desktopEntry",
+                      'notification.hints["sender-pid"]', "body: notification.body"):
             self.assertIn(field, sender)
         self.assertIn("else if (message.unread) {", SHELL)
 

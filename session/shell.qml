@@ -392,10 +392,8 @@ ShellRoot {
         return parts.length ? ", " + parts.map(part => part[0] + " " + part[1] + " unread").join(", ") : ""
     }
     function notificationSender(notification) {
-        const hints = notification.hints || {}
-        const pid = hints["sender-pid"]
-        // Chromium 157's desktop-entry hint reached hints but not desktopEntry (measured in the guest).
-        return { id: notification.id, app_name: notification.appName, desktop_entry: notification.desktopEntry || String(hints["desktop-entry"] || ""),
+        const pid = notification.hints ? notification.hints["sender-pid"] : undefined
+        return { id: notification.id, app_name: notification.appName, desktop_entry: notification.desktopEntry,
                  pid: typeof pid === "number" && pid > 0 ? Math.trunc(pid) : null, body: notification.body }
     }
     // Every tracked notification goes to the controller whenever the list changes, and again when it reconnects;
@@ -3265,8 +3263,6 @@ ShellRoot {
             return JSON.stringify({ notifications: notificationServer.trackedNotifications.values.map(root.notificationSender),
                                     details: notificationServer.trackedNotifications.values.map(n => ({ summary: n.summary,
                                         actions: n.actions.map(a => [a.identifier, a.text]), hints: Object.keys(n.hints || {}),
-                                        app_name: n.appName, desktop_entry_property: n.desktopEntry,
-                                        desktop_entry_hint: String((n.hints || {})["desktop-entry"] || ""),
                                         resident: n.resident })),
                                     windows: root.unreadWindows,
                                     pins: root.pins.map(p => ({ label: p.label, unread: root.unreadCount(p.window_ids) })),
