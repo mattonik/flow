@@ -3102,7 +3102,11 @@ ShellRoot {
                 : name.startsWith("quick_button:")
                 ? findIn(quickSettingsWindow.contentItem, i => i.glyph !== undefined && i.enabled && i.text === name.slice(13)) : null
             const power = name.startsWith("quick_power:") ? powerChoices.itemAt(root.powerProfileChoices.findIndex(c => c.name === name.slice(12))) : null
-            if (quick || power) { row = null; entry = null }
+            const note = name.startsWith("notification_row:")
+                ? findIn(notificationPanel.contentItem, i => i.objectName === "openNotification:" + name.slice(17))
+                : name.startsWith("notification_dismiss:")
+                ? findIn(notificationPanel.contentItem, i => i.objectName === "dismissNotification:" + name.slice(21)) : null
+            if (quick || power || note) { row = null; entry = null }
             const found = ({
                 home: () => [homeIndicator, workHome, workHome.lit],
                 island: () => [workIsland, islandCard, islandHover.hovered],
@@ -3128,7 +3132,7 @@ ShellRoot {
                 app_button: () => [appMenuTrigger, appMenuButton, appMenuButton.hovered]
             })[name]
             const [window, item, hovered] = found ? found() : row ? [searchPanel, row, row.tinted]
-                : entry ? [appMenuSurface, entry, entry.hovered] : power ? [quickSettingsWindow, power, power.hovered] : quick ? [quickSettingsWindow, quick, quick.hovered] : [null, null, false]
+                : entry ? [appMenuSurface, entry, entry.hovered] : note ? [notificationPanel, note, note.hovered] : power ? [quickSettingsWindow, power, power.hovered] : quick ? [quickSettingsWindow, quick, quick.hovered] : [null, null, false]
             if (!window || !window.visible || !item.visible || !window.screen) return ""
             const corner = item.mapToItem(null, 0, 0)
             return JSON.stringify({ window: [window.width, window.height],
@@ -3253,6 +3257,16 @@ ShellRoot {
         }
         // Read-only, for tests/niri_battery_smoke.py: the inbox's summaries, oldest first.
         function inbox(): string { return JSON.stringify(notificationServer.trackedNotifications.values.map(n => n.summary)) }
+        // Read-only, for tests/niri_notify_to_place_smoke.py: each notification as the controller hears of it, and the
+        // unread counts as the controller sent them and as each place shows them (a pin, a space, a Group's app).
+        function unread_view(): string {
+            return JSON.stringify({ notifications: notificationServer.trackedNotifications.values.map(root.notificationSender),
+                                    windows: root.unreadWindows,
+                                    pins: root.pins.map(p => ({ label: p.label, unread: root.unreadCount(p.window_ids) })),
+                                    spaces: root.displaySpaces.map(s => ({ label: s.label, unread: root.unreadCount(s.members.map(m => m.id)),
+                                                                           members: s.members.map(m => ({ app_id: m.app_id, unread: root.unreadCount([m.id]) })),
+                                                                           name: "Return to " + s.label + root.unreadPhrase(s.members) })) })
+        }
         function quick_open(): void { if (!root.quickSettingsOpen) root.toggleQuickSettings() }
         function settings(): void {
             if (!root.deskOpen) root.toggleDesk()
@@ -5507,6 +5521,7 @@ ShellRoot {
                         FlowButton {
                             // The notification itself: a click opens it (root.openNotification).
                             id: openNotificationButton
+                            objectName: "openNotification:" + modelData.summary  // pointer_target notification_row:<summary>
                             width: parent.width - dismiss.width - parent.spacing
                             implicitHeight: Math.max(44, notificationText.implicitHeight + 12); radius: 12
                             variant: "plain"; leftPadding: 8; rightPadding: 8; topPadding: 6; bottomPadding: 6
@@ -5535,6 +5550,7 @@ ShellRoot {
                         }
                         FlowButton {
                             id: dismiss; width: 44; implicitHeight: 44; radius: 12; variant: "plain"; glyph: "close"; text: "×"
+                            objectName: "dismissNotification:" + modelData.summary  // pointer_target notification_dismiss:<summary>
                             anchors.top: parent.top
                             Accessible.name: "Dismiss notification"; onClicked: modelData.dismiss()
                         }
