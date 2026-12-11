@@ -15,8 +15,8 @@ their own. Each page has a colour of its own, so a screenshot's middle row tells
 Checked, from the Figma place: a notification from ChatGPT's page shows a dot on the Group's space, its ChatGPT member
 and its pin (``unread_view``), and a click on it in the notifications panel runs the page's click handler, focuses
 ChatGPT and shows the whole Group (all three colours on screen, nothing else), and the dot goes; one from Firefox's page
-goes to the browser place; one from Messages, dismissed with x, takes its dot with it; one from ChatGPT while ChatGPT
-has the focus shows no dot, and its click leaves the focus there. Screenshots: the banner, the dot in Overview, the
+goes to the browser place; one from Messages loses its dot when Messages is focused another way, and stays in the panel;
+one from Teams, dismissed with x, takes its dot with it; one from ChatGPT while ChatGPT has the focus shows no dot, and its click leaves the focus there. Screenshots: the banner, the dot in Overview, the
 switcher and Desk, and each place after its click.
 
 ``--neutralise`` runs it with one part of the fix taken out, in a copy of the shell or of the session's Python; each must
@@ -403,6 +403,13 @@ class Smoke:
         notification = view["notifications"][index]
         return {k: notification[k] for k in ("app_name", "desktop_entry", "pid", "body")}, view["details"][index]
 
+    def wait_dot(self, app):
+        if self.measure:
+            time.sleep(1)
+            return
+        wait_for(lambda: self.unread().get("windows") == {str(self.ids[app]): 1},
+                 lambda: f"{app}'s dot ({self.unread().get('windows')})", timeout=5)
+
     def unread(self):
         return self.json("unread_view") or {}
 
@@ -480,22 +487,29 @@ class Smoke:
                    f"focused {focused}, browser {self.ids['firefox']}")
         self.check("the browser fills the screen", row["firefox"] >= 0.9, json.dumps(row))
 
-        # 3. One from Messages, dismissed: its dot goes, and nothing moves.
+        # 3. One from Messages, then Messages focused another way (as Super+number or the switcher do): its dot goes,
+        # though the notification stays in the panel.
         self.focus(self.ids["figma"])
         self.notify("messages", "Messages one")
-        if self.measure:
-            time.sleep(1)
-        else:
-            wait_for(lambda: self.unread().get("windows") == {str(self.ids["messages"]): 1},
-                     lambda: f"Messages' dot ({self.unread().get('windows')})", timeout=5)
+        self.wait_dot("messages")
+        self.focus(self.ids["messages"])
+        time.sleep(1)
+        self.check("Messages' dot went when it took the focus, the notification still waiting",
+                   not self.unread().get("windows") and "Messages one" in (self.json("inbox") or []),
+                   json.dumps(self.unread().get("windows")))
+
+        # One from Teams, dismissed with x: its dot goes, and nothing moves.
+        self.focus(self.ids["figma"])
+        self.notify("teams", "Teams one")
+        self.wait_dot("teams")
         self.ipc("notifications")
         wait_for(lambda: (self.json("surfaces") or {}).get("notifications"), "the notifications panel")
-        target = wait_for(lambda: json.loads(self.ipc("pointer_target", "notification_dismiss:Messages one") or "null"),
-                          "Messages' dismiss button")
+        target = wait_for(lambda: json.loads(self.ipc("pointer_target", "notification_dismiss:Teams one") or "null"),
+                          "Teams' dismiss button")
         self.pointer.click(center(target))
-        wait_for(lambda: "Messages one" not in (self.json("inbox") or []), "the notification to go")
+        wait_for(lambda: "Teams one" not in (self.json("inbox") or []), "the notification to go")
         time.sleep(1)
-        self.check("dismissed, Messages' dot went", not self.unread().get("windows"), json.dumps(self.unread().get("windows")))
+        self.check("dismissed, Teams' dot went", not self.unread().get("windows"), json.dumps(self.unread().get("windows")))
         self.ipc("notifications")
         time.sleep(0.5)
         self.check("dismissing moved nothing", (self.focused() or {}).get("id") == self.ids["figma"])
