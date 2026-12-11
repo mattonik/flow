@@ -462,6 +462,9 @@ ShellRoot {
     // named devices a scan found nearby. Quickshell 0.3.2 brings no pairing agent, and Flow registers none, so BlueZ
     // pairs from here as a device with no display and no keyboard: a device that needs no code (most headsets) pairs,
     // and one that shows or asks for a code fails here and is paired in Bluetooth settings, whose panel brings an agent.
+    // With no agent BlueZ also leaves the adapter not pairable (AlwaysPairable is off), and a pair then keeps no key: it
+    // works once and the device must pair again after it is turned off. So a pair from here makes the adapter pairable
+    // for its own time, and puts it back after.
     readonly property bool btShown: quickSettingsOpen && quickPage === "bluetooth"
     function btName(device) { return device.name || device.deviceName || device.address }
     // A device a scan saw with no name is left out: it is rarely what anyone wants to pair, and a scan finds many.
@@ -488,6 +491,12 @@ ShellRoot {
     // What was asked for here, one at a time, until it ends: { device, action: "pair" or "connect" }. A pair that
     // succeeds marks the device trusted (so it reconnects by itself, and BlueZ asks no agent when it does) and connects.
     property var btPending: null
+    // The adapter was not pairable and a pair from here made it so: it goes back when that pair ends.
+    property bool btPairableSet: false
+    function btPairableRestore() {
+        if (btPairableSet && btAdapter) btAdapter.pairable = false
+        btPairableSet = false
+    }
     function btOpen(device) { btClose(); btTarget = device }
     function btClose() { btTarget = null; btAsk = ""; btMessage = "" }
     function btStart(device, action) {
@@ -496,18 +505,22 @@ ShellRoot {
         btPending = { device: device, action: action }
         btClose()
         btSettle.stop(); btWatchdog.restart()
-        if (action === "pair") device.pair()
-        else device.connect()
+        if (action === "pair") {
+            if (!btAdapter.pairable) { btAdapter.pairable = true; btPairableSet = true }
+            device.pair()
+        } else device.connect()
     }
     function btCancelPair(device) {
         if (!btPending || btPending.device !== device) return
         btPending = null
         btSettle.stop(); btWatchdog.stop()
         if (device.pairing) device.cancelPair()
+        btPairableRestore()
     }
     function btPaired() {
         const device = btPending.device
         btPending = null
+        btPairableRestore()
         device.trusted = true
         btStart(device, "connect")
     }
@@ -515,6 +528,7 @@ ShellRoot {
         const pending = btPending
         btPending = null
         btSettle.stop(); btWatchdog.stop()
+        btPairableRestore()
         const device = pending.device
         // Nobody would see it: the page closed, or another row is open.
         if (!device || !btShown || (btTarget && btTarget !== device)) return
@@ -3416,8 +3430,8 @@ ShellRoot {
                                     has_performance: PowerProfiles.hasPerformanceProfile, degraded: root.powerDegradedText })
         }
         // Read-only, for tests/niri_bluetooth_smoke.py: the Bluetooth row and page as the shell holds them (the page's
-        // devices in the order it lists them, the open row, what it asks and says, what is pending, and the scan), and
-        // the Sound and Microphone rows' words.
+        // devices in the order it lists them, the open row, what it asks and says, what is pending, the scan, and the
+        // focused control's accessible name), and the Sound and Microphone rows' words.
         function bluetooth_view(): string {
             const rows = repeater => Array.from({ length: repeater.count }, (_, i) => repeater.itemAt(i)).filter(r => r && r.visible && r.device)
                 .map(r => ({ name: root.btName(r.device), address: r.device.address, paired: r.device.paired, trusted: r.device.trusted,
@@ -3431,6 +3445,7 @@ ShellRoot {
                                     open: root.btTarget ? root.btName(root.btTarget) : "", ask: root.btAsk, message: root.btMessage,
                                     pending: root.btPending && root.btPending.device ? { name: root.btName(root.btPending.device), action: root.btPending.action } : null,
                                     scanning: root.btScanning, discovering: root.btAvailable && root.btAdapter.discovering,
+                                    focus: quickSettingsWindow.focusedItem ? String(quickSettingsWindow.focusedItem.Accessible.name) : "",
                                     sound: root.volumeStatus, microphone: root.micStatus,
                                     sink: root.audioSink ? root.audioSink.name : "", source: root.audioSource ? root.audioSource.name : "" })
         }
