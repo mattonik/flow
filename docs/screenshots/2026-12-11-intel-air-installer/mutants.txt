@@ -1,0 +1,25 @@
+killed no-wl-load: error: assertion '((builtins).elem "wl" (iso).boot.kernelModules)' failed
+killed no-wl-package: error: assertion '((builtins).any (p
+killed wl-for-another-kernel: error: assertion '((builtins).any (p
+killed no-blacklist: error: assertion '((lib).all (m
+killed short-blacklist: error: assertion '((lib).all (m
+killed any-insecure: error: assertion '(((((allowedInsecure "broadcom-sta") && (! (allowedInsecure "olm"))) && (! (iso).n
+killed all-unfree: error: assertion '(((((allowedInsecure "broadcom-sta") && (! (allowedInsecure "olm"))) && (! (iso).n
+killed wifi-off: error: assertion '((builtins).elem "wl" (iso).boot.kernelModules)' failed
+killed second-predicate: error: assertion '(((((allowedInsecure "broadcom-sta") && (! (allowedInsecure "olm"))) && (! (iso).n
+killed nm-off: error: assertion '((((iso).networking.networkmanager.enable && ((iso).networking.networkmanager.wifi
+killed iwd: error: assertion '((((iso).networking.networkmanager.enable && ((iso).networking.networkmanager.wifi
+killed own-wpa-supplicant: error: assertion '((((iso).networking.networkmanager.enable && ((iso).networking.networkmanager.wifi
+killed no-git: error: assertion '(((builtins).elem "git" names) && ((builtins).elem "pciutils" names))' failed
+killed no-pciutils: error: assertion '(((builtins).elem "git" names) && ((builtins).elem "pciutils" names))' failed
+killed no-flakes: error: assertion '((builtins).elem "flakes" (iso).nix.settings.experimental-features)' failed
+killed no-etc-floe: error: attribute 'floe' missing
+killed not-efi: error: assertion '((iso).isoImage.makeEfiBootable && (iso).isoImage.makeUsbBootable)' failed
+SURVIVED packages-line-only
+killed air-check-not-installed: error: no flow-air-check
+killed air-check-wifi-fixed: error: assertion '((builtins).all (line
+killed air-check-camera-fixed: error: assertion '((builtins).all (line
+killed air-check-no-esp: error: assertion '((builtins).all (line
+killed air-check-low-fixed: error: assertion '((builtins).all (line
+killed air-check-critical-unset: error: assertion '((builtins).all (line
+restored: both pass
