@@ -476,20 +476,25 @@ ShellRoot {
     property var btDevices: []
     property bool btRowFocused: false
     function btRefresh() {
-        if (btTarget || btRowFocused) return
         const live = btDevicesLive
+        // A device BlueZ removed (one a scan found, after a while or after a pair that failed) takes its open row along.
+        if (btTarget && !live.includes(btTarget)) { btTarget = null; btAsk = "" }
+        if (btTarget || btRowFocused) return
         if (live.length !== btDevices.length || live.some((d, i) => d !== btDevices[i])) btDevices = live
     }
     onBtDevicesLiveChanged: Qt.callLater(btRefresh)
-    onBtShownChanged: { if (btShown) btRefresh(); else { btScanStop(); btClose() } }
+    onBtShownChanged: { if (btShown) btRefresh(); else { btScanStop(); btClose(); btMessage = "" } }
     onBtRowFocusedChanged: Qt.callLater(btRefresh)
-    // The open row's device, what it asks ("forget" or ""), and what it says (a failure).
+    // The open row's device and what it asks ("forget" or ""); and the page's message, a failure. The message is the
+    // page's, above Bluetooth settings, not a row's: BlueZ removes a device it never paired when its pair fails.
     property var btTarget: null
     onBtTargetChanged: Qt.callLater(btRefresh)
     property string btAsk: ""
     property string btMessage: ""
-    // What was asked for here, one at a time, until it ends: { device, action: "pair" or "connect" }. A pair that
-    // succeeds marks the device trusted (so it reconnects by itself, and BlueZ asks no agent when it does) and connects.
+    // What was asked for here, one at a time, until it ends: { device, action: "pair", "reconnect" or "connect" }. A pair
+    // that succeeds marks the device trusted (so it reconnects by itself, and BlueZ asks no agent when it does) and
+    // connects. The pair leaves a bare link up, which BlueZ reports as connected and Quickshell's connect() then skips,
+    // so that link goes first ("reconnect"), and the connect follows.
     property var btPending: null
     // The adapter was not pairable and a pair from here made it so: it goes back when that pair ends.
     property bool btPairableSet: false
@@ -497,13 +502,13 @@ ShellRoot {
         if (btPairableSet && btAdapter) btAdapter.pairable = false
         btPairableSet = false
     }
-    function btOpen(device) { btClose(); btTarget = device }
-    function btClose() { btTarget = null; btAsk = ""; btMessage = "" }
+    function btOpen(device) { btClose(); btMessage = ""; btTarget = device }
+    function btClose() { btTarget = null; btAsk = "" }
     function btStart(device, action) {
         if (btPending || !device) return
         btScanStop()   // a scan slows paging and pairing down
-        btPending = { device: device, action: action }
-        btClose()
+        btPending = { device: device, action: action, name: btName(device) }
+        btClose(); btMessage = ""
         btSettle.stop(); btWatchdog.restart()
         if (action === "pair") {
             if (!btAdapter.pairable) { btAdapter.pairable = true; btPairableSet = true }
@@ -522,20 +527,19 @@ ShellRoot {
         btPending = null
         btPairableRestore()
         device.trusted = true
-        btStart(device, "connect")
+        if (!device.connected) { btStart(device, "connect"); return }
+        btPending = { device: device, action: "reconnect", name: btName(device) }
+        device.disconnect()
     }
     function btFailed() {
         const pending = btPending
         btPending = null
         btSettle.stop(); btWatchdog.stop()
         btPairableRestore()
-        const device = pending.device
-        // Nobody would see it: the page closed, or another row is open.
-        if (!device || !btShown || (btTarget && btTarget !== device)) return
-        btTarget = device; btAsk = ""
+        if (!btShown) return   // nobody would see it
         btMessage = pending.action === "pair"
-            ? "Couldn't pair. If " + btName(device) + " shows or asks for a code, pair it in Bluetooth settings."
-            : "Couldn't connect. Check that " + btName(device) + " is on and nearby."
+            ? "Couldn't pair " + pending.name + ". If it shows or asks for a code, pair it in Bluetooth settings."
+            : "Couldn't connect " + pending.name + ". Check that it is on and nearby."
     }
     Connections {
         target: root.btPending ? root.btPending.device : null
@@ -543,6 +547,8 @@ ShellRoot {
         // Quickshell ends "pairing" when BlueZ answers; "paired" may come just before or after. Give it a moment.
         function onPairingChanged() { if (root.btPending.action === "pair" && !root.btPending.device.pairing) btSettle.restart() }
         function onConnectedChanged() {
+            const device = root.btPending.device
+            if (root.btPending.action === "reconnect" && !device.connected) { root.btPending = null; root.btStart(device, "connect"); return }
             if (root.btPending.action !== "connect" || !root.btPending.device.connected) return
             root.btPending = null
             btSettle.stop(); btWatchdog.stop()
@@ -2664,7 +2670,7 @@ ShellRoot {
         readonly property bool asked: !!device && !!root.btPending && root.btPending.device === device
         readonly property string value: !device ? ""
             : device.pairing || (asked && root.btPending.action === "pair") ? "Pairing…"
-            : device.state === BluetoothDeviceState.Connecting || (asked && root.btPending.action === "connect") ? "Connecting…"
+            : device.state === BluetoothDeviceState.Connecting || (asked && root.btPending.action !== "pair") ? "Connecting…"
             : device.state === BluetoothDeviceState.Disconnecting ? "Disconnecting…"
             : device.connected ? "Connected" + (device.batteryAvailable ? " · " + Math.round(device.battery * 100) + "%" : "")
             : device.paired ? "Not connected" : ""
@@ -2717,8 +2723,7 @@ ShellRoot {
         }
     }
     // A device's row and, open, the actions that fit it, left to right in Tab order with the main one last: a paired
-    // device Forget… and Connect or Disconnect; a nearby one Pair, or Cancel while it pairs; after a failed pair,
-    // Bluetooth settings beside Pair. Forget… asks first.
+    // device Forget… and Connect or Disconnect; a nearby one Pair, or Cancel while it pairs. Forget… asks first.
     component BluetoothDeviceItem: Column {
         id: deviceItem
         required property var modelData
@@ -2738,12 +2743,6 @@ ShellRoot {
             visible: deviceItem.expanded
             width: parent.width; spacing: 8; topPadding: 8; bottomPadding: 12
             Text {
-                visible: root.btMessage !== ""; width: parent.width; wrapMode: Text.Wrap
-                text: root.btMessage; textFormat: Text.PlainText
-                color: floeTheme.danger; font.pixelSize: 13; font.family: floeTheme.interfaceFont
-                Accessible.role: Accessible.AlertMessage; Accessible.name: text
-            }
-            Text {
                 visible: root.btAsk === "forget"; width: parent.width; wrapMode: Text.Wrap
                 text: "Forget this device? It has to be paired again before it can connect."
                 textFormat: Text.PlainText; color: floeTheme.textSecondary; font.pixelSize: 13; font.family: floeTheme.interfaceFont
@@ -2756,7 +2755,7 @@ ShellRoot {
                 readonly property bool paired: !!device && device.paired
                 readonly property bool connected: !!device && device.connected
                 readonly property real buttonWidth: Math.max(44, (width - spacing) / 2)
-                readonly property int shown: [deviceCancel, deviceForgetAsk, deviceSettings, deviceForget, deviceDisconnect, deviceConnect, devicePair]
+                readonly property int shown: [deviceCancel, deviceForgetAsk, deviceForget, deviceDisconnect, deviceConnect, devicePair]
                     .filter(button => button.visible).length
                 Item { visible: deviceActions.shown === 1; width: deviceActions.buttonWidth; height: 1 }
                 FlowButton {
@@ -2780,13 +2779,6 @@ ShellRoot {
                         root.btAsk = "forget"
                         if (keyboard) deviceForget.forceActiveFocus()
                     }
-                }
-                FlowButton {
-                    id: deviceSettings
-                    // A pair that failed: the device may need a code, which GNOME's panel can show or ask for.
-                    visible: !deviceActions.paired && !deviceItem.pairing && root.btMessage !== ""
-                    width: deviceActions.buttonWidth; implicitHeight: 44; variant: "quiet"; text: "Bluetooth settings"
-                    onClicked: root.openBluetoothSettings()
                 }
                 FlowButton {
                     id: deviceForget
@@ -3442,8 +3434,8 @@ ShellRoot {
                                     connected: root.btConnected.length, button_enabled: bluetoothButton.enabled, button_text: bluetoothButton.text,
                                     error: root.quickError, page: root.quickPage, title: quickSettingsWindow.title,
                                     paired: rows(bluetoothPaired), nearby: rows(bluetoothNearby),
-                                    open: root.btTarget ? root.btName(root.btTarget) : "", ask: root.btAsk, message: root.btMessage,
-                                    pending: root.btPending && root.btPending.device ? { name: root.btName(root.btPending.device), action: root.btPending.action } : null,
+                                    open: root.btTarget && root.btTarget.address ? root.btName(root.btTarget) : "", ask: root.btAsk, message: root.btMessage,
+                                    pending: root.btPending ? { name: root.btPending.name, action: root.btPending.action } : null,
                                     scanning: root.btScanning, discovering: root.btAvailable && root.btAdapter.discovering,
                                     focus: quickSettingsWindow.focusedItem ? String(quickSettingsWindow.focusedItem.Accessible.name) : "",
                                     sound: root.volumeStatus, microphone: root.micStatus,
@@ -5792,7 +5784,7 @@ ShellRoot {
                 visible: root.btAvailable && root.btAdapter.enabled
                 width: parent.width; implicitHeight: 52
                 SectionLabel {
-                    anchors { left: parent.left; bottom: parent.bottom; bottomMargin: 6 }
+                    anchors { left: parent.left; verticalCenter: bluetoothScan.verticalCenter }
                     text: "NEARBY"; Accessible.role: Accessible.Heading; Accessible.name: "Nearby devices"
                 }
                 FlowButton {
@@ -5814,6 +5806,12 @@ ShellRoot {
                 id: bluetoothNearby
                 model: root.btShown && root.btAvailable && root.btAdapter.enabled ? root.btDevices.filter(d => !!d && !d.paired) : []
                 delegate: BluetoothDeviceItem { width: parent.width }
+            }
+            Text {
+                visible: root.btMessage !== ""; width: parent.width; topPadding: 12; bottomPadding: 4; wrapMode: Text.Wrap
+                text: root.btMessage; textFormat: Text.PlainText
+                color: floeTheme.danger; font.pixelSize: 13; font.family: floeTheme.interfaceFont
+                Accessible.role: Accessible.AlertMessage; Accessible.name: text
             }
             PanelRow {
                 // Devices that show or ask for a code, and everything else GNOME's panel does.

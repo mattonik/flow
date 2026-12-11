@@ -260,7 +260,7 @@ class BluetoothPageTest(unittest.TestCase):
         self.assertIn("(b.paired - a.paired) || (b.connected - a.connected) || btName(a).localeCompare(btName(b))", live)
         refresh = function_body("btRefresh")
         self.assertIn("if (btTarget || btRowFocused) return", refresh)
-        self.assertIn("onBtShownChanged: { if (btShown) btRefresh(); else { btScanStop(); btClose() } }", SHELL)
+        self.assertIn("onBtShownChanged: { if (btShown) btRefresh(); else { btScanStop(); btClose(); btMessage = \"\" } }", SHELL)
 
     def test_one_action_at_a_time_and_a_pair_trusts_then_connects(self):
         start = function_body("btStart")
@@ -268,18 +268,27 @@ class BluetoothPageTest(unittest.TestCase):
         self.assertLess(start.index("btScanStop()"), start.index("device.pair()"))  # a scan slows pairing
         self.assertIn("btWatchdog.restart()", start)
         paired = function_body("btPaired")
+        self.assertLess(paired.index("btPairableRestore()"), paired.index("device.trusted = true"))
         self.assertLess(paired.index("device.trusted = true"), paired.index('btStart(device, "connect")'))
+        # The pair's bare link goes first: Quickshell's connect() skips a device BlueZ reports connected.
+        self.assertIn('btPending = { device: device, action: "reconnect", name: btName(device) }\n        device.disconnect()', paired)
+        # With no agent the adapter is not pairable, and a pair keeps no key: pairable for the pair's time.
+        self.assertIn("if (!btAdapter.pairable) { btAdapter.pairable = true; btPairableSet = true }", start)
+        for name in ("btPaired", "btFailed", "btCancelPair"):
+            self.assertIn("btPairableRestore()", function_body(name), name)
         for button in ("deviceConnect", "devicePair"):
             block = block_at(SHELL.rindex("FlowButton {", 0, SHELL.index(f"id: {button}\n")))
             self.assertIn("!root.btPending", block, button)
 
-    def test_a_failed_pair_hands_the_device_to_bluetooth_settings(self):
+    def test_a_failed_pair_says_so_on_the_page_above_bluetooth_settings(self):
         failed = function_body("btFailed")
-        self.assertIn("if (!device || !btShown || (btTarget && btTarget !== device)) return", failed)
+        self.assertIn("if (!btShown) return", failed)
         self.assertIn("pair it in Bluetooth settings", failed)
-        settings = block_at(SHELL.rindex("FlowButton {", 0, SHELL.index("id: deviceSettings\n")))
-        self.assertIn('visible: !deviceActions.paired && !deviceItem.pairing && root.btMessage !== ""', settings)
-        self.assertIn("onClicked: root.openBluetoothSettings()", settings)
+        # The page's, not the row's: BlueZ removes a device it never paired when its pair fails, and the row goes with it.
+        page = SHELL[SHELL.index('visible: root.quickPage === "bluetooth"'):]
+        self.assertLess(page.index("text: root.btMessage"), page.index('text: "Bluetooth settings"'))
+        self.assertNotIn("root.btMessage", component("BluetoothDeviceItem"))
+        self.assertIn("if (btTarget && !live.includes(btTarget)) { btTarget = null; btAsk = \"\" }", function_body("btRefresh"))
         # BlueZ never answering: the watchdog cancels a pair and fails it.
         watchdog = block_at(SHELL.rindex("Timer {", 0, SHELL.index("id: btWatchdog")))
         self.assertIn("interval: 60000", watchdog)
@@ -304,6 +313,9 @@ class BluetoothPageTest(unittest.TestCase):
         self.assertRegex(module, r"environment\.systemPackages = \(with pkgs; \[[^]]*\bbluetoothSettings\b")
         # GNOME's panel shows "No Bluetooth Found" unless gnome-settings-daemon's rfkill service answers.
         self.assertIn("Name=org.gnome.SettingsDaemon.Rfkill\n    Exec=${pkgs.gnome-settings-daemon}/libexec/gsd-rfkill", module)
+        # It owns its name before it exports its object: the wrapper waits for the property, then opens the panel.
+        wrapper = module[module.index('"flow-bluetooth-settings"'):module.index("exec ${gnomeSettingsBin}/bin/gnome-control-center bluetooth")]
+        self.assertIn("org.gnome.SettingsDaemon.Rfkill BluetoothHasAirplaneMode >/dev/null 2>&1 && break", wrapper)
 
 
 class WifiPickerTest(unittest.TestCase):

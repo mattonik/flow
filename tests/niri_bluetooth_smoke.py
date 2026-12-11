@@ -26,12 +26,13 @@ host and trusts it first (a headset accepts the computer it pairs with). With th
   Flow sets a default), and the Sound and Microphone rows name it;
 - Tab to Disconnect and Return: BlueZ disconnects, the row says Not connected, and focus is back on the row; Connect
   connects again; Forget…, then Forget: BlueZ no longer knows the device, and the row goes;
-- a pair started and cancelled ends with no message; a pair with the peer turned off fails, says so, keeps the adapter
-  not pairable, and offers Bluetooth settings;
+- a pair with the peer turned off fails and the page says so above Bluetooth settings (BlueZ removes the device it
+  never paired, and its row with it), with the adapter not pairable; a pair started and cancelled ends with no message;
 - Bluetooth settings closes Quick settings and opens GNOME's Bluetooth panel, which lists the peer (read over AT-SPI,
   with ``org.a11y.Status.IsEnabled`` put back after) and does not say "No Bluetooth Found": gnome-settings-daemon's
-  rfkill service, which it needs, started over D-Bus. This step needs the branch's build installed (its
-  ``flow-bluetooth-settings`` and D-Bus service); the rfkill service then stays for the session, as it would.
+  rfkill service, which it needs, started over D-Bus. The test stops that service first, so the panel starts it cold, as
+  at a session's first Bluetooth settings. This step needs the branch's build installed (its ``flow-bluetooth-settings``
+  and D-Bus service); the rfkill service then stays for the session, as it would.
 
 The controllers are children run with sudo (``/dev/vhci`` is root's), that end when the test's pipe to them closes, however
 the test ends; BlueZ's stored settings for the emulated controllers' addresses are removed after. What only a real headset
@@ -58,6 +59,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import traceback
 
 from pointer import Pointer
 
@@ -97,7 +99,7 @@ def controller():
 
 def run_btvirt(path):
     """Run as root (``--btvirt PATH``): two emulated controllers, until stdin closes."""
-    process = subprocess.Popen([path, "-l2"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    process = subprocess.Popen([path, "-l2"], stdin=subprocess.DEVNULL, stdout=sys.stderr, stderr=sys.stderr)
     print("ready", flush=True)
     try:
         while process.poll() is None:
@@ -165,15 +167,16 @@ def device_path(adapter, address):
 def discover(adapter, seconds):
     """BlueZ discovery on one adapter for a while, from a D-Bus connection of the test's own (a discovery ends with its
     client). Not bluetoothctl's interactive mode: that registers an agent, which changes how BlueZ pairs."""
-    from gi.repository import Gio
+    from gi.repository import Gio, GLib
     bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
     call = lambda method: bus.call_sync("org.bluez", f"/org/bluez/{adapter}", "org.bluez.Adapter1", method, None, None,
                                         Gio.DBusCallFlags.NONE, 10000, None)
     call("StartDiscovery")
+    time.sleep(seconds)
     try:
-        time.sleep(seconds)
-    finally:
         call("StopDiscovery")
+    except GLib.Error as exc:   # the adapter went meanwhile: what the caller waits for says so
+        print(f"StopDiscovery on {adapter}: {exc.message}", file=sys.stderr)
 
 
 def stop_controller(process):
@@ -197,7 +200,8 @@ def check(shell, shots, steps, children, btvirt):
         (Path(tmp) / "config" / "flow-settings.ini").write_text("[General]\nsessionRecovery=false\n")
         env = dict(os.environ, XDG_STATE_HOME=tmp, XDG_CONFIG_HOME=str(Path(tmp) / "config"), XDG_RUNTIME_DIR=str(runtime),
                    WAYLAND_DISPLAY=wayland if wayland.startswith("/") else str(real_runtime / wayland),
-                   DBUS_SESSION_BUS_ADDRESS=os.environ.get("DBUS_SESSION_BUS_ADDRESS", f"unix:path={real_runtime}/bus"))
+                   DBUS_SESSION_BUS_ADDRESS=os.environ.get("DBUS_SESSION_BUS_ADDRESS", f"unix:path={real_runtime}/bus"),
+                   PIPEWIRE_RUNTIME_DIR=str(real_runtime))   # the session's PipeWire, for the Sound and Microphone rows
 
         def ipc(*call):
             try:
@@ -207,10 +211,15 @@ def check(shell, shots, steps, children, btvirt):
                 return None
 
         def view():
+            text = ipc("bluetooth_view")
             try:
-                return json.loads(ipc("bluetooth_view") or "null")
+                found = json.loads(text or "null")
             except ValueError:
+                found = None
+            if found is not None and not (isinstance(found, dict) and "page" in found):
+                print(f"bluetooth_view answered {text!r}", file=sys.stderr)
                 return None
+            return found
 
         def screenshot(name):
             if shots:
@@ -339,7 +348,8 @@ def devices(ipc, view, target, click, key, row, screenshot, pointer, steps, chil
         set_bluez(f"/org/bluez/{peer}", "org.bluez.Adapter1", name, kind, value)
     # The fixture: the peer finds the host and trusts it, so it accepts the host's profile connections with no agent.
     set_bluez(f"/org/bluez/{host}", "org.bluez.Adapter1", "Discoverable", "b", True)
-    wait_for(lambda: discover(peer, 4) or bluez(peer_dev, "org.bluez.Device1", "Address"), "the peer to find the host",
+    # BlueZ's discovery on a dual-mode controller scans LE first, for about 5 s, then BR/EDR, where the host answers.
+    wait_for(lambda: discover(peer, 12) or bluez(peer_dev, "org.bluez.Device1", "Address"), "the peer to find the host",
              timeout=40, pause=1)
     set_bluez(peer_dev, "org.bluez.Device1", "Trusted", "b", True)
     set_bluez(f"/org/bluez/{host}", "org.bluez.Adapter1", "Discoverable", "b", False)
@@ -368,9 +378,11 @@ def devices(ipc, view, target, click, key, row, screenshot, pointer, steps, chil
     click(f"quick_row:{PEER_NAME}", f"{PEER_NAME}'s row")
     wait_for(lambda: (v := view()) and v["open"] == PEER_NAME, lambda: f"the row to open ({view()})")
     click("quick_button:Pair", "Pair")
-    wait_for(lambda: bluez(host_dev, "org.bluez.Device1", "Connected") is True,
-             lambda: f"BlueZ to connect {PEER_NAME} ({view()})", timeout=40)
-    props = {n: bluez(host_dev, "org.bluez.Device1", n) for n in ("Paired", "Bonded", "Trusted")}
+    # The pair leaves a bare link up (BlueZ: Connected) for a moment; the row says Connected only once the connect
+    # that follows it has ended, so the row first.
+    wait_for(lambda: (r := row(PEER_NAME)) and r["value"].startswith("Connected") and not view()["pending"],
+             lambda: f"the row to show Connected ({view()})", timeout=60)
+    props = {n: bluez(host_dev, "org.bluez.Device1", n) for n in ("Paired", "Bonded", "Trusted", "Connected", "ServicesResolved")}
     if not all(props.values()):
         raise RuntimeError(f"After Pair BlueZ says {props}: the pair kept no key, or the device is not trusted")
     wait_for(lambda: bluez(f"/org/bluez/{host}", "org.bluez.Adapter1", "Pairable") is False,
@@ -433,13 +445,32 @@ def devices(ipc, view, target, click, key, row, screenshot, pointer, steps, chil
     wait_for(lambda: (v := view()) and not v["paired"] and not row(PEER_NAME), lambda: f"the row to go ({view()})")
     steps.append("Forget… asked first; Forget removed the device from BlueZ and its row went")
 
-    # A pair cancelled, then one that fails: the peer is off.
-    click("quick_button:Scan", "Scan")
-    wait_for(lambda: row(PEER_NAME), f"{PEER_NAME} under Nearby again", timeout=40)
-    click("quick_button:Stop", "Stop")
-    wait_for(lambda: (v := view()) and not v["scanning"], lambda: f"the scan to stop ({view()})")
-    set_bluez(f"/org/bluez/{peer}", "org.bluez.Adapter1", "Powered", "b", False)
-    click(f"quick_row:{PEER_NAME}", f"{PEER_NAME}'s row")
+    # A pair that fails (the peer is off), then one cancelled. BlueZ forgets a device it never paired when a pair ends,
+    # so each starts from a scan that finds the peer with it on, and turns it off after.
+    def peer_found_then_off():
+        set_bluez(f"/org/bluez/{peer}", "org.bluez.Adapter1", "Powered", "b", True)
+        set_bluez(f"/org/bluez/{peer}", "org.bluez.Adapter1", "Discoverable", "b", True)
+        click("quick_button:Scan", "Scan")
+        wait_for(lambda: row(PEER_NAME), f"{PEER_NAME} under Nearby again", timeout=40)
+        click("quick_button:Stop", "Stop")
+        wait_for(lambda: (v := view()) and not v["scanning"], lambda: f"the scan to stop ({view()})")
+        set_bluez(f"/org/bluez/{peer}", "org.bluez.Adapter1", "Powered", "b", False)
+        click(f"quick_row:{PEER_NAME}", f"{PEER_NAME}'s row")
+        wait_for(lambda: (v := view()) and v["open"] == PEER_NAME, lambda: f"the row to open ({view()})")
+
+    peer_found_then_off()
+    click("quick_button:Pair", "Pair")
+    failed = wait_for(lambda: (v := view()) and v["message"] and v,
+                      lambda: f"the failed pair to say so ({view()})", timeout=40)
+    if not failed["message"].startswith(f"Couldn't pair {PEER_NAME}.") or not target("quick_row:Bluetooth settings"):
+        raise RuntimeError(f"The page does not say the pair failed, with Bluetooth settings below: {failed}")
+    if bluez(f"/org/bluez/{host}", "org.bluez.Adapter1", "Pairable") is not False:
+        raise RuntimeError("The failed pair left the adapter pairable")
+    screenshot("9-bluetooth-pair-failed.png")
+    steps.append(f"A pair with the peer off failed: the page says {failed['message']!r} above Bluetooth settings (the row "
+                 f"{'stays' if row(PEER_NAME) else 'went: BlueZ removed the device it never paired'}), and the adapter is not pairable")
+
+    peer_found_then_off()
     click("quick_button:Pair", "Pair")
     wait_for(lambda: (v := view()) and v["pending"] and v["pending"]["action"] == "pair", lambda: f"the pair to start ({view()})")
     click(f"quick_row:{PEER_NAME}", f"{PEER_NAME}'s row")
@@ -450,19 +481,6 @@ def devices(ipc, view, target, click, key, row, screenshot, pointer, steps, chil
     if after["message"] or bluez(host_dev, "org.bluez.Device1", "Paired") or bluez(f"/org/bluez/{host}", "org.bluez.Adapter1", "Pairable"):
         raise RuntimeError(f"A cancelled pair left a message, a pairing or a pairable adapter: {after}")
     steps.append(f"Pair, then Cancel: nothing pending ({cancelled['pending']}), no message, the adapter not pairable")
-    if not view()["open"]:
-        click(f"quick_row:{PEER_NAME}", f"{PEER_NAME}'s row")
-    wait_for(lambda: (v := view()) and v["open"] == PEER_NAME, lambda: f"the row to be open ({view()})")
-    click("quick_button:Pair", "Pair")
-    failed = wait_for(lambda: (v := view()) and v["message"] and v,
-                      lambda: f"the failed pair to say so ({view()})", timeout=40)
-    if not failed["message"].startswith("Couldn't pair.") or failed["open"] != PEER_NAME or not target("quick_button:Bluetooth settings"):
-        raise RuntimeError(f"The failed pair's row does not say so and offer Bluetooth settings: {failed}")
-    if bluez(f"/org/bluez/{host}", "org.bluez.Adapter1", "Pairable") is not False:
-        raise RuntimeError("The failed pair left the adapter pairable")
-    steps.append(f"A pair with the peer off failed: the row says {failed['message']!r}, offers Bluetooth settings, and the "
-                 "adapter is not pairable")
-    screenshot("9-bluetooth-pair-failed.png")
 
     # Bluetooth settings: GNOME's panel, with gnome-settings-daemon's rfkill service, lists the peer.
     set_bluez(f"/org/bluez/{peer}", "org.bluez.Adapter1", "Powered", "b", True)
@@ -494,10 +512,18 @@ def devices(ipc, view, target, click, key, row, screenshot, pointer, steps, chil
 
     was_enabled = a11y()
     a11y(True)
+    # Cold, as at a session's first Bluetooth settings: a gsd-rfkill an earlier run started would hide its start-up race
+    # (it owns its name before it exports its object, and a panel that reads in between says No Bluetooth Found).
+    for unit in subprocess.run(["systemctl", "--user", "list-units", "--no-legend", "--plain", "dbus-*org.gnome.SettingsDaemon.Rfkill*"],
+                               text=True, stdout=subprocess.PIPE, timeout=10).stdout.split():
+        if unit.endswith(".service"):
+            subprocess.run(["systemctl", "--user", "stop", unit], timeout=20)
+    if subprocess.run(["pgrep", "-x", "gsd-rfkill"], stdout=subprocess.DEVNULL).returncode == 0:
+        raise RuntimeError("gsd-rfkill is still running, so the panel would not start it")
     before = {w["id"] for w in niri_windows()}
     window = None
     try:
-        click("quick_button:Bluetooth settings", "Bluetooth settings")
+        click("quick_row:Bluetooth settings", "Bluetooth settings")
         wait_for(lambda: not target("quick_row:Bluetooth settings") and (v := view()) and v["page"] == "", "Quick settings to close")
         window = wait_for(lambda: next((w for w in niri_windows() if w["id"] not in before and w.get("app_id") == "org.gnome.Settings"), None),
                           "GNOME's Settings to open", timeout=30)
@@ -526,7 +552,7 @@ def devices(ipc, view, target, click, key, row, screenshot, pointer, steps, chil
         if "gsd-rfkill" not in owner:
             raise RuntimeError(f"gnome-settings-daemon's rfkill service is not what answers: {owner[:200]!r}")
         steps.append(f"Bluetooth settings closed Quick settings and opened GNOME's Bluetooth panel, which lists {PEER_NAME}; "
-                     "gsd-rfkill answers org.gnome.SettingsDaemon.Rfkill")
+                     "gsd-rfkill, not running before, answers org.gnome.SettingsDaemon.Rfkill")
     finally:
         if window:
             subprocess.run(["niri", "msg", "action", "close-window", "--id", str(window["id"])], timeout=10)
@@ -586,6 +612,8 @@ def main():
         check(shell, shots, steps, children, btvirt)
     except Exception as exc:  # anything, so the clean-up below still runs
         error = exc
+        if not isinstance(exc, RuntimeError):  # a fault in the test itself: where
+            traceback.print_exc()
     finally:
         for child in children:
             if child.args and ("--controller" in child.args or "--btvirt" in child.args):
@@ -593,7 +621,8 @@ def main():
         left = cleanup()
     problems = [f"Clean-up: a controller stays: {left}"] if left else []
     if error or problems:
-        raise RuntimeError("\n".join(([f"{type(error).__name__}: {error}"] if error else []) + problems))
+        passed = "".join(f"\n  passed: {step}" for step in steps)
+        raise RuntimeError("\n".join(([f"{type(error).__name__}: {error}"] if error else []) + problems) + passed)
     print(json.dumps({"result": "pass", "steps": steps}, indent=1, ensure_ascii=False))
 
 

@@ -330,7 +330,15 @@ let
   '';
   # Quick settings' Bluetooth settings: GNOME's panel pairs a device that shows or asks for a code (its agent runs while
   # it is open), which the Bluetooth page cannot.
+  # gsd-rfkill takes its bus name about 75 ms before it exports its object (measured in the guest). A panel that starts
+  # in that window reads no properties and stays on "No Bluetooth Found", so the first read here starts the service and
+  # the loop waits, at most 3 s, until the property answers. Once it has started this read answers at once.
   bluetoothSettings = pkgs.writeShellScriptBin "flow-bluetooth-settings" ''
+    for _ in $(seq 30); do
+      ${pkgs.systemd}/bin/busctl --user get-property org.gnome.SettingsDaemon.Rfkill /org/gnome/SettingsDaemon/Rfkill \
+        org.gnome.SettingsDaemon.Rfkill BluetoothHasAirplaneMode >/dev/null 2>&1 && break
+      sleep 0.1
+    done
     exec ${gnomeSettingsBin}/bin/gnome-control-center bluetooth
   '';
   connectionEditor = withSecretAgent "flow-connection-editor" ''
