@@ -534,7 +534,7 @@ class SearchTest(unittest.TestCase):
 
     def test_open_runs_system_commands_outside_any_app_scope(self):
         expected = {"lock": ["flow-lock", "-f"], "suspend": ["systemctl", "suspend"],
-                    "logout": ["niri", "msg", "action", "quit", "--skip-confirmation"],
+                    "logout": ["flow-logout"],
                     "restart": ["systemctl", "reboot"], "poweroff": ["systemctl", "poweroff"]}
         self.assertEqual({value for _, _, kind, value in search.COMMANDS if kind == "command"}, set(expected))
         for value, command in expected.items():

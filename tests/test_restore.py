@@ -1496,6 +1496,35 @@ class RecoveryTest(unittest.TestCase):
                                 session="current", registered=[group])
             actions.assert_not_called()
 
+    @patch.object(restore.spaces, "display_state", return_value=({"Virtual-1": {"logical": {"width": 1000, "height": 700}}}, []))
+    def test_side_group_recovery_waits_for_an_app_that_takes_its_width_late(self, _):
+        """A Chromium web app's first window after a cold boot took its width 1.3 to 2 s after the request (ADR-0022):
+        late is not refused. One that never takes it is reported once the wait is over, not before."""
+        ws = {"id": 1, "active_window_id": 2, "output": "Virtual-1"}
+        group = {"id": "g", "label": "Work", "members": ["one", "two"], "layout": "side-by-side"}
+        windows = [window(1, "one", 1), window(2, "two", 2)]
+        windows[0]["layout"]["tile_size"] = [650, 700]
+        windows[1]["layout"]["tile_size"] = [350, 700]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "session.json"
+            restore.save(path, ws, windows, "current", registered=[group])
+            saved = json.loads(path.read_text())
+        for late, refused in ((2.0, False), (9.5, False), (None, True)):
+            with self.subTest(late=late):
+                windows[0]["layout"]["tile_size"] = [1000, 700]  # the app's own width, as it opened
+                waited = []
+
+                def wait(seconds):
+                    waited.append(seconds)
+                    if late is not None and sum(waited) >= late:
+                        windows[0]["layout"]["tile_size"] = [650, 700]
+                report, _ = restore.restore(saved, ws, windows, [], Mock(), lambda: (ws, windows), Mock(),
+                                            wait=wait, session="current", registered=[group])
+                self.assertEqual("Application size constraints prevented recovery of Group proportions" in report,
+                                 refused, report)
+                if refused:
+                    self.assertGreaterEqual(sum(waited), 10)
+
     def test_side_group_recovery_measures_against_its_own_display(self):
         ws = {"id": 1, "active_window_id": 2, "output": "eDP-1"}
         windows = [window(1, "one", 1), window(2, "two", 2)]

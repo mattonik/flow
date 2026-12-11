@@ -101,14 +101,18 @@ Fixes and features the MVP bar needs are on the path.
      that guide.
    - Record the model, chip, memory, kernel and GPU driver ([docs/intel-mac-install.md](../intel-mac-install.md),
      *Record the machine*).
-2. **The apps.** Name each app, and how it runs on Linux; use the same ones on both systems.
-   - Teams and ChatGPT have no native Linux apps, so they run as web apps.
-   - If "Messages" means Apple's Messages, it doesn't exist on Linux under either system. Choose its stand-in, or
-     record it as a loss that no Linux desktop fixes.
+2. **The apps.** Name each app, and how it runs on Linux; use the same ones on both systems. Chosen by the user on
+   10 December 2026; how Floe installs them is [ADR-0022](ADR-0022-trial-apps.md).
+   - Teams and ChatGPT have no native Linux apps, so they run as web apps: Chromium `--app` windows, as Omarchy's web
+     apps are.
+   - **Messages:** Apple's Messages doesn't exist on Linux under either system. Google Messages for web
+     (messages.google.com) stands in for it, as a third web app.
+   - **The browser:** Firefox. Figma runs in a Firefox profile of its own (`flow-figma` on Floe), so the Figma place
+     and the browser place are two apps, not two windows of one.
    - **Figma's browser.** The [browser research](BROWSER_RESEARCH_2026-12.md) finds Figma needs WebGL and only its
      shaders need WebGPU. Its finding that only Firefox gets Figma's shaders was for Asahi's GPU driver; on the Air's
      Intel GPU it is untested. Try Firefox and nixpkgs' Chromium there, use the better one on both systems, and record
-     whether the shaders work.
+     whether the shaders work. Figma is in Firefox until then; in Chromium it would be a fourth web app.
 3. **A fallback.** A second boot entry or a fallback session, and the work data kept off the trial install.
 
 ### 1. The bar, for both systems
@@ -119,9 +123,9 @@ workspaces). Each line passes or fails; the log says which, and why.
 | # | Check | How it's shown | Floe today |
 |---|---|---|---|
 | 1 | Installs and boots to the session, with a fallback | The install log; for Floe `readlink /run/current-system` | Guest only. The Air's profile is evaluated and built in CI (`nixosModules.intel-mac`); the install and boot are **new work** |
-| 2 | Three places: Figma, the browser, the three communication apps together | A screenshot of each | Exists in the guest |
+| 2 | Three places: Figma, the browser, the three communication apps together | A screenshot of each | In the guest with the trial's apps since 11 December 2026 (ADR-0022): Teams, ChatGPT and Google Messages as a pinned side-by-side Group, beside pinned Figma and Firefox. Signed out: the guest's network breaks their pages, so signing in is checked on the Air |
 | 3 | One touchpad swipe lands on the next place, and a side-by-side Group isn't stopped in the middle of; a key goes straight to place N | Ten swipes each way, counting landings off target | **Unproven.** Floe binds no gestures; swipes are Niri's defaults, and a pinned place is a column, so a side-by-side Group is several columns a swipe may stop between |
-| 4 | Lock and unlock, lid-close suspend and resume, and a reboot each bring all three places back, the Group in its layout and sizes | The places before and after, for a stacked and a side-by-side Group | Lock and reboot of a stacked Group in the guest; suspend and the side-by-side reboot are **new work** |
+| 4 | Lock and unlock, lid-close suspend and resume, and a reboot each bring all three places back, the Group in its layout and sizes | The places before and after, for a stacked and a side-by-side Group | In the guest: lock and reboot of a stacked Group, and since 11 December 2026 lock, a real reboot and a log out and back in with the trial's apps, a side-by-side Group with unequal widths (ADR-0022). Log out through Search: Niri's Super+Shift+E leaves the apps to crash. A stacked Group of the trial's apps and suspend are **new work** |
 | 5 | Real Wi-Fi joins; the battery level and the low-battery warning are right | Quick Settings or the bar, at a known battery level | Simulated Wi-Fi and a mock battery only: **new work** |
 | 6 | A Teams call with audio, microphone, camera and screen sharing | One real call | Portal screen casting passed in the guest; the rest is **new work** |
 | 7 | Figma opens a real file, its fonts show, and it is usable | The file, at a normal zoom and pan | **Open** (F-014) |

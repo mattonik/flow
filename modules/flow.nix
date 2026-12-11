@@ -146,6 +146,27 @@ let
     export FLOW_SHELL_CONFIG=/etc/flow/shell.qml
     exec ${apiPython}/bin/python3 -P -m flow_api
   '';
+  # Log out (docs/engineering/ADR-0022-trial-apps.md): the apps Flow opened close as at a reboot, before Niri goes, so
+  # an app does not crash when its display does (Firefox did, and its crash reporter opened in the next session). The
+  # shell stops first, so no automatic save records the apps closing; then the apps' scopes, up to 10 s; then Niri,
+  # which ends the session. An app Flow opens has an app-*.scope (session/launching.py), as do Niri's spawns and
+  # Chromium's own; one D-Bus starts (Files) is a D-Bus service instead, and still ends with Niri. Not all of
+  # app.slice: systemd puts dbus.socket there too, and the next login failed without it. A failed scope stays listed,
+  # so only those still running are waited for.
+  # Run as a unit of its own in session.slice: it may be started from an app's scope, which it stops.
+  logoutNow = pkgs.writeShellScript "flow-logout-now" ''
+    export PATH="${lib.makeBinPath [ config.programs.niri.package pkgs.systemd pkgs.coreutils ]}:$PATH"
+    systemctl --user stop flow-shell
+    systemctl --user stop --no-block 'app-*.scope'
+    for _ in $(seq 100); do
+      [ -n "$(systemctl --user list-units --plain --no-legend --state=active,activating,deactivating 'app-*.scope')" ] || break
+      sleep 0.1
+    done
+    exec niri msg action quit --skip-confirmation
+  '';
+  flowLogout = pkgs.writeShellScriptBin "flow-logout" ''
+    exec ${pkgs.systemd}/bin/systemd-run --user --quiet --collect --slice=session.slice --unit="flow-logout-$$" ${logoutNow}
+  '';
   flowCli = pkgs.writeShellScriptBin "flow" ''
     export PYTHONPATH="${sessionPython}"
     export GI_TYPELIB_PATH="${apiTypelibs}"
@@ -280,6 +301,74 @@ let
     spaces = lib.getExe spaces;
     keyboard = lib.getExe keyboard;
   };
+  # ADR-0020's apps (docs/engineering/ADR-0022-trial-apps.md). Flow knows an app by its Wayland app ID and opens it from
+  # the desktop entry of that name. A Chromium --app window's ID is chrome-<host>_<path>-Default, and only on Wayland:
+  # through XWayland every one is Chromium-browser.
+  webApp = name: url: let
+    # As Chromium names an --app window: host, "_", path, with every "/" an "_" (https://chatgpt.com/ is
+    # chrome-chatgpt.com__-Default).
+    rest = lib.removePrefix "https://" url;
+    host = builtins.head (lib.splitString "/" rest);
+    id = "chrome-${host}_${builtins.replaceStrings [ "/" ] [ "_" ] (lib.removePrefix host rest)}-Default";
+  in pkgs.writeTextFile {
+    name = "trial-app-${lib.toLower name}";
+    destination = "/share/applications/${id}.desktop";
+    text = ''
+      [Desktop Entry]
+      Type=Application
+      Name=${name}
+      Comment=${name} in Chromium, as an app
+      Exec=${lib.getExe pkgs.chromium} --ozone-platform=wayland --app=${url}
+      Icon=internet-chat
+      Categories=Network;Chat;
+      StartupWMClass=${id}
+    '';
+  };
+  # Figma in a Firefox profile of its own, so it is an app of its own (flow-figma) beside the browser (firefox). Its
+  # first start makes the profile, opening its tabs again at each start and without Firefox's welcome page, and opens
+  # Figma; later starts open nothing, and Firefox brings the tabs back.
+  figma = pkgs.writeTextFile {
+    name = "trial-app-figma";
+    destination = "/bin/flow-figma";
+    executable = true;
+    text = ''
+      #!${pkgs.runtimeShell}
+      profile="''${XDG_DATA_HOME:-$HOME/.local/share}/flow/figma-firefox"
+      if [ ! -e "$profile/user.js" ]; then
+        mkdir -p "$profile"
+        printf '%s\n' \
+          'user_pref("browser.startup.page", 3);' \
+          'user_pref("browser.aboutwelcome.enabled", false);' \
+          'user_pref("trailhead.firstrun.didSeeAboutWelcome", true);' \
+          'user_pref("browser.startup.homepage_override.mstone", "ignore");' \
+          'user_pref("browser.shell.checkDefaultBrowser", false);' \
+          'user_pref("datareporting.policy.firstRunURL", "");' > "$profile/user.js.new"
+        mv "$profile/user.js.new" "$profile/user.js"
+        set -- "$@" https://www.figma.com/
+      fi
+      exec ${lib.getExe pkgs.firefox} --name flow-figma --profile "$profile" "$@"
+    '';
+  };
+  figmaEntry = pkgs.writeTextFile {
+    name = "trial-app-figma-entry";
+    destination = "/share/applications/flow-figma.desktop";
+    text = ''
+      [Desktop Entry]
+      Type=Application
+      Name=Figma
+      Comment=Figma in a Firefox profile of its own
+      Exec=${figma}/bin/flow-figma %U
+      Icon=applications-graphics
+      Categories=Graphics;
+      StartupWMClass=flow-figma
+    '';
+  };
+  trialApps = [
+    pkgs.chromium figma figmaEntry
+    (webApp "Teams" "https://teams.microsoft.com/")
+    (webApp "ChatGPT" "https://chatgpt.com/")
+    (webApp "Messages" "https://messages.google.com/web/")
+  ];
 in {
   options.services.flow.enable = lib.mkEnableOption "the experimental Flow session";
   options.services.flow.niriResizeEdges.enable = lib.mkOption {
@@ -318,6 +407,18 @@ in {
 
       Settings, Displays & Docks shows whether the driver, EVDI and the service work. Flow promises support only for
       docks tested by name (docs/IMPLEMENTATION_STATUS.md, F-019).
+    '';
+  };
+  options.services.flow.trialApps.enable = lib.mkOption {
+    type = lib.types.bool;
+    default = true;
+    description = ''
+      Whether to install the apps of the Floe or Omarchy trial (docs/engineering/ADR-0020-floe-or-omarchy-trial.md,
+      ADR-0022-trial-apps.md): Chromium, with Teams, ChatGPT and Google Messages as web apps, each with an app ID and a
+      desktop entry of its own, and Figma (`flow-figma`), Firefox in a profile of its own. On while the trial runs.
+
+      The web apps keep their sign-in in Chromium's default profile, whose cookie key is in the login keyring: with a
+      password login PAM unlocks it; with automatic login, Chromium asks for it at every login.
     '';
   };
   config = lib.mkIf cfg.enable {
@@ -512,9 +613,12 @@ in {
       foot quickshell swaylock firefox nautilus gnome-control-center (lib.hiPrio gnomeSettings) connectionEditor spaces appmenu keyboard wvkbd wifiSettings niriAppearanceSync grim
       # Search's Lock screen runs it as Super+L does.
       flowLock lockPin
+      # Search's Log out.
+      flowLogout
       xwayland-satellite mesa-demos wayland-utils recovery search wireplumber networkmanager flowCli controller
       displaysReader
-    ]) ++ lib.optionals config.services.desktopManager.plasma6.enable [ (lib.hiPrio kdeSettings) ];
+    ]) ++ lib.optionals config.services.desktopManager.plasma6.enable [ (lib.hiPrio kdeSettings) ]
+      ++ lib.optionals cfg.trialApps.enable trialApps;
     services.dbus.packages = [ flowApiActivation ];
     # Started on first use by D-Bus activation; it reads Flow state through flow-spaces.
     systemd.user.services.flow-api = {

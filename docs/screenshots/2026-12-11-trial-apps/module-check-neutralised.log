@@ -1,0 +1,23 @@
+== real
+  /nix/store/m9iz5n7kw8k0fnl1a4vbdsilscqa30ic-flow-logout-now.drv
+  /nix/store/byn8csd8vs9m0njw3imf2575wpirvsqh-flow-logout.drv
+building '/nix/store/m9iz5n7kw8k0fnl1a4vbdsilscqa30ic-flow-logout-now.drv'...
+building '/nix/store/byn8csd8vs9m0njw3imf2575wpirvsqh-flow-logout.drv'...
+check-rc=0
+== neutralised ungated: 2 lines changed
+error: assertion '(! ((builtins).any (n: (((lib).hasPrefix "trial-app-" n) || (n == "chromium"))) withoutTrialApps))' failed
+           86|       assert lib.hasInfix "-trial-app-figma/bin/flow-figma %U\n" (trialApp "figma-entry");
+           87|       assert !(builtins.any (n: lib.hasPrefix "trial-app-" n || n == "chromium") withoutTrialApps);
+           88|       assert config.services.gnome.at-spi2-core.enable;
+check-rc=1
+== neutralised order: 2 lines changed
+  /nix/store/2180999ch3xlz55777qhyzxw0s9nllq2-flow-logout-now.drv
+  /nix/store/vy9pqmq2xpa341z384dggnbrvmhayafs-flow-logout.drv
+building '/nix/store/2180999ch3xlz55777qhyzxw0s9nllq2-flow-logout-now.drv'...
+building '/nix/store/vy9pqmq2xpa341z384dggnbrvmhayafs-flow-logout.drv'...
+error: Cannot build '/nix/store/ygrcyc8hik3csx972mlf1zblfzv2illp-flow-module-check.drv'.
+check-rc=1
+building '/nix/store/vz7nhsiy9ajxhpkw8p9bhp0rapgqdi55-nixos-system-floe-test-26.11.20261107.f4a03c0.drv'...
+/nix/store/v302f92jfycbp8zqy703jrh5fs6dzl1l-nixos-system-floe-test-26.11.20261107.f4a03c0
+
+[exited with code 0]

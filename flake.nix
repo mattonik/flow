@@ -69,7 +69,23 @@
       # Memory pressure (ADR-0019): the desktop's units in session.slice, which never swaps and gets CPU first; systemd-oomd
       # closes only apps, in app.slice, when memory runs out or an app thrashes.
       userUnit = name: config.systemd.user.units.${name}.text;
-    in assert wrappers != [ ]; assert config.services.gnome.at-spi2-core.enable;
+      # The trial's apps (ADR-0022): each web app native on Wayland, where its window gets an app ID of its own (through
+      # XWayland every one is Chromium-browser); Figma a Firefox of its own name, whose profile reopens its tabs.
+      trialApp = name: (lib.findFirst (p: lib.getName p == "trial-app-${name}") (throw "no trial-app-${name}")
+        config.environment.systemPackages).text;
+      webApps = map trialApp [ "teams" "chatgpt" "messages" ];
+      logout = lib.findFirst (p: lib.getName p == "flow-logout") (throw "no flow-logout") config.environment.systemPackages;
+      # Switched off, the option takes them all away, Chromium too.
+      withoutTrialApps = map lib.getName (self.nixosConfigurations.test.extendModules { modules = [ {
+        services.flow.trialApps.enable = false;
+      } ]; }).config.environment.systemPackages;
+    in assert wrappers != [ ];
+      assert builtins.all (text: lib.hasInfix "/bin/chromium --ozone-platform=wayland --app=https://" text) webApps;
+      assert lib.hasInfix "/bin/firefox --name flow-figma --profile \"$profile\"" (trialApp "figma");
+      assert lib.hasInfix "user_pref(\"browser.startup.page\", 3);" (trialApp "figma");
+      assert lib.hasInfix "-trial-app-figma/bin/flow-figma %U\n" (trialApp "figma-entry");
+      assert !(builtins.any (n: lib.hasPrefix "trial-app-" n || n == "chromium") withoutTrialApps);
+      assert config.services.gnome.at-spi2-core.enable;
       assert config.systemd.oomd.enable && !config.systemd.oomd.enableUserSlices && !config.systemd.oomd.enableRootSlice;
       assert builtins.all (u: config.systemd.user.services.${u}.serviceConfig.Slice == "session.slice")
         [ "flow-shell" "flow-api" "flow-screenshot-portal" ];
@@ -180,6 +196,14 @@
       ${lib.getExe pkgs.python3} -c 'import json; rows = json.load(open("files.json")); assert [r["title"] for r in rows] == ["Quarterly report.txt"], rows'
       rc=0; HOME=$TMPDIR PATH=/no-such ${search}/bin/flow-search --open file file:///no-such || rc=$?
       [ "$rc" -ne 0 ] && [ "$rc" -ne 127 ] || { echo "flow-search --open exited $rc: gio missing or a missing file opened"; exit 1; }
+      # Log out (ADR-0022): the shell stops, then the apps' scopes, and only then Niri; from a unit of its own.
+      grep -q -- '--slice=session.slice' ${logout}/bin/flow-logout || { echo "flow-logout runs in its caller's unit" >&2; exit 1; }
+      now=$(grep -o '/nix/store/[^ ]*-flow-logout-now' ${logout}/bin/flow-logout)
+      shell=$(grep -n 'systemctl --user stop flow-shell$' "$now" | cut -d: -f1)
+      apps=$(grep -n "systemctl --user stop --no-block 'app-\*.scope'$" "$now" | cut -d: -f1)
+      quit=$(grep -n 'niri msg action quit --skip-confirmation$' "$now" | cut -d: -f1)
+      [ -n "$shell" ] && [ -n "$apps" ] && [ -n "$quit" ] && [ "$shell" -lt "$apps" ] && [ "$apps" -lt "$quit" ] \
+        || { echo "flow-logout does not stop the shell, then the apps, then Niri" >&2; exit 1; }
       mkdir $out
       ln -s ${niriConfig} $out/niri.kdl
       printf '%s\n' ${lib.escapeShellArgs wrappers} > $out/wrappers
