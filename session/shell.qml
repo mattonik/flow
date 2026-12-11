@@ -491,16 +491,21 @@ ShellRoot {
     onBtTargetChanged: Qt.callLater(btRefresh)
     property string btAsk: ""
     property string btMessage: ""
-    // What was asked for here, one at a time, until it ends: { device, action: "pair", "reconnect" or "connect" }. A pair
-    // that succeeds marks the device trusted (so it reconnects by itself, and BlueZ asks no agent when it does) and
-    // connects. The pair leaves a bare link up, which BlueZ reports as connected and Quickshell's connect() then skips,
-    // so that link goes first ("reconnect"), and the connect follows.
+    // What was asked for here, one at a time, until it ends: { device, action: "pair" or "connect", name }. A pair that
+    // succeeds marks the device trusted (so it reconnects by itself, and BlueZ asks no agent when it does) and connects.
     property var btPending: null
-    // The adapter was not pairable and a pair from here made it so: it goes back when that pair ends.
-    property bool btPairableSet: false
+    // The adapter was not pairable and a pair from here made it so: that adapter, and its PairableTimeout, go back when
+    // the pair ends. With no agent BlueZ accepts any pair while the adapter is pairable, an incoming one too, with nobody
+    // asked (Just Works), so the window is kept short: the pair's own time, and BlueZ's timeout if the shell dies in it.
+    property var btPairableAdapter: null
+    property int btPairableTimeoutWas: 0
+    readonly property int btPairableSeconds: 90   // past the watchdog's minute
     function btPairableRestore() {
-        if (btPairableSet && btAdapter) btAdapter.pairable = false
-        btPairableSet = false
+        const adapter = btPairableAdapter
+        btPairableAdapter = null
+        if (!adapter) return
+        adapter.pairable = false
+        adapter.pairableTimeout = btPairableTimeoutWas
     }
     function btOpen(device) { btClose(); btMessage = ""; btTarget = device }
     function btClose() { btTarget = null; btAsk = "" }
@@ -511,7 +516,12 @@ ShellRoot {
         btClose(); btMessage = ""
         btSettle.stop(); btWatchdog.restart()
         if (action === "pair") {
-            if (!btAdapter.pairable) { btAdapter.pairable = true; btPairableSet = true }
+            if (!btAdapter.pairable) {
+                btPairableAdapter = btAdapter
+                btPairableTimeoutWas = btAdapter.pairableTimeout
+                btAdapter.pairableTimeout = btPairableSeconds
+                btAdapter.pairable = true
+            }
             device.pair()
         } else device.connect()
     }
@@ -528,8 +538,25 @@ ShellRoot {
         btPairableRestore()
         device.trusted = true
         if (!device.connected) { btStart(device, "connect"); return }
-        btPending = { device: device, action: "reconnect", name: btName(device) }
-        device.disconnect()
+        // The pair left a link up, which Quickshell's connect() skips as connected. BlueZ's own Connect adds the profiles
+        // the device has not opened itself and keeps any it has (a headset often opens its own right after a pair).
+        btPending = { device: device, action: "connect", name: btName(device) }
+        btSettle.stop(); btWatchdog.restart()
+        btProfiles.device = device
+        btProfiles.command = ["busctl", "--system", "--timeout=50", "call", "org.bluez", device.dbusPath, "org.bluez.Device1", "Connect"]
+        btProfiles.running = true
+    }
+    Process {
+        id: btProfiles
+        property var device: null
+        stderr: SplitParser { onRead: line => console.warn("bluetooth: Connect: " + line) }
+        // BlueZ answers an error when every profile is already connected: still connected is still a success.
+        onExited: code => {
+            const pending = root.btPending
+            if (!pending || pending.action !== "connect" || pending.device !== btProfiles.device) return
+            if (code === 0 || pending.device.connected) { root.btPending = null; btSettle.stop(); btWatchdog.stop() }
+            else root.btFailed()
+        }
     }
     function btFailed() {
         const pending = btPending
@@ -547,9 +574,7 @@ ShellRoot {
         // Quickshell ends "pairing" when BlueZ answers; "paired" may come just before or after. Give it a moment.
         function onPairingChanged() { if (root.btPending.action === "pair" && !root.btPending.device.pairing) btSettle.restart() }
         function onConnectedChanged() {
-            const device = root.btPending.device
-            if (root.btPending.action === "reconnect" && !device.connected) { root.btPending = null; root.btStart(device, "connect"); return }
-            if (root.btPending.action !== "connect" || !root.btPending.device.connected) return
+            if (root.btPending.action !== "connect" || !root.btPending.device.connected || btProfiles.running) return
             root.btPending = null
             btSettle.stop(); btWatchdog.stop()
         }
@@ -2752,6 +2777,8 @@ ShellRoot {
                 width: parent.width; spacing: 8
                 readonly property var device: deviceItem.device
                 readonly property bool asking: root.btAsk === "forget"
+                // A connect or pair of this device is under way: forgetting it now would leave that watching nothing.
+                readonly property bool busy: !!device && !!root.btPending && root.btPending.device === device
                 readonly property bool paired: !!device && device.paired
                 readonly property bool connected: !!device && device.connected
                 readonly property real buttonWidth: Math.max(44, (width - spacing) / 2)
@@ -2772,6 +2799,7 @@ ShellRoot {
                 FlowButton {
                     id: deviceForgetAsk
                     visible: deviceActions.paired && !deviceActions.asking
+                    enabled: !deviceActions.busy
                     width: deviceActions.buttonWidth; implicitHeight: 44; variant: "quiet"; text: "Forget…"
                     Accessible.name: "Forget " + (deviceActions.device ? root.btName(deviceActions.device) : "") + "…"
                     onClicked: {
@@ -2783,6 +2811,7 @@ ShellRoot {
                 FlowButton {
                     id: deviceForget
                     visible: deviceActions.asking
+                    enabled: !deviceActions.busy
                     width: deviceActions.buttonWidth; implicitHeight: 44; variant: "danger"; text: "Forget"
                     Accessible.name: "Forget " + (deviceActions.device ? root.btName(deviceActions.device) : "")
                     onClicked: { const device = deviceActions.device; deviceItem.refocus(deviceForget); root.btClose(); device.forget() }
@@ -5767,7 +5796,7 @@ ShellRoot {
                 readonly property string reason: !root.btAvailable ? "No Bluetooth adapter."
                     : root.btAdapter.state === BluetoothAdapterState.Blocked ? "Bluetooth is off by a hardware switch or airplane mode."
                     : !root.btAdapter.enabled ? "Bluetooth is off."
-                    : root.btDevices.length === 0 && !root.btAdapter.discovering ? "No devices yet. Put a device in pairing mode, then scan." : ""
+                    : ""
                 visible: reason !== ""; width: parent.width; topPadding: 8; bottomPadding: 12; wrapMode: Text.Wrap
                 text: reason; textFormat: Text.PlainText; color: floeTheme.textMuted; font.pixelSize: 13; font.family: floeTheme.interfaceFont
             }

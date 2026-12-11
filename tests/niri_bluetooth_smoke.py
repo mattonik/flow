@@ -27,7 +27,8 @@ host and trusts it first (a headset accepts the computer it pairs with). With th
 - Tab to Disconnect and Return: BlueZ disconnects, the row says Not connected, and focus is back on the row; Connect
   connects again; Forget…, then Forget: BlueZ no longer knows the device, and the row goes;
 - a pair with the peer turned off fails and the page says so above Bluetooth settings (BlueZ removes the device it
-  never paired, and its row with it), with the adapter not pairable; a pair started and cancelled ends with no message;
+  never paired, and its row with it), with the adapter not pairable; the same pair cancelled ends in BlueZ within
+  1.5 s of Cancel, well before it would fail by itself, with no message;
 - Bluetooth settings closes Quick settings and opens GNOME's Bluetooth panel, which lists the other controller (its
   default adapter is whichever controller BlueZ lists first, so both are made discoverable; read over AT-SPI,
   with ``org.a11y.Status.IsEnabled`` put back after) and does not say "No Bluetooth Found": gnome-settings-daemon's
@@ -481,29 +482,55 @@ def devices(ipc, view, target, click, key, row, screenshot, pointer, steps, chil
         click(f"quick_row:{PEER_NAME}", f"{PEER_NAME}'s row")
         wait_for(lambda: (v := view()) and v["open"] == PEER_NAME, lambda: f"the row to open ({view()})")
 
+    def gone():
+        return bluez(host_dev, "org.bluez.Device1", "Address") is None
+
     peer_found_then_off()
+    timeout_was = bluez(f"/org/bluez/{host}", "org.bluez.Adapter1", "PairableTimeout")
     click("quick_button:Pair", "Pair")
+    pair_at = time.monotonic()
+    # While it runs the adapter is pairable, with BlueZ's own timeout to close that if the shell dies.
+    window = wait_for(lambda: (v := view()) and v["pending"] and bluez(f"/org/bluez/{host}", "org.bluez.Adapter1", "Pairable")
+                      and bluez(f"/org/bluez/{host}", "org.bluez.Adapter1", "PairableTimeout"),
+                      lambda: f"the adapter pairable, with a timeout, during the pair ({view()})")
+    if window != 90:
+        raise RuntimeError(f"During the pair the adapter's PairableTimeout is {window}, not 90")
     failed = wait_for(lambda: (v := view()) and v["message"] and v,
                       lambda: f"the failed pair to say so ({view()})", timeout=40)
+    wait_for(gone, "BlueZ to remove the device its failed pair never paired", timeout=20, pause=0.1)
+    fails_after = time.monotonic() - pair_at   # how long a pair to the turned-off peer takes to fail by itself
     if not failed["message"].startswith(f"Couldn't pair {PEER_NAME}.") or not target("quick_row:Bluetooth settings"):
         raise RuntimeError(f"The page does not say the pair failed, with Bluetooth settings below: {failed}")
     if bluez(f"/org/bluez/{host}", "org.bluez.Adapter1", "Pairable") is not False:
         raise RuntimeError("The failed pair left the adapter pairable")
+    if bluez(f"/org/bluez/{host}", "org.bluez.Adapter1", "PairableTimeout") != timeout_was:
+        raise RuntimeError(f"The failed pair did not put the adapter's PairableTimeout back to {timeout_was}")
     screenshot("9-bluetooth-pair-failed.png")
     steps.append(f"A pair with the peer off failed: the page says {failed['message']!r} above Bluetooth settings (the row "
-                 f"{'stays' if row(PEER_NAME) else 'went: BlueZ removed the device it never paired'}), and the adapter is not pairable")
+                 f"{'stays' if row(PEER_NAME) else 'went: BlueZ removed the device it never paired'}); during it the adapter was "
+                 f"pairable with PairableTimeout 90, after it not pairable, with PairableTimeout {timeout_was} again")
 
+    # Cancel: the same pair, cancelled. BlueZ must end it then, well before it would fail by itself; a pair cancelled
+    # only on the page would still run its course.
     peer_found_then_off()
     click("quick_button:Pair", "Pair")
+    pair_at = time.monotonic()
     wait_for(lambda: (v := view()) and v["pending"] and v["pending"]["action"] == "pair", lambda: f"the pair to start ({view()})")
     click(f"quick_row:{PEER_NAME}", f"{PEER_NAME}'s row")
     click("quick_button:Cancel", "Cancel pairing")
+    cancel_at = time.monotonic()
+    if fails_after - (cancel_at - pair_at) < 3:
+        raise RuntimeError(f"A pair fails by itself after {fails_after:.1f} s, and Cancel came {cancel_at - pair_at:.1f} s in: "
+                           "too close to tell a cancel from a failure")
     cancelled = wait_for(lambda: (v := view()) and not v["pending"] and v, lambda: f"the pair to be cancelled ({view()})")
-    time.sleep(7)   # past BlueZ's page timeout: a failure would show by now
+    wait_for(gone, f"BlueZ to end the cancelled pair (a pair left to fail takes {fails_after:.1f} s)", timeout=1.5, pause=0.1)
+    ended_after = time.monotonic() - cancel_at
+    time.sleep(max(0, fails_after - (time.monotonic() - pair_at)) + 1)   # past when it would have failed
     after = view()
-    if after["message"] or bluez(host_dev, "org.bluez.Device1", "Paired") or bluez(f"/org/bluez/{host}", "org.bluez.Adapter1", "Pairable"):
-        raise RuntimeError(f"A cancelled pair left a message, a pairing or a pairable adapter: {after}")
-    steps.append(f"Pair, then Cancel: nothing pending ({cancelled['pending']}), no message, the adapter not pairable")
+    if after["message"] or bluez(f"/org/bluez/{host}", "org.bluez.Adapter1", "Pairable"):
+        raise RuntimeError(f"A cancelled pair left a message or a pairable adapter: {after}")
+    steps.append(f"Pair, then Cancel {cancel_at - pair_at:.1f} s in: BlueZ ended it {ended_after:.1f} s later (left alone it "
+                 f"fails after {fails_after:.1f} s); nothing pending ({cancelled['pending']}), no message, the adapter not pairable")
 
     # Bluetooth settings: GNOME's panel, with gnome-settings-daemon's rfkill service, lists a device. Its default adapter
     # is whichever of the two powered controllers BlueZ lists first, which varies; it searches from that one, so both

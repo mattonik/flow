@@ -11,6 +11,6 @@ PY
 find $W/neut/$name -name __pycache__ -prune -exec rm -rf {} +
 bash $W/install.sh $W/neut/$name "neutralised $name (claude/hopeful-albattani-0ab868@a29b6a4+)" 2>&1 | grep -v "^warning" | tail -2
 timeout 800 bash $W/runsmoke.sh $W/neut/$name $W/neut-runs/$name > /dev/null 2>&1
-f=$(grep "^Bluetooth test failed" $W/neut-runs/$name/smoke.log || echo "PASSED (no failure)")
+f=$(grep "^Bluetooth test failed" $W/neut-runs/$name/smoke.log || { grep -q '"result": "pass"' $W/neut-runs/$name/smoke.log && echo PASSED; } || echo "NO RESULT")
 n=$(grep -c "passed:" $W/neut-runs/$name/smoke.log)
 printf "%s %s: modules/flow.nix: %s -> %s (installed)\n    %s (after %s passed steps)\n" "$(date -u +%H:%M:%SZ)" "$name" "$2" "$3" "$f" "$n" | tee -a $W/neutralised.log

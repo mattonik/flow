@@ -11,7 +11,10 @@ the component or panel each claim is about. They pin the wiring a refactor could
 - Every control in the panels is at least 44 px, the brand's touch minimum.
 How the panels look and respond is checked by screenshots in the guest (docs/IMPLEMENTATION_STATUS.md).
 """
+import os
 from pathlib import Path
+import subprocess
+import tempfile
 import re
 import unittest
 
@@ -270,15 +273,28 @@ class BluetoothPageTest(unittest.TestCase):
         paired = function_body("btPaired")
         self.assertLess(paired.index("btPairableRestore()"), paired.index("device.trusted = true"))
         self.assertLess(paired.index("device.trusted = true"), paired.index('btStart(device, "connect")'))
-        # The pair's bare link goes first: Quickshell's connect() skips a device BlueZ reports connected.
-        self.assertIn('btPending = { device: device, action: "reconnect", name: btName(device) }\n        device.disconnect()', paired)
-        # With no agent the adapter is not pairable, and a pair keeps no key: pairable for the pair's time.
-        self.assertIn("if (!btAdapter.pairable) { btAdapter.pairable = true; btPairableSet = true }", start)
+        # The pair leaves a link up, which Quickshell's connect() skips: BlueZ's own Connect adds the missing profiles,
+        # with no disconnect first (that would drop the ones a headset opened itself).
+        self.assertNotIn("disconnect()", paired)
+        self.assertIn('"org.bluez", device.dbusPath, "org.bluez.Device1", "Connect"]\n        btProfiles.running = true', paired)
+        profiles = block_at(SHELL.index("Process {\n        id: btProfiles"))
+        self.assertIn("if (code === 0 || pending.device.connected) { root.btPending = null;", profiles)
+        # With no agent the adapter is not pairable, and a pair keeps no key: pairable for the pair's time, with
+        # BlueZ's own timeout set first, so the window closes even if the shell dies in it.
+        self.assertIn("btAdapter.pairableTimeout = btPairableSeconds\n                btAdapter.pairable = true", start)
+        self.assertIn("readonly property int btPairableSeconds: 90", SHELL)
+        restore = function_body("btPairableRestore")
+        self.assertIn("adapter.pairable = false\n        adapter.pairableTimeout = btPairableTimeoutWas", restore)
         for name in ("btPaired", "btFailed", "btCancelPair"):
             self.assertIn("btPairableRestore()", function_body(name), name)
         for button in ("deviceConnect", "devicePair"):
             block = block_at(SHELL.rindex("FlowButton {", 0, SHELL.index(f"id: {button}\n")))
             self.assertIn("!root.btPending", block, button)
+        # Forgetting a device whose connect is under way would leave that watching a removed device.
+        self.assertIn("readonly property bool busy: !!device && !!root.btPending && root.btPending.device === device", SHELL)
+        for button in ("deviceForgetAsk", "deviceForget"):
+            block = block_at(SHELL.rindex("FlowButton {", 0, SHELL.index(f"id: {button}\n")))
+            self.assertIn("enabled: !deviceActions.busy", block, button)
 
     def test_a_failed_pair_says_so_on_the_page_above_bluetooth_settings(self):
         failed = function_body("btFailed")
@@ -313,9 +329,25 @@ class BluetoothPageTest(unittest.TestCase):
         self.assertRegex(module, r"environment\.systemPackages = \(with pkgs; \[[^]]*\bbluetoothSettings\b")
         # GNOME's panel shows "No Bluetooth Found" unless gnome-settings-daemon's rfkill service answers.
         self.assertIn("Name=org.gnome.SettingsDaemon.Rfkill\n    Exec=${pkgs.gnome-settings-daemon}/libexec/gsd-rfkill", module)
-        # It owns its name before it exports its object: the wrapper waits for the property, then opens the panel.
-        wrapper = module[module.index('"flow-bluetooth-settings"'):module.index("exec ${gnomeSettingsBin}/bin/gnome-control-center bluetooth")]
-        self.assertIn("org.gnome.SettingsDaemon.Rfkill BluetoothHasAirplaneMode >/dev/null 2>&1 && break", wrapper)
+
+    def test_bluetooth_settings_waits_for_gsd_rfkill_then_opens_the_panel(self):
+        """Runs the wrapper's script from modules/flow.nix with stand-ins for busctl (failing twice, as gsd-rfkill does
+        while it owns its name but has not exported its object) and for GNOME Settings."""
+        module = (Path(__file__).parents[1] / "modules/flow.nix").read_text()
+        start = module.index('bluetoothSettings = pkgs.writeShellScriptBin "flow-bluetooth-settings" \'\'\n')
+        script = module[module.index("\n", start) + 1:module.index("\n  \'\';", start)]
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            (tmp / "busctl").write_text('#!/bin/sh\necho call >> "$T/calls"\n[ $(wc -l < "$T/calls") -gt 2 ]\n')
+            (tmp / "gcc").write_text('#!/bin/sh\necho "$@" > "$T/opened"\n')
+            for name in ("busctl", "gcc"):
+                (tmp / name).chmod(0o755)
+            script = (script.replace("${pkgs.systemd}/bin/busctl", str(tmp / "busctl"))
+                      .replace("${gnomeSettingsBin}/bin/gnome-control-center", str(tmp / "gcc")))
+            self.assertNotIn("${", script)
+            subprocess.run(["bash", "-c", script], env={**os.environ, "T": str(tmp)}, check=True, timeout=10)
+            self.assertEqual((tmp / "calls").read_text().count("call"), 3)   # two failures, then the answer
+            self.assertEqual((tmp / "opened").read_text().strip(), "bluetooth")
 
 
 class WifiPickerTest(unittest.TestCase):

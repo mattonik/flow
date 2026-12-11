@@ -10,17 +10,23 @@ SHELL = "session/shell.qml"
 
 CASES = {
     "pairable-for-pair": (SHELL,
-        "if (!btAdapter.pairable) { btAdapter.pairable = true; btPairableSet = true }",
-        "if (false && !btAdapter.pairable) { btAdapter.pairable = true; btPairableSet = true }"),
+        "            if (!btAdapter.pairable) {\n",
+        "            if (false && !btAdapter.pairable) {\n"),
     "pairable-restore": (SHELL,
-        "if (btPairableSet && btAdapter) btAdapter.pairable = false",
-        "if (false && btPairableSet && btAdapter) btAdapter.pairable = false"),
+        "        adapter.pairable = false\n",
+        "        adapter.pairable = adapter.pairable\n"),
     "trusted": (SHELL,
         "        device.trusted = true\n",
         "        device.trusted = device.trusted\n"),
-    "reconnect": (SHELL,
-        'if (!device.connected) { btStart(device, "connect"); return }',
-        'if (true || !device.connected) { btStart(device, "connect"); return }'),
+    "profiles-connect": (SHELL,
+        "        btProfiles.running = true\n",
+        "        btProfiles.running = false\n"),
+    "pairable-timeout": (SHELL,
+        "                btAdapter.pairableTimeout = btPairableSeconds\n",
+        "                btAdapter.pairableTimeout = btAdapter.pairableTimeout\n"),
+    "cancel-pair": (SHELL,
+        "        if (device.pairing) device.cancelPair()\n",
+        "        if (false && device.pairing) device.cancelPair()\n"),
     "audio-name": (SHELL,
         'return bluetooth ? (node.description || node.nickname || node.name) : ""',
         'return false && bluetooth ? (node.description || node.nickname || node.name) : ""'),
@@ -60,7 +66,8 @@ def run(name):
     result = subprocess.run(["timeout", "800", "bash", str(WORK / "runsmoke.sh"), str(dest), str(out)],
                             text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     log = (out / "smoke.log").read_text() if (out / "smoke.log").exists() else result.stdout
-    failure = next((l for l in log.splitlines() if l.startswith("Bluetooth test failed")), "PASSED (no failure)")
+    failure = next((l for l in log.splitlines() if l.startswith("Bluetooth test failed")),
+                   "PASSED" if '"result": "pass"' in log else f"NO RESULT (runsmoke exit {result.returncode})")
     passed = sum(1 for l in log.splitlines() if l.strip().startswith("passed:"))
     line = f"{started} {name}: {path}: {old.strip()!r} -> {new.strip()!r}\n    {failure} (after {passed} passed steps)\n"
     with open(WORK / "neutralised.log", "a") as f:
