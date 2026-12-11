@@ -81,10 +81,16 @@ Fixes and features the MVP bar needs are on the path.
      2017 models on every pull request; `intel-mac.yml` builds a 2017 Air's whole system on an x86_64 runner, the
      Wi-Fi and camera drivers for kernel 6.18.62 and the camera's firmware from Apple included
      ([run](https://github.com/mattonik/flow/actions/runs/48612026824), 10 December 2026). It hasn't booted on an Air.
+   - **The installer and the first boot** (11 December 2026): Floe's installer ISO, NixOS's minimal one with Broadcom's
+     wl, so the Air joins Wi-Fi during the install (`nmtui`), built and uploaded by `intel-mac.yml`; and
+     `flow-air-check`, which the Air's profile installs, to run once after the first boot: it records the machine and
+     reports checks 1, 4, 5, 6 and 8 as far as the machine can tell, one PASS, FAIL or MANUAL line each. Neither has run
+     on an Air; the report's run in the guest is in `docs/screenshots/2026-12-11-intel-air-installer/`.
    - **Wi-Fi (check 5).** The 2013 to 2017 Airs have Broadcom's BCM4360, which no driver in the kernel supports.
      Broadcom's own driver, wl, is unmaintained and has two known remote heap overflows (CVE-2019-9501, CVE-2019-9502);
-     nixpkgs marks it insecure, and the profile allows it only when `services.flow.intelMac.broadcomWifi` is on. The
-     installer has no Wi-Fi on these Airs, so the install needs a cable or a phone's USB tethering. nixos-hardware's
+     nixpkgs marks it insecure, and the profile allows it only when `services.flow.intelMac.broadcomWifi` is on. NixOS's
+     own installer has no Wi-Fi on these Airs; Floe's installer ISO has the driver, and the stock ISO with a cable or a
+     phone's USB tethering is the fallback. nixos-hardware's
      notes for the 2015 and 2017 Airs say the driver needed reloading after boot on the default kernel.
    - **The camera (check 6)** is the FaceTime HD, which needs the facetimehd driver and Apple's unfree firmware:
      `services.flow.intelMac.camera`.
@@ -99,8 +105,8 @@ Fixes and features the MVP bar needs are on the path.
      its kernel, boot chain and EVDI module built in CI
      ([run](https://github.com/mattonik/flow/actions/runs/48538679028)). Asahi's limits for those MacBooks are in
      that guide.
-   - Record the model, chip, memory, kernel and GPU driver ([docs/intel-mac-install.md](../intel-mac-install.md),
-     *Record the machine*).
+   - Record the model, chip, memory, kernel and GPU driver: `flow-air-check` prints them
+     ([docs/intel-mac-install.md](../intel-mac-install.md), *Record the machine*).
 2. **The apps.** Name each app, and how it runs on Linux; use the same ones on both systems. Chosen by the user on
    10 December 2026; how Floe installs them is [ADR-0022](ADR-0022-trial-apps.md).
    - Teams and ChatGPT have no native Linux apps, so they run as web apps: Chromium `--app` windows, as Omarchy's web
@@ -122,14 +128,14 @@ workspaces). Each line passes or fails; the log says which, and why.
 
 | # | Check | How it's shown | Floe today |
 |---|---|---|---|
-| 1 | Installs and boots to the session, with a fallback | The install log; for Floe `readlink /run/current-system` | Guest only. The Air's profile is evaluated and built in CI (`nixosModules.intel-mac`); the install and boot are **new work** |
+| 1 | Installs and boots to the session, with a fallback | The install log; for Floe `readlink /run/current-system`, and `flow-air-check` reports the booted generation and the fallback boot file | Guest only. The Air's profile is evaluated and built in CI (`nixosModules.intel-mac`); the install and boot are **new work** |
 | 2 | Three places: Figma, the browser, the three communication apps together | A screenshot of each | In the guest with the trial's apps since 11 December 2026 (ADR-0022): Teams, ChatGPT and Google Messages as a pinned side-by-side Group, beside pinned Figma and Firefox. Signed out: the guest's network breaks their pages, so signing in is checked on the Air |
 | 3 | One touchpad swipe lands on the next place, and a side-by-side Group isn't stopped in the middle of; a key goes straight to place N | Ten swipes each way, counting landings off target | **Unproven.** Floe binds no gestures; swipes are Niri's defaults, and a pinned place is a column, so a side-by-side Group is several columns a swipe may stop between |
-| 4 | Lock and unlock, lid-close suspend and resume, and a reboot each bring all three places back, the Group in its layout and sizes | The places before and after, for a stacked and a side-by-side Group | In the guest: lock and reboot of a stacked Group, and since 11 December 2026 lock, a real reboot and a log out and back in with the trial's apps, a side-by-side Group with unequal widths (ADR-0022), logged out through Search and by Super+Shift+E. A stacked Group of the trial's apps and suspend are **new work** |
-| 5 | Real Wi-Fi joins; the battery level and the low-battery warning are right | Quick Settings or the bar, at a known battery level | Simulated Wi-Fi and a mock battery only: **new work** |
-| 6 | A Teams call with audio, microphone, camera and screen sharing | One real call | Portal screen casting passed in the guest; the rest is **new work** |
+| 4 | Lock and unlock, lid-close suspend and resume, and a reboot each bring all three places back, the Group in its layout and sizes | The places before and after, for a stacked and a side-by-side Group; for Floe `flow-air-check` reports logind's lid and suspend settings | In the guest: lock and reboot of a stacked Group, and since 11 December 2026 lock, a real reboot and a log out and back in with the trial's apps, a side-by-side Group with unequal widths (ADR-0022), logged out through Search and by Super+Shift+E. A stacked Group of the trial's apps and suspend are **new work** |
+| 5 | Real Wi-Fi joins; the battery level and the low-battery warning are right | Quick Settings or the bar, at a known battery level; for Floe `flow-air-check` reports wl, the Wi-Fi device and connection, UPower's battery level and the thresholds Floe warns at | Simulated Wi-Fi and a mock battery only: **new work** |
+| 6 | A Teams call with audio, microphone, camera and screen sharing | One real call; for Floe `flow-air-check` reports the camera's video device and a microphone in PipeWire | Portal screen casting passed in the guest; the rest is **new work** |
 | 7 | Figma opens a real file, its fonts show, and it is usable | The file, at a normal zoom and pan | **Open** (F-014) |
-| 8 | A second monitor, through the Air's own port, plugged in and out keeps the places | Before and after | A virtual output in the guest (F-011, partial) |
+| 8 | A second monitor, through the Air's own port, plugged in and out keeps the places | Before and after; for Floe `flow-air-check` reports Niri's outputs | A virtual output in the guest (F-011, partial) |
 | 9 | A workday with no session-ending crash; a shell or app crash recovers with the places intact | The daily log | Guest only |
 
 ### 2. Schedule

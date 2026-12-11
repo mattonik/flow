@@ -192,7 +192,7 @@ def check_boot(machine):
         earlier = len([n for n in generations if number is not None and n < number])
         lines.append(line(PASS, "check 1", "booted generation",
                           f"{number if number is not None else 'not in the profile'}, {status} ({booted}); "
-                          f"{earlier} earlier to fall back to"))
+                          f"{earlier} earlier generations kept"))
 
     esp = machine.env.get("FLOW_AIR_ESP") or "/boot"
     loaded = machine.efi_variable("LoaderImageIdentifier")
@@ -240,7 +240,7 @@ def check_wifi(machine):
             others = [m for m in ("b43", "bcma", "ssb", "brcmsmac") if module_loaded(machine, m)]
             lines.append(line(FAIL, "check 5", "wl driver",
                               "not loaded" + (f", and {', '.join(others)} is" if others else "")
-                              + ": try sudo modprobe -r wl && sudo modprobe wl (the install guide's last step)"))
+                              + ": try sudo modprobe -r wl && sudo modprobe wl (the install guide's step 10)"))
     elif has_bcm4360:
         lines.append(line(FAIL, "check 5", "wl driver",
                           "this BCM4360 needs services.flow.intelMac.broadcomWifi = true"))

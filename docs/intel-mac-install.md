@@ -4,11 +4,12 @@ How to install Floe on the Intel MacBook Air for ADR-0020's trial: the Airs from
 The 2010 Air, with NVIDIA graphics, isn't covered. Nothing here has been tried on an Air yet. The flake's `intel-mac`
 check evaluates a 2015 or 2017 Air's system, and those of the 2011 to 2014 models, on every pull request;
 `.github/workflows/intel-mac.yml` builds the 2015 or 2017 one, Wi-Fi and camera drivers included, on an x86_64
-runner. Neither boots it.
+runner, and builds the installer ISO below. Neither has booted an Air.
 
-These Macs run NixOS's own kernel, which the binary cache has, so the install is one stage: NixOS's own installer,
-then `nixos-install` straight from a flake that uses Floe's profile, `nixosModules.intel-mac`
-([modules/intel-mac.nix](../modules/intel-mac.nix)).
+These Macs run NixOS's own kernel, which the binary cache has, so the install is one stage: Floe's installer ISO,
+which is NixOS's own with Broadcom's Wi-Fi driver added, then `nixos-install` straight from a flake that uses Floe's
+profile, `nixosModules.intel-mac` ([modules/intel-mac.nix](../modules/intel-mac.nix)). After the first boot,
+`flow-air-check` reports what the trial needs from the hardware (step 11).
 
 ## 0. Before you start
 
@@ -20,7 +21,8 @@ then `nixos-install` straight from a flake that uses Floe's profile, `nixosModul
 - **Find the Wi-Fi chip.** In macOS's Terminal, `system_profiler SPAirPortDataType | grep -i 'card type'`; on the
   installer, `lspci -nn | grep -i network`. The 2013 to 2017 Airs (models 6 and 7) have Broadcom's BCM4360,
   `14e4:43a0`. No driver in the kernel supports it, so:
-  - the installer has no Wi-Fi on these Airs: install over a USB Ethernet adapter, or a phone's USB tethering;
+  - NixOS's own installer has no Wi-Fi on these Airs. Floe's installer ISO (step 1) has Broadcom's driver, so it
+    joins Wi-Fi; with the stock ISO, install over a USB Ethernet adapter or a phone's USB tethering;
   - the installed system needs Broadcom's own driver, which nixpkgs marks insecure: it is unmaintained, with two known
     heap overflows that a nearby attacker can reach over Wi-Fi (CVE-2019-9501, CVE-2019-9502). Turning on
     `services.flow.intelMac.broadcomWifi` (step 7) accepts that, for this one driver. Floe's own Wi-Fi testing was in a
@@ -38,16 +40,38 @@ then `nixos-install` straight from a flake that uses Floe's profile, `nixosModul
     `sudo diskutil apfs resizeContainer disk0s2 <macOS's new size, such as 120g>`. (An Air still on HFS+, macOS 10.12
     or older: `sudo diskutil resizeVolume disk0s2 <size>`.) macOS stays the Mac's default, so you hold Option at
     power-on to start NixOS.
-- You need a USB drive of at least 2 GB, and a network the installer can use (see the Wi-Fi chip above).
+- You need a USB drive of at least 2 GB, and a Wi-Fi network (or, with the stock ISO, a cable or tethering).
 
 ## 1. Install
 
-1. Download the **minimal ISO** for **x86_64** from [nixos.org](https://nixos.org/download/#nixos-iso) and write it to
-   the USB drive (`sudo dd if=<iso> of=/dev/rdiskN bs=4m` on macOS, after `diskutil unmountDisk /dev/diskN`; check `N`
-   with `diskutil list`: `dd` overwrites whatever disk you name).
-2. Plug in the drive (and the USB Ethernet adapter), hold Option at power-on, and choose *EFI Boot*.
-3. Join the network: a cable or tethering works at once. On an Air whose Wi-Fi chip the kernel drives, use
-   `nmcli device wifi connect <SSID> --ask`.
+1. **Get Floe's installer ISO.** CI builds it: the artifact `floe-air-installer` of the latest successful run of
+   *Intel Mac system* on main ([the runs](https://github.com/mattonik/flow/actions/workflows/intel-mac.yml?query=branch%3Amain+is%3Asuccess)).
+   It holds `nixos-floe-air-<release>-x86_64-linux.iso` (NixOS's minimal ISO with Broadcom's wl, git, and the Floe it
+   was built from in `/etc/floe`) and its `SHA256SUMS`. With the GitHub CLI, signed in:
+
+   ```bash
+   run=$(gh run list -R mattonik/flow -w intel-mac.yml -b main -s success -L 1 --json databaseId -q '.[0].databaseId')
+   gh run download "$run" -R mattonik/flow -n floe-air-installer -D floe-air-installer
+   cd floe-air-installer && shasum -a 256 -c SHA256SUMS
+   ```
+
+   In a browser: open the run, then *Artifacts*, `floe-air-installer`; it arrives as a zip to unpack. The check must
+   print `OK` beside the ISO's name. It finds a broken download; for a tampered one, compare the sum with the one the
+   run's log prints, in the step *Build the ISO and its check*. Artifacts are kept for 90 days: if the last run on main
+   is older, run it again (*Re-run all jobs*), or build the ISO on any x86_64 Linux machine with Nix:
+   `nix build github:mattonik/flow#packages.x86_64-linux.intel-mac-iso`.
+
+   Write it to the USB drive: `diskutil list` to find the drive's `N`, `diskutil unmountDisk /dev/diskN`, then
+   `sudo dd if=<iso> of=/dev/rdiskN bs=4m` (`dd` overwrites whatever disk you name).
+
+   **The fallback**, if Floe's ISO doesn't start or its Wi-Fi doesn't work: NixOS's own **minimal ISO** for **x86_64**
+   from [nixos.org](https://nixos.org/download/#nixos-iso), written the same way, with a USB Ethernet adapter or a
+   phone's USB tethering. The rest of the install is the same.
+2. Plug in the drive (and, with the stock ISO, the USB Ethernet adapter), hold Option at power-on, and choose *EFI Boot*.
+3. Join the network. On Floe's ISO, run `nmtui`, choose *Activate a connection*, then your network, and type its
+   password; or `nmcli device wifi connect <SSID> --ask`. `lspci -nnk | grep -A3 -i network` should show
+   `Kernel driver in use: wl`. If no networks show, `sudo modprobe -r wl && sudo modprobe wl` and try again (step 10).
+   With the stock ISO, a cable or tethering works at once.
 4. Partition. Find the disk with `lsblk` (usually `/dev/sda`).
    - **The whole disk:** a new GPT table with a 1 GB EFI partition and the rest for NixOS:
 
@@ -110,6 +134,21 @@ then `nixos-install` straight from a flake that uses Floe's profile, `nixosModul
     nixos-hardware's notes for model 7 say the default kernel needed that, and that a different kernel (zen) didn't.
     The profile also blocks the kernel's own Broadcom drivers, which may be what the reload was working around; if
     it is needed at every boot, record it for check 5.
+11. **Run `flow-air-check`.** Log in, open a terminal and run `flow-air-check -o machine.txt`. It changes nothing.
+    It prints one line per item, PASS, FAIL or MANUAL, and writes the same lines to `machine.txt`:
+    - *the machine*: model, chip, memory, kernel, GPU driver and Wi-Fi chip (*Record the machine*, below);
+    - *check 1*: the booted generation, and systemd-boot's fallback file on the EFI partition;
+    - *check 5*: wl loaded, NetworkManager's Wi-Fi device and connection, UPower's battery level beside the battery's
+      own, and that Floe warns at UPower's thresholds;
+    - *check 6*: the FaceTime HD camera's video device, and a microphone in PipeWire;
+    - *check 8*: Niri's outputs. With the Air's screen alone this is MANUAL: plug in the monitor (section 2) and run it
+      again;
+    - *check 4*: whether logind suspends when the lid closes, and waits for Floe's lock.
+
+    MANUAL lines are what only you can see: the low-battery warning, a call, the places after a resume. A FAIL says
+    what it found; fix it, or record it for that check. It exits 1 when any line fails. Run it as yourself, in Floe's
+    session: PipeWire and Niri answer only there. The guest's report, for what a virtual machine lacks, is in
+    [docs/screenshots/2026-12-11-intel-air-installer/](screenshots/2026-12-11-intel-air-installer/guest-report.txt).
 
 The profile's choices, each in [modules/intel-mac.nix](../modules/intel-mac.nix):
 
@@ -135,12 +174,10 @@ profile without model 6's additions, and record the result for check 8.
 
 ## 3. Record the machine
 
-Bar check 1 (ADR-0020) needs this. Put the output in `docs/screenshots/<date>-direction-trial/machine.md`, with no
-serial numbers or account names:
-
-```bash
-readlink /run/current-system; cat /sys/class/dmi/id/product_name; uname -r; free -h | head -2; lspci -nn | grep -i -e network -e vga; glxinfo -B | grep -e 'OpenGL renderer' -e 'OpenGL version'
-```
+Bar check 1 (ADR-0020) needs this. `flow-air-check`'s report (step 11) records it: the model, chip, memory, kernel,
+GPU driver and Wi-Fi chip, and the booted system. Commit `machine.txt` as
+`docs/screenshots/<date>-direction-trial/machine.txt`. It holds no serial number or account name; the system's path
+holds the host name you chose.
 
 ## Going back
 

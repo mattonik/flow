@@ -286,7 +286,7 @@ class Air2017Test(unittest.TestCase):
     def test_boot(self):
         report = air(self).report()
         self.assertEqual(report["check 1", "booted generation"][1],
-                         f"2, the current one ({SYSTEM}); 1 earlier to fall back to")
+                         f"2, the current one ({SYSTEM}); 1 earlier generations kept")
         self.assertEqual(report["check 1", "fallback boot file"][1],
                          "/boot/EFI/BOOT/BOOTX64.EFI is systemd-boot; this boot started \\EFI\\BOOT\\BOOTX64.EFI")
 
@@ -357,7 +357,7 @@ class WlMissingTest(unittest.TestCase):
         lines = out.getvalue().splitlines()
         self.assertTrue(lines[0].startswith("flow-air-check, "))
         self.assertIn("FAIL    check 5  wl driver: not loaded: try sudo modprobe -r wl && sudo modprobe wl "
-                      "(the install guide's last step)", lines)
+                      "(the install guide's step 10)", lines)
         self.assertEqual(lines[-1], "13 PASS, 3 FAIL, 4 MANUAL")
 
 
@@ -394,10 +394,10 @@ class OtherFailuresTest(unittest.TestCase):
         fake.link("run/current-system", "/nix/store/x-nixos-system-air-next")
         self.assertEqual(fake.report()["check 1", "booted generation"],
                          ("PASS", f"2, since switched to /nix/store/x-nixos-system-air-next ({SYSTEM}); "
-                                  "1 earlier to fall back to"))
+                                  "1 earlier generations kept"))
         fake.link("run/booted-system", OLDER)
         self.assertEqual(fake.report()["check 1", "booted generation"][1],
-                         f"1, since switched to /nix/store/x-nixos-system-air-next ({OLDER}); 0 earlier to fall back to")
+                         f"1, since switched to /nix/store/x-nixos-system-air-next ({OLDER}); 0 earlier generations kept")
         fake.remove("run/booted-system")
         self.assertEqual(fake.report()["check 1", "booted generation"][0], "FAIL")
 
@@ -485,7 +485,7 @@ class GuestTest(unittest.TestCase):
         self.assertEqual(report["machine", "GPU driver"][1],
                          "simple-framebuffer, virtio-pci (1af4:1050); the Air's Intel graphics use i915")
         self.assertEqual(report["check 1", "booted generation"],
-                         ("PASS", f"224, since switched to {GUEST} ({GUEST_BOOTED}); 1 earlier to fall back to"))
+                         ("PASS", f"224, since switched to {GUEST} ({GUEST_BOOTED}); 1 earlier generations kept"))
         self.assertEqual(report["check 1", "fallback boot file"],
                          ("PASS", "/boot/EFI/BOOT/BOOTAA64.EFI is systemd-boot; "
                                   "this boot started \\EFI\\systemd\\systemd-bootaa64.efi"))
