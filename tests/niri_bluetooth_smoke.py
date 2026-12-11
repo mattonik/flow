@@ -28,7 +28,8 @@ host and trusts it first (a headset accepts the computer it pairs with). With th
   connects again; Forget…, then Forget: BlueZ no longer knows the device, and the row goes;
 - a pair with the peer turned off fails and the page says so above Bluetooth settings (BlueZ removes the device it
   never paired, and its row with it), with the adapter not pairable; a pair started and cancelled ends with no message;
-- Bluetooth settings closes Quick settings and opens GNOME's Bluetooth panel, which lists the peer (read over AT-SPI,
+- Bluetooth settings closes Quick settings and opens GNOME's Bluetooth panel, which lists the other controller (its
+  default adapter is whichever controller BlueZ lists first, so both are made discoverable; read over AT-SPI,
   with ``org.a11y.Status.IsEnabled`` put back after) and does not say "No Bluetooth Found": gnome-settings-daemon's
   rfkill service, which it needs, started over D-Bus. The test stops that service first, so the panel starts it cold, as
   at a session's first Bluetooth settings. This step needs the branch's build installed (its ``flow-bluetooth-settings``
@@ -106,6 +107,8 @@ def run_btvirt(path):
             if select.select([sys.stdin], [], [], 1)[0] and not sys.stdin.readline():
                 break
     finally:
+        if process.poll() is not None:   # btvirt 5.87 now and then dies of SIGSEGV or SIGBUS mid-inquiry
+            print(f"btvirt ended by itself, with {process.returncode}", file=sys.stderr, flush=True)
         process.terminate()
         try:
             process.wait(timeout=10)
@@ -327,35 +330,55 @@ def devices(ipc, view, target, click, key, row, screenshot, pointer, steps, chil
     from gi.repository import Gio, GLib
     import pyatspi
 
-    process = subprocess.Popen(["sudo", "-n", sys.executable, os.path.abspath(__file__), "--btvirt", btvirt],
-                               stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
-    children.append(process)
-    if process.stdout.readline().strip() != "ready":
-        raise RuntimeError("btvirt did not start")
-    wait_for(lambda: len(controllers()) == 2, lambda: f"btvirt's two controllers ({controllers()})")
-    adapters = wait_for(lambda: all(bluez(f"/org/bluez/{c}", "org.bluez.Adapter1", "Powered") for c in controllers())
-                        and controllers(), "BlueZ to list both controllers powered", timeout=30)
-    host = wait_for(lambda: (v := view()) and v["adapter"] in adapters and v["status"] == "On" and v["adapter"],
-                    lambda: f"the row to say On for one of {adapters} ({view()})", timeout=20)
-    peer = next(a for a in adapters if a != host)
-    host_address = bluez(f"/org/bluez/{host}", "org.bluez.Adapter1", "Address")
-    peer_address = bluez(f"/org/bluez/{peer}", "org.bluez.Adapter1", "Address")
-    if {host_address, peer_address} != set(BTVIRT_ADDRESSES):
-        raise RuntimeError(f"btvirt's addresses are {host_address} and {peer_address}, not {BTVIRT_ADDRESSES}: the clean-up would miss them")
-    host_dev, peer_dev = device_path(host, peer_address), device_path(peer, host_address)
-    for name, kind, value in (("Alias", "s", PEER_NAME), ("DiscoverableTimeout", "u", 0), ("Discoverable", "b", True),
-                              ("Pairable", "b", True)):
-        set_bluez(f"/org/bluez/{peer}", "org.bluez.Adapter1", name, kind, value)
-    # The fixture: the peer finds the host and trusts it, so it accepts the host's profile connections with no agent.
-    set_bluez(f"/org/bluez/{host}", "org.bluez.Adapter1", "Discoverable", "b", True)
-    # BlueZ's discovery on a dual-mode controller scans LE first, for about 5 s, then BR/EDR, where the host answers.
-    wait_for(lambda: discover(peer, 12) or bluez(peer_dev, "org.bluez.Device1", "Address"), "the peer to find the host",
-             timeout=40, pause=1)
-    set_bluez(peer_dev, "org.bluez.Device1", "Trusted", "b", True)
-    set_bluez(f"/org/bluez/{host}", "org.bluez.Adapter1", "Discoverable", "b", False)
-    if bluez(f"/org/bluez/{host}", "org.bluez.Adapter1", "Pairable") is not False:
-        raise RuntimeError("The host's adapter is pairable before any pair: is an agent registered? The test would prove nothing")
-    time.sleep(2)   # the peer's inquiry has ended: a controller in inquiry does not answer one
+    # The set-up is not what is tested, and btvirt 5.87 is not steady: now and then it dies mid-inquiry (SIGSEGV or
+    # SIGBUS, three times in about twenty runs in the guest), or its host controller comes up unpowered. Three tries.
+    def setup():
+        process = subprocess.Popen(["sudo", "-n", sys.executable, os.path.abspath(__file__), "--btvirt", btvirt],
+                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        children.append(process)
+        attempt[0] = process
+        if process.stdout.readline().strip() != "ready":
+            raise RuntimeError("btvirt did not start")
+        wait_for(lambda: len(controllers()) == 2, lambda: f"btvirt's two controllers ({controllers()})")
+        adapters = wait_for(lambda: all(bluez(f"/org/bluez/{c}", "org.bluez.Adapter1", "Powered") for c in controllers())
+                            and controllers(), "BlueZ to list both controllers powered", timeout=30)
+        host = wait_for(lambda: (v := view()) and v["adapter"] in adapters and v["status"] == "On" and v["adapter"],
+                        lambda: f"the row to say On for one of {adapters} ({view()})", timeout=20)
+        peer = next(a for a in adapters if a != host)
+        host_address = bluez(f"/org/bluez/{host}", "org.bluez.Adapter1", "Address")
+        peer_address = bluez(f"/org/bluez/{peer}", "org.bluez.Adapter1", "Address")
+        if {host_address, peer_address} != set(BTVIRT_ADDRESSES):
+            raise RuntimeError(f"btvirt's addresses are {host_address} and {peer_address}, not {BTVIRT_ADDRESSES}: the clean-up would miss them")
+        host_dev, peer_dev = device_path(host, peer_address), device_path(peer, host_address)
+        for name, kind, value in (("Alias", "s", PEER_NAME), ("DiscoverableTimeout", "u", 0), ("Discoverable", "b", True),
+                                  ("Pairable", "b", True)):
+            set_bluez(f"/org/bluez/{peer}", "org.bluez.Adapter1", name, kind, value)
+        # The fixture: the peer finds the host and trusts it, so it accepts the host's profile connections with no agent.
+        set_bluez(f"/org/bluez/{host}", "org.bluez.Adapter1", "Discoverable", "b", True)
+        # BlueZ's discovery on a dual-mode controller scans LE first, for about 5 s, then BR/EDR, where the host answers.
+        wait_for(lambda: discover(peer, 12) or bluez(peer_dev, "org.bluez.Device1", "Address"), "the peer to find the host",
+                 timeout=40, pause=1)
+        set_bluez(peer_dev, "org.bluez.Device1", "Trusted", "b", True)
+        set_bluez(f"/org/bluez/{host}", "org.bluez.Adapter1", "Discoverable", "b", False)
+        if bluez(f"/org/bluez/{host}", "org.bluez.Adapter1", "Pairable") is not False:
+            raise RuntimeError("The host's adapter is pairable before any pair: is an agent registered? The test would prove nothing")
+        time.sleep(2)   # the peer's inquiry has ended: a controller in inquiry does not answer one
+        return process, host, peer, host_address, peer_address, host_dev, peer_dev
+
+    attempt = [None]
+    for tries in itertools.count(1):
+        try:
+            process, host, peer, host_address, peer_address, host_dev, peer_dev = setup()
+            break
+        except (RuntimeError, GLib.Error) as exc:
+            crashed = attempt[0] is not None and attempt[0].poll() is not None
+            stop_controller(attempt[0])
+            wait_for(lambda: not controllers(), "btvirt's controllers to be removed")
+            for address in BTVIRT_ADDRESSES:
+                subprocess.run(["sudo", "-n", "rm", "-rf", f"/var/lib/bluetooth/{address}"], check=False)
+            if tries == 3:
+                raise
+            steps.append(f"Set-up try {tries} failed ({'btvirt crashed: ' if crashed else ''}{exc}); trying again")
     steps.append(f"btvirt made two controllers: the shell's {host} ({host_address}) and the peer {peer} ({peer_address}, "
                  f"'{PEER_NAME}'); the peer found the host and trusts it; the host's adapter is not pairable (no agent)")
 
@@ -482,9 +505,13 @@ def devices(ipc, view, target, click, key, row, screenshot, pointer, steps, chil
         raise RuntimeError(f"A cancelled pair left a message, a pairing or a pairable adapter: {after}")
     steps.append(f"Pair, then Cancel: nothing pending ({cancelled['pending']}), no message, the adapter not pairable")
 
-    # Bluetooth settings: GNOME's panel, with gnome-settings-daemon's rfkill service, lists the peer.
+    # Bluetooth settings: GNOME's panel, with gnome-settings-daemon's rfkill service, lists a device. Its default adapter
+    # is whichever of the two powered controllers BlueZ lists first, which varies; it searches from that one, so both
+    # are discoverable, and the panel must list the other.
     set_bluez(f"/org/bluez/{peer}", "org.bluez.Adapter1", "Powered", "b", True)
-    set_bluez(f"/org/bluez/{peer}", "org.bluez.Adapter1", "Discoverable", "b", True)
+    for adapter in (peer, host):
+        set_bluez(f"/org/bluez/{adapter}", "org.bluez.Adapter1", "Discoverable", "b", True)
+    names = {bluez(f"/org/bluez/{peer}", "org.bluez.Adapter1", "Alias"), bluez(f"/org/bluez/{host}", "org.bluez.Adapter1", "Alias")}
     session_bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
 
     def a11y(value=None):
@@ -538,25 +565,31 @@ def devices(ipc, view, target, click, key, row, screenshot, pointer, steps, chil
                     return None
                 app.clear_cache()
                 missing = find(app, lambda n: n.name == "No Bluetooth Found" and n.getState().contains(pyatspi.STATE_SHOWING))
-                listed = find(app, lambda n: n.name == PEER_NAME and n.getState().contains(pyatspi.STATE_SHOWING))
-                return ("missing" if missing else "listed" if listed else None)
+                listed = find(app, lambda n: n.name in names and n.getState().contains(pyatspi.STATE_SHOWING))
+                return ("missing" if missing else listed.name if listed else None)
             except GLib.Error:
                 return None
 
-        shown = wait_for(panel, f"GNOME's Bluetooth panel to list {PEER_NAME} or say No Bluetooth Found", timeout=60, pause=1)
+        try:
+            shown = wait_for(panel, f"GNOME's Bluetooth panel to list one of {sorted(names)} or say No Bluetooth Found", timeout=60, pause=1)
+        except RuntimeError:
+            screenshot("10-gnome-bluetooth-panel.png")   # what it shows instead
+            raise
         owner = subprocess.run(["busctl", "--user", "status", "org.gnome.SettingsDaemon.Rfkill"], text=True,
                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=10).stdout
         screenshot("10-gnome-bluetooth-panel.png")
-        if shown != "listed":
+        if shown == "missing":
             raise RuntimeError("GNOME's Bluetooth panel says No Bluetooth Found")
         if "gsd-rfkill" not in owner:
             raise RuntimeError(f"gnome-settings-daemon's rfkill service is not what answers: {owner[:200]!r}")
-        steps.append(f"Bluetooth settings closed Quick settings and opened GNOME's Bluetooth panel, which lists {PEER_NAME}; "
-                     "gsd-rfkill, not running before, answers org.gnome.SettingsDaemon.Rfkill")
+        steps.append(f"Bluetooth settings closed Quick settings and opened GNOME's Bluetooth panel, which lists {shown!r} (the "
+                     f"{'peer: its adapter is the host' if shown == PEER_NAME else 'host: its adapter is the peer'}); gsd-rfkill, not "
+                     "running before, answers org.gnome.SettingsDaemon.Rfkill")
     finally:
         if window:
             subprocess.run(["niri", "msg", "action", "close-window", "--id", str(window["id"])], timeout=10)
         a11y(was_enabled)
+        set_bluez(f"/org/bluez/{host}", "org.bluez.Adapter1", "Discoverable", "b", False)
 
     # The controllers go: the row says so.
     stop_controller(process)

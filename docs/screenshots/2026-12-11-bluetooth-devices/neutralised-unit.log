@@ -1,0 +1,12 @@
+watchdog-cancels: session/shell.qml: 'if (pending.device && pending.device.pairing) pending.device.cancelPair()' -> 'if (false && pending.device && pending.device.pairing) pending.device.cancelPair()'
+    FAILED (failures=1): ['FAIL: test_a_failed_pair_says_so_on_the_page_above_bluetooth_settings (tests.test_system_panels.BluetoothPageTest.test_a_failed_pair_says_so_on_the_page_above_bluetooth_settings)']
+list-held-while-used: session/shell.qml: 'if (btTarget || btRowFocused) return' -> 'if (false && (btTarget || btRowFocused)) return'
+    FAILED (failures=1): ['FAIL: test_the_list_is_paired_devices_then_named_ones_nearby_held_while_a_row_is_used (tests.test_system_panels.BluetoothPageTest.test_the_list_is_paired_devices_then_named_ones_nearby_held_while_a_row_is_used)']
+stale-row-dropped: session/shell.qml: 'if (btTarget && !live.includes(btTarget)) { btTarget = null; btAsk = "" }' -> 'if (false && btTarget && !live.includes(btTarget)) { btTarget = null; btAsk = "" }'
+    FAILED (failures=1): ['FAIL: test_a_failed_pair_says_so_on_the_page_above_bluetooth_settings (tests.test_system_panels.BluetoothPageTest.test_a_failed_pair_says_so_on_the_page_above_bluetooth_settings)']
+scan-ends-after-a-minute: session/shell.qml: 'Timer { id: btScanTimer; interval: 60000; onTriggered: root.btScanStop() }' -> 'Timer { id: btScanTimer; interval: 60000; onTriggered: {} }'
+    FAILED (failures=1): ['FAIL: test_a_scan_ends_after_a_minute_and_only_stops_its_own (tests.test_system_panels.BluetoothPageTest.test_a_scan_ends_after_a_minute_and_only_stops_its_own)']
+rfkill-wait: modules/flow.nix: 'BluetoothHasAirplaneMode >/dev/null 2>&1 && break' -> 'BluetoothHasAirplaneMode >/dev/null 2>&1 || true; break'
+    FAILED (failures=1): ['FAIL: test_the_module_ships_the_settings_wrapper_and_rfkill_for_gnomes_panel (tests.test_system_panels.BluetoothPageTest.test_the_module_ships_the_settings_wrapper_and_rfkill_for_gnomes_panel)']
+rfkill-service: modules/flow.nix: 'Name=org.gnome.SettingsDaemon.Rfkill' -> 'Name=org.gnome.SettingsDaemon.Rfkill.Unused'
+    FAILED (failures=1): ['FAIL: test_the_module_ships_the_settings_wrapper_and_rfkill_for_gnomes_panel (tests.test_system_panels.BluetoothPageTest.test_the_module_ships_the_settings_wrapper_and_rfkill_for_gnomes_panel)']

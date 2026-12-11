@@ -292,7 +292,7 @@ class BluetoothPageTest(unittest.TestCase):
         # BlueZ never answering: the watchdog cancels a pair and fails it.
         watchdog = block_at(SHELL.rindex("Timer {", 0, SHELL.index("id: btWatchdog")))
         self.assertIn("interval: 60000", watchdog)
-        self.assertIn("pending.device.cancelPair()", watchdog)
+        self.assertIn("\n            if (pending.device && pending.device.pairing) pending.device.cancelPair()\n", watchdog)
         self.assertIn("root.btFailed()", watchdog)
 
     def test_a_scan_ends_after_a_minute_and_only_stops_its_own(self):
