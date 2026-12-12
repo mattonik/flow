@@ -29,7 +29,7 @@ for byte (the real ``session.json.current`` removed, as any pause does, since th
 PYTHONPATH) into RUN, changes one thing in its trial_log.py, removes its ``__pycache__``, checks the change took, and
 bind-mounts the copy over the store path for the run (``sudo -n mount --bind``; unmounted before the shell starts
 again at put-back). NAME is one of ``rearrangements``, ``flow-made``, ``shell-crash``, ``app-crash``, ``back`` (a
-crash's place back only by another app) and ``lost``: each must make the run fail at its own step.
+crash's place never judged back) and ``lost``: each must make the run fail at its own step.
 
 ``put-back RUN`` puts back a run that stopped before its own put-back. ``tests/run_trial_log_smoke.sh`` runs this from
 the host. The guest must have Flow installed with ``services.flow.trialLog.enable``, one display, no window open,

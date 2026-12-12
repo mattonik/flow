@@ -2751,18 +2751,20 @@ and what counts. Nothing was added to the lock screen or Search.
   its ID). Recovery claims its check with `O_EXCL` after it has run, a lost session goes on the day it was last seen,
   `export` keeps Floe's rows for days the local log lacks, and the lock reads the time asleep as it starts. Whether
   Firefox's and Chromium's crashes dump core here is untested, so a browser crash may be missing; ADR-0020 says so.
-- **What a second review found.** A crash's line is written once its core dump is found, which for a large process
-  takes seconds, so an app opened again quickly had its *back* written first and read *not back*: back is now judged
-  by the events' times. A place counted as back when any window of the crashed app was left in it, when another app
-  of a Group reopened, or when an emptied place had any window again; the controller now waits for as many of the
-  app's windows as the place had just before one closed. A crashed window in no place was given its app's pinned
-  place; it now has none. A process with windows in two places was named by the first to close; the controller now
-  looks for its core dump once per process and place, systemd-oomd's kill is recorded for each place, and the line
-  names every place of one crash. A process ID used again more than 10 s later is another crash. The guest smoke
-  passed again on the fixed build, and failed at the app crash with the core dump lookup neutralised, or with a
-  crash's place back only by another app; in that run the crash's line came first, so the reordering itself is
-  shown by the unit tests only. Logs are in
-  [2026-12-12-trial-log-back-by-time](screenshots/2026-12-12-trial-log-back-by-time).
+- **What a second review found.** A crash's line is written once its core dump is found, which for a large process takes
+  seconds, so an app opened again quickly had its *back* written first and read *not back*: back is now judged by the
+  events' times. A place counted as back when any window of the crashed app was left in it, when another app of a Group
+  reopened, or when an emptied place had any window again; the controller now waits until the place has the app's
+  windows back to as many as when the latest of them closed, that one counted. A crashed window in no place was given
+  its app's pinned place; it now has none. A process with windows in two places was named by the first to close; the
+  controller now looks for its core dump once per process and place, and the line names every place of one crash. A
+  systemd-oomd kill was given the places of every window of its app; it now gets those of the windows of the unit it
+  stopped (each window's process's unit read from its cgroup). A process ID used again more than 10 s later is another
+  crash. The guest smoke passed again on the fixed build, and failed at the app crash with the core dump lookup
+  neutralised, or with a crash's place never judged back (`back`); in that run the crash's line came first, so the
+  reordering itself, and another app's return not counting, are shown by the unit tests only. The controller keeps what
+  it waits for in memory: a controller restart between a crash and the app's return leaves the crash *not back*. Logs
+  are in [2026-12-12-trial-log-back-by-time](screenshots/2026-12-12-trial-log-back-by-time).
 
 **Shown in the guest** (Niri 26.04, 1280×800, the branch's build installed with `switch-to-configuration test`) by
 `tests/niri_trial_log_smoke.py` (`tests/run_trial_log_smoke.sh`): two pinned stand-in apps, Draw and Notes (Foot running

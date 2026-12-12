@@ -147,7 +147,8 @@ class WatchTest(ControllerCase):
         self.monitor([line(f"/user.slice/user-{uid}.slice/user@{uid}.service/app.slice/app-flow-hog-0badcafe.scope")])
         self.controller.trial = True
         self.controller.trial_state = lambda result: None  # the places below stand
-        self.controller.app_places = {"hog": [("Hog", "p"), ("Hog + Foot", "q")]}
+        self.controller.unit_places = {"app-flow-hog-0badcafe.scope": [("Hog", "p"), ("Hog + Foot", "q")],
+                                       "app-flow-hog-0ther.scope": [("Hog", "r")]}  # another launch of the app
         with patch.dict(os.environ, {"FLOW_TRIAL_LOG": "1"}):
             self.ask({"watch": True})
             self.wait_until(lambda seen: any("oom_killed" in m for m in seen))

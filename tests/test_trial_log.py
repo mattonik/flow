@@ -114,7 +114,7 @@ class DayLineTest(LogCase):
 
     def test_a_crash_is_back_only_by_its_own_app_after_it(self):
         tl.record("app-crash", t=at(120), app="foot", pid=41, signal="SIGSEGV", place="Foot + Figma", pin="grp")
-        tl.record("place-back", t=at(119), pin="grp", app="foot")  # before the crash
+        tl.record("place-back", t=at(120) - 0.01, pin="grp", app="foot")  # just before the crash
         tl.record("place-back", t=at(125), pin="grp", app="flow-figma")  # another app of the place, after it
         tl.record("place-back", t=at(125), pin="grp", app="*")  # an older log's "any window"
         self.assertIn("1: Foot (SIGSEGV; place Foot + Figma not back)", self.line())

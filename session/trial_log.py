@@ -12,9 +12,9 @@ object per line, in ``$XDG_STATE_HOME/flow/trial/<YYYY-MM-DD>.jsonl`` (the local
   ExecStartPost); ``controller-exit`` (the shell, when its controller ends with an error) and ``controller-start``.
 - ``app-crash``: an app whose window closed and whose process dumped core (the user's journal, as coredumpctl reads
   it), or that systemd-oomd closed (the controller sees both), by its desktop ID and process ID, with the place's
-  name and its pinned place's ID when the window was in one: one event for each place the process had windows in.
-  ``place-back`` (the controller): a pinned place has as many windows of an app as it had just before one of them
-  closed.
+  name and its pinned place's ID when the window was in one: one event for each place the process (for systemd-oomd,
+  its unit) had windows in. ``place-back`` (the controller): a pinned place has an app's windows back to as many as
+  it had when the latest of them closed, that one counted.
 - ``places``: after an unlock (``unlock``, or ``resume`` when the machine slept while locked) and at the first shell
   start after a login (``restart`` or ``log out``), the places expected back and those that did not come back.
 - ``rearranged``: a hand move or resize of a place's window (the controller, from Niri's events; ``Rearrangements``
@@ -54,7 +54,10 @@ SETTLE = 1.0
 # after Flow last sent Niri an action, or while Flow's locks are held.
 FLOW_GRACE = 1.5
 SHELL_BACK = 120.0  # s within which a restart counts as the shell or controller coming back
-SAME_CRASH = 10.0  # s: a shell that fails this close to the session's end failed with it
+# s: a shell that fails this close to the session's end failed with it; an app crash's events (one per place, as its
+# windows' checkers find the core) this close together, of one process, are one crash, so a process ID used again
+# later is another
+SAME_CRASH = 10.0
 COREDUMP_MESSAGE = "fc2e22bc6ee647b6b90729ab34a250b1"  # systemd-coredump's journal message ID
 CORE_WAIT = 30.0  # s for the journal to show a core dump of a window's process after its window closed
 HEADER = ("| Date | System | Build | Rearrangements | Lost places | Crashes | Missed | Comfort |\n"
@@ -540,7 +543,8 @@ def _text(value):
 
 
 def crashes(events, following=(), name=None):
-    """The crashes of a day's events, each in a few words, in order. ``following``: the events after the day's (the
+    """The crashes of a day's events, each in a few words, in the order their lines were written (an app crash's once
+    its core dump is found). ``following``: the events after the day's (the
     next day's), where a crash's place or shell may come back after midnight."""
     out = []
     events, following = list(events), list(following)

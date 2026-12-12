@@ -15,6 +15,7 @@ import tempfile
 repo = Path(__file__).parents[1]
 T, C, S, L, R = "trial_log.py", "flow_controller.py", "spaces.py", "flow_lock.py", "restore.py"
 TESTS = ["test_trial_log", "test_flow_controller.TrialLogTest", "test_flow_controller.MainTest",
+         "test_flow_controller.UnitOfTest",
          "test_oom_notice.WatchTest.test_a_kill_is_a_crash_in_the_daily_log_with_its_place"]
 M = [
     # Recording.
@@ -165,11 +166,20 @@ M = [
                                   "                    None):")]),
     (C, "oomd-crash-unrecorded", [('                        trial_log.record("app-crash", t=killed_at,',
                                    '                        0 and trial_log.record("app-crash", t=killed_at,')]),
-    (C, "oomd-crash-no-pin", [("                where = (place, self.window_pins.get(i))\n", "                where = (place, None)\n")]),
-    (C, "oomd-crash-first-place-only", [('for place, pin in self.app_places.get(notice.get("app_id")) or [(None, None)]:',
-                                        'for place, pin in (self.app_places.get(notice.get("app_id")) or [(None, None)])[:1]:')]),
-    (C, "app-places-last-only", [("                    self.app_places[apps[i]].append(where)\n",
-                                  "                    self.app_places[apps[i]] = [where]\n")]),
+    (C, "oomd-crash-no-pin", [("self.pid_units.get(pids.get(i)), (place, self.window_pins.get(i))\n",
+                               "self.pid_units.get(pids.get(i)), (place, None)\n")]),
+    (C, "oomd-crash-first-place-only", [('for place, pin in self.unit_places.get(notice.get("unit")) or [(None, None)]:',
+                                        'for place, pin in (self.unit_places.get(notice.get("unit")) or [(None, None)])[:1]:')]),
+    (C, "unit-places-last-only", [("                    self.unit_places[unit].append(where)\n",
+                                   "                    self.unit_places[unit] = [where]\n")]),
+    (C, "unit-places-by-app", [("                unit, where = self.pid_units.get(pids.get(i)), (place, self.window_pins.get(i))\n",
+                                "                unit, where = \"app-foot-a.scope\", (place, self.window_pins.get(i))\n")]),
+    (C, "unit-of-outermost", [("for part in reversed(path.split(\"/\")) if part.endswith", "for part in path.split(\"/\") if part.endswith")]),
+    (C, "unit-of-raises", [("    except (OSError, IndexError):\n        return None\n    return next(",
+                            "    except IndexError:\n        return None\n    return next(")]),
+    (C, "checker-per-pin-only", [("        key = (pid, pin or place)\n", "        key = (pid, pin)\n")]),
+    (C, "present-unfiltered", [("[i for i in p.get(\"window_ids\") or [] if i in apps]", "list(p.get(\"window_ids\") or [])")]),
+    (T, "back-just-before-the-crash", [('and e["t"] >= event["t"] for e in everything)', 'and e["t"] >= event["t"] - 0.5 for e in everything)')]),
     (C, "main-never-records-its-start", [('    trial_log.record("controller-start")\n', "")]),
     (C, "main-trial-always-on", [("trial=trial_log.enabled()).serve()", "trial=True).serve()")]),
     (C, "controller-records-when-off", [("        if self.trial:\n            self.trial_event(", "        if True:\n            self.trial_event(")]),

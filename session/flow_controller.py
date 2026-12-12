@@ -67,6 +67,16 @@ import spaces
 import swipe
 import trial_log
 
+
+def unit_of(pid):
+    """The systemd unit (a scope or service) process ``pid`` runs in, from its cgroup, or None."""
+    try:
+        path = Path(f"/proc/{pid}/cgroup").read_text().splitlines()[-1].split(":", 2)[2]  # cgroup v2: "0::/…"
+    except (OSError, IndexError):
+        return None
+    return next((part for part in reversed(path.split("/")) if part.endswith((".scope", ".service"))), None)
+
+
 QUIET = 0.15  # a refresh this long after the last structural event,
 MAX_WAIT = 1.0  # but never later than this after the first one it answers,
 MIN_INTERVAL = 0.5  # and never sooner than this after the previous refresh began.
@@ -257,7 +267,10 @@ class Controller:
         # each app whose window closed and that has not had as many there since.
         self.pins_missing = {}
         self.window_pins = {}  # window id: the pinned place it is in, from the last state
-        self.app_places = {}  # app ID: each (place, its pin id or None) a window of it is in, from the last state
+        # systemd unit (an app's scope): each (place, its pin id or None) a window of its processes is in, from the
+        # last state, for a kill systemd-oomd names by its unit
+        self.unit_places = {}
+        self.pid_units = {}  # a window's process ID: its unit, read once
         # (pid, the closed window's pin or place): the ``trial_log app-closed`` process looking for that process's
         # core dump, with that place
         self.checkers = {}
@@ -393,8 +406,9 @@ class Controller:
             pin = self.window_pins.get(data.get("id"))
             if pin and window:
                 # Its app is missing from its place now, even if it opens again before the next refresh, until the
-                # place has as many of its windows as it had just before this one closed: a window of it left there
-                # is not its return. (A window Niri never told of has no app to wait for.)
+                # place has as many of its windows as it had just before this one closed (the last to close, when
+                # several do): a window of it left there is not its return. (A window Niri never told of has no app
+                # to wait for.)
                 app = window.get("app_id") or ""
                 self.pins_missing[(pin, app)] = sum(1 for i, w in self.niri.windows.items()
                                                     if self.window_pins.get(i) == pin and (w.get("app_id") or "") == app)
@@ -440,11 +454,14 @@ class Controller:
             apps = {w.get("id"): w.get("app_id") or "" for w in result.get("all_windows") or [] if isinstance(w, dict)}
             pins = [p for p in (result.get("pins") or []) + (result.get("other_pins") or []) if isinstance(p, dict)]
             self.window_pins = {i: p.get("id") for p in pins for i in p.get("window_ids") or []}
-            self.app_places = {}
+            pids = {i: w.get("pid") for i, w in self.niri.windows.items() if w.get("pid")}
+            self.pid_units = {pid: self.pid_units[pid] if pid in self.pid_units else unit_of(pid)
+                              for pid in pids.values()}
+            self.unit_places = {}
             for i, place in places.items():
-                where = (place, self.window_pins.get(i))
-                if apps.get(i) and where not in self.app_places.setdefault(apps[i], []):
-                    self.app_places[apps[i]].append(where)
+                unit, where = self.pid_units.get(pids.get(i)), (place, self.window_pins.get(i))
+                if unit and where not in self.unit_places.setdefault(unit, []):
+                    self.unit_places[unit].append(where)
             present = {p.get("id"): [i for i in p.get("window_ids") or [] if i in apps] for p in pins}
             missing = {}
             for (pin, app), had in sorted(self.pins_missing.items()):
@@ -611,7 +628,7 @@ class Controller:
                 self.broadcast({"oom_killed": notice})
                 if self.trial:
                     killed_at = time.time()  # one kill: an event for each place its app had windows in, at one time
-                    for place, pin in self.app_places.get(notice.get("app_id")) or [(None, None)]:
+                    for place, pin in self.unit_places.get(notice.get("unit")) or [(None, None)]:
                         trial_log.record("app-crash", t=killed_at, app=notice.get("app_id") or notice.get("unit"),
                                          signal="systemd-oomd", place=place, pin=pin)
 
