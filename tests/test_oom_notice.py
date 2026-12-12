@@ -147,14 +147,15 @@ class WatchTest(ControllerCase):
         self.monitor([line(f"/user.slice/user-{uid}.slice/user@{uid}.service/app.slice/app-flow-hog-0badcafe.scope")])
         self.controller.trial = True
         self.controller.trial_state = lambda result: None  # the places below stand
-        self.controller.app_places = {"hog": ("Hog", "p")}
+        self.controller.app_places = {"hog": [("Hog", "p"), ("Hog + Foot", "q")]}
         with patch.dict(os.environ, {"FLOW_TRIAL_LOG": "1"}):
             self.ask({"watch": True})
             self.wait_until(lambda seen: any("oom_killed" in m for m in seen))
         import trial_log
         crashes = [e for d in trial_log.days() for e in trial_log.read_day(d) if e["kind"] == "app-crash"]
         self.assertEqual([(e["app"], e["signal"], e["place"], e["pin"]) for e in crashes],
-                         [("hog", "systemd-oomd", "Hog", "p")])
+                         [("hog", "systemd-oomd", "Hog", "p"), ("hog", "systemd-oomd", "Hog + Foot", "q")])
+        self.assertEqual(len({e["t"] for e in crashes}), 1)  # one kill
 
     def test_the_app_is_named_by_its_desktop_entry(self):
         uid = os.getuid()

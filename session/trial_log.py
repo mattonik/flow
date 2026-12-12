@@ -11,9 +11,10 @@ object per line, in ``$XDG_STATE_HOME/flow/trial/<YYYY-MM-DD>.jsonl`` (the local
 - ``unit-failed`` and ``unit-start`` for flow-shell (its ExecStopPost, only when systemd says it failed, and its
   ExecStartPost); ``controller-exit`` (the shell, when its controller ends with an error) and ``controller-start``.
 - ``app-crash``: an app whose window closed and whose process dumped core (the user's journal, as coredumpctl reads
-  it), or that systemd-oomd closed (the controller sees both), by its desktop ID and process ID, with its place's
-  name and its pinned place's ID if it had them. ``place-back`` (the controller): a pinned place has a window of an
-  app whose window closed again, or (app ``*``) a pinned place that had no window has one.
+  it), or that systemd-oomd closed (the controller sees both), by its desktop ID and process ID, with the place's
+  name and its pinned place's ID when the window was in one: one event for each place the process had windows in.
+  ``place-back`` (the controller): a pinned place has as many windows of an app as it had just before one of them
+  closed.
 - ``places``: after an unlock (``unlock``, or ``resume`` when the machine slept while locked) and at the first shell
   start after a login (``restart`` or ``log out``), the places expected back and those that did not come back.
 - ``rearranged``: a hand move or resize of a place's window (the controller, from Niri's events; ``Rearrangements``
@@ -188,18 +189,6 @@ def place_windows(state, name=None):
 
 def pin_label(pin, name=None):
     return " + ".join(app_label(app, name) for app in pin.get("members") or [pin.get("app_id") or ""])
-
-
-def pinned_place(app, state=None, name=None):
-    """(pin id, name) of the pinned place ``app`` belongs to, from the pins Flow keeps, or (None, None): for a crash the
-    controller could not place (one just after the controller started, before its first look at the places)."""
-    import pin_store
-    try:
-        pins = pin_store.read((state or state_dir()) / "spaces.json")[0]
-    except (OSError, ValueError, KeyError, TypeError):
-        return None, None
-    return next(((p.get("id"), pin_label(p, name)) for p in pins if isinstance(p, dict)
-                 and app in (p.get("members") or [p.get("app_id")])), (None, None))
 
 
 def places_now(state, name=None, observe=None):
@@ -528,7 +517,8 @@ def find_core_dump(pid, since, journal=None):
 def app_closed(pid, app, place, closed, pin=None, wait=CORE_WAIT, journal=None, sleep=time.sleep, clock=time.time):
     """A window of ``app`` (its process ``pid``) closed at ``closed``: if the process dumped core, it crashed. The
     journal is asked again, less and less often, for up to ``wait`` s: systemd-coredump writes its entry once the core
-    is written, which for a large process takes seconds. ``pin``: the pinned place's id, when the window was in one."""
+    is written, which for a large process takes seconds. ``place`` and ``pin``: the place the window was in and its
+    pinned place's id, when it was in one; a window in no place has none, even if its app is pinned elsewhere."""
     deadline, pause = clock() + wait, 0.5
     while True:
         try:
@@ -536,8 +526,6 @@ def app_closed(pid, app, place, closed, pin=None, wait=CORE_WAIT, journal=None, 
         except (OSError, subprocess.SubprocessError):
             signal_ = None
         if signal_:
-            if not place:
-                pin, place = pinned_place(app)
             return record("app-crash", t=closed, app=app, pid=pid, signal=signal_, place=place, pin=pin)
         if clock() >= deadline:
             return None
@@ -554,12 +542,13 @@ def _text(value):
 def crashes(events, following=(), name=None):
     """The crashes of a day's events, each in a few words, in order. ``following``: the events after the day's (the
     next day's), where a crash's place or shell may come back after midnight."""
-    out, seen = [], set()
+    out = []
     events, following = list(events), list(following)
     # A shell that failed as its session ended, not started again between the two, went with it (it loses its
     # compositor first): the session's crash, if the session's end failed, and no crash if it ended cleanly.
     session_ends = [e["t"] for e in events + following if e["kind"] == "session-end"]
     starts = [(e["t"], e.get("unit")) for e in events + following if e["kind"] == "unit-start"]
+    crashed, latest = [], {}  # each crash: (its first event, its slot in out, its places as (place, pin), in order)
     for i, event in enumerate(events):
         kind, later = event["kind"], events[i + 1:] + following
         if kind == "session-end" and event.get("result") not in (None, "success"):
@@ -582,20 +571,33 @@ def crashes(events, following=(), name=None):
             out.append(f"controller ({event.get('how') or 'failed'}; "
                        + (f"back in {round(back - event['t'])} s)" if back is not None else "not back)"))
         elif kind == "app-crash":
-            if event.get("pid") is not None:
-                # One crashed process closes all its windows: each window's checker may have recorded it.
-                if (event["pid"], event.get("signal")) in seen:
-                    continue
-                seen.add((event["pid"], event.get("signal")))
-            place, pin = event.get("place"), event.get("pin")
-            where = f"; place {place}" if place else ""
-            if place and pin:
-                # Back: the pinned place had this app's window again (or, when it had none left, any window).
-                back = any(e["kind"] == "place-back" and e.get("pin") == pin and e.get("app") in (event.get("app"), "*")
-                           and e["t"] >= event["t"] for e in later)
+            # One crash, many events: each place its process had windows in has its own, and its windows' checkers
+            # (or one systemd-oomd kill, recorded at one time) each record it.
+            key = (event["pid"], event.get("signal")) if event.get("pid") is not None else \
+                (None, event.get("app"), event.get("signal"), event["t"])
+            first = latest.get(key)
+            if first is not None and abs(event["t"] - first[0]["t"]) <= SAME_CRASH:  # not a reused process ID
+                if (event.get("place"), event.get("pin")) not in first[2]:
+                    first[2].append((event.get("place"), event.get("pin")))
+                continue
+            latest[key] = (event, len(out), [(event.get("place"), event.get("pin"))])
+            crashed.append(latest[key])
+            out.append(None)  # filled in below, once every place of the crash is known
+    everything = events + following
+    for event, index, places in crashed:
+        where = ""
+        for place, pin in places:
+            if not place:
+                continue
+            where += f"; place {place}"
+            if pin:
+                # Back: the pinned place had as many of this app's windows again, at any time after the crash. Its
+                # line may be written before the crash's: the crash's is written once the core dump is found.
+                back = any(e["kind"] == "place-back" and e.get("pin") == pin and e.get("app") == event.get("app")
+                           and e["t"] >= event["t"] for e in everything)
                 where += " back" if back else " not back"
-            out.append(f"{app_label(event['app'], name) if event.get('app') else 'an app'} "
-                       f"({event.get('signal') or 'crashed'}{where})")
+        out[index] = (f"{app_label(event['app'], name) if event.get('app') else 'an app'} "
+                      f"({event.get('signal') or 'crashed'}{where})")
     return out
 
 
