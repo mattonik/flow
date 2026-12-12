@@ -1,17 +1,18 @@
-{"t":1797069508.254,"kind":"unit-start","unit":"flow-shell"}
-{"t":1797069509.009,"kind":"controller-start"}
-{"t":1797069512.027,"kind":"places","moment":"login","expected":0,"lost":[]}
-{"t":1797069515.862,"kind":"rearranged","place":"Draw","how":"by hand"}
-{"t":1797069520.998,"kind":"unit-failed","unit":"flow-shell","result":"signal","code":"killed","status":"KILL"}
-{"t":1797069523.27,"kind":"unit-start","unit":"flow-shell"}
-{"t":1797069524.093,"kind":"controller-start"}
-{"t":1797069526.58,"kind":"app-crash","app":"flow-trial-draw","signal":"SIGSEGV","place":"Draw"}
-{"t":1797069527.391,"kind":"place-back","place":"Draw"}
-{"t":1797069530.799,"kind":"session-end","result":"success","code":"exited","status":"0"}
-{"t":1797069530.823,"kind":"unit-failed","unit":"flow-shell","result":"exit-code","code":"exited","status":"255"}
-{"t":1797069531.506,"kind":"session-start","system":"2ipgc0bc","floe":"unknown","booted":225}
-{"t":1797069531.555,"kind":"unit-start","unit":"flow-shell"}
-{"t":1797069532.243,"kind":"controller-start"}
-{"t":1797069535.517,"kind":"place-back","place":"Draw"}
-{"t":1797069535.898,"kind":"places","moment":"log out","expected":2,"lost":["flow-trial-notes"],"note":"recovery paused"}
+{"t":1797071618.775,"kind":"unit-start","unit":"flow-shell"}
+{"t":1797071619.421,"kind":"controller-start"}
+{"t":1797071622.469,"kind":"places","moment":"login","expected":0,"lost":[]}
+{"t":1797071626.172,"kind":"rearranged","place":"Draw","how":"by hand"}
+{"t":1797071637.578,"kind":"unit-failed","unit":"flow-shell","result":"signal","code":"killed","status":"KILL"}
+{"t":1797071639.751,"kind":"unit-start","unit":"flow-shell"}
+{"t":1797071640.511,"kind":"controller-start"}
+{"t":1797071642.704,"kind":"app-crash","app":"flow-trial-draw","pid":48343,"signal":"SIGSEGV","place":"Draw","pin":"7ccf662f4e944eb1bab4d270d61a9bea"}
+{"t":1797071643.701,"kind":"place-back","pin":"7ccf662f4e944eb1bab4d270d61a9bea","app":"*","place":"Draw"}
+{"t":1797071643.701,"kind":"place-back","pin":"7ccf662f4e944eb1bab4d270d61a9bea","app":"flow-trial-draw","place":"Draw"}
+{"t":1797071646.652,"kind":"session-end","result":"success","code":"exited","status":"0"}
+{"t":1797071646.701,"kind":"unit-failed","unit":"flow-shell","result":"exit-code","code":"exited","status":"255"}
+{"t":1797071647.42,"kind":"session-start","system":"w23pnklq","floe":"unknown","booted":225}
+{"t":1797071647.471,"kind":"unit-start","unit":"flow-shell"}
+{"t":1797071648.221,"kind":"controller-start"}
+{"t":1797071651.656,"kind":"place-back","pin":"7ccf662f4e944eb1bab4d270d61a9bea","app":"*","place":"Draw"}
+{"t":1797071651.958,"kind":"places","moment":"log out","expected":2,"lost":["flow-trial-notes"],"note":"recovery paused"}
 {"t":1797076800.0,"kind":"edit","missed":"no","comfort":4}

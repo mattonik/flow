@@ -282,6 +282,10 @@ class RearrangementsTest(unittest.TestCase):
         self.assertEqual(self.change(window(11, "firefox", 2, 600), window(11, "firefox", 1, 600, workspace=2), 100.0),
                          ["Firefox"])
 
+    def test_a_window_that_leaves_every_workspace_does_not_count(self):
+        """Niri shows a window with no workspace as it goes (its app closing it, or the display it was on)."""
+        self.assertIsNone(self.change(window(11, "firefox", 2, 600), window(11, "firefox", 2, 600, workspace=None), 100.0))
+
     def test_a_column_move_counts_for_the_focused_window_only(self):
         self.assertIsNone(self.change(window(10, "flow-figma", 1, 600), window(10, "flow-figma", 2, 600), 100.0))
         self.assertEqual(self.change(window(10, "flow-figma", 1, 600), window(10, "flow-figma", 2, 600, focused=True),
@@ -476,6 +480,25 @@ class PlacesTest(LogCase):
         self.assertEqual([(e["moment"], e["expected"], e["lost"], e.get("note")) for e in (first, again, rebooted)],
                          [("login", 2, ["Figma"], None), ("log out", 2, ["Figma"], None),
                           ("restart", 2, ["Figma"], "recovery paused")])
+
+    def test_the_reason_a_place_was_not_brought_back(self):
+        saved = {"flow-figma"}
+        places = tl.places_now(self.state, name, observe=observed(set()))
+        notes = [tl.login_check(self.state, saved, answer, on, places, boot="b").get("note")
+                 for answer, on in (({"message": "ready"}, False), ({"set_aside": "2026-12-14"}, True))]
+        self.assertEqual(notes, ["recovery off", "session set aside"])
+
+    def test_a_place_flow_finds_available_is_open(self):
+        """A pinned place whose app runs but whose window Flow shows elsewhere (``available``) is not lost."""
+        places = tl.places_now(self.state, name, observe=lambda: {
+            "pins": [{"id": "fig", "window_ids": [], "available": True}, {"id": "web", "window_ids": []}]})
+        self.assertEqual({k: v["open"] for k, v in places.items()}, {"fig": True, "web": False})
+
+    def test_the_controller_exiting_in_a_few_words(self):
+        tl.main(["controller-exit", "1"])
+        tl.main(["controller-exit", "9", "1"])  # a signal, as the shell's Process reports a crash
+        self.assertEqual([e["how"] for e in self.events(datetime.date.today().isoformat())],
+                         ["exit status 1", "crashed"])
 
     def test_the_saved_sessions_apps(self):
         path = self.tmp / "session.json"

@@ -976,7 +976,7 @@ class TrialLogTest(ClockedCase):
         patcher = patch.object(spaces, "app_name", side_effect=lambda app: {"foot": "Foot"}.get(app))
         patcher.start()
         self.addCleanup(patcher.stop)
-        self.started = []
+        self.started, self.processes = [], []
 
         def popen(args, stdin=None, stdout=None):
             self.started.append(args)
@@ -984,6 +984,7 @@ class TrialLogTest(ClockedCase):
                 stdout.write(b"{}")
             process = unittest.mock.Mock()
             process.poll.return_value = None if "app-closed" in args else 0  # a checker is still looking
+            self.processes.append(process)
             return process
         patcher = patch.object(fc.subprocess, "Popen", side_effect=popen)
         patcher.start()
@@ -1054,6 +1055,26 @@ class TrialLogTest(ClockedCase):
             self.niri.send({"WindowClosed": {"id": ident}})
         self.messages(0.5)
         self.assertEqual([a[a.index("--pid") + 1] for a in self.started if "app-closed" in a], ["107"])
+
+    def test_a_checker_done_is_let_go(self):
+        self.watching()
+        self.niri.send({"WindowClosed": {"id": 7}})
+        self.wait_until(lambda _: self.controller.checkers)
+        for process in self.processes:
+            process.poll.return_value = 0
+        self.messages(0.1)
+        self.assertEqual(self.controller.checkers, {})
+
+    def test_each_app_is_known_by_its_place_and_pin(self):
+        """For a crash the controller sees itself (systemd-oomd's)."""
+        self.watching()
+        self.assertEqual(self.controller.app_places, {"foot": ("Foot + Foot", "p")})
+
+    def test_the_loop_wakes_when_a_change_is_due_to_be_judged(self):
+        self.watching()
+        self.width(7, 650)
+        self.wait_until(lambda _: self.controller.rearrangements.pending and self.controller.coalescer.due() is None)
+        self.assertLessEqual(self.controller.next_deadline(), self.controller.rearrangements.next_due())
 
     def test_a_window_of_no_place_is_looked_at_without_one(self):
         self.state = {**self.group_state(pin_open=True), "pins": [], "spaces": []}

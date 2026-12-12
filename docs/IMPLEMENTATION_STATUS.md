@@ -2704,27 +2704,36 @@ and what counts. Nothing was added to the lock screen or Search.
   window a close moved before the close itself), counted the shell's exit 255 at every log out as a crash, and missed
   a place that closed and opened again between two of the controller's refreshes. A change is now judged only once
   1 s has passed with no window opening or closing either side of it, a shell that fails within 10 s of a clean
-  session end is part of that end, and a window closing marks its place closed at once.
+  session end is part of that end, and a window closing marks its app missing from its pinned place at once.
+- **What the review found.** A process that crashed closed all its windows and was counted once per window; it is
+  now looked for once and counted once (its process ID and signal). A Group's member that crashed and opened again
+  was never *back*, as only a place left with no window could come back; a crash is now judged by its pinned place
+  and app. The line names apps by their desktop entries' names, read when it is printed (an app removed since shows
+  its ID). Recovery claims its check with `O_EXCL` after it has run, a lost session goes on the day it was last seen,
+  `export` keeps Floe's rows for days the local log lacks, and the lock reads the time asleep as it starts. Whether
+  Firefox's and Chromium's crashes dump core here is untested, so a browser crash may be missing; ADR-0020 says so.
 
 **Shown in the guest** (Niri 26.04, 1280×800, the branch's build installed with `switch-to-configuration test`) by
 `tests/niri_trial_log_smoke.py` (`tests/run_trial_log_smoke.sh`): two pinned stand-in apps, Draw and Notes (Foot
 running `cat`). One run went through, each step checked in `flow-trial-log today`: a drag of Draw's edge with Super
-and the right button on a uinput keyboard and Niri's virtual pointer (Rearrangements `1: Draw`), then Super+2 and
-Super+1 (still 1); the shell's main process killed by SIGKILL (`shell (killed by SIGKILL; back in 2 s)`); Draw killed
-by SIGSEGV, its core found in the user's journal, and Draw opened again by Super+1 (`flow-trial-draw (SIGSEGV; place
-Draw back)`); a log out by Niri's quit with Notes' desktop entry removed, and back in through the display manager
+and the right button on a uinput keyboard and Niri's virtual pointer (Rearrangements `1: Draw`), then Super+2, Super+1,
+and Flow moving Draw's place after Notes and back (`flow-spaces right` and `left`; still 1); the shell's main process
+killed by SIGKILL (`shell (killed by SIGKILL; back in 2 s)`); Draw killed by SIGSEGV, its core found in the user's
+journal, and Draw opened again by Super+1 (`Draw (SIGSEGV; place Draw back)`); a log out by Niri's quit with Notes' desktop entry removed, and back in through the display manager
 (Lost places `1: flow-trial-notes (after log out, recovery paused)`, Notes named by its ID as its entry was gone; the
 crashes and the rearrangement unchanged); then `add` and `export`. The day's line:
 
 ```
-| 2026-12-12 | Floe | system 2ipgc0bc (Floe unknown) | 1: Draw | 1: flow-trial-notes (after log out, recovery paused) | 2: shell (killed by SIGKILL; back in 2 s), flow-trial-draw (SIGSEGV; place Draw back) | no | 4 |
+| 2026-12-12 | Floe | system w23pnklq (Floe unknown) | 1: Draw | 1: flow-trial-notes (after log out, recovery paused) | 2: shell (killed by SIGKILL; back in 2 s), Draw (SIGSEGV; place Draw back) | no | 4 |
 ```
 
 Each count was then neutralised in turn, in a copy of the installed session Python bind-mounted over its store path
-(its `__pycache__` removed, the change checked in force before the run): the rearrangement rule, the shell unit's
-failure, the core dump lookup and the lost-place check. Each run failed at its own step and was put back. The unit
-tests (`tests/test_trial_log.py`, `TrialLogTest` in `tests/test_flow_controller.py`) cover the counting and the
-line, and `tests/trial_log_unit_mutants.py` changes 65 rules and hooks one at a time, each caught. Logs are in
+(its `__pycache__` removed, the change checked in force before the run): the rearrangement rule, the rule that
+Flow's own moves don't count (Flow's two moves then counted: `3: Draw (2), Notes`), the shell unit's failure, the
+core dump lookup and the lost-place check. Each run failed at its own step and was put back. The unit tests
+(`tests/test_trial_log.py`, `TrialLogTest` and `MainTest` in `tests/test_flow_controller.py`, and the systemd-oomd
+case in `tests/test_oom_notice.py`) cover the counting and the line, and `tests/trial_log_unit_mutants.py` changes
+99 rules, guards and hooks one at a time, each caught. Logs are in
 [2026-12-12-trial-log](screenshots/2026-12-12-trial-log).
 
 At one of the five log outs in these runs the shell's unit started the shell twice within a second (its restart
@@ -2733,7 +2742,7 @@ The daily log now copes (its check is once per Niri session); whether recovery i
 
 **Not shown:** a real lock with a suspend (the unlock check is unit-tested, and the lock's calls are checked against
 `flow_lock`'s supervisor in a unit test); a reboot (*restart*) and a power loss (*session that never ended*), unit-tested
-only; systemd-oomd stopping an app; a Group's member resized by the pointer (the controller's unit tests cover a
+only; systemd-oomd stopping an app (unit-tested with a stand-in monitor); a Group's member crashing or resized by the pointer (the controller's unit tests cover a
 Group); the Floe commit on the guest, which builds from a `path:` input and so reads *unknown*; the trial machine.
 
 ## What needs bare metal (2026-11-22)
