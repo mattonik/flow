@@ -90,6 +90,7 @@ class Smoke:
         self.tmp, self.out = Path(tmp), Path(out)
         self.out.mkdir(parents=True, exist_ok=True)
         self.token = uuid.uuid4().hex[:6]
+        self.swipes_dropped = None  # the controller's count of swipes that waited on a landing and didn't land
         self.config = Path(shell_config(tmp))
         # The graphical session, which the controller must watch (the test runs over ssh, in a session of its own,
         # which logind calls active whatever the seat shows).
@@ -317,13 +318,15 @@ class Smoke:
         # The controller ignores swipes while logind says its session isn't the seat's active one: it must watch the
         # graphical session for that check to mean anything, though this smoke's environment is the ssh session's.
         session = stats.get("session")
+        installed = os.environ.get("FLOW_INSTALLED_CONTROLLER_SESSION")
         state = subprocess.run(["loginctl", "show-session", self.session, "-p", "Type", "-p", "Seat", "-p", "Active"],
                                text=True, stdout=subprocess.PIPE, timeout=10).stdout.split()
-        print(json.dumps({"controller": {"session": session, "ssh": os.environ.get("XDG_SESSION_ID"),
-                                         "graphical": self.session, "logind": state}}), flush=True)
-        if session != self.session:
-            raise Failure(f"The controller watches session {session}, not the graphical one ({self.session}): the "
-                          f"logind session check would look at the wrong session")
+        print(json.dumps({"controller": {"session": session, "installed": installed,
+                                         "ssh": os.environ.get("XDG_SESSION_ID"), "graphical": self.session,
+                                         "logind": state}}), flush=True)
+        if session != self.session or installed != self.session:
+            raise Failure(f"The controllers watch sessions {session} (installed: {installed}), not the graphical one "
+                          f"({self.session}): the logind session check would look at the wrong session")
         if "Active=yes" not in state or "Seat=" in state:
             raise Failure(f"The graphical session isn't the seat's active one: {state}")
         # Super+N from each side of the Group and from inside it.
@@ -572,7 +575,9 @@ class Smoke:
         """The controller's own record of every swipe: direction, start, exit status, travel, and whether it landed
         from where a running landing did."""
         stats = self.controller_stats()
-        print(json.dumps({"controller": {k: stats.get(k) for k in ("swipes", "swipe_failures", "touchpads")},
+        self.swipes_dropped = stats.get("swipes_dropped")
+        print(json.dumps({"controller": {k: stats.get(k) for k in ("swipes", "swipe_failures", "swipes_dropped",
+                                                                     "touchpads")},
                           "from_landing": sum(1 for e in stats.get("swipe_log") or [] if e[5:6] == [True]),
                           "queued": sum(1 for e in stats.get("swipe_log") or [] if e[6:7] == [True])}),
               flush=True)
@@ -646,6 +651,9 @@ def main():
                       "landing_ms_max": times[-1] if times else None}), flush=True)
     if off:
         print(f"FAIL: {len(off)} landings off target", flush=True)
+        return 1
+    if smoke.swipes_dropped:
+        print(f"FAIL: the controller dropped {smoke.swipes_dropped} swipes that waited on a landing", flush=True)
         return 1
     print("PASS: every landing on target", flush=True)
     return 0

@@ -20,13 +20,13 @@ echo "now $(readlink /run/current-system); the branch's build at $COMMIT is $bra
 cd "$W/guest/flow"
 echo "tree: $(cat "$W/guest/commit") (git archive); smoke sha256 $(sha256sum tests/niri_swipe_places_smoke.py | cut -c1-16)"
 export FLOW_SCREEN_LOCK_HELD=1
-echo "=== branch build"
+echo "=== branch build $(date -u +%TZ)"
 tests/run_swipe_places_smoke.sh --out "$W/out-branch" --layer --displays 9>&-
 echo "branch status $?"
 py=$(sed -n 's/^export PYTHONPATH="\(.*\)"$/\1/p' "$(command -v flow-controller)")
 neutral() {  # neutral <name> <file> <sed expression> <grep for the change> <smoke arguments...>
     local name=$1 file=$2 expr=$3 check=$4; shift 4
-    echo "=== $name neutralised"
+    echo "=== $name neutralised $(date -u +%TZ)"
     rm -rf "$W/$name" && cp -rL "$py" "$W/$name" && chmod -R u+w "$W/$name" && rm -rf "$W/$name/__pycache__"
     sed -i "$expr" "$W/$name/$file"
     echo "changed lines: $(grep -c -- "$check" "$W/$name/$file")"

@@ -151,6 +151,16 @@ M = [
   "session = session if session is not None else self.session()", 'session = session if session is not None else os.environ.get("XDG_SESSION_ID")'),
  ("logind's answer not freed", "session/swipe.py", "            self.libc.free(found)", "            pass"),
  ("log names no session", "session/swipe.py", "f'on, for session {session}' if session else 'off'", "'on' if session else 'off'"),
+ # Round 7: where each landing went replaces its display in the starts kept by swipes that began meanwhile.
+ ("landings don't update the kept starts", "session/flow_controller.py", "                    kept[went[0]] = went[1]", "                    pass"),
+ ("the swipe under way's kept starts not updated", "session/flow_controller.py",
+  "for kept in [w[2] for w in self.swipe_waiting] + [self.swipe_kept]:", "for kept in [w[2] for w in self.swipe_waiting]:"),
+ ("a landing's unfocused display taken for where it went", "session/flow_controller.py",
+  "                         if focused), None)", "                         if not focused), None)"),
+ ("kept starts read when the swipe ends", "session/flow_controller.py",
+  "self.swipe_waiting.append((now, direction, self.swipe_kept))", "self.swipe_waiting.append((now, direction, {i: s for i, _, s in self.display_starts()}))"),
+ ("kept starts for a display that wasn't there", "session/flow_controller.py",
+  "kept[ident] if kept and not focused and ident in kept else start", "kept.get(ident, '0') if kept and not focused else start"),
  ("open_touchpads prints nothing", "session/swipe.py",
   "    print(f\"flow-controller: touchpad swipes on;", "    0 and print(f\"flow-controller: touchpad swipes on;"),
 ]

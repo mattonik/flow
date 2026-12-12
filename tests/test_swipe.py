@@ -405,9 +405,14 @@ class ControllerSwipeTest(unittest.TestCase):
             self.asked.append((ask, landed))
             return began_on(controller, ask, landed, kept)
 
+        self.focused = 0  # which display of self.focus has focus
+
         def display_starts(_, ask=False, landed=None):
-            focus = [str(landed)] + self.focus[0][1:] if landed is not None else self.focus[0]
-            return [(f"display-{n}", n == 0, start) for n, start in enumerate(focus)]
+            focus = list(self.focus[0])
+            if landed is not None:
+                focus[self.focused] = str(landed)
+            starts = [(f"display-{n}", n == self.focused, start) for n, start in enumerate(focus)]
+            return sorted(starts, key=lambda s: not s[1])
         for name, fake in (("began_on", asked), ("display_starts", display_starts)):
             patcher = patch.object(fc.Controller, name, fake)
             patcher.start()
@@ -492,13 +497,53 @@ class ControllerSwipeTest(unittest.TestCase):
     def test_a_swipe_on_the_other_display_that_ended_during_a_landing_lands_there(self):
         self.focus[0] = ["1", "11"]
         self.swipe((-400, 0))                       # swipe 1, on the focused display
-        self.swipe((-400, 0))                       # swipe 2, on the other display, ends during swipe 1's landing
-        self.focus[0] = ["7", "12"]                 # Niri moved the other display for swipe 2
+        self.pad.events = [("begin", 3), ("update", -400, 0)]
+        self.controller.read_touchpads(0.0)         # swipe 2 begins on the other display during swipe 1's landing
+        self.focus[0] = ["1", "12"]                 # Niri moves the other display for it as the fingers lift
+        self.pad.events = [("end",)]
+        self.controller.read_touchpads(0.0)
         self.processes[0].finish(0, landed=2)
         self.controller.step(0.0)
         # The other display is given as it was when swipe 2 began, so navigate sees that Niri moved it.
         self.assertEqual(self.started[1], ["flow-spaces", "navigate", "right@~2,11"])
         self.assertEqual([entry[5:] for entry in self.controller.swipes], [[False, False], [True, True]])
+
+    def test_a_landing_that_moved_a_display_is_not_taken_for_niris_move_by_the_swipes_still_waiting(self):
+        self.focus[0] = ["1", "11"]
+        self.swipe((-400, 0))                       # swipe 1 on the focused display, which Niri snapped back
+        self.swipe((-400, 0))                       # swipes 2 and 3 on the other display, during swipe 1's landing
+        self.swipe((-400, 0))
+        self.focus[0] = ["1", "13"]                 # Niri moved it twice
+        self.processes[0].finish(0, landed=2)       # swipe 1 lands on 2
+        self.controller.step(0.0)
+        self.assertEqual(self.started[1], ["flow-spaces", "navigate", "right@~2,11"])
+        self.focus[0], self.focused = ["2", "12"], 1  # swipe 2 lands on 12, on the other display, which takes focus
+        self.processes[1].finish(0, landed=12)
+        self.controller.step(0.0)
+        # The first display is at 2 since swipe 1's landing, not Niri's move: swipe 3 lands where swipe 2 did.
+        self.assertEqual(self.started[2], ["flow-spaces", "navigate", "right@~12,2"])
+
+    def test_a_swipe_that_began_during_one_landing_and_ended_during_the_next_keeps_where_the_first_went(self):
+        self.focus[0] = ["1", "11"]
+        self.swipe((-400, 0))                       # swipe 1, on the focused display, which Niri snapped back
+        self.swipe((-400, 0))                       # swipe 2, on the other display, ends during swipe 1's landing
+        self.pad.events = [("begin", 3), ("update", -400, 0)]
+        self.controller.read_touchpads(0.0)         # swipe 3 begins during it too
+        self.focus[0] = ["1", "12"]
+        self.processes[0].finish(0, landed=2)       # swipe 1 lands on 2; swipe 2's landing starts
+        self.controller.step(0.0)
+        self.pad.events = [("end",)]
+        self.controller.read_touchpads(0.0)         # swipe 3 ends during swipe 2's landing
+        self.focus[0], self.focused = ["2", "12"], 1  # swipe 2 lands on 12, which takes focus
+        self.processes[1].finish(0, landed=12)
+        self.controller.step(0.0)
+        self.assertEqual(self.started[2], ["flow-spaces", "navigate", "right@~12,2"])
+
+    def test_a_display_the_kept_starts_dont_name_is_given_as_it_is(self):
+        self.focus[0] = ["1", "11"]
+        self.assertEqual(self.controller.began_on(kept={"display-0": "9"}), ["1", "11"])  # the focused one is never kept
+        self.assertEqual(self.controller.began_on(kept={"display-1": "9"}), ["1", "9"])
+        self.assertEqual(self.controller.began_on(kept={"display-7": "9"}), ["1", "11"])  # one that wasn't there
 
     def test_one_landing_runs_at_a_time_and_each_swipe_moves_one_place(self):
         self.swipe((-400, 0))                       # swipe 1 lands, from 1
@@ -560,7 +605,8 @@ class ControllerSwipeTest(unittest.TestCase):
         self.swipe((-400, 0))
         self.swipe((-400, 0))
         self.focus[0] = None  # no display has a window
-        with patch.object(fc.Controller, "began_on", lambda *_, **__: None):
+        with patch.object(fc.Controller, "began_on", lambda *_, **__: None), \
+                patch.object(fc.Controller, "display_starts", lambda *_, **__: []):
             self.processes[0].finish(0)
             self.controller.step(0.0)
         self.assertEqual(len(self.started), 1)

@@ -603,6 +603,14 @@ class Controller:
         landed = result.get("landed") if isinstance(result, dict) else None
         self.coalescer.now()
         # A landing held up (navigate waits on Flow's lock) doesn't replay swipes made long before.
+        if self.swipe_waiting or self.swipe_from is LANDING:
+            # Where this landing went stands for its display in the starts kept by swipes that began meanwhile: it may
+            # have moved that display and then focus may move away from it, and the move isn't Niri's.
+            went = next(((ident, start) for ident, focused, start in self.display_starts(ask=True, landed=landed)
+                         if focused), None)
+            if went is not None:
+                for kept in [w[2] for w in self.swipe_waiting] + [self.swipe_kept]:
+                    kept[went[0]] = went[1]
         waiting = len(self.swipe_waiting)
         self.swipe_waiting = [w for w in self.swipe_waiting if now - w[0] < SWIPE_HOLD]
         self.drop_swipes(waiting - len(self.swipe_waiting), "held up")

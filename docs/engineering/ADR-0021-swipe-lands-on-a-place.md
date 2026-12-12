@@ -163,7 +163,8 @@ What the build does:
   moves: the focused display's place is only made whole again. A swipe that ended while another landed is the
   exception: it starts on the focused display from where that landing went, which may have undone Niri's snap of it
   there, so with nothing changed it lands on the focused display. The other displays are given as they were when it
-  began, so a move Niri made on one of them is still seen and the swipe lands there. The target is the neighbour of the place the swipe
+  began, or as a landing since then left them, so a move Niri made on one of them is still seen and the swipe lands
+  there. The target is the neighbour of the place the swipe
   began on, not of whatever Niri has just focused. From a Layer it is the neighbour of the space beneath: the tiled
   window last active on that workspace, as the controller recorded it from Niri's events (Niri's own record of focus
   waits 750 ms for its window switcher). A short swipe there leaves the Layer focused. Niri's gesture leaves a Layer
@@ -183,7 +184,7 @@ What the build does:
   other actions, and holds its own refreshes from a swipe's first finger to its landing: a refresh in between
   would record the app Niri's snap focused as a Group's chosen app. One landing runs at a time: swipes that end
   while one runs wait in order, and each lands from where the one before it did on the focused display, and from
-  where the other displays were when it began. A swipe that has waited 5 s (a landing held up on Flow's lock) is
+  where the other displays were when it began, or where a landing since then moved them. A swipe that has waited 5 s (a landing held up on Flow's lock) is
   dropped rather than landed late, counted and logged. It counts swipes, landings and dropped swipes in its stats,
   and logs each swipe with whether it began during a landing and whether it ended during one.
 - **`modules/flow.nix`:** the udev rule, and libinput's library path for the controller.
@@ -235,7 +236,8 @@ at the median and 463 ms at most, Niri's animation included; with the landing sw
 at the median. No landing showed Niri's snap winning the race in *Against*. The controller watched the graphical
 session (1, Wayland, seat0), which logind called active, while the smoke ran in its ssh session (754). Two of the
 back-to-back flicks began while a landing ran and started from where it landed (the controller's log); none ended
-during one, so the two-display handling of a swipe that waited (below) is shown by unit tests only. With a Layer
+during one. In the *`focus-tiling`* switch-off's run, where a landing took 5 s, two swipes ended during one and landed
+where expected, on one display; the two-display handling of a swipe that waited (below) is shown by unit tests only. With a Layer
 focused over Figma on the first display, a swipe on Virtual-2 landed there and the Layer stayed the first display's
 active window. The controller used 0.02% of a core with the touchpad still and 2.9% while one finger moved the
 pointer for a minute (65 strokes of about 100 motion events, each waking it).
@@ -258,17 +260,18 @@ doesn't say where the pointer is.
   over a side-by-side Group it can stop inside it.
 
 **The fix neutralised,** symbols kept, each a run of the same smoke on the same installed build. The counts are
-0be4dfe's (`guest-run.log`); its runs from the Layer on, with Virtual-2 on, had landings of 5 and 7.6 s from the
-host's load, and the guest was paused for 11 hours (the Mac slept) between the *no space beneath* and *record* runs,
-so only each run's own failure is counted from those. The screenshots are 3817307's, which ran undisturbed with the
-same failures (`guest-run-3817307.log`).
+0be4dfe's (`guest-run.log`). Its *`focus-tiling`* and *no space beneath* runs had landings of 5 and 7.6 s, likely from
+the host's load, and the guest was paused for 11 hours (the Mac slept) between the *no space beneath* and *record*
+runs (their output is dated 19:19 and 06:18), so only each run's own failure is counted from those three. The
+screenshots are 3817307's, which ran undisturbed (`guest-run-3817307.log`, `guest-run-3817307.sh`): the same
+switched-off parts failed, with the counts the bullets give where they differ.
 - **The controller starts `true` instead of `flow-spaces navigate`:** 35 landings off target. Niri stopped inside the
   Group (a third of Figma, two of its apps), flicks passed two or three places, slow and half swipes stopped in the
   Group, two quick swipes stopped in it, swipes from a Layer ended on the fourth place or inside the Group, and on
   Virtual-2 Niri's snap stood, with focus left on the first display. Keys stayed on target, and so did the three
   back-to-back flicks, where Niri's own snap happened to end on the fourth place.
-- **`focus_space` focuses only the app, not the Group's ends first:** 9 off. Super+2 twice and seven swipes onto the
-  Group showed Figma's last two thirds and one app of the Group, since Niri scrolls only as far as the focused column
+- **`focus_space` focuses only the app, not the Group's ends first:** 9 off (8 at 3817307; the extra one, a short
+  swipe from the Group, came before any slow landing). Super+2 twice and seven swipes onto the Group showed Figma's last two thirds and one app of the Group, since Niri scrolls only as far as the focused column
   needs.
 - **No display's active window is seen to change:** 4 off. The swipes on Virtual-2, with and without a Layer focused on
   the first display, and the flick from a Layer on the first display moved nothing.

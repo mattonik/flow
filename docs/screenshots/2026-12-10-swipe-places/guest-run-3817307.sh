@@ -40,9 +40,11 @@ neutral whole-space spaces.py 's|    for ident in \[\*ends, member\["id"\]\]:|  
 # No display's active window is seen to change: Niri's move on the display under the pointer isn't found.
 neutral gesture-display spaces.py 's|    moved = next((b for b in began if b\[1\].get("active_window_id") not in|    moved = None and next((b for b in began if b[1].get("active_window_id") not in|' 'moved = None and next' --displays
 # With two displays, a swipe whose display isn't known lands on the focused display anyway.
-neutral ambiguous-lands spaces.py 's|if moved is None and len(active) > 1:|if False:|' '^    if False:$' --displays
+neutral ambiguous-lands spaces.py 's|if moved is None and len(active) > 1 and not queued:|if False:|' '^    if False:$' --displays
 # With two displays, a swipe from a Layer on the focused display is never seen to move it: no focus-tiling first.
-neutral layer-probe spaces.py 's|    return bool(window and window.get("is_floating") and window\["id"\] == workspace.get("active_window_id"))|    return False  # neutralised|' 'return False  # neutralised' --displays
+neutral layer-probe spaces.py 's|            probed = layer_to_probe(arg, workspace, workspaces, windows)|            probed = None  # neutralised|' 'probed = None  # neutralised' --displays
+# With two displays, a swipe on the other display while a Layer has focus doesn't give the Layer its focus back.
+neutral layer-refocus spaces.py 's|                command("action", "focus-window", "--id", probed\["id"\])|                pass  # neutralised|' 'pass  # neutralised' --displays
 # A swipe from a Layer finds no space beneath it: Niri's snap stays.
 neutral layer-beneath spaces.py 's|window = beneath if beneath in tiled else max(tiled, key=focus_time, default=None)|window = None|' '^        window = None$' --layer
 # The space beneath a Layer is Niri's record of focus, not the controller's.
