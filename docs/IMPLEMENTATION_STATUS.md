@@ -2971,9 +2971,9 @@ the run before got `1234` in the page, with the call focused.
   was 0 with the user's state unchanged. The three before them ended with status 1 from the runner's own state check:
   the daily log had the installed shell's restart in it. The runner now leaves the daily log out of its comparison
   after it starts the installed shell again, and only there (not run in the guest since).
-- **Neutralised** (c948307's smoke): the installed controller's `focus_back_to` answering None (a copy of the store's Python with its
-  `__pycache__` removed, on `PATH` as `flow-controller` for the smoke's shell). The smoke failed at the screen check:
-  the bar focused, no hand-back, nothing typed in the page.
+- **Neutralised** (c948307's smoke): the installed controller's `focus_back_to` answering None (a copy of the
+  store's Python with its `__pycache__` removed, on `PATH` as `flow-controller` for the smoke's shell). The smoke
+  failed at the screen check: the bar focused, no hand-back, nothing typed in the page.
 - Main's build (`sfjvajpr…`, 09e5960) was put back after each hold.
 
 The runs wrote the installed shell's restarts (`unit-start`, `controller-start`) into the guest's daily log for
