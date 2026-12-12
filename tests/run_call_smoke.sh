@@ -12,8 +12,8 @@
 # as in run_microphone_smoke.sh. The build results are garbage-collector roots under FLOW_CALL_ROOTS (default
 # ~/flow-call/roots), which stay until removed. Loading v4l2loopback needs sudo.
 #
-# The real Flow state (but for ADR-0020's daily log), settings, appearance, recovery markers and Niri include links are
-# checksummed before and after and must be the same. WirePlumber's state keeps the volume and mute of every node it has seen, and the user's chosen
+# The real Flow state, settings, appearance, recovery markers and Niri include links are checksummed before and after
+# and must be the same (but for ADR-0020's daily log once the installed shell has started again). WirePlumber's state keeps the volume and mute of every node it has seen, and the user's chosen
 # default devices (default-nodes): once WirePlumber stops after the run, default-nodes must be as before (the run's
 # devices are defaults by their priority only), and the rest is put back as it was before WirePlumber starts again.
 # Arguments go to the smoke (--out DIR, --neutralise session-type).

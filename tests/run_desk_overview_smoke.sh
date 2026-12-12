@@ -48,6 +48,7 @@ changed() {
 [ "$before_shell" = "$after" ] || changed "after the installed shell started again (but for the daily log)" "$after" \
     "$before_shell"
 if [ "$before" = "$during" ] && [ "$before_shell" = "$after" ]; then
-    echo "The real Flow state, settings, appearance, recovery markers and Niri links are unchanged, before and after the installed shell started again (the daily log before it); flow-shell $(systemctl --user is-active flow-shell)"
+    echo "The real Flow state, settings, appearance, recovery markers and Niri links are unchanged" \
+        "before the installed shell started again, and after it but for the daily log; flow-shell $(systemctl --user is-active flow-shell)"
 fi
 exit $status
