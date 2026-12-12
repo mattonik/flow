@@ -2962,7 +2962,21 @@ what it gets (`Typed: …`). The detail gives the controller's hand-backs during
 equal to the last one, and a run that typed the same word as the run before got `1234` in the page, with the call
 focused.
 
-RESULTS
+**Results in the guest** (`docs/screenshots/2026-12-12-share-bar-focus`, every install in `/etc/floe-test/installs.log`):
+- **Before, on main's build** (`msifr9zq…`): the smoke printed `"known" … "still": true`, the bar focused, its app ID
+  `""`, and the Island named it as a Layer.
+- **The branch's build** (`50aq331c…`, from c948307; 0846eca changes only the smoke and its runner): 5 runs, each with
+  29 checks passing, both focus checks among them. In every share the controller handed the focus back once, the bar
+  and the call were of one process, and the page got the word typed. In the last two runs the runner's exit status
+  was 0 with the user's state unchanged. The three before them ended with status 1 from the runner's own state check:
+  the daily log had the installed shell's restart in it (left out of that check since).
+- **Neutralised:** the installed controller's `focus_back_to` answering None (a copy of the store's Python with its
+  `__pycache__` removed, on `PATH` as `flow-controller` for the smoke's shell). The smoke failed at the screen check:
+  the bar focused, no hand-back, nothing typed in the page.
+- Main's build (`sfjvajpr…`, 09e5960) was put back after each hold.
+
+The runs wrote the installed shell's restarts (`unit-start`, `controller-start`) into the guest's daily log for
+12 December, as every runner that restarts the installed shell does on a trial build.
 **What still needs the Air** (ADR-0020's check 6): a real Teams sign-in and call, with Teams' own permission prompts
 and share UI; the FaceTime HD camera through facetimehd; the real microphone and speakers; a Bluetooth headset's
 profile switch during the call (*Bluetooth devices* above); and Teams' load on the Air's 2 to 8 GB.
