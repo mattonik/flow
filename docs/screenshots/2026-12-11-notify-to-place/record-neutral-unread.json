@@ -1,0 +1,56 @@
+{
+ "neutralise": "unread",
+ "measure": false,
+ "result": "fail",
+ "failure": "Timed out waiting for an unread window",
+ "steps": [
+  "ok: the pages may notify ({'teams': 'granted', 'chat': 'granted', 'messages': 'granted', 'firefox': 'granted'})",
+  "ok: Chromium's three web apps are one process with an app ID each ({\"teams\": \"chrome-127.0.0.2__teams_-Default\", \"chat\": \"chrome-127.0.0.3__chat_-Default\", \"messages\": \"chrome-127.0.0.4__messages_-Default\", \"firefox\": \"flow-notify-firefox-e6713b\"})",
+  "ok: prepare: Figma's place, the browser's, then the web apps' side-by-side Group, pinned",
+  "ok: the banner shows ChatGPT's notification (Chat one)"
+ ],
+ "findings": {
+  "permission": {
+   "teams": "granted",
+   "chat": "granted",
+   "messages": "granted",
+   "firefox": "granted"
+  },
+  "app_ids": {
+   "teams": "chrome-127.0.0.2__teams_-Default",
+   "chat": "chrome-127.0.0.3__chat_-Default",
+   "messages": "chrome-127.0.0.4__messages_-Default",
+   "firefox": "flow-notify-firefox-e6713b"
+  },
+  "pids": {
+   "teams": 146893,
+   "chat": 146893,
+   "messages": 146893,
+   "firefox": 146665
+  },
+  "chromium_sender": {
+   "app_name": "",
+   "desktop_entry": "",
+   "pid": null,
+   "body": "127.0.0.3:38785\n\nChatGPT: a message for the test"
+  },
+  "chromium_details": {
+   "summary": "Chat one",
+   "actions": [
+    [
+     "default",
+     ""
+    ],
+    [
+     "settings",
+     "Settings"
+    ]
+   ],
+   "hints": [
+    "desktop-entry",
+    "urgency"
+   ],
+   "resident": false
+  }
+ }
+}
