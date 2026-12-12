@@ -62,9 +62,10 @@ So Floe can tell what is shared, and end a portal share with `niri msg action st
 page's track, the cast and Chromium's bar (*seen*). Upstream says screencopy casts can't be stopped through IPC.
 
 **Chromium's picker** starts a portal session for its thumbnail before the one it shares with (*seen*: the smoke waits
-for a single active cast). The thumbnail is capture too: it streams the screen to Chromium. So the sign shows from the
-moment a cast is active, picker included, and the Island lists one row per target, not per session. Its Stop ends
-every session of that target.
+for a single active cast). Whether the thumbnail's cast ever becomes active is unchecked: the one cast seen during the
+picker was not yet active. If it does, it is capture too, and the sign shows during the picker. Either way the sign
+follows `is_active`. The Island lists one row per target, not per session, and its Stop ends every session of that
+target. Step 0 records what the thumbnail's cast does.
 
 No PipeWire is needed for the screen.
 
@@ -77,9 +78,9 @@ An app that records has a **`Stream/Input/Audio` node** (*seen*: Chromium's, wit
   microphone is a source remapped from a sink's monitor, so its own capture stream is linked from a sink and doesn't
   count by this rule.)
 - **it names an app's process** in `application.process.binary`, and not PipeWire's own (`pipewire`,
-  `pipewire-pulse`, `wireplumber`), nor the shell (`quickshell`). This leaves out loopbacks PipeWire and WirePlumber
-  make for themselves, such as a Bluetooth headset's `bluez_input`. Which binary a loopback names wasn't recorded during
-  check 6. The first step saves dumps that show it.
+  `pipewire-pulse`, `wireplumber`). This leaves out loopbacks PipeWire and WirePlumber make for themselves, such as a
+  Bluetooth headset's `bluez_input`. Which binary a loopback names wasn't recorded during check 6. The first step saves
+  dumps that show it.
 
 A call that the user mutes in the app usually keeps its stream, since WebRTC disables the track, so the sign stays.
 That matches macOS: the microphone is still open. Whether Teams mutes this way is unchecked.
@@ -112,7 +113,8 @@ is read for links to the device, as the smoke's `holders()` does.
 **Option 2: Chromium's PipeWire camera.** Chromium's `WebRtcPipeWireCamera` feature asks the camera portal
 (`org.freedesktop.portal.Camera`) for access and then reads the camera through PipeWire. The app then has a
 `Stream/Input/Video` node linked from the camera's `Video/Source` node, which the microphone's PipeWire reader finds in
-the same way. PipeWire holds the device, and the reader leaves PipeWire's own processes out, as for the microphone.
+the same way. The link matters: Chromium's screen share is a `Stream/Input/Video` node from `chromium` too (*seen*),
+linked from Niri's `Stream/Output/Video` node instead, and it isn't the camera. PipeWire holds the device, and the reader leaves PipeWire's own processes out, as for the microphone.
 - *For:*
   - The microphone and the camera come from one source.
   - The camera node's state says whether frames flow, not just whether a file is open. No polling.
@@ -133,9 +135,10 @@ registers the camera portal only when an Access backend is configured, and Floe 
 asserts it). So the whole chain, from the portal through PipeWire to Chromium, can run in the guest. Only the FaceTime
 HD's own behaviour needs the Air.
 
-**Recommended:** try option 2 in the guest first (the first step's step 0). If it works there, use option 2 for the
-trial's apps and try it on the Air. Keep option 1 for apps that read V4L2 themselves, with the writer caveat above.
-If option 2 fails in the guest, the first step uses option 1, and the smoke expects the feeder.
+**Recommended:** try option 2 in the guest first (the first step's step 0). If it works there, use option 2 alone,
+and try it on the Air. If it fails, use option 1 alone, and the smoke expects the feeder. Not both: with option 1 on
+beside option 2, the guest's feeder counts again. Whether to add option 1 later for apps that read V4L2 themselves is a
+question for after the trial.
 
 ### Naming the app
 
@@ -181,7 +184,7 @@ shell.
 | | What rests on screen while a device is in use | Exception to ADR-0014 | How much of the app it covers | Takes clicks | Seen without opening anything |
 |---|---|---|---|---|---|
 | **A** | Nothing | None | Nothing | – | No |
-| **B** | A small capsule of glyphs at the top centre | Yes, a narrow one | About 18 × 26–62 px | No | Yes |
+| **B** | A small capsule of glyphs at the top centre | Yes, a narrow one | About 18 × 28–64 px | No | Yes |
 | **B, dot** | One 8 px dot at the top centre | Yes, a narrow one | About 10 × 10 px | No | Yes, but not what is in use |
 | **C** | The clock pill, turned on by the shell, with the glyphs | Yes, and it takes clicks | About 22 × 104 px | Yes | Yes |
 | **D** | A border on a window that is shared | None | The border's width, by shrinking the window | – | Only for a shared window |
@@ -195,7 +198,10 @@ Quick settings' Microphone row says *In use by Chromium*.
 top centre of each plain screen, 3 px below the top edge, on Niri's overlay layer. It has one glyph per kind in use
 (camera, microphone, screen), each in its own colour from Floe's theme (ADR-0008; the mockups use macOS's green, orange
 and purple). Its input region is empty, so a click on it goes to the app below. It hides while the Island is open,
-which shows the same in its top row. A notification's banner hangs below it, not over it.
+which shows the same in its top row (Quick settings, search and the Island's panels open with the Island). A
+notification's banner hangs below it, not over it. Desk, Overview and the switcher are drawn over everything mapped
+before them, as they already carry their own home line, so they draw the glyphs in their own top row while a device is
+in use.
 - *Why the top centre:* it is where the Island opens. A user who wonders what the capsule means pushes the pointer
   up, or presses Super+B, and the Island opens right there and says it.
 - *Why glyphs, not a dot:* a dot that differs only by colour can't be told apart by everyone, and a single dot doesn't
@@ -203,7 +209,7 @@ which shows the same in its top row. A notification's banner hangs below it, not
   then camera, then microphone) covers less and says less.
 - *Cost:*
   - It is the first thing of the shell that rests over an app on a plain screen without a touchscreen, for as long as a
-    call lasts. It covers about 18 × 62 px of the app's top centre with all three in use: in the mockup, most of the
+    call lasts. It covers about 18 × 64 px of the app's top centre with all three in use: in the mockup, most of the
     middle web app's title. It shows over a fullscreen app too.
   - The pixels under it can't be seen, though they can still be clicked. ADR-0014 dropped the fading bands for their
     input region. This one is empty and never changes, so Niri's focus is never moved off it.
@@ -244,8 +250,8 @@ muting the microphone is already Quick settings' job.
 - **ADR-0014, amended:** "Nothing of the shell rests over an app, except: a critical notification's banner, until the
   Island or the notifications open; the home line, with a touchscreen; and the in-use capsule, while an app uses the
   camera, the microphone or the screen. The banner and the capsule take no clicks."
-- **Detection:** the screen from Niri's cast events, the microphone from PipeWire, and the camera by option 2 if the
-  guest shows it works, else option 1.
+- **Detection:** the screen from Niri's cast events, the microphone from PipeWire, and the camera by option 2 alone
+  if the guest shows it works, else by option 1 alone.
 - **Reader:** the resident controller, pushing `{"in_use": ...}`.
 
 ## A first step, in the guest
@@ -259,10 +265,14 @@ its Chromium. Record:
 - whether the camera portal asks, and where;
 - whether frames arrive;
 - whether a `Stream/Input/Video` node links from the loopback's `Video/Source`;
-- whether the camera is released at hang-up.
+- whether the camera is released at hang-up;
+- whether the picker's thumbnail cast becomes active.
 
-Save `pw-dump` output at four moments: before the call, in the call, in the call with the emulated headset connected,
-and after hang-up. These are the unit tests' data. This step decides between camera options 1 and 2 for the rest.
+Save `pw-dump` output at five moments: before the call, in the call, while the smoke's `parec` records the speakers'
+monitor (its `sound` check), during a screen share, and after hang-up. Separately, with `tests/niri_bluetooth_smoke.py`'s
+emulated headset connected (its own run, with its own preconditions), save one more, and note whether the headset's
+`bluez_input` loopback has a capture stream linked from an `Audio/Source`. These are the unit tests' data. Step 0
+decides between camera options 1 and 2 for the rest.
 
 **What it builds.**
 1. `session/in_use.py`: the pure functions, and the watchers: `pw-dump --monitor`, and under option 1 inotify on the
@@ -274,21 +284,35 @@ and after hang-up. These are the unit tests' data. This step decides between cam
 
 **Unit tests** (`tests/test_in_use.py`) on step 0's saved dumps and on Niri cast events:
 - Chromium's capture stream counts.
-- The headset's `bluez_input` loopback, the remap source's own stream and a stream from a sink's monitor don't.
+- `parec`'s stream from the speakers' monitor doesn't: the only stream in the guest that only the source-link rule
+  leaves out, since it names an app.
+- The remap source's own stream doesn't.
+- Under option 2, Chromium's camera stream counts as the camera, and its screen-share stream, linked from Niri's node,
+  doesn't.
+- The headset's loopback doesn't, if step 0 found it linked from a source; otherwise this row waits for a real
+  headset's dump from the Air.
 - An inactive cast doesn't count, and two sessions of one target are one row.
 - A process with a window above it is named by that window's app.
 
-**Smoke checks**, each of which fails without the feature:
+**Smoke checks.** The positive checks (*Allow*, *Sharing*, *Camera off*) fail with a reader or a shell that shows
+nothing. The negative ones (*Before the call*, *Stopping*, *Hang-up*) would pass with one, so they count only because a
+positive check in the same run passes. Under option 1 the camera's holders are compared with the run's feeder, by its
+process ID, since the feeder holds the device all run long.
 - **Before the call:** no microphone and no screen in use. Under option 2, no camera either and no capsule. Under
-  option 1, the only camera holder is the run's feeder, by its process ID.
-- **Allow:** the camera and the microphone are in use, named Chromium, and the capsule shows their glyphs.
+  option 1, the camera's only holder is the feeder, and the capsule shows only the camera's glyph.
+- **Allow:** the microphone is in use and the camera is in use by Chromium (under option 1, by the feeder and
+  Chromium), both named Chromium, and the capsule shows their glyphs.
 - **A click at the capsule's centre** goes to the window below it (ADR-0014's `edges` method).
+- **Desk open:** Desk's top row has the glyphs.
 - **Sharing:** the screen's glyph is there once a cast is active, with the output as the target. For a window share
   the target is the window's ID.
-- **Stopping, each of the three ways:** the screen's glyph goes, and the camera and microphone stay.
+- **Camera off:** the page stops its camera track (a button the step adds to `tests/call/index.html`) and shares the
+  screen again. The screen's glyph is there, and the camera's is gone (under option 1, only the feeder holds it).
+  This fails a reader that takes Chromium's screen stream for the camera.
+- **Stopping, each of the three ways:** the screen's glyph goes, and the microphone stays.
 - **The Island open:** the capsule is hidden, and the Island's top row has the glyphs.
-- **Hang-up:** nothing is in use within 2 s, and the capsule goes.
-- **The headset connected during the call:** its `bluez_input` loopback doesn't add a second microphone row.
+- **Hang-up:** within 2 s nothing is in use (under option 1, only the feeder), and the capsule goes (under option 1,
+  back to the camera's glyph alone).
 
 **Measurements**, logged but not pass or fail:
 - whether the camera shows before *Allow* (the prompt's preview holds it);
@@ -296,24 +320,30 @@ and after hang-up. These are the unit tests' data. This step decides between cam
 - the CPU time of `pw-dump --monitor` and the controller over the call;
 - under option 1, whether Chromium's device listing flashes the sign with the hold time at 0.
 
-**Neutralised**, each expected to fail the named check:
-- **The binary filter removed:** *the headset connected* fails, because the loopback counts.
-- **The source-only link rule removed:** the unit test on the remap source's stream fails.
+**Neutralised**, each expected to fail the named check first (the smoke stops at its first failure):
+- **The source-only link rule removed:** the unit test on `parec`'s stream fails.
 - **The `is_active` test removed:** the unit test on an inactive cast fails.
+- **Under option 2, the camera rule not checking its link:** the unit test on Chromium's screen-share stream fails, and
+  in the smoke *Camera off*.
 - **The capsule given an input region:** *a click* fails.
 - **The capsule not hidden while the Island is open:** *the Island open* fails.
-- **The controller not pushing `in_use`:** *Allow* fails.
-- **Under option 1, the inotify watch removed with no poll:** *hang-up* fails.
+- **The controller not pushing `in_use`:** under option 2 *Allow* fails; under option 1 *Before the call*, which expects
+  the feeder.
+- **Under option 1, the inotify watch removed with no poll:** *Before the call* fails, since the feeder opens the
+  device after the controller has started.
+- **The binary filter removed:** proven in the guest only if step 0 found the headset's loopback linked from a source
+  (the unit test on it then fails). The guest's other loopback, the remap source's, is left out by the link rule as
+  well, so it can't show this. Otherwise the proof waits for a real headset on the Air.
 
 **Not covered by the guest:**
 - the FaceTime HD camera, its light, and option 2 with it;
-- a real headset;
+- a real headset, and perhaps the binary filter (above);
 - a real Teams call;
 - the Air's CPU.
 
 ## Consequences
 
-- With B, a plain screen is no longer empty at rest during a call. It shows a capsule of about 18 × 62 px at the top
+- With B, a plain screen is no longer empty at rest during a call. It shows a capsule of about 18 × 64 px at the top
   centre, over the app, for as long as a device is in use. It takes no clicks.
 - The user sees that the microphone, the camera or the screen is in use without opening anything. The opened Island
   says which app has it, and stops a portal share.
@@ -328,6 +358,6 @@ and after hang-up. These are the unit tests' data. This step decides between cam
 ## Open questions for the user
 
 1. **Where:** A, B (recommended), B's dot variant, or C.
-2. **The camera:** step 0 in the guest decides between option 2 (preferred) and option 1. Or option 1 only, leaving the
-   trial's Chromium flags as they are.
+2. **The camera:** step 0 in the guest decides between option 2 alone (preferred) and option 1 alone. Or option 1
+   alone without trying option 2, leaving the trial's Chromium flags as they are.
 3. **The freeze:** build the first step during the trial (ADR-0020), or after it.

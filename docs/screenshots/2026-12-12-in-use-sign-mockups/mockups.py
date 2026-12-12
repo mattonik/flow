@@ -56,7 +56,7 @@ def pill(cx, top):
 
 
 OPTIONS = {
-    "b-capsule": ("B: a capsule of glyphs, no clicks (about 18 × 62 px)", capsule(640, 3)),
+    "b-capsule": ("B: a capsule of glyphs, no clicks (about 18 × 64 px)", capsule(640, 3)),
     "b-dot": ("B, variant: one dot, the most sensitive kind's colour (8 px)", dot(640, 3)),
     "c-pill": ("C: the clock pill, turned on, takes clicks (about 22 × 104 px)", pill(640, 4)),
 }
