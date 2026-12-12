@@ -2684,6 +2684,38 @@ that had ended, taken from the user manager's environment. Screenshots and logs 
 - A controller busy for longer than a swipe when it begins lands one place past Niri's snap.
 - Overview and switcher clicks on a Group's app still focus the app alone, so the Group they bring into view can be cut.
 
+## ADR-0020's daily log, recorded by Floe (2026-12-12)
+
+The trial's daily log ([ADR-0020](engineering/ADR-0020-floe-or-omarchy-trial.md), *3. The daily log*) is kept every
+workday, so on Floe it has to take a minute. Floe now records the counts as they happen (`session/trial_log.py`), and
+`flow-trial-log` prints the day's line, takes the user's two judgments (`add --missed "no" --comfort 4`), corrects a
+count, and exports `log.md` for `docs/screenshots/<date>-direction-trial/`. ADR-0020 §3 lists what fills each field
+and what counts. Nothing was added to the lock screen or Search.
+
+- **Who records what:** the controller reads Niri's events for Rearrangements and app windows closing (a core dump
+  then looked up in the user's journal by a helper of its own, as systemd-coredump writes it a moment later); the
+  `flow-shell` unit's `ExecStopPost` records the shell failing and its `ExecStartPost` its return; a drop-in on
+  `niri.service` records each session's start (with the build) and end, and a session that never ended; the lock
+  notes the places at lock and checks them at unlock; automatic recovery checks them at each Niri session's first
+  shell start; `flow-spaces` records a resize with Flow's keys and marks Flow's own Niri actions. Each writes only when
+  its wrapper sets `FLOW_TRIAL_LOG=1` (`services.flow.trialLog.enable`, on by default), so tests and development
+  shells never write to the user's log.
+- **What a run in the guest found.** The first runs counted Notes as rearranged when Draw crashed (Niri tells the
+  window a close moved before the close itself), counted the shell's exit 255 at every log out as a crash, and missed
+  a place that closed and opened again between two of the controller's refreshes. A change is now judged only once
+  1 s has passed with no window opening or closing either side of it, a shell that fails within 10 s of a clean
+  session end is part of that end, and a window closing marks its place closed at once.
+
+**Shown in the guest** (Niri 26.04, 1280×800, the branch's build installed with `switch-to-configuration test`) by
+`tests/niri_trial_log_smoke.py` (`tests/run_trial_log_smoke.sh`): two pinned stand-in apps, Draw and Notes (Foot
+running `cat`).
+<!-- trial-log-results -->
+
+**Not shown:** a real lock with a suspend (the unlock check is unit-tested, and the lock's calls are checked against
+`flow_lock`'s supervisor in a unit test); a reboot (*restart*) and a power loss (*session that never ended*), unit-tested
+only; systemd-oomd stopping an app; a Group's member resized by the pointer (the controller's unit tests cover a
+Group); the Floe commit on the guest, which builds from a `path:` input and so reads *unknown*; the trial machine.
+
 ## What needs bare metal (2026-11-22)
 
 The UTM guest can test what reaches it as software or as a USB device: a simulated Wi-Fi network, and USB

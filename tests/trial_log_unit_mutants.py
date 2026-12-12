@@ -111,8 +111,11 @@ M = [
     (L, "lock-log-without-the-flag", [('    if env.get("FLOW_TRIAL_LOG") != "1":\n        return None\n', "")]),
     (R, "recovery-no-login-check", [("                trial_log.login_check(path.parent, saved, answer, op == \"auto-start\")",
                                      "                pass")]),
-    (R, "recovery-checks-at-every-start", [(' and trial_log.enabled() and not recovery_marker().exists()',
-                                            ' and trial_log.enabled()')]),
+    (R, "recovery-checks-at-every-start", [("        login = checked is not None and not checked.exists()",
+                                            "        login = checked is not None")]),
+    (R, "recovery-check-unmarked", [("                checked.touch()\n", "")]),
+    (R, "recovery-checks-first-start-only", [("        login = checked is not None and not checked.exists()",
+                                              "        login = checked is not None and not recovery_marker().exists()")]),
     (R, "recovery-saved-apps-ignored", [("        saved = trial_log.saved_apps(path) if login else set()",
                                          "        saved = set()")]),
 ]

@@ -1539,10 +1539,13 @@ def main():
         print(json.dumps(import_snapshot(path.parent, data, sys.argv[3], spaces.data_dirs())))
         return
     if op in ("auto-start", "auto-save", "auto-ready", "auto-pause", "auto-seen"):
-        # A Niri instance's first shell start (no marker yet): after recovery, ADR-0020's daily log notes the places
-        # that didn't come back (session/trial_log.py). What the saved session held is read first: recovery may set it
-        # aside.
-        login = op in ("auto-start", "auto-seen") and trial_log.enabled() and not recovery_marker().exists()
+        # Once per Niri instance, at the first shell start that gets this far (one stopped before it, as when the
+        # shell's unit restarts it twice at a login, leaves it to the next): after recovery, ADR-0020's daily log
+        # notes the places that didn't come back (session/trial_log.py). What the saved session held is read first:
+        # recovery may set it aside.
+        checked = trial_log.runtime_file("flow-trial-login-" + recovery_marker().name.removeprefix("flow-recovery-")) \
+            if op in ("auto-start", "auto-seen") and trial_log.enabled() else None
+        login = checked is not None and not checked.exists()
         saved = trial_log.saved_apps(path) if login else set()
         try:
             answer = automatic(op, path)
@@ -1554,6 +1557,7 @@ def main():
             answer.update(aside_answer(path, answer.get("set_aside", "")))
         if login:
             try:
+                checked.touch()
                 trial_log.login_check(path.parent, saved, answer, op == "auto-start")
             except Exception as exc:  # noqa: BLE001 — the daily log never fails recovery's answer
                 print(f"flow-recovery: the daily log's places not checked: {exc}", file=sys.stderr)

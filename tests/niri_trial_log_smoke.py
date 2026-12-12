@@ -161,7 +161,8 @@ def prepare(run):
     record = {"phase": "backing up", "created": time.time(), "boot": base.boot_id(), "session": base.niri_session(),
               "state": str(state), "state_existed": state.exists(), "settings": str(settings),
               "settings_existed": settings.exists(), "entries": [str(p) for p in entries.values()],
-              "markers": sorted(p.name for p in base.runtime().glob("flow-recovery-*"))}
+              "markers": sorted(p.name for p in base.runtime().glob("flow-recovery-*")),
+              "trial_runtime": sorted(p.name for p in trial_runtime())}
     base.write_record(run, record)
     base.stop_shell()
     backup = run / "backup"
@@ -360,7 +361,7 @@ def run_test(run):
 
     logout(run, record)
     lost = missing_places()
-    check("log out: Notes has no window after recovery", "Notes" in lost, json.dumps(lost))
+    check("log out: Notes has no window after recovery", APPS["notes"] in lost, json.dumps(lost))
     named = f"{len(lost)}: " + ", ".join(re.escape(n) + r" \(after log out(, [a-z ]+)?\)" for n in lost)
     after = settles("lost", lambda v: re.fullmatch(named, v) is not None,
                     f"log out: Lost places {len(lost)}: " + ", ".join(f"{n} (after log out)" for n in lost))
@@ -432,6 +433,10 @@ def unmount(store):
 
 # Put back --------------------------------------------------------------------------------------------------------
 
+def trial_runtime():
+    return [*base.runtime().glob("flow-trial-*"), *base.runtime().glob("flow-layout-acted")]
+
+
 def test_windows():
     return [w for w in read("windows") if w.get("app_id") in NAMES]
 
@@ -465,6 +470,9 @@ def put_back(run, store=None):
         for path in base.runtime().glob("flow-recovery-*"):
             if path.name not in record["markers"]:
                 path.unlink()
+        for path in trial_runtime():  # the log's marks for the test's sessions and lock
+            if path.name not in record.get("trial_runtime", []):
+                path.unlink(missing_ok=True)
         same_session = base.niri_session() == record["session"]
         if same_session:
             for name in record["markers"]:

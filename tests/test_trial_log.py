@@ -477,22 +477,26 @@ class HooksTest(LogCase):
             flow_lock.trial_log({"FLOW_TRIAL_LOG": "1"}, "unlock")
         self.assertEqual(popen.call_args.args[0][-3:], ["-m", "trial_log", "unlock"])
 
-    def test_recovery_checks_the_places_at_a_niri_instances_first_shell_start(self):
+    def test_recovery_checks_the_places_once_per_niri_instance(self):
         import restore
         session = self.tmp / "state" / "flow" / "session.json"
         session.parent.mkdir(parents=True, exist_ok=True)
         session.write_text(json.dumps({"windows": [{"app_id": "flow-figma"}]}))
-        marker = self.tmp / "runtime" / "flow-recovery-x"
         checks = []
-        for argv, made in ((["flow-recovery", "auto-start"], False), (["flow-recovery", "auto-start"], True),
-                           (["flow-recovery", "auto-seen"], False), (["flow-recovery", "auto-save"], False)):
-            marker.unlink(missing_ok=True)
-            with patch.object(sys, "argv", argv), patch.object(restore, "recovery_marker", return_value=marker), \
+        # (the shell's start, its Niri instance, whether a shell before it in that instance got as far as recovery)
+        for op, instance, before in (("auto-start", "a", False), ("auto-start", "a", True), ("auto-save", "a", True),
+                                     ("auto-seen", "b", False), ("auto-start", "c", True), ("auto-start", "c", True)):
+            marker = self.tmp / "runtime" / f"flow-recovery-{instance}"
+            if not before:
+                marker.unlink(missing_ok=True)
+            with patch.object(sys, "argv", ["flow-recovery", op]), \
+                    patch.object(restore, "recovery_marker", return_value=marker), \
                     patch.object(restore, "automatic", side_effect=lambda op, path: (marker.write_text("ready"),
                                                                                      {"message": "ready"})[1]), \
                     patch.object(restore, "aside_answer", return_value={}), patch("sys.stdout"), \
-                    patch.object(tl, "login_check", side_effect=lambda *a: checks.append((argv[1], made, a[1], a[3]))):
-                if made:
-                    marker.write_text("ready")  # a shell started again in the same Niri instance
+                    patch.object(tl, "login_check", side_effect=lambda *a: checks.append((op, instance, a[1], a[3]))):
+                if instance == "c" and not marker.exists():
+                    marker.write_text("paused")  # c's first shell was stopped during its restore, before the check
                 restore.main()
-        self.assertEqual(checks, [("auto-start", False, {"flow-figma"}, True), ("auto-seen", False, {"flow-figma"}, False)])
+        self.assertEqual(checks, [("auto-start", "a", {"flow-figma"}, True), ("auto-seen", "b", {"flow-figma"}, False),
+                                  ("auto-start", "c", {"flow-figma"}, True)])
