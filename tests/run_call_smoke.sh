@@ -12,8 +12,8 @@
 # as in run_microphone_smoke.sh. The build results are garbage-collector roots under FLOW_CALL_ROOTS (default
 # ~/flow-call/roots), which stay until removed. Loading v4l2loopback needs sudo.
 #
-# The real Flow state, settings, appearance, recovery markers and Niri include links are checksummed before and after
-# and must be the same. WirePlumber's state keeps the volume and mute of every node it has seen, and the user's chosen
+# The real Flow state (but for ADR-0020's daily log), settings, appearance, recovery markers and Niri include links are
+# checksummed before and after and must be the same. WirePlumber's state keeps the volume and mute of every node it has seen, and the user's chosen
 # default devices (default-nodes): once WirePlumber stops after the run, default-nodes must be as before (the run's
 # devices are defaults by their priority only), and the rest is put back as it was before WirePlumber starts again.
 # Arguments go to the smoke (--out DIR, --neutralise session-type).
@@ -53,7 +53,10 @@ while IFS= read -r line; do
     export "$name=$value"
 done < <(systemctl --user show-environment)
 sums() {
-    find ~/.local/state/flow -type f -print0 2>/dev/null | sort -z | xargs -0 -r sha256sum
+    # Not ADR-0020's daily log (~/.local/state/flow/trial): on a trial build it records the installed shell's start
+    # and its controller's, which this script's restart of the shell makes (session/trial_log.py).
+    find ~/.local/state/flow -path ~/.local/state/flow/trial -prune -o -type f -print0 2>/dev/null | sort -z \
+        | xargs -0 -r sha256sum
     sha256sum ~/.config/flow-settings.ini ~/.config/floe-appearance.ini 2>/dev/null
     for link in ~/.config/flow/niri-*.kdl; do [ -L "$link" ] && echo "$link -> $(readlink "$link")"; done
     for marker in "$XDG_RUNTIME_DIR"/flow-recovery-*; do [ -f "$marker" ] && echo "$marker $(sha256sum < "$marker")"; done

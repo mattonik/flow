@@ -2928,33 +2928,41 @@ Chromium's sharing bar, while the screen is shared. It isn't a small change, so 
 
 **Chromium's sharing bar: the call keeps the focus (2026-12-12).** The resident controller hands the focus back
 (`session/flow_controller.py`, `focus_back_to`). When Niri tells of a new window that is floating, has no app ID
-(none, or empty) and belongs to the same process as the window focused just before it opened, the controller notes
-that window. If Niri focuses the new window within a second of its opening, the controller focuses the earlier window
-again, once, with one `FocusWindow` action on Niri's socket. A Chromium browser process owns every window of its
-profile, so the bar and the call share a process ID: 111669 for both in the guest. The focus then stays where it was,
-and a click on the bar later is the user's own.
+(none, or empty) and belongs to the process of the focused window, and that focused window is a Chromium web app
+(`chrome-…`, as ADR-0022's Teams is), the controller notes the new window. If Niri focuses it within a second of its
+opening, the controller focuses the web app again, once, with one `FocusWindow` action on Niri's socket. A Chromium
+browser process owns every window of its profile, so the bar and the call share a process ID. The focus then stays
+where it was, and a click on the bar later is the user's own.
 
 Why this and not a Niri window rule:
 - **A rule on the title is localised.** The bar's only text of its own is *"… is sharing your screen."*, in
   Chromium's language, and it has no app ID to match.
 - **A rule on the missing app ID is too wide.** A rule can single out windows without an app ID (`exclude
-  app-id="."`, with `open-focused false`; not tried), but its `is-floating` matcher doesn't apply when a window opens, and nothing in a rule can
-  say "the same process as the focused window". Every window without an app ID would then open unfocused, tiled ones
-  too, such as an X11 app without a class. The controller's test is narrow: floating, no app ID, the focused
-  window's own process.
-- **The cost** is a moment in which the bar has the focus: from Niri's event to the controller's action, one round
-  trip over Niri's socket (not measured). The user has just clicked *Share* and isn't typing then.
+  app-id="."`, with `open-focused false`; not tried), but its `is-floating` matcher doesn't apply when a window
+  opens, and nothing in a rule can say "the process of the focused web app". Every window without an app ID would
+  then open unfocused, tiled ones too, such as an X11 app without a class.
+- **"The same process" alone is too wide too.** Every X11 window has xwayland-satellite's process ID, so an X11
+  app's floating dialog of no class, opened over that app, would lose the focus to it. Hence the web app.
+- **The cost** is a moment in which the bar has the focus: from Niri's event, through the controller, to one
+  request on Niri's socket. It wasn't measured: a reader in the smoke, on a thread of its own, saw the two focus
+  changes under a millisecond apart, which is when it read them, not when Niri sent them. The user has just clicked
+  *Share* and isn't typing then.
 
-Not handed back: a floating window of no app ID from another process, or opened while nothing was focused; a tiled
-one; one that Niri focuses more than a second after it opened; and one whose earlier window has closed meanwhile.
-Should Chromium give the bar an app ID one day, the hand-back stops and the smoke fails, so it shows.
+Not handed back: a window with an app ID; a tiled one; one of another process; one opened over anything but a
+Chromium web app, or with nothing focused; one that Niri focuses more than a second after it opened; one whose web
+app has closed meanwhile. A Chromium browser window (not `--app`), whose app ID isn't `chrome-…`, isn't covered: the
+trial shares from its web apps. Chromium's Picture-in-Picture windows weren't looked at; one of no app ID opened
+from a focused web app wouldn't take the focus either. Should Chromium give the bar an app ID, the hand-back stops
+and the smoke fails. Should it open the bar unfocused, the smoke still passes, and its detail shows no hand-back.
 
-The smoke's `known` line is now a check: *"the call keeps the keyboard focus while Chromium's sharing bar shows, and
-a word typed reaches the call"*. After the bar opens, Niri's focused window must be the call's, and a word of eight
-random letters typed with wtype must reach the page, which shows and reports what it gets (`Typed: …`). The word is new
-each run, after a lone Shift: Niri doesn't resend a virtual keymap equal to the last one, and a run that typed the
-same word as the run before got `1234` in the page, with the call focused.
+The smoke's `known` line is now a check, for the screen and the window shares: *"the call keeps the keyboard focus
+while Chromium's sharing bar shows, and a word typed reaches the call"*. After the bar opens, Niri's focused window
+must be the call's, and a word of eight random letters typed with wtype must reach the page, which shows and reports
+what it gets (`Typed: …`). The detail gives the controller's hand-backs during the share. The word is new each run, after a lone Shift: Niri doesn't resend a virtual keymap
+equal to the last one, and a run that typed the same word as the run before got `1234` in the page, with the call
+focused.
 
+RESULTS
 **What still needs the Air** (ADR-0020's check 6): a real Teams sign-in and call, with Teams' own permission prompts
 and share UI; the FaceTime HD camera through facetimehd; the real microphone and speakers; a Bluetooth headset's
 profile switch during the call (*Bluetooth devices* above); and Teams' load on the Air's 2 to 8 GB.
