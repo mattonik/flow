@@ -78,8 +78,9 @@ def loginctl(env, *args):
 
 def graphical_session(env):
     """The user's graphical session, as logind names it (the user's Display), or None. Niri sets LockedHint on the session it
-    was started in, the display manager's login. Not XDG_SESSION_ID: Search's Lock runs flow-lock from the shell, a user
-    service, which has whatever was last imported into the user manager when it started (an ssh session's, in the test guest)."""
+    was started in, SDDM's Wayland login. Not XDG_SESSION_ID: Search's Lock runs flow-lock from the shell, a user service,
+    which has whatever was last imported into the user manager when it started (the shell's swipe controller once had an
+    ended session's, in the test guest)."""
     return loginctl(env, "show-user", str(os.getuid()), "-p", "Display", "--value") or None
 
 

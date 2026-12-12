@@ -2248,6 +2248,44 @@ lock, a broken surface on a screen plugged in later (Quickshell would unlock; th
 not seen), and touch: a device without a keyboard can't type the password (Flow's on-screen keyboard doesn't show over a lock;
 since 2026-12-05 a PIN on the lock's own number pad, see *Lock screen PIN*; a keyboard of the lock's own is still to come).
 
+### Flow lock reads the graphical session (2026-12-12)
+
+flow-lock reads logind's `LockedHint` to confirm an unlock (a lock that exits 0 while the session is still locked is no
+unlock), to let a second `flow-lock -f` return at once while the session is locked, and to keep trying while a dead lock holds
+the session. Niri sets that hint on the session named by its own `XDG_SESSION_ID`, SDDM's Wayland login that ran
+`niri-session` (session 1 in the guest), which logind makes the user's `Display`. flow-lock took the session from its own
+`XDG_SESSION_ID` instead. Started from swayidle or Super+L it inherits Niri's. Search's *Lock screen* runs it from the shell,
+`flow-shell.service`, whose id is whatever the user manager held when the shell last started. On a fresh login that is Niri's
+(on 12 December, after a reboot, the user manager and the shell both had 1), but the installed swipe controller, the shell's
+own child, was once found with an ended session's id, 607 (see *A touchpad swipe lands on a place*); how 607 got into the
+user manager was not traced. With an id other than the graphical session's, flow-lock read the wrong hint (an ended
+session's can't be read; a live ssh session's is always `no`): an exit 0 without an unlock counted as unlocked, leaving Niri's
+red screen of a dead lock with no lock to type into, and when nothing could lock, it gave up on a locked session. With a live
+session's id, a second `flow-lock -f` (swayidle's before-sleep while Search's lock is up) also waited 15 s and failed. flow-lock
+now asks logind for the user's `Display` (`loginctl show-user <uid> -p Display`) and reads that session's hint; with no
+`Display`, or a hint it can't read, exit 0 is trusted as before.
+
+- **`test_flow_lock.py`** (38 tests, 5 new): every stage runs with `XDG_SESSION_ID=607`, live and unlocked unless the test ends
+  it; the user's graphical session is 7. New: the hint is read from the `Display` whatever `XDG_SESSION_ID` says; a second
+  `flow-lock -f` returns 0 while the graphical session is locked; a dead lock holding the graphical session is never given up,
+  with a live and with an ended session's id; an exit 0 with an ended session's id is no unlock; no `Display` (an empty answer,
+  as logind gives) reads no session. Each fails with `graphical_session` returning `XDG_SESSION_ID` again (the
+  `session-from-environment` mutant), as does the existing exit-0 test; `empty-display-is-a-session` (an empty `Display` taken
+  as a session id) fails two. `tests/flow_lock_unit_mutants.py` now has 17 mutants and lists every failing test
+  (`unit-mutants.log`).
+- **`tests/niri_flow_lock_smoke.py`** no longer sets the locks' `XDG_SESSION_ID` to the graphical session: they keep the ssh
+  session's, and the preflight refuses to run when that is the graphical session itself (from a terminal in Niri: run it over
+  ssh).
+
+**In the guest** (`docs/screenshots/2026-12-12-flow-lock-session/`, `guest-run.sh` and `guest-run.log`, one hold of the screen
+lock): with main's supervisor and the locks' `XDG_SESSION_ID` the ssh session's (28), false-exit failed (the supervisor took the
+false exit 0 as an unlock and ended, `lock-before-false-exit.log`; the smoke's escape unlocked the dead lock) and daemon failed (a
+second `flow-lock` did not return within 10 s). With this branch's, as a checkout on main's build, every group passed (main, crash,
+false-exit, pam-missing, daemon, lock-session, pam-name, battery, fallback, storm, pin). Installed (`nkmgcaps…`, built from
+43fddb3, `switch-to-configuration test`, logged in `installs.log`), main, false-exit, daemon, search and lock-session passed, then
+main 52ee96b's build (`msifr9zq…`) was put back. The guest runs used a live ssh session's id; an ended session's id is shown by
+the unit tests only, as is the shell itself holding a wrong id (not seen on 12 December).
+
 ### Lock screen PIN (2026-12-05)
 
 A PIN of 4 to 12 digits unlocks Flow's lock screen, with a number pad the lock draws (ADR-0017). Set it in Settings, *Lock

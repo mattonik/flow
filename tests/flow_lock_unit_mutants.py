@@ -25,6 +25,7 @@ M = [
  ("no-kill-on-timeout", "                lock.kill()\n", "                pass\n"),
  ("cores-on", "    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))\n", "    pass\n"),
  ("session-from-environment", 'return loginctl(env, "show-user", str(os.getuid()), "-p", "Display", "--value") or None', 'return env.get("XDG_SESSION_ID") or None'),
+ ("empty-display-is-a-session", '"-p", "Display", "--value") or None', '"-p", "Display", "--value")'),
  ("lock-test-rule-wider", 'TEST_SERVICE = re.compile(r"flow-lock-test[a-z0-9-]*")', 'TEST_SERVICE = re.compile(r".+")'),
 ]
 only = sys.argv[1].split(",") if len(sys.argv) > 1 else None
@@ -44,7 +45,7 @@ for name, old, new in M:
         last = [l for l in err.splitlines() if l.startswith("test_")][-1:]
         print(f"caught? {name}: the suite hung (150 s), last test started: {last}", flush=True); continue
     fails = [l for l in r.stderr.splitlines() if l.startswith(("FAIL:", "ERROR:"))]
-    print(f"{'caught' if r.returncode else 'MISSED'}  {name}: {fails[0] if fails else r.stderr.strip().splitlines()[-1]}", flush=True)
+    print(f"{'caught' if r.returncode else 'MISSED'}  {name}: {'; '.join(fails) if fails else r.stderr.strip().splitlines()[-1]}", flush=True)
     if not r.returncode: bad.append(name)
 shutil.rmtree(work.parent, ignore_errors=True)
 print("missed:", bad or "none")

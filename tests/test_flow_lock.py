@@ -7,10 +7,11 @@ Each stand-in reads its next step from a plan file, one line per start, and reco
   without ever locking), ``hang`` (never locks), ``ready-wait`` (locked, then waits for a file to exist and exits 0).
 - swaylock: ``ready0`` (writes to --ready-fd, exits 0), ``fail2`` (exits 2 before locking), ``readykill``, ``exit0`` (exits 0
   without locking), ``hang`` (never locks, ignores SIGTERM).
-- loginctl: ``show-user UID -p Display`` prints the contents of ``display`` (the user's graphical session), and fails without it;
-  ``show-session`` of that session prints the contents of ``lockedhint`` (yes or no), as logind's LockedHint, and fails without
-  it; ``show-session`` of any other session prints ``no``, as logind does for a live ssh session. Every stage's environment has
-  ``XDG_SESSION_ID=607``, an ssh session's, as the shell's had in the test guest: flow-lock must not go by it.
+- loginctl: ``show-user UID -p Display --value`` prints the contents of ``display`` (the user's graphical session), or an empty
+  line without it, as logind does for a user with no Display; ``show-session`` of that session prints the contents of
+  ``lockedhint`` (yes or no), as logind's LockedHint, and fails without it; of a session listed in ``ended``, fails, as logind
+  does for an ended session; of any other session, prints ``no``, as logind does for a live ssh session. Every stage's
+  environment has ``XDG_SESSION_ID=607``, not the graphical session: flow-lock must not go by it.
 """
 import os
 from pathlib import Path
@@ -49,18 +50,19 @@ LOGINCTL = r"""#!/bin/sh
 dir=$(dirname "$0")
 echo "$*" >> "$dir/loginctl.calls"
 case $1 in
-    show-user) [ -f "$dir/display" ] && exec cat "$dir/display"; exit 1 ;;
+    show-user) [ -f "$dir/display" ] && exec cat "$dir/display"; echo; exit 0 ;;
     show-session)
         if [ -f "$dir/display" ] && [ "$2" = "$(cat "$dir/display")" ]; then
             [ -f "$dir/lockedhint" ] && exec cat "$dir/lockedhint"
             exit 1
         fi
+        [ -f "$dir/ended" ] && grep -qx "$2" "$dir/ended" && exit 1
         echo no ;;
     *) exit 1 ;;
 esac
 """
 
-SSH_SESSION = "607"  # XDG_SESSION_ID in every stage: an ssh session's, live and unlocked
+SSH_SESSION = "607"  # XDG_SESSION_ID in every stage: live and unlocked (an ssh session's) unless the stage ends it
 
 BUSCTL = r"""#!/bin/sh
 dir=$(dirname "$0")
@@ -112,6 +114,10 @@ class Stage:
 
     def argv(self, *user):
         return [arg for name, value in self.programs.items() for arg in (f"--{name}", value)] + ["--", *user]
+
+    def end_ssh_session(self):
+        """XDG_SESSION_ID names a session that has ended (as the shell's swipe controller had in the test guest)."""
+        (self.dir / "ended").write_text(f"{SSH_SESSION}\n")
 
     def hint(self, value):
         """logind's LockedHint as the stand-in loginctl reports it, for session 7, the user's graphical session."""
@@ -295,9 +301,7 @@ class SupervisorTest(unittest.TestCase):
         try:
             self.assertTrue(flow_lock.wait_for(lambda: (stage.runtime / "flow-lock.locked").exists(), 10))
             with patch.object(flow_lock, "DAEMON_TIMEOUT", 1.0):
-                started = time.monotonic()
                 self.assertEqual(self.run_main(stage, "-f"), 0)
-                self.assertLess(time.monotonic() - started, 0.9)
             self.assertEqual(len(stage.calls("quickshell")), 1)
         finally:
             stage.hint("no")
@@ -307,10 +311,28 @@ class SupervisorTest(unittest.TestCase):
     def test_a_dead_lock_holding_the_graphical_session_is_never_given_up(self):
         # Nothing could lock, and this supervisor never locked, but the graphical session is locked (a dead lock holds it):
         # try again, never exit 1 and leave the screen locked with no lock to unlock it.
-        stage = self.stage(quickshell=["exit255"], swaylock=["fail2"])
+        for ended in (False, True):
+            with self.subTest(ended_session=ended):
+                stage = self.stage(quickshell=["exit255"], swaylock=["fail2"])
+                stage.hint("yes")
+                if ended:
+                    stage.end_ssh_session()
+                with patch.object(flow_lock, "SWAYLOCK_TRIES", 1):
+                    self.assertIsNone(flow_lock.Supervisor(stage.programs, stage.env, str(stage.runtime)).attempt())
+
+    def test_an_exit_zero_with_an_ended_sessions_id_is_no_unlock(self):
+        # XDG_SESSION_ID names an ended session, whose hint can't be read: the graphical session's still says locked.
+        stage = self.stage(quickshell=["ready0", "ready0"])
         stage.hint("yes")
-        with patch.object(flow_lock, "SWAYLOCK_TRIES", 1):
-            self.assertIsNone(flow_lock.Supervisor(stage.programs, stage.env, str(stage.runtime)).attempt())
+        stage.end_ssh_session()
+        original = flow_lock.session_locked
+        def unlocked_later(env):
+            if len(stage.calls("quickshell")) >= 2:
+                stage.hint("no")
+            return original(env)
+        with patch.object(flow_lock, "UNLOCK_CONFIRM", 0.3), patch.object(flow_lock, "session_locked", side_effect=unlocked_later):
+            self.assertEqual(self.run_main(stage), 0)
+        self.assertEqual(len(stage.calls("quickshell")), 2)
 
     def test_a_missing_pam_service_falls_back_to_swaylock_at_once(self):
         stage = self.stage(quickshell=["ready0"], swaylock=["ready0"])

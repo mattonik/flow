@@ -76,7 +76,8 @@ Groups (``--only`` picks some; each is a full lock and unlock):
   left; ``flow-lock-pin reset`` with a wrong password then fails and the count stays 1; the right PIN, pressed on the pad,
   unlocks, and the count is 0.
 
-Arguments: ``--lock PATH`` the flow-lock wrapper to test (default: the one on PATH, the installed one), ``--work DIR`` (a folder of
+Run it over ssh: the locks keep the ssh session's ``XDG_SESSION_ID``, which must not be the graphical session's (the
+preflight checks), so flow-lock has to find the graphical session itself. Arguments: ``--lock PATH`` the flow-lock wrapper to test (default: the one on PATH, the installed one), ``--work DIR`` (a folder of
 the test's own), ``--shots DIR``, ``--only GROUPS``, ``--installed``. The battery group needs ``FLOW_DBUSMOCK_PYTHON`` and
 ``FLOW_DBUSMOCK_PYTHONPATH`` (tests/run_flow_lock_smoke.sh sets them). Run it with the screen lock held.
 """
