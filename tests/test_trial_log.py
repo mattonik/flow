@@ -9,6 +9,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "session"))
+sys.path.append(str(Path(__file__).parent))  # test_flow_lock's stand-ins
 import trial_log as tl  # noqa: E402
 
 DAY = "2026-12-14"
@@ -128,6 +129,11 @@ class DayLineTest(LogCase):
         tl.record("session-end", t=at(30) + 1, result="core-dump", code="dumped", status="SEGV")
         self.assertIn("| 1: session (Niri SIGSEGV, core dumped) |", self.line())
 
+    def test_a_session_that_never_stopped(self):
+        tl.record("session-lost", t=at(1), since=at(-600))
+        self.start(at(1))
+        self.assertIn("| 1: session (ended without stopping: power lost, a freeze or a forced power-off) |", self.line())
+
     def test_a_clean_session_end_is_no_crash(self):
         self.start()
         tl.record("session-end", t=at(30), result="success", code="exited", status="0")
@@ -161,9 +167,9 @@ class DayLineTest(LogCase):
         self.start()
         with patch("sys.stdout"):
             tl.main(["add", "--date", DAY, "--missed", "no", "--comfort", "5"])
-            with self.assertRaises(SystemExit):
+            with self.assertRaises(SystemExit), patch("sys.stderr"):
                 tl.main(["add", "--date", DAY, "--missed", "maybe"])
-            with self.assertRaises(SystemExit):
+            with self.assertRaises(SystemExit), patch("sys.stderr"):
                 tl.main(["add", "--date", DAY, "--comfort", "6"])
         self.assertTrue(self.line().endswith("| no | 5 |"))
 
@@ -306,13 +312,15 @@ class CrashSourcesTest(LogCase):
 
 def pins_file(state, pins):
     state.mkdir(parents=True, exist_ok=True)
-    (state / "spaces.json").write_text(json.dumps({"version": 2, "displays": {}, "pins": pins}))
+    displays = {p["display"]: {"label": "A display"} for p in pins if p.get("display")}
+    (state / "spaces.json").write_text(json.dumps({"version": 2, "displays": displays, "pins": pins}))
 
 
 PINS = [{"id": "fig", "label": "Inbox - private", "app_id": "flow-figma", "display": None},
         {"id": "web", "label": "private", "app_id": "firefox", "display": None},
         {"id": "grp", "label": "Chat", "app_id": "chromium-teams", "group_id": "g",
-         "members": ["chromium-teams", "chromium-chatgpt", "chromium-messages"], "display": None}]
+         "members": ["chromium-teams", "chromium-chatgpt", "chromium-messages"], "display": None},
+        {"id": "gone", "label": "x", "app_id": "foot", "display": "edid:gone"}]
 
 
 def observed(open_ids, other=()):
@@ -378,6 +386,7 @@ class BuildTest(unittest.TestCase):
                 (store / name_).mkdir(parents=True)
             profiles = root / "profiles"
             profiles.mkdir()
+            (profiles / "system-223-link").symlink_to(store / "bbbb2222-nixos-system-floe-test")  # the same again
             (profiles / "system-224-link").symlink_to(store / "aaaa1111-nixos-system-floe-test")
             (profiles / "system-225-link").symlink_to(store / "bbbb2222-nixos-system-floe-test")
             (root / "run").mkdir()
@@ -393,3 +402,72 @@ class BuildTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HooksTest(LogCase):
+    """Where Floe's parts append to the log: flow-spaces, the lock and recovery."""
+
+    def test_flows_own_niri_actions_mark_the_layout_as_flows(self):
+        import spaces
+        with patch.object(spaces.subprocess, "check_output", return_value=""):
+            spaces.command("msg", "windows")
+            self.assertFalse(tl.flow_acted_recently())
+            spaces.command("action", "move-column-to-index", 1)
+        self.assertTrue(tl.flow_acted_recently())
+
+    def test_a_resize_with_flows_keys_of_a_place_is_a_rearrangement(self):
+        import spaces
+        state = dict(GROUP_STATE, all_windows=[dict(w, focused=w["id"] == 10) for w in GROUP_STATE["all_windows"]])
+        with patch.object(spaces, "_run_locked", side_effect=lambda *a: json.loads(json.dumps(state))), \
+                patch.object(spaces, "app_name", side_effect=name):
+            spaces.run_locked(self.tmp, "resize", "wider", emit=False)
+            spaces.run_locked(self.tmp, "refresh", None, emit=False)
+            state["all_windows"] = [dict(w, focused=w["id"] == 9) for w in GROUP_STATE["all_windows"]]
+            spaces.run_locked(self.tmp, "resize", "wider", emit=False)  # a window that is no place
+        self.assertEqual([(e["place"], e["how"]) for e in self.events(datetime.date.today().isoformat())],
+                         [("Figma", "Flow's keys")])
+
+    def test_the_lock_notes_the_places_at_lock_and_checks_them_at_unlock(self):
+        import flow_lock
+        from test_flow_lock import Stage
+        patch.object(flow_lock.signal, "signal").start()
+        patch.object(flow_lock, "own_cgroup", lambda: None).start()
+        patch.object(flow_lock.resource, "setrlimit").start()
+        patch.object(flow_lock, "SWAYLOCK_PAUSE", 0.01).start()
+        self.addCleanup(patch.stopall)
+        for plan, expected in (({"quickshell": ["ready0"]}, ["lock", "unlock"]),
+                               ({"quickshell": ["exit255"], "swaylock": ["fail2"] * 20}, ["lock"])):
+            stage = Stage(**plan)
+            self.addCleanup(stage.close)
+            calls = []
+            with patch.object(flow_lock, "PAM_DIR", str(stage.pam)), \
+                    patch.object(flow_lock, "trial_log", side_effect=lambda env, what: calls.append(what)):
+                flow_lock.main(stage.argv(), stage.env)
+            self.assertEqual(calls, expected)
+
+    def test_the_locks_log_process_starts_only_where_the_wrapper_asks(self):
+        import flow_lock
+        with patch.object(flow_lock.subprocess, "Popen") as popen:
+            self.assertIsNone(flow_lock.trial_log({"PATH": "/bin"}, "lock"))
+            flow_lock.trial_log({"FLOW_TRIAL_LOG": "1"}, "unlock")
+        self.assertEqual(popen.call_args.args[0][-3:], ["-m", "trial_log", "unlock"])
+
+    def test_recovery_checks_the_places_at_a_niri_instances_first_shell_start(self):
+        import restore
+        session = self.tmp / "state" / "flow" / "session.json"
+        session.parent.mkdir(parents=True, exist_ok=True)
+        session.write_text(json.dumps({"windows": [{"app_id": "flow-figma"}]}))
+        marker = self.tmp / "runtime" / "flow-recovery-x"
+        checks = []
+        for argv, made in ((["flow-recovery", "auto-start"], False), (["flow-recovery", "auto-start"], True),
+                           (["flow-recovery", "auto-seen"], False), (["flow-recovery", "auto-save"], False)):
+            marker.unlink(missing_ok=True)
+            with patch.object(sys, "argv", argv), patch.object(restore, "recovery_marker", return_value=marker), \
+                    patch.object(restore, "automatic", side_effect=lambda op, path: (marker.write_text("ready"),
+                                                                                     {"message": "ready"})[1]), \
+                    patch.object(restore, "aside_answer", return_value={}), patch("sys.stdout"), \
+                    patch.object(tl, "login_check", side_effect=lambda *a: checks.append((argv[1], made, a[1], a[3]))):
+                if made:
+                    marker.write_text("ready")  # a shell started again in the same Niri instance
+                restore.main()
+        self.assertEqual(checks, [("auto-start", False, {"flow-figma"}, True), ("auto-seen", False, {"flow-figma"}, False)])

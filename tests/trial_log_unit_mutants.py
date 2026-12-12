@@ -1,0 +1,147 @@
+#!/usr/bin/env python3
+"""Each counting rule and hook of ADR-0020's daily log (session/trial_log.py, and where the controller, flow-spaces,
+the lock and recovery append to it) must fail a unit test when its behaviour is neutralised in a copy of the tree,
+with every name kept. Prints one line per mutant and exits 1 if any survived.
+
+    python3 tests/trial_log_unit_mutants.py [NAME,NAME...]
+"""
+
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+repo = Path(__file__).parents[1]
+T, C, S, L, R = "trial_log.py", "flow_controller.py", "spaces.py", "flow_lock.py", "restore.py"
+TESTS = ["test_trial_log", "test_flow_controller.TrialLogTest"]
+M = [
+    # Recording.
+    (T, "records-without-the-flag", [('    return os.environ.get("FLOW_TRIAL_LOG") == "1"\n', "    return True\n")]),
+    (T, "no-record", [("            os.write(fd, (json.dumps(", "            0 and os.write(fd, (json.dumps(")]),
+    # Rearrangements: what counts.
+    (T, "every-event-a-rearrangement", [("if i == 0 or t - times[i - 1] > GAP)", "if True)")]),
+    (T, "one-rearrangement-a-day", [("if i == 0 or t - times[i - 1] > GAP)", "if i == 0)")]),
+    (T, "any-window-counts", [('            if after.get("id") in self.places:\n                hand.append((after["id"], kind))\n',
+                               '            hand.append((after["id"], kind))\n')]),
+    (T, "flow-made-counts", [(" or now - self.opened < SETTLE or flow_made():", " or now - self.opened < SETTLE:")]),
+    (T, "reflow-counts", [(" or now - self.opened < SETTLE or flow_made():", " or flow_made():")]),
+    (T, "display-change-counts", [("if not hand or len(sized_columns) > 1 or", "if not hand or")]),
+    (T, "neighbour-column-counts", [(' and _column(before) is not None and after.get("is_focused"):',
+                                     ' and _column(before) is not None:')]),
+    (T, "workspace-move-ignored", [('            elif before.get("workspace_id") != after.get("workspace_id") and',
+                                    '            elif False and before.get("workspace_id") != after.get("workspace_id") and')]),
+    (T, "size-ignored", [("            if _size(before) and _size(after) and _size(before) != _size(after):",
+                          "            if False:")]),
+    (T, "never-again-after-the-first", [("        started = now - self.last > GAP\n",
+                                         '        started = self.last == float("-inf")\n')]),
+    (T, "flow-mark-never-recent", [(") - path.stat().st_mtime < FLOW_GRACE", ") - path.stat().st_mtime < 0")]),
+    (T, "titles-name-places", [('    places = {}\n    for space in state.get("spaces") or []:',
+                                '    apps = {w.get("id"): w.get("title") or "" for w in state.get("all_windows") or []}\n'
+                                '    places = {}\n    for space in state.get("spaces") or []:')]),
+    # Crashes.
+    (T, "shell-never-back", [('            back = next((e["t"] for e in later if e["kind"] == "unit-start" and',
+                              '            back = next((e["t"] for e in [] if e["kind"] == "unit-start" and')]),
+    (T, "shell-crash-twice-with-the-session", [("                continue  # the shell ended with the session\n",
+                                                "                pass  # the shell ended with the session\n")]),
+    (T, "clean-session-end-is-a-crash", [('        if kind == "session-end" and event.get("result") not in (None, "success"):',
+                                          '        if kind == "session-end":')]),
+    (T, "session-lost-unlisted", [('            out.append("session (ended without stopping', '            0 and out.append("session (ended without stopping')]),
+    (T, "place-back-before-the-crash", [(' and e.get("place") == place and e["t"] >= event["t"] for e in later)',
+                                         ' and e.get("place") == place for e in later)')]),
+    (T, "place-back-today-only", [('        kind, later = event["kind"], events[i + 1:] + following\n',
+                                   '        kind, later = event["kind"], events[i + 1:]\n')]),
+    (T, "controller-never-back", [('            back = next((e["t"] for e in later if e["kind"] == "controller-start"',
+                                   '            back = next((e["t"] for e in [] if e["kind"] == "controller-start"')]),
+    (T, "clean-unit-stop-recorded", [('    if result in ("", "success"):\n        return None\n', "")]),
+    (T, "lost-session-unseen", [("    if isinstance(open_, dict):\n        record(\"session-lost\"",
+                                 "    if False:\n        record(\"session-lost\"")]),
+    (T, "any-core-dump", [('        if str(entry.get("COREDUMP_PID")) == str(pid):', "        if True:")]),
+    (T, "journal-asked-once", [("        if clock() >= deadline:\n            return None\n", "        return None\n")]),
+    # Lost places.
+    (T, "lost-unlisted", [('            out.extend(f"{name} (after', '            0 and out.extend(f"{name} (after')]),
+    (T, "unlock-loses-every-place", [('lost=[places[i]["name"] for i in expected if not places[i]["open"]])',
+                                      'lost=[places[i]["name"] for i in expected])')]),
+    (T, "resume-never", [("    slept = asleep() - float(before.get(\"asleep\") or 0) > 2.0\n", "    slept = False\n")]),
+    (T, "login-expects-every-pin", [('if p["apps"] and set(p["apps"]) <= saved]', 'if p["apps"]]')]),
+    (T, "login-always-a-restart", [('("log out" if last == boot else "restart")', '"restart"')]),
+    (T, "disconnected-pins-expected", [('if p.get("display_state") == "connected"]', ']')]),
+    (T, "lock-note-kept", [('    if path:\n        path.unlink(missing_ok=True)\n    if not isinstance(before, dict)',
+                            '    if not isinstance(before, dict)')]),
+    # The line.
+    (T, "edits-ignored", [('            result.update({k: v for k, v in event.items() if k not in ("t", "kind")})',
+                           "            pass")]),
+    (T, "corrections-ignored", [("    if corrected is None or corrected == count:\n", "    if True:\n")]),
+    (T, "pipes-unescaped", [('    return str(value).replace("|", "\\\\|")', "    return str(value).replace(\"|\", \"|\")")]),
+    (T, "export-drops-other-systems", [("                    and cells[1] != SYSTEM:", "                    and False:")]),
+    (T, "missed-unchecked", [("        if args.missed is not None and not re.match(", "        if False and not re.match(")]),
+    (T, "newest-generation-not-chosen", [("            found = max(found or 0, int(number.group(1)))",
+                                          "            found = min(found or 10**9, int(number.group(1)))")]),
+    # The controller.
+    (C, "controller-reads-no-events", [("            self.trial_event(name, event[name] or {}, now)\n",
+                                        "            pass\n")]),
+    (C, "controller-ignores-flows-mark", [("lambda: self.flow_busy() or trial_log.flow_acted_recently())",
+                                          "lambda: self.flow_busy())")]),
+    (C, "controller-ignores-flows-lock", [("lambda: self.flow_busy() or trial_log.flow_acted_recently())",
+                                          "lambda: trial_log.flow_acted_recently())")]),
+    (C, "controller-no-core-check", [("                self.check_closed(window)\n", "                pass\n")]),
+    (C, "controller-no-place-back", [('                    trial_log.record("place-back", place=places.get(open_[pin]))\n',
+                                      "                    pass\n")]),
+    (C, "controller-records-when-off", [("        if self.trial:\n            self.trial_event(", "        if True:\n            self.trial_event(")]),
+    # flow-spaces, the lock, recovery.
+    (S, "spaces-never-marks", [("        trial_log.flow_acted()  # the layout", "        pass  # the layout")]),
+    (S, "spaces-keys-not-recorded", [('            trial_log.record("rearranged", place=place, how="Flow\'s keys")',
+                                      "            pass")]),
+    (S, "spaces-keys-any-window", [("        if place:\n            trial_log.record(\"rearranged\"",
+                                    "        if True:\n            trial_log.record(\"rearranged\"")]),
+    (L, "lock-not-noted", [('    trial_log(env, "lock")\n', "")]),
+    (L, "unlock-not-checked", [('            trial_log(env, "unlock")\n', "            pass\n")]),
+    (L, "lock-log-without-the-flag", [('    if env.get("FLOW_TRIAL_LOG") != "1":\n        return None\n', "")]),
+    (R, "recovery-no-login-check", [("                trial_log.login_check(path.parent, saved, answer, op == \"auto-start\")",
+                                     "                pass")]),
+    (R, "recovery-checks-at-every-start", [(' and trial_log.enabled() and not recovery_marker().exists()',
+                                            ' and trial_log.enabled()')]),
+    (R, "recovery-saved-apps-ignored", [("        saved = trial_log.saved_apps(path) if login else set()",
+                                         "        saved = set()")]),
+]
+
+
+def main():
+    only = set(sys.argv[1].split(",")) if len(sys.argv) > 1 else None
+    names = [name for _, name, _ in M]
+    assert len(names) == len(set(names)), "mutant names repeat"
+    survived = []
+    for target, name, edits in M:
+        if only and name not in only:
+            continue
+        work = Path(tempfile.mkdtemp(prefix="trial-log-mutants-"))
+        try:
+            shutil.copytree(repo / "session", work / "session", ignore=shutil.ignore_patterns("__pycache__"))
+            shutil.copytree(repo / "tests", work / "tests", ignore=shutil.ignore_patterns("__pycache__"))
+            path = work / "session" / target
+            text = path.read_text()
+            for old, new in edits:
+                if text.count(old) != 1:
+                    print(f"BROKEN   {name}: the text to change is found {text.count(old)} times")
+                    survived.append(name)
+                    break
+                text = text.replace(old, new)
+            else:
+                path.write_text(text)
+                done = subprocess.run([sys.executable, "-B", "-m", "unittest", *TESTS], cwd=work / "tests",
+                                      capture_output=True, text=True, timeout=600)
+                if done.returncode == 0:
+                    print(f"SURVIVED {name}")
+                    survived.append(name)
+                else:
+                    failed = [line.split("(")[0].split(" ", 1)[1].strip() for line in done.stderr.splitlines()
+                              if line.startswith(("FAIL: ", "ERROR: "))]
+                    print(f"killed   {name}: {', '.join(failed[:3])}{' …' if len(failed) > 3 else ''}")
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+    print(f"{len(survived)} survived" + (f": {', '.join(survived)}" if survived else ""))
+    return 1 if survived else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

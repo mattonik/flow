@@ -1274,7 +1274,7 @@ class MainTest(unittest.TestCase):
             return listen(*args, **kwargs)
 
         class Serving:
-            def __init__(self, *args):
+            def __init__(self, *args, **kwargs):
                 pass
 
             def serve(self):
@@ -1309,7 +1309,7 @@ class MainTest(unittest.TestCase):
             return server, Lock()
 
         class Terminated:
-            def __init__(self, *args):
+            def __init__(self, *args, **kwargs):
                 pass
 
             def serve(self):
