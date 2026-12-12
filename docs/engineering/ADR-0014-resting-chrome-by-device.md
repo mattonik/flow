@@ -3,6 +3,8 @@
 **Status:** Accepted, 27 November 2026 (the user chose it from the prototypes in
 `docs/screenshots/2026-11-27-adaptive-island-prototype` on branch `claude/adaptive-island-prototype`). The notched-laptop band is simulated only: unverified on a
 MacBook.
+Amended 12 December 2026 by [ADR-0023](ADR-0023-camera-microphone-screen-in-use.md): a capsule that takes no clicks
+rests at the top centre while an app uses the camera, the microphone or the screen (*Amended by ADR-0023*, below).
 
 ## Context
 
@@ -27,6 +29,8 @@ monitor. Today's hanging tab and the thin-margin pill both are fake notches.
 
 Each kind of screen decides how the Island appears. The rule: nothing of the shell rests over an app. What is over
 an app is there because the user summoned it, or only for a moment, and then takes no clicks.
+Since ADR-0023, three things are exceptions: a critical notification's banner, the home line with a touchscreen, and
+the in-use capsule.
 
 **A plain screen** (keyboard and pointer, no cutout; the default, and what the guest runs):
 - **At rest, nothing.** No Island, pill, page dots or home line. The only surface left is a 1 px **edge strip**
@@ -124,3 +128,14 @@ an app is there because the user summoned it, or only for a moment, and then tak
   opened Island, and in the clock pill when that is on.
 - **A Group's apps and a Layer's actions**, which the work indicator showed at rest, are in the opened Island,
   beside the space's position (and in the band of a notched screen, left of the camera). Overview is unchanged.
+
+## Amended by ADR-0023 (12 December 2026)
+
+The user chose ADR-0023's option B. The rule now reads: "Nothing of the shell rests over an app, except: a critical
+notification's banner, until the Island or the notifications open; the home line, with a touchscreen; and the in-use
+capsule, while an app uses the camera, the microphone or the screen. The banner and the capsule take no clicks."
+
+The capsule rests at the top centre of each plain screen, 3 px below the top edge, on the overlay layer, with an empty
+input region. It holds one glyph for each kind of device in use. It hides while the Island is open, since the Island
+shows the same glyphs in its top row. A notification's banner hangs below it. On a notched screen the glyphs go in the
+band instead, so no exception is needed there.

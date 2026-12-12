@@ -1,9 +1,9 @@
 # ADR-0023: A sign while the camera, the microphone or the screen is in use
 
-**Status:** Proposed, 12 December 2026. A draft for the user to decide: where the sign shows (*Where the sign shows*,
-options A to D) and how the camera is found (*The camera*, options 1 and 2). Nothing is built. It follows from
+**Status:** Accepted, 12 December 2026: the user chose option B, step 0 to decide the camera, and building the first
+step during the trial (*The user's decisions*, below). Proposed earlier that day. It follows from
 [ADR-0020](ADR-0020-floe-or-omarchy-trial.md)'s check 6 in the guest ([IMPLEMENTATION_STATUS](../IMPLEMENTATION_STATUS.md),
-*ADR-0020's check 6 in the guest*). The option recommended here amends [ADR-0014](ADR-0014-resting-chrome-by-device.md).
+*ADR-0020's check 6 in the guest*). Option B amends [ADR-0014](ADR-0014-resting-chrome-by-device.md).
 Mockups of the options, drawn over a screenshot of that call, are in `docs/screenshots/2026-12-12-in-use-sign-mockups`.
 
 ## Context
@@ -244,7 +244,7 @@ Messages)*, *Screen: whole screen* or *Screen: window "…"*, with **Stop sharin
 `stop-cast`). There is no Stop for the camera or the microphone: Floe can't safely take a device back from an app, and
 muting the microphone is already Quick settings' job.
 
-## Decision (proposed)
+## Decision
 
 - **Where:** option B, the resting capsule that takes no clicks. The details and Stop sharing go in the opened Island.
 - **ADR-0014, amended:** "Nothing of the shell rests over an app, except: a critical notification's banner, until the
@@ -355,9 +355,10 @@ process ID, since the feeder holds the device all run long.
   - a camera opened without V4L2 or PipeWire.
 - Under option 1, a virtual camera's feeder shows as using the camera.
 
-## Open questions for the user
+## The user's decisions (12 December 2026)
 
-1. **Where:** A, B (recommended), B's dot variant, or C.
-2. **The camera:** step 0 in the guest decides between option 2 alone (preferred) and option 1 alone. Or option 1
-   alone without trying option 2, leaving the trial's Chromium flags as they are.
-3. **The freeze:** build the first step during the trial (ADR-0020), or after it.
+Each of the three open questions was answered with its recommended option:
+1. **Where:** "B: capsule at top". The capsule rests at the top centre and takes no clicks, and it amends ADR-0014.
+2. **The camera:** "Let step 0 decide". Step 0 in the guest chooses between option 2 alone and option 1 alone.
+3. **When:** "During the Air trial". The first step is on the trial's path, by the user's choice, despite ADR-0020's
+   freeze.
