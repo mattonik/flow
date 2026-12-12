@@ -410,12 +410,14 @@ the trial's entries installed, it reads *Teams · ChatGPT · Messages*.
   open on that screen, Desk or Overview on the screen they open on (Niri's focused output), the clock pill while it
   shows, and a notched screen's band. A banner or panel hangs below the capsule while it shows. The Island's panel
   with Stop sharing waits for the next step.
-- The reader reads each of `pw-dump`'s arrays from its `[` line to its `]` line. One that doesn't parse, or is cut off,
-  is dropped, logged and counted (`pipewire_dropped` in the controller's stats), and reading goes on. When `pw-dump`
-  ends, the controller logs it and shows nothing in use until it has read the graph again (5 s later, doubling to
-  60 s while it keeps ending).
+- The reader reads each of `pw-dump`'s arrays from its `[` line to its `]` line. Every array after the first is a
+  change, so one that doesn't parse, is cut off or passes 64 MiB leaves the graph wrong: the controller logs and
+  counts it (`pipewire_dropped` in its stats) and ends `pw-dump`. When `pw-dump` ends, for that or any reason, the
+  controller logs it and shows nothing in use until it has read the whole graph again, from a new `pw-dump` 5 s
+  later (doubling to 60 s while it keeps ending).
 - The microphone's source may be an `Audio/Source` subclass (a noise filter's `Audio/Source/Virtual`) or an
   `Audio/Duplex` interface. A filter that records from the microphone all along (EasyEffects) then counts, all along.
+  A duplex interface has its capture and its monitor on one node, so recording what it plays counts too.
 - The trial's Chromium has `--enable-features=WaylandWindowDecorations,WebRtcPipeWireCamera` in its wrapper
   (`commandLineArgs`), so every launch has it. Chromium runs one process per profile, and the first launch's flags
   hold for all its windows: a flag on the web apps' entries alone would be lost whenever the browser's own entry
@@ -424,29 +426,32 @@ the trial's entries installed, it reads *Teams · ChatGPT · Messages*.
   arrives through PipeWire, so the later one holds; whether Chromium merges them or keeps the last isn't known, and
   naming both makes it not matter. The first call after this change asks the camera portal once.
 
-**The smoke's checks**, all 58 passing (`smoke.log` there): the installed Chromium's wrapper has the flag and the
+**The smoke's checks**, all 61 passing (`smoke.log` there): the installed Chromium's wrapper has the flag and the
 browser's own entry runs that wrapper; nothing in use before the apps start; the camera and the
 microphone after *Allow*, both Chromium's with the call's window among theirs, in one capsule 3 px from the top; a
 click at the capsule's centre focuses the window below it and opens nothing; the Island open on the screen shows the
 glyphs and hides the capsule, which comes back when it closes; Desk's and Overview's top rows show the glyphs, with no
 capsule; the clock pill set on carries them and the capsule goes, and with the switcher open (the pill hidden) the
-capsule shows; a simulated notched screen's band carries them, with no capsule; a notification's banner hangs 27 px from the top, below the capsule; the screen's glyph while the screen or a window is shared, gone when each of the three ways stops it; with the camera
+capsule shows; a simulated notched screen's band carries them, with no capsule; a notification's banner hangs 27 px from the top, below the capsule; with a second display plugged in, each has
+the capsule, and Desk open on the call's display hides it there only; the screen's glyph while the screen or a window is shared, gone when each of the three ways stops it; with the camera
 turned off by the page, the microphone alone, and with the screen shared again, the screen and not the camera; nothing
 after hang-up. Each state was there at the smoke's first look, within the 2 s it allows. So the delay from a stream
 to the capsule wasn't measured more finely than that: the steps before each look took longer.
 
-**Measured:** from *Allow* to hang-up (54.8 s), the smoke's controller used 0.15 s of CPU and `pw-dump --monitor` 0.04 s.
+**Measured:** from *Allow* to hang-up (60.2 s), the smoke's controller used 0.18 s of CPU and `pw-dump --monitor` 0.03 s.
 That is the guest's, not the Air's, but it leaves no case for moving the reader into the shell.
 
 **Neutralised**, in the guest on a copy of the installed shell, each failing at its own check: the capsule given an
 input region (*a click on the capsule*), not hidden while the Island is open (*the Island open*), the shell
 ignoring `{"in_use": …}` (*in the call*), hidden whenever the clock pill is on rather than while it shows (*the
-switcher open*), not hidden under Desk and Overview (*Desk*), and not hidden on a notched screen (*the band*).
+switcher open*), not hidden under Desk and Overview (*Desk*), hidden under Desk on every display rather than Desk's
+own (*Desk open on Virtual-1 hides the capsule there only*), and not hidden on a notched screen (*the band*).
 
-In the unit tests, 35 changes to `in_use.py` and the controller each fail a test (`unit-mutants.py` makes them,
+In the unit tests, 40 changes to `in_use.py` and the controller each fail a test (`unit-mutants.py` makes them,
 `unit-mutants.log` shows the tests that failed): among them the source-link rule, source subclasses and duplex
-interfaces, the binary filter, the client's process, `is_active`, one row per target, a removed object, a character
-split across reads, a cut or endless array and an endless line, the dropped count, naming by ancestry, every push and
+interfaces, the stream's class, the binary filter, the client's process and the node's, `is_active`, one row per target, a removed object, a character
+split across reads, a cut or endless array and an endless line, reading again after one is lost, its log and count,
+naming by ancestry and by the first session with windows, every push and
 its dedupe, the reset when `pw-dump` or Niri's stream ends, the log when `pw-dump` ends, its restart and the backoff's
 reset.
 
@@ -454,8 +459,11 @@ reset.
 - **A notched screen in fullscreen shows no sign.** The band is on Niri's top layer, which a fullscreen window covers
   (ADR-0014), and the capsule stays off where there is a band. The trial's Air has no notch.
 - **Desk or Overview on another display** than Niri's focused output would leave the capsule hidden on the focused
-  one. They open on the focused output.
+  one. They open on the focused output. The smoke checks that Desk on one display leaves the capsule on the other.
 - **The microphone's glyph at 12 px** reads as a drop more than a microphone (`zoomed-capsule`).
+- **Firefox's camera shows no sign.** Firefox reads the camera through V4L2 unless its
+  `media.webrtc.camera.allow-pipewire` setting is on, and Flow doesn't set it. Its microphone and its screen shares
+  show. The trial's calls are in Chromium.
 
 **Still not covered:** the FaceTime HD camera through PipeWire and the portal on the Air; a real headset; a real Teams
 call; the Air's CPU.

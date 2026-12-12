@@ -2948,11 +2948,12 @@ A notched screen in fullscreen shows no sign (the band is under a fullscreen win
   one Chromium process, so the sign names all three.
 - **In the guest** (`tests/run_call_smoke.sh` on the branch's installed build, `docs/screenshots/2026-12-12-in-use-sign`):
   the call smoke's in-use checks pass, from before the apps start to hang-up, through three ways of stopping a share
-  and the camera turned off, with the clock pill, a notched screen's band and a notification banner. Six neutralised
-  shells each fail their own check, and 35 changes to the reader and the controller each fail a unit test
-  (`tests/test_in_use.py`, on `pw-dump` output saved in the guest). From *Allow* to hang-up the controller used 0.15 s
-  of CPU and `pw-dump` 0.04 s.
-- **Not yet:** the Island's panel naming each app, with Stop sharing; the FaceTime HD camera through the portal and
+  and the camera turned off, with the clock pill, a notched screen's band, a notification banner and a second
+  display. Seven neutralised shells each fail their own check, and 40 changes to the reader and the controller each fail a unit test
+  (`tests/test_in_use.py`, on `pw-dump` output saved in the guest). From *Allow* to hang-up the controller used 0.18 s
+  of CPU and `pw-dump` 0.03 s.
+- **Not yet:** Firefox's camera (it reads V4L2 unless `media.webrtc.camera.allow-pipewire` is on, which Flow doesn't set); the
+  Island's panel naming each app, with Stop sharing; the FaceTime HD camera through the portal and
   PipeWire, a real headset and a real Teams call, on the Air.
 
 **Chromium's sharing bar: the call keeps the focus (2026-12-12).** The resident controller hands the focus back

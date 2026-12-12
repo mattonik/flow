@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The in-use sign's first step in the guest (ADR-0023), in one hold of the screen lock: install the branch's system,
-# run the call smoke, run it with three neutralised copies of the shell, then put main's system back.
+# run the call smoke, run it with neutralised copies of the shell, then install current main's system.
 set -u
 W=$1; REV=$2; shift 2
 MAIN=${MAIN:-/nix/store/sfjvajprfbd7p2km1nyy18blr4l0rgll-nixos-system-floe-test-26.11.20261107.f4a03c0}
@@ -30,7 +30,7 @@ run() {  # NAME [ARGS...]
     tests/run_call_smoke.sh --out "$W/run-$name" "$@" 9>&- > "$W/run-$name.log" 2>&1
     echo "=== $name status $? $(grep -c '"ok": true' "$W/run-$name.log") ok; $(grep '"ok": false\|"result"' "$W/run-$name.log" | head -3)"
 }
-STEPS=${STEPS:-inuse mask island message pill desk band}
+STEPS=${STEPS:-inuse mask island message pill desk deskall band}
 case " $STEPS " in *" inuse "*) run inuse "$@" ;; esac
 SHELLQML=$(readlink -f "$SYS/etc/flow/shell.qml"); THEME=$(readlink -f "$SYS/etc/flow/FloeTheme.qml")
 neutralise() {  # NAME OLD NEW
@@ -50,5 +50,6 @@ case " $STEPS " in *" island "*) ;; *) false ;; esac && neutralise island $'\n  
 case " $STEPS " in *" message "*) ;; *) false ;; esac && neutralise message 'else if (message.in_use) {' 'else if (false) {'
 case " $STEPS " in *" pill "*) ;; *) false ;; esac && neutralise pill '!pillShown(screen)' '!pillOn(screen)'
 case " $STEPS " in *" desk "*) ;; *) false ;; esac && neutralise desk $'\n            && !(workCovered && (!workScreen || workScreen.name === screen.name))' ''
+case " $STEPS " in *" deskall "*) ;; *) false ;; esac && neutralise deskall '!(workCovered && (!workScreen || workScreen.name === screen.name))' '!workCovered'
 case " $STEPS " in *" band "*) ;; *) false ;; esac && neutralise band '&& !bandFor(screen) && !pillShown' '&& !pillShown'
 echo "done $(date -u +%FT%TZ)"
