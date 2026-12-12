@@ -49,8 +49,12 @@ pinned programs do, read in their source and tried in the guest, below.
 - A lock request while another client is still locking, or while a live client holds the lock, is refused (`finished`).
 - **When the lock client dies without unlocking, the session stays locked**, and Niri shows a dark red screen on every output. A
   new client may take the lock over at once: "locking session (replacing existing dead lock)".
-- Niri sets logind's `LockedHint` when it is fully locked and clears it on unlock (it ran with `XDG_SESSION_ID` in the guest), so
-  `loginctl show-session <id> -p LockedHint` is Niri's own report.
+- Niri sets logind's `LockedHint` when it is fully locked and clears it on unlock, on the session named by its own
+  `XDG_SESSION_ID`: SDDM's Wayland login that ran `niri-session`, which logind makes the user's `Display` (a Wayland
+  session outranks an ssh one). So `loginctl show-session <Display> -p LockedHint` is Niri's own report. flow-lock asks
+  logind for that session (`loginctl show-user <uid> -p Display`) rather than reading its own `XDG_SESSION_ID` (2026-12-12):
+  Search's *Lock screen* runs it from the shell, a user service, which has whatever was last imported into the user manager
+  when it started; the shell's swipe controller once had an ended session's id (607) in the test guest.
 - Niri does not handle logind's `Unlock` signal: `loginctl unlock-session` does nothing to a Niri lock.
 - With several outputs, keys go to the lock surface of the output under the pointer, so the typed password is shared by all
   surfaces.
@@ -94,7 +98,7 @@ The supervisor:
 6. **Only exit status 0 after ready, confirmed by logind, means unlocked.** The lock exits 0 only after PAM succeeded and it asked
    Niri to unlock. The supervisor then waits up to 3 s for logind's `LockedHint` (which Niri sets) to read `no`; if it still
    reads `yes`, the unlock did not happen, and it counts as a death (a new lock takes the dead one over). Without a readable hint
-   (no `XDG_SESSION_ID`), exit 0 is trusted.
+   (logind names no graphical session, or its hint can't be read), exit 0 is trusted.
 7. **Retries swaylock** that fails before it is ready (Niri may still be finishing another client's lock, or swaylock is not ready
    within 5 s and is killed), every 0.5 s, 20 times. A swaylock that dies after it locked is started again and does not count.
    If every try fails and the session was never locked, it gives up with an error (exit 1): another live client holds the lock,
@@ -168,7 +172,7 @@ session stays locked. Niri draws a dark red screen on every output, logind's `Lo
 swaylock, or the escape) takes the dead lock over. `loginctl unlock-session` does nothing under Niri.
 
 Each mutant is a copy of the supervisor, the lock or the module with one behaviour neutralised and its names kept, and each
-must fail a named check: 15 unit mutants (`tests/flow_lock_unit_mutants.py`, each failing a named unit test), 24 smoke mutants
+must fail a named check: 17 unit mutants (`tests/flow_lock_unit_mutants.py`, each failing a named unit test), 24 smoke mutants
 (`tests/flow_lock_mutants.py`, each failing the guest smoke at the check it names) and 8 flake mutants
 (`tests/flow_lock_flake_mutants.sh`, each failing the module check). That covers the fail-closed paths, the unlock, the
 surfaces on a hotplugged output, what the lock shows and hides, and the battery thresholds; it is not every check. No mutant

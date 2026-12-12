@@ -1,0 +1,14 @@
+
+==== /home/floe/work-flowlock-session-20261212/run-before-false-exit/flow-lock-false-exit at 08:44:50
+[32m  INFO[0m: Launching config: "/home/floe/work-flowlock-session-20261212/run-before-false-exit/broken-false-exit/lock.qml"
+[32m  INFO[0m: Shell ID: "cf2ef1ae94843fe58ab193badca15a95" Path ID "cf2ef1ae94843fe58ab193badca15a95"
+[32m  INFO[0m: Crash handling disabled.
+[32m  INFO[0m: Saving logs to "/run/user/1000/quickshell/by-id/505qacxpt/log.qslog"
+[32m  INFO[0m: Configuration Loaded
+quickshell.service.pam.subprocess: Waiting for parent confirmation...
+quickshell.service.pam.subprocess: Starting pam session for user "floe" with config "flow-lock-test" in dir "/etc/pam.d"
+quickshell.service.pam.subprocess: Relaying pam message: "Password: " echo: 0 error: 0 responseRequired: 1
+quickshell.service.pam.subprocess: Got response for request.quickshell.service.pam.subprocess: Authenticated successfully.
+[31m ERROR[0m: Session lock object was destroyed without unlocking. The session will stay locked in case this was accidental.
+[31m ERROR[0m: Component.onDestruction may be used if this behavior is required, but it may result in a lock failing open.
+[destroyed object]: error 0: Cannot destroy session lock while locked.
