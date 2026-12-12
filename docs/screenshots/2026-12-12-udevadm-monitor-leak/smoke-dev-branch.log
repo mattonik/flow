@@ -1,0 +1,4 @@
+installed system: /nix/store/lqmhv3apqghzl50j4izisc942nwsdsm6-nixos-system-floe-test-26.11.20261107.f4a03c0
+ok   a development shell ended by SIGTERM (a stop): all 3 processes below the shell ended within 10 s, the displays monitor, the controller among them
+ok   a development shell ended by SIGKILL: all 3 processes below the shell ended within 10 s, the displays monitor, the controller among them
+PASS

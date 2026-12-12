@@ -2457,8 +2457,46 @@ rotation and arrangement (spec §10.1), is not started; the page says they are s
 presses Tab); the notification's text when the problem changes while a dock stays in (it keeps the first text, see
 ADR-0016); a real dock (none has been passed to the guest); an EVDI connector with a display, and Niri showing an
 output on an EVDI card; "EVDI not loaded" in the guest (unit-tested); the installed shell (the smoke runs a development
-shell, and `udevadm monitor` was not checked as the installed unit's child); the module built (it is evaluated; the
+shell); the module built (it is evaluated; the
 driver needs the downloaded file); x86-64; suspend and resume.
+
+**Found and fixed: each shell left its `udevadm monitor` running (2026-12-12).** On 11 Dec one stop of `flow-shell`
+in the guest logged "Unit process N (udevadm) remains running after unit stopped" 18 times, one per earlier restart.
+Quickshell ends a `Process`'s program only when it quits by itself (its destructor kills it). It has no SIGTERM
+handler, so systemd's stop, like SIGKILL, ends it at once and leaves every program it started. The unit's
+`KillMode=process` leaves them too, and stays: `mixed` or `control-group` would also end the Flow actions that are
+meant to finish after a restart (*Shell restart during a Flow action*, above) and apps that missed their scope. The
+controller and the menu reader already ran under `setpriv --pdeathsig TERM`. The monitor did not, and it writes only
+when a device comes or goes, so it never noticed its reader was gone. It now runs under the same wrapper.
+`tests/niri_shell_children_smoke.py` (`tests/run_shell_children_smoke.sh`) ends a development shell by SIGTERM and by
+SIGKILL and, with `--installed`, stops and kills the unit's shell. Each time, every process below the shell (Flow
+actions aside) must end within 10 s, the monitor and the controller among them. With the wrapper neutralised
+(`command -v setpriv-neutralised`, everything else kept), all four cases fail with the monitor left running, on a
+development shell and installed. Main's installed build fails both installed cases the same way, and the branch
+passes all four. A reviewer's second mutant, `--pdeathsig clear`, fails both development cases too. Logs and
+screenshots: [2026-12-12-udevadm-monitor-leak](screenshots/2026-12-12-udevadm-monitor-leak).
+- **A crash still leaves them.** On SIGSEGV, SIGABRT and the like, Quickshell 0.3.2's crash handler forks its crash
+  reporter, then replaces itself with a new Quickshell under the same PID (`execve`, `src/crash/handler.cpp`). It
+  relaunches the configuration unless the crash came within 10 s of launch. No process dies, so pdeathsig does not
+  fire. A SIGSEGV to a development shell of the branch 13 s after launch left the old monitor, controller and
+  controller's `gdbus monitor` running beside the new shell's (a reviewer's run in the guest). With
+  `QS_DISABLE_CRASH_HANDLER=1` the shell exits instead, and none of the three survived. Neither the smoke nor the fix
+  covers this; the controller has the same gap.
+- **The upgrade.** The switch to a build with the fix stops a shell without it, which leaves one more monitor. Monitors
+  already left in the unit's control group stay until a USB or DRM event (they die writing to their closed pipe) or the
+  end of the session, and every later stop logs them as remaining. The controller and its `gdbus monitor` are also
+  still logged as remaining on each stop, as they end a moment after the shell; they do end.
+
+**The displays smoke's `evdi` check failed 4 times on the branch, then not again (2026-12-12).** Run on development
+shells of the branch to show the wrapped monitor still triggers its read, it failed 4 times in its first 6 runs with
+"the reader's connectors of cardN: []", then passed 10 in a row; main passed all 17 runs, alternated with the
+branch's. All four failures fell between 06:42 and 06:45 by the guest's clock, while the runner stopped and started
+the installed shell around each run (it hit the unit's start limit at 06:45); none came after. The failing page lists
+the card but not its connector, which is what a read already running when the device was added gives: the reader
+lists the connectors before EVDI's cards, and the check takes the first status that names the card. The monitor's own
+read comes 1.2 s after the last event, when both exist: a timeline of both shells' reads (`flow-displays` wrapped to log
+each run, a separate `udevadm monitor` beside them) showed it 1.25 s after the events in each. Why only the branch's
+runs hit this is not known. The smoke is unchanged. Every run: `displays-evdi-runs.txt` in the screenshots folder.
 
 **Niri never closes a removed DRM card (Niri 26.04, investigated 2026-12-05).** Each EVDI device added and then
 removed leaves one open DRM file in Niri, held through two descriptors on the deleted `/dev/dri/cardN`. Each such file

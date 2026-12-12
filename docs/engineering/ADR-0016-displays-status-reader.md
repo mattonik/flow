@@ -73,7 +73,9 @@ drawn frame (`deskDrawn`): before it, the Settings column has no height and the 
 ## Consequences
 
 - One resident `udevadm` process per shell. Its output is read only for event headers (`UDEV  [`); a burst of events
-  is one read, 1.2 s after the last.
+  is one read, 1.2 s after the last. It runs under `setpriv --pdeathsig TERM`, so it ends with its shell: Quickshell ends
+  its programs only when it quits by itself, not on a stop or a kill. A crash, which Quickshell's handler turns into a
+  new shell in the same process, still leaves it beside the new shell's (IMPLEMENTATION_STATUS, *Displays & Docks*).
 - A dock's arrival that udev does not report as a USB device or DRM event is not seen until Quick settings or the page
   opens.
 - The reader's test-only options (`--test-usb-root`, `--test-no-service`) are how the guest gets a dock it does not

@@ -1,0 +1,42 @@
+# tests/run_displays_smoke.sh (--only evdi, except the first) on development shells of the branch and of main, in run order (guest clock).
+# displays-*: the runner stopped and started the installed shell around each run; dbg-*: copies of the smoke logging each read's time;
+# loop-*: one stop of the installed shell around all twelve.
+displays-branch.log  06:42:25  FAIL evdi: the reader's connectors of card2: []
+displays-branch-evdi-1.log  06:42:54  PASS (only evdi)
+displays-main-evdi.log  06:42:42  PASS (only evdi)
+displays-branch-evdi-2.log  06:42:58  FAIL evdi: the reader's connectors of card5: []
+displays-main-evdi-2.log  06:43:10  PASS (only evdi)
+displays-main-evdi-3.log  06:43:14  PASS (only evdi)
+displays-main-evdi-4.log  06:43:19  PASS (only evdi)
+alt-branch-1.log  06:45:14  FAIL evdi: the reader's connectors of card9: []
+alt-main-1.log  06:45:19  PASS (only evdi)
+alt-branch-2.log  06:45:24  PASS (only evdi)
+alt-main-2.log  06:45:28  PASS (only evdi)
+alt-branch-3.log  06:45:31  FAIL evdi: the reader's connectors of card13: []
+alt-main-3.log  06:45:36  PASS (only evdi)
+dbg-branch-1.log  06:47:44  PASS (only evdi)
+dbg-main-1.log  06:47:49  PASS (only evdi)
+dbg-branch-2.log  06:47:53  PASS (only evdi)
+dbg-main-2.log  06:47:58  PASS (only evdi)
+dbg-branch-3.log  06:48:03  PASS (only evdi)
+dbg-main-3.log  06:48:07  PASS (only evdi)
+alt-branch-4.log  06:48:20  PASS (only evdi)
+alt-main-4.log  06:48:25  PASS (only evdi)
+alt-branch-5.log  06:48:30  PASS (only evdi)
+alt-main-5.log  06:48:34  PASS (only evdi)
+alt-branch-6.log  06:48:39  PASS (only evdi)
+alt-main-6.log  06:48:43  PASS (only evdi)
+alt-branch-7.log  06:48:48  PASS (only evdi)
+alt-main-7.log  06:48:52  PASS (only evdi)
+loop-branch-1.log  06:49:24  PASS (only evdi)
+loop-main-1.log  06:49:29  PASS (only evdi)
+loop-branch-2.log  06:49:33  PASS (only evdi)
+loop-main-2.log  06:49:38  PASS (only evdi)
+loop-branch-3.log  06:49:43  PASS (only evdi)
+loop-main-3.log  06:49:47  PASS (only evdi)
+loop-branch-4.log  06:49:52  PASS (only evdi)
+loop-main-4.log  06:49:56  PASS (only evdi)
+loop-branch-5.log  06:50:01  PASS (only evdi)
+loop-main-5.log  06:50:06  PASS (only evdi)
+loop-branch-6.log  06:50:10  PASS (only evdi)
+loop-main-6.log  06:50:15  PASS (only evdi)
