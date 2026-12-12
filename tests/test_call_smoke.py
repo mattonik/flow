@@ -2,12 +2,24 @@
 
 import math
 import shlex
+import struct
 import unittest
+import zlib
 
 import niri_call_smoke as smoke
 from niri_portals_smoke import Image, png
 
 TEAMS_EXEC = "/nix/store/abc-chromium-157/bin/chromium --ozone-platform=wayland --app=https://teams.microsoft.com/"
+
+
+def gradient(width, height):
+    """A PNG whose pixel at (x, y) is (x, y, 0): every block of a grid has a mean of its own."""
+    raw = b"".join(b"\0" + b"".join(bytes((x, y, 0)) for x in range(width)) for y in range(height))
+
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
 
 
 def sine(frequency, amplitude, seconds=0.5, rate=smoke.RATE):
@@ -61,11 +73,34 @@ class BlocksTest(unittest.TestCase):
         self.assertEqual(smoke.matching_blocks(means, means), 160)
         self.assertEqual(means[0], (10, 200, 30))
 
+    def test_each_block_is_the_mean_of_its_own_part_of_the_picture(self):
+        # 4 × 2 blocks of 16 × 20 pixels: block (c, r) spans x 16c to 16c+15 and y 20r to 20r+19, means 16c+7.5 and
+        # 20r+9.5.
+        means = smoke.block_means(Image(gradient(64, 40)), 4, 2)
+        expected = [(16 * c + 7.5, 20 * r + 9.5) for r in range(2) for c in range(4)]
+        self.assertEqual(len(means), 8)
+        for (red, green, _), (x, y) in zip(means, expected):
+            self.assertAlmostEqual(red, x, delta=2)
+            self.assertAlmostEqual(green, y, delta=2)
+
     def test_another_colour_matches_none(self):
         a = smoke.block_means(Image(png(64, 40, (10, 200, 30))), 16, 10)
         b = smoke.block_means(Image(png(64, 40, (10, 140, 30))), 16, 10)
         self.assertEqual(smoke.matching_blocks(a, b), 0)
         self.assertEqual(smoke.matching_blocks(a, b, tolerance=60), 160)
+
+
+class WindowFrameTest(unittest.TestCase):
+    def test_the_window_and_its_border(self):
+        # Measured in the guest: 314 px for a 300 px window, 434 px for a 426 px one.
+        self.assertTrue(smoke.window_frame_fits(314, 300))
+        self.assertTrue(smoke.window_frame_fits(434, 426))
+        self.assertTrue(smoke.window_frame_fits(300, 300))
+
+    def test_the_screen_or_a_narrower_frame_is_not_the_window(self):
+        self.assertFalse(smoke.window_frame_fits(1280, 300))
+        self.assertFalse(smoke.window_frame_fits(299, 300))
+        self.assertFalse(smoke.window_frame_fits(333, 300))
 
 
 class ExecTest(unittest.TestCase):

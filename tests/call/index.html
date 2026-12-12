@@ -109,7 +109,6 @@ async function start() {
 }
 
 $("share").onclick = async () => {
-  $("voice").play().catch(() => {});  // the click is the user's gesture autoplay with sound may want
   try {
     display = await navigator.mediaDevices.getDisplayMedia({video: true, audio: false});
   } catch (error) {
@@ -133,12 +132,12 @@ function stopShare() {
 }
 $("stop").onclick = stopShare;
 
-async function frame() {
+async function frame(name) {
   const video = $("remoteScreen");
   if (!video.videoWidth) return report("frame", {error: "no screen frame received"});
   const canvas = new OffscreenCanvas(video.videoWidth, video.videoHeight);
   canvas.getContext("2d").drawImage(video, 0, 0);
-  await post("/frame", await canvas.convertToBlob({type: "image/png"}));
+  await post("/frame?name=" + encodeURIComponent(name), await canvas.convertToBlob({type: "image/png"}));
   report("frame", {width: video.videoWidth, height: video.videoHeight});
 }
 
@@ -156,7 +155,8 @@ async function stats() {
     if (s.type !== "inbound-rtp") return;
     inbound[s.kind === "audio" ? "microphone" : (s.mid === "0" ? "camera" : "screen")] =
       {framesDecoded: s.framesDecoded, frameWidth: s.frameWidth, frameHeight: s.frameHeight,
-       audioLevel: s.audioLevel, totalAudioEnergy: s.totalAudioEnergy, bytesReceived: s.bytesReceived};
+       audioLevel: s.audioLevel, totalAudioEnergy: s.totalAudioEnergy, totalSamplesDuration: s.totalSamplesDuration,
+       bytesReceived: s.bytesReceived};
   });
   const level = (inbound.microphone || {}).audioLevel || 0;
   $("level").style.width = Math.round(Math.min(1, level * 2) * 100) + "%";
@@ -164,8 +164,7 @@ async function stats() {
   const data = {connection: callee.connectionState, inbound, frames: {...frames},
                 cameraBars: bars($("remoteCam")),
                 screen: sent ? {readyState: sent.readyState, settings: sent.getSettings()} : null,
-                received: {width: $("remoteScreen").videoWidth, height: $("remoteScreen").videoHeight},
-                voice: {paused: $("voice").paused, muted: $("voice").muted}};
+                received: {width: $("remoteScreen").videoWidth, height: $("remoteScreen").videoHeight}};
   $("stats").textContent = JSON.stringify({connection: data.connection, frames: data.frames, inbound}, null, 0);
   report("stats", data);
 }
@@ -174,9 +173,8 @@ async function commands() {
   try {
     const command = await (await fetch("/command")).text();
     if (command === "stop") stopShare();
-    if (command === "frame") await frame();
+    if (command.startsWith("frame:")) await frame(command.slice(6));
     if (command === "hangup") hangUp();
-    if (command === "share") $("share").focus();
   } catch (error) { /* the server went; nothing to do */ }
 }
 

@@ -22,7 +22,7 @@ jobs:
       - name: Check Python syntax
         if: ${{ !cancelled() && steps.python.outcome == 'success' }}
         run: python3 -m compileall -q session design/scripts tests packages
-      # compileall only parses. Four unit tests import some tests/niri_*.py smokes and call a few
+      # compileall only parses. Five unit tests import some tests/niri_*.py smokes and call a few
       # helpers; main() and everything else in the smokes and probes runs only inside the NixOS guest,
       # so a bad name there would reach the guest before anything noticed. pyflakes catches an undefined
       # name (a typo), a module name read before a later assignment to it in the same function (=, for,

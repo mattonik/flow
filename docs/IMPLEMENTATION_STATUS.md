@@ -17,7 +17,7 @@ The recorded test environment is an Apple Silicon Mac running UTM 5.0.8, QEMU AR
 | F-009 Island/system | Partial | Island, quick settings, lock, a temporary notification inbox and notification banners exist. A click on a notification in the panel runs its default action and takes the user to the app that sent it, its whole Group in view, and the switcher, Overview and Desk show a dot on a place with notifications not yet seen (2026-12-11, see *Notifications to their place*). Apps can show Activities with progress in the island through the Platform API (ADR-0010, 2026-11-21); they are labelled with their owner and end with the app's connection. Quick Settings opens GNOME's Wi-Fi panel and the connection-profile editor, and controls one unambiguous MPRIS player. The guest showed the no-adapter Wi-Fi state; since 2026-11-22 a simulated WPA2 network (`niri_wifi_hwsim_smoke.py`, see *Simulated Wi-Fi*) was found, joined with the right passphrase and refused with a wrong one, and the Network row opened GNOME's panel listing it. Quick settings has a Bluetooth row (on or off, and what is connected, 2026-12-04, see *Bluetooth row*) that opens a Bluetooth page: paired devices with Connect, Disconnect and Forget, a Scan that lists devices nearby, Pair, and a *Bluetooth settings* row to GNOME's Bluetooth panel for a device that shows or asks for a code (2026-12-11, see *Bluetooth devices*), checked against BlueZ's emulated controllers only. It has a Battery row (UPower's display device, hidden without a laptop battery, 2026-12-04, see *Battery row*), checked on a mock only; it warns when the battery runs low (Low and Critical, once per discharge, as a banner and an inbox row, 2026-12-04, at the machine's own `services.upower.percentage*` thresholds since 2026-12-05, see *Battery row*), on the mock only; the battery level is in the Island next to its clock (2026-12-04, see *Battery row*); Quick settings has a Power mode row (Power saver, Balanced, Performance, and why performance is reduced, 2026-12-05, see *Power profiles*), checked on a mock daemon only; Quick settings has an Ethernet row for each wired device NetworkManager manages (connected, not connected or cable unplugged, 2026-12-05, see *Ethernet*), checked on simulated ports only; The lock screen is Flow's own (ADR-0015, 2026-12-05, see *Flow lock*): a separate Quickshell program under a supervisor that keeps the session locked when it dies and falls back to swaylock, showing the time, the user, the battery (mock only, at the same thresholds as the shell) and the network, and nothing of the session; it takes a PIN of 4 to 12 digits on a number pad it draws, set in Settings after the password, which opens nothing but the lock screen (ADR-0017, 2026-12-05, see *Lock screen PIN*). Real Wi-Fi hardware, a real cable and USB Ethernet adapter, a real battery, a real Bluetooth adapter and devices, durable notification history and independent availability across all contexts remain unverified. |
 | F-010 Real accounts | Open | Two-user and guest isolation and switching have not been verified. |
 | F-011 Display hotplug | Partial | In the guest, a second virtual output was disconnected and reconnected through its DRM connector (2026-11-20). Its pins stayed with it and nothing on the other display was reordered, then the pins came back in order. A pinned three-app Group and a single app were moved between the two outputs as one destination each. Physical monitors, docks, connector changes and serial-number identity are unit-tested only. A display that comes back without its EDID keeps its record (2026-11-28; see *A display back without its EDID*). |
-| F-012 Portal correctness | Pass | Every portal in the spec's line works in real apps in the guest, by keyboard and by pointer, on the installed code of this change (see *F-012 acceptance*). The shell's own overlap over apps' edges, found here, is fixed by resting chrome by device (ADR-0014): on a plain screen nothing of the shell rests over an app, so Nautilus's Open and Save and every edge button of a full-window page take their clicks with no rest, at 1280×800, 1920×1080 and 800 px wide (`chooser-pointer`, `edges`, and `tests/niri_device_island_smoke.py`). Passed: a sandboxed Flatpak's file chooser (open and save, access to the chosen file only) and Firefox's upload dialog; screenshots with consent, denial remembered, interactive requests (GIMP 3's included, through Flow's own Screenshot backend, as Niri lacks GNOME's `InteractiveScreenshot`) and PickColor; Firefox's screen sharing through PipeWire, refused on cancel and ended by the page or by Niri's `stop-cast`; files and text dragged from Files and Kate into Firefox; text and images copied between Firefox (GTK), Kate and KolourPaint (Qt) and xterm and Firefox on X11; each interface answered by the backend Flow intends. Since 2026-12-12 also Chromium's, in the trial's web app (ADR-0020's check 6, see *ADR-0020's check 6 in the guest*): the whole screen and a single window through the portal's dialog, each frame matching what is on screen, and the share ended by the page, by Chromium's own bar and by Niri's `stop-cast`. The search smoke (not part of F-012) lost typed keys in about half its runs on this change and 1 in 7 on main until the guest's UTM window was resized. Since then it has passed 28 times out of 28 on this change and 16 out of 16 on main, also with three of the guest's four cores kept busy. The failures stopped after that resize; their cause was not traced (see *The focus walk and the search smoke, run again*). Not covered: GTK's own text widgets (they drop the test's wtype chords), area or window screenshots, window-only sharing in Firefox (Chromium's passed), a sandboxed drop target, touch, multiple displays for capture, real hardware, and the notched-MacBook band on a MacBook (simulated only). |
+| F-012 Portal correctness | Pass | Every portal in the spec's line works in real apps in the guest, by keyboard and by pointer, on the installed code of this change (see *F-012 acceptance*). The shell's own overlap over apps' edges, found here, is fixed by resting chrome by device (ADR-0014): on a plain screen nothing of the shell rests over an app, so Nautilus's Open and Save and every edge button of a full-window page take their clicks with no rest, at 1280×800, 1920×1080 and 800 px wide (`chooser-pointer`, `edges`, and `tests/niri_device_island_smoke.py`). Passed: a sandboxed Flatpak's file chooser (open and save, access to the chosen file only) and Firefox's upload dialog; screenshots with consent, denial remembered, interactive requests (GIMP 3's included, through Flow's own Screenshot backend, as Niri lacks GNOME's `InteractiveScreenshot`) and PickColor; Firefox's screen sharing through PipeWire, refused on cancel and ended by the page or by Niri's `stop-cast`; files and text dragged from Files and Kate into Firefox; text and images copied between Firefox (GTK), Kate and KolourPaint (Qt) and xterm and Firefox on X11; each interface answered by the backend Flow intends. Since 2026-12-12 also Chromium's, in the trial's web app (ADR-0020's check 6, see *ADR-0020's check 6 in the guest*): the whole screen and a single window through the portal's dialog, one received frame of each matching what is on screen, and the share ended by the page, by Chromium's own bar and by Niri's `stop-cast`. The search smoke (not part of F-012) lost typed keys in about half its runs on this change and 1 in 7 on main until the guest's UTM window was resized. Since then it has passed 28 times out of 28 on this change and 16 out of 16 on main, also with three of the guest's four cores kept busy. The failures stopped after that resize; their cause was not traced (see *The focus walk and the search smoke, run again*). Not covered: GTK's own text widgets (they drop the test's wtype chords), area or window screenshots, window-only sharing in Firefox (Chromium's passed), a sandboxed drop target, touch, multiple displays for capture, real hardware, and the notched-MacBook band on a MacBook (simulated only). |
 | F-013 Audio/peripherals | Open | Volume control was exercised, and Quick settings' Microphone row (mute and level) against a virtual PipeWire source in the guest (see *Microphone row*); Quick settings' Bluetooth row (on/off) against a virtual controller (see *Bluetooth row*); the Bluetooth page's pair, connect, disconnect and forget against BlueZ's emulated controllers, whose peer PipeWire offers as a headset: WirePlumber made it the default output and input by its own priorities, and the Sound and Microphone rows name it (2026-12-11, see *Bluetooth devices*). A call in the trial's Chromium web app (ADR-0020's check 6) against a virtual camera (v4l2loopback), a virtual microphone playing a tone and a recorded sink: the prompt, camera frames, the microphone's level, the sound played out and the camera released at hang-up (2026-12-12, see *ADR-0020's check 6 in the guest*); Floe shows nothing while the camera, microphone or screen is in use (follow-up there). A Bluetooth headset, a real adapter, a real microphone and camera, and a real Teams call were not tested on physical hardware. |
 | F-014 Figma day | Open | No recorded Figma workload, screenshare or browser-load test. |
 | F-015 Development day | Open | Terminal and editors run, but the native-host development, container and VM workflow is not verified. |
@@ -2821,7 +2821,8 @@ casting had passed in the guest (F-012). Teams can't be signed into there (no re
 `tests/call/index.html`, served from 127.0.0.1, sends the camera and the microphone (`getUserMedia`) and the screen
 (`getDisplayMedia`) through one `RTCPeerConnection` to another, shows and plays what arrives, and reports it to the
 smoke. It opens the way the trial opens Teams (ADR-0022): a Chromium `--app` window from a desktop entry with the
-installed Teams entry's Chromium and flags, in an app scope as Flow opens apps, with the Niri session's environment.
+installed Teams entry's Chromium and flags, launched with gio in a systemd scope of its own (Flow's helpers launch apps
+the same way, in scopes they name), with the Niri session's environment.
 It sits side by side in a pinned Group with two more web apps of the same profile (plain pages standing in for
 ChatGPT and Messages), at the trial's 553, 300 and 426 px. The differences from Teams' entry are a profile of the
 run's own and `--password-store=basic` (the guest's automatic login unlocks no keyring; ADR-0022, *The keyring*).
@@ -2832,19 +2833,27 @@ run's own and `--password-store=basic` (the guest's automatic login unlocks no k
 - **Microphone.** A 440 Hz tone (`pw-cat`) played into a null sink, whose monitor a remapped source offers as the
   microphone.
 - **Speakers.** A null sink whose monitor is recorded. Both are the defaults by their WirePlumber priority, so the
-  user's chosen defaults are never written.
+  user's chosen defaults aren't written: the runner checks WirePlumber's `default-nodes` is as before once WirePlumber
+  stops after the run.
+
+The smoke removes them however it ends: on SIGTERM and SIGHUP (an ssh drop) too, through its clean-up, and the runner
+removes what a smoke killed outright leaves (the feeders, the PulseAudio modules, v4l2loopback).
 
 **Results.** On main's build (`msifr9zq…`), all 27 checks passed, 3 times in a row, each time with the user's Flow
-state and WirePlumber's state the same afterwards. The shots and logs are in
+state and WirePlumber's default devices the same afterwards (the rest of WirePlumber's state, where it remembers the
+volume of every node it has seen, is put back as it was). Ended mid-call by SIGTERM to the runner, the smoke cleaned up
+itself; killed outright, the runner closed its windows and removed its feeders, PulseAudio modules and camera. The shots and logs are in
 `docs/screenshots/2026-12-12-check-6-call`.
 - **The prompt.** Chromium asks for the camera and the microphone inside the call's window: no window of its own, a
   live preview of the bars and a microphone meter. The page has nothing until *Allow this time*.
-- **The camera.** About 29 frames a second arrive at 640×480, with the seven bars in order.
-- **The microphone.** The received audio has an RMS level of about 0.07 (from WebRTC's `totalAudioEnergy` over two
-  seconds). With the source muted it falls to 0.004 or less (WebRTC's own processing still sends a little), and when
-  unmuted it comes back, louder than at first (0.36 to 0.60).
-- **Sound out.** The tone plays out on the default sink: about 1400 to 1600 at 440 Hz (in sample units), 1 or less
-  at 1 kHz, and 0 at 440 Hz while muted.
+- **The camera.** Chromium holds the camera's device, and about 29 frames a second arrive at 640×480, with the seven
+  bars in order.
+- **The microphone.** Chromium's capture stream is in PipeWire, and the received audio has an RMS level
+  of 0.06 to 0.11 (from WebRTC's `totalAudioEnergy` over two seconds of its `totalSamplesDuration`). With the source
+  muted it falls to 0.009 or less (WebRTC's own processing still sends a little), and when unmuted it comes back,
+  louder than at first (0.33 to 0.60).
+- **Sound out.** The tone plays out on the default sink: 800 to 1800 at 440 Hz (in sample units), 1 or less at
+  1 kHz, and 0 at 440 Hz while muted.
 - **Sharing the screen.** *Share screen* opens Chromium's own picker, with *Chromium Tab*, *Window* and *Entire
   Screen*. The sibling web apps are listed as tabs. *Entire Screen* opens the portal's *Share Screen* dialog
   (xdg-desktop-portal-gnome, Floe's ScreenCast backend since F-012) at once, for the picker's thumbnail. Share there,
@@ -2864,8 +2873,8 @@ state and WirePlumber's state the same afterwards. The shots and logs are in
 login has. Chromium then shares through XWayland instead of the portal: *Entire screen* shows a black thumbnail, no
 portal dialog opens, and the smoke fails at `screen` ("Timed out waiting for the portal's Share Screen dialog").
 Shared anyway, that path gives the page 1280×800 frames that are black but for the cursor. Floe's own launches
-carry the session's `XDG_SESSION_TYPE=wayland`, which the user manager holds: through the shell, Search, recovery
-and Niri's binds. So this isn't a fault of Floe's, but it is what an app started outside the session gets. The first
+carry the session's `XDG_SESSION_TYPE=wayland`: Niri, the installed shell and the user manager each have it (read in
+the guest from `/proc/PID/environ` and `systemctl --user show-environment`), and apps launched from them inherit it. So this isn't a fault of Floe's, but it is what an app started outside the session gets. The first
 exploratory runs did that, from ssh.
 
 **Findings from the guest.**
@@ -2874,7 +2883,8 @@ exploratory runs did that, from ssh.
   Group keeps its layout. It does take the keyboard focus from the call as the share starts, and the Island then
   names it (*LAYER http://… is sharing…*, with *Close*). Someone typing in Teams' chat after starting a share would
   type into the bar until they click back. A Niri window rule (`open-focused false` for that title) would stop it,
-  but it matches on Chromium's own text, which changes with its language, so it isn't built (follow-up below).
+  but it matches on Chromium's own text, which changes with its language, so it isn't built (follow-up below). The
+  smoke reports it as a known fault (`"known": … "still": true`), so a fix shows.
 - **GStreamer's PipeWire sink stopped the guest's PipeWire.** `pipewiresink` (GStreamer 1.28, PipeWire 1.6.11) left
   every node suspended, until the user's PipeWire restarted. A PipeWire restart then cut xdg-desktop-portal's
   connection ("Failed connect to PipeWire: No node factory discovered"), and the portal had to restart too. The smoke
@@ -2898,6 +2908,11 @@ Chromium's sharing bar, while the screen is shared. It isn't a small change, so 
 - **Where it shows is a design question.** ADR-0014 rests nothing over an app on a plain screen. A privacy sign that
   only shows when the Island is opened isn't one, so an in-use dot that rests on screen would be an exception to
   ADR-0014, for the user to decide.
+
+**Chromium's sharing bar takes the focus (follow-up).** Keep the call's window focused when the bar opens: a Niri
+window rule on the bar (no app ID, floating, *is sharing* in its title, in each language Chromium is set to), or Floe
+handing the focus back when a floating window with no app ID opens over a Group. The smoke's `known` line turns
+`"still": false` once it works.
 
 **What still needs the Air** (ADR-0020's check 6): a real Teams sign-in and call, with Teams' own permission prompts
 and share UI; the FaceTime HD camera through facetimehd; the real microphone and speakers; a Bluetooth headset's
