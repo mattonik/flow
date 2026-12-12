@@ -7,8 +7,9 @@
 #
 # FLOW_GUEST reaches the guest as the user of its Niri session. FLOW_GUEST_DIR is the guest folder the test files go
 # to (default ~/flow-trial-log); its run folder is removed once put back. NEUTRALISE is one of rearrangements,
-# shell-crash, app-crash and lost (see the test): the run must then fail at that step. The screenshot and the exported
-# log.md are copied to OUT_DIR when given. The guest's screen lock (/tmp/floe-screen.lock) is held for the whole run.
+# shell-crash, app-crash and lost (see the test): the run must then fail at that step. The exported log.md and the
+# test's own trial log are copied to OUT_DIR when given. The guest's screen lock (/tmp/floe-screen.lock) is held for
+# the whole run.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 : "${FLOW_GUEST:?Set FLOW_GUEST to the command that reaches the guest}"
@@ -24,7 +25,7 @@ guest "exec 9>/tmp/floe-screen.lock; flock -w 1800 9 || exit 9; echo \"system: \
     python3 $dir/niri_trial_log_smoke.py run $run ${2:+--neutralise $2}"
 rc=$?
 if [ -n "${1:-}" ]; then
-    mkdir -p "$1" && guest "cd $run && tar -c trial-log.png log.md 2>/dev/null" | tar -x -C "$1"
+    mkdir -p "$1" && guest "cd $run && tar -c log.md trial-*.jsonl 2>/dev/null" | tar -x -C "$1"
 fi
 guest "grep -q '\"phase\": \"put back\"' $run/record.json && rm -rf $run"
 exit $rc

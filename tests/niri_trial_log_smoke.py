@@ -18,8 +18,7 @@ after each step:
    desktop ID as its entry is gone (the places with no window, as Niri shows them, must be what the log names).
    Crashes stay 2 (the session ended cleanly, though the shell exits 255 when Niri goes) and Rearrangements 1
    (recovery's moves are Flow's).
-5. ``add --missed no --comfort 4`` and ``export``: the line and RUN/log.md carry them. A screenshot of Foot printing
-   the line is RUN/trial-log.png.
+5. ``add --missed no --comfort 4`` and ``export``: the line and RUN/log.md carry them.
 
 Whatever happens, the windows are closed and the real state, settings, desktop entries and markers put back byte
 for byte (the real ``session.json.current`` removed, as any pause does, since the Niri session is new); the
@@ -54,8 +53,7 @@ from niri_reboot_pins_smoke import Failed, check, niri, read, wait_for  # noqa: 
 
 APPS = {"draw": "flow-trial-draw", "notes": "flow-trial-notes"}
 TITLES = {"draw": "Draw", "notes": "Notes"}
-PHONE = "flow-trial-line"  # the Foot that prints the line for the screenshot
-NAMES = {app: name for name, app in APPS.items()} | {PHONE: "line"}
+NAMES = {app: name for name, app in APPS.items()}
 LINE = re.compile(r"^\| (\S+) \| Floe \| (.*?) \| (.*?) \| (.*?) \| (.*?) \| (.*?) \| (.*?) \|$")
 # What each neutralisation changes in the installed trial_log.py, and a probe that says, run against it, whether
 # the change is in force (prints "neutralised" or "intact").
@@ -64,7 +62,8 @@ NEUTRALISE = {
                        "            if after.get(\"id\") in self.places and False:\n",
                        "r = trial_log.Rearrangements(); r.places = {1: 'A'}\n"
                        "w = lambda s: {'id': 1, 'workspace_id': 1, 'layout': {'tile_size': s, 'pos_in_scrolling_layout': [1, 1]}}\n"
-                       "print('intact' if r.changes([(w([1, 1]), w([2, 1]))], 100.0, lambda: False) else 'neutralised')"),
+                       "r.changes([(w([1, 1]), w([2, 1]))], 100.0, lambda: False)\n"
+                       "print('intact' if r.due(200.0) else 'neutralised')"),
     "shell-crash": ("    if result in (\"\", \"success\"):\n",
                     "    if result in (\"\", \"success\") or True:\n",
                     "print('intact' if trial_log.unit_stopped('x', {'SERVICE_RESULT': 'signal'}) else 'neutralised')"),
@@ -153,7 +152,7 @@ def prepare(run):
         raise Failed("No window may be open: the log out would close it")
     if len([o for o in read("outputs").values() if o.get("current_mode") is not None]) != 1:
         raise Failed("Connect one display only")
-    entries = {app: base.applications() / f"{app}.desktop" for app in (*APPS.values(), PHONE)}
+    entries = {app: base.applications() / f"{app}.desktop" for app in APPS.values()}
     if any(p.exists() for p in entries.values()):
         raise Failed("A test desktop entry exists already")
     state, settings = base.state_folder(), base.settings_file()
@@ -192,10 +191,8 @@ def prepare(run):
     settings.write_text(text)
     base.applications().mkdir(parents=True, exist_ok=True)
     for app, path in entries.items():
-        name = TITLES.get(NAMES[app], "Trial log")
-        command = ("sh -c 'flow-trial-log today; exec cat'" if app == PHONE else "cat")
-        path.write_text(f"[Desktop Entry]\nType=Application\nName={name}\n"
-                        f"Exec=foot --app-id {app} --title {name.replace(' ', '-')} {command}\n")
+        name = TITLES[NAMES[app]]
+        path.write_text(f"[Desktop Entry]\nType=Application\nName={name}\nExec=foot --app-id {app} --title {name} cat\n")
 
     subprocess.run(["systemctl", "--user", "start", "flow-shell"], check=True, timeout=60)
     base.wait_for_session(timeout=60)
@@ -336,15 +333,6 @@ def logout(run, record):
     base.write_record(run, record)
 
 
-def screenshot(run):
-    open_phone = base.applications() / f"{PHONE}.desktop"
-    base.launch(open_phone)
-    wait_for(lambda: focused_name() == "line", "the Foot printing the line to take focus", timeout=30)
-    niri("action", "maximize-column")
-    time.sleep(1.5)
-    subprocess.run(["grim", str(run / "trial-log.png")], check=False, timeout=30)
-
-
 def run_test(run):
     record = prepare(run)
     drag_draw(run)
@@ -380,7 +368,6 @@ def run_test(run):
     trial_log("export", str(run))
     exported = (run / "log.md").read_text()
     check("export: log.md holds the day's line", done["text"] in exported.splitlines(), exported)
-    screenshot(run)
     print(json.dumps({"line": done["text"]}), flush=True)
     return {"result": "pass", "line": done["text"]}
 
