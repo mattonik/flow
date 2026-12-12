@@ -18,7 +18,7 @@ The recorded test environment is an Apple Silicon Mac running UTM 5.0.8, QEMU AR
 | F-010 Real accounts | Open | Two-user and guest isolation and switching have not been verified. |
 | F-011 Display hotplug | Partial | In the guest, a second virtual output was disconnected and reconnected through its DRM connector (2026-11-20). Its pins stayed with it and nothing on the other display was reordered, then the pins came back in order. A pinned three-app Group and a single app were moved between the two outputs as one destination each. Physical monitors, docks, connector changes and serial-number identity are unit-tested only. A display that comes back without its EDID keeps its record (2026-11-28; see *A display back without its EDID*). |
 | F-012 Portal correctness | Pass | Every portal in the spec's line works in real apps in the guest, by keyboard and by pointer, on the installed code of this change (see *F-012 acceptance*). The shell's own overlap over apps' edges, found here, is fixed by resting chrome by device (ADR-0014): on a plain screen nothing of the shell rests over an app, so Nautilus's Open and Save and every edge button of a full-window page take their clicks with no rest, at 1280×800, 1920×1080 and 800 px wide (`chooser-pointer`, `edges`, and `tests/niri_device_island_smoke.py`). Passed: a sandboxed Flatpak's file chooser (open and save, access to the chosen file only) and Firefox's upload dialog; screenshots with consent, denial remembered, interactive requests (GIMP 3's included, through Flow's own Screenshot backend, as Niri lacks GNOME's `InteractiveScreenshot`) and PickColor; Firefox's screen sharing through PipeWire, refused on cancel and ended by the page or by Niri's `stop-cast`; files and text dragged from Files and Kate into Firefox; text and images copied between Firefox (GTK), Kate and KolourPaint (Qt) and xterm and Firefox on X11; each interface answered by the backend Flow intends. Since 2026-12-12 also Chromium's, in the trial's web app (ADR-0020's check 6, see *ADR-0020's check 6 in the guest*): the whole screen and a single window through the portal's dialog, one received frame of each matching what is on screen, and the share ended by the page, by Chromium's own bar and by Niri's `stop-cast`. The search smoke (not part of F-012) lost typed keys in about half its runs on this change and 1 in 7 on main until the guest's UTM window was resized. Since then it has passed 28 times out of 28 on this change and 16 out of 16 on main, also with three of the guest's four cores kept busy. The failures stopped after that resize; their cause was not traced (see *The focus walk and the search smoke, run again*). Not covered: GTK's own text widgets (they drop the test's wtype chords), area or window screenshots, window-only sharing in Firefox (Chromium's passed), a sandboxed drop target, touch, multiple displays for capture, real hardware, and the notched-MacBook band on a MacBook (simulated only). |
-| F-013 Audio/peripherals | Open | Volume control was exercised, and Quick settings' Microphone row (mute and level) against a virtual PipeWire source in the guest (see *Microphone row*); Quick settings' Bluetooth row (on/off) against a virtual controller (see *Bluetooth row*); the Bluetooth page's pair, connect, disconnect and forget against BlueZ's emulated controllers, whose peer PipeWire offers as a headset: WirePlumber made it the default output and input by its own priorities, and the Sound and Microphone rows name it (2026-12-11, see *Bluetooth devices*). A call in the trial's Chromium web app (ADR-0020's check 6) against a virtual camera (v4l2loopback), a virtual microphone playing a tone and a recorded sink: the prompt, camera frames, the microphone's level, the sound played out and the camera released at hang-up (2026-12-12, see *ADR-0020's check 6 in the guest*); Floe shows nothing while the camera, microphone or screen is in use (follow-up there). A Bluetooth headset, a real adapter, a real microphone and camera, and a real Teams call were not tested on physical hardware. |
+| F-013 Audio/peripherals | Open | Volume control was exercised, and Quick settings' Microphone row (mute and level) against a virtual PipeWire source in the guest (see *Microphone row*); Quick settings' Bluetooth row (on/off) against a virtual controller (see *Bluetooth row*); the Bluetooth page's pair, connect, disconnect and forget against BlueZ's emulated controllers, whose peer PipeWire offers as a headset: WirePlumber made it the default output and input by its own priorities, and the Sound and Microphone rows name it (2026-12-11, see *Bluetooth devices*). A call in the trial's Chromium web app (ADR-0020's check 6) against a virtual camera (v4l2loopback), a virtual microphone playing a tone and a recorded sink: the prompt, camera frames, the microphone's level, the sound played out and the camera released at hang-up (2026-12-12, see *ADR-0020's check 6 in the guest*); the in-use capsule shows the camera, the microphone and the screen in use, from Chromium's PipeWire camera, PipeWire's capture streams and Niri's casts (2026-12-12, see *Camera, microphone and screen in use: the capsule*). A Bluetooth headset, a real adapter, a real microphone and camera, and a real Teams call were not tested on physical hardware. |
 | F-014 Figma day | Open | No recorded Figma workload, screenshare or browser-load test. |
 | F-015 Development day | Open | Terminal and editors run, but the native-host development, container and VM workflow is not verified. |
 | F-016 Touch day | Open | A manually invoked on-screen keyboard entered a letter, Shift and Enter into a guest terminal with a simulated pointer. Real touch, automatic text-field activation, rotation and tablet Group testing remain open. |
@@ -2925,10 +2925,36 @@ Chromium's sharing bar, while the screen is shared. It isn't a small change, so 
 - **Where it shows is a design question.** ADR-0014 rests nothing over an app on a plain screen. A privacy sign that
   only shows when the Island is opened isn't one, so an in-use dot that rests on screen would be an exception to
   ADR-0014, for the user to decide.
-- **Proposed in [ADR-0023](engineering/ADR-0023-camera-microphone-screen-in-use.md)** (12 December 2026, not decided):
-  the options for where the sign shows and how the camera is found, and a first step for the guest. For the screen,
-  Niri 26.04's event stream is simpler than the PipeWire node: it reports casts (`CastsChanged`,
-  `CastStartedOrChanged`, `CastStopped`), with their target and whether they are streaming (`is_active`).
+- **Proposed in [ADR-0023](engineering/ADR-0023-camera-microphone-screen-in-use.md)** (12 December 2026, since
+  accepted and built: below): the options for where the sign shows and how the camera is found, and a first step for
+  the guest. For the screen, Niri 26.04's event stream is simpler than the PipeWire node: it reports casts
+  (`CastsChanged`, `CastStartedOrChanged`, `CastStopped`), with their target and whether they are streaming
+  (`is_active`).
+
+**Camera, microphone and screen in use: the capsule (2026-12-12).** ADR-0023's first step, built (branch
+`claude/in-use-sign`). While an app uses the camera, the microphone or the screen, a capsule of their glyphs rests at
+the top centre of each plain screen, 3 px below the edge, over apps, and takes no clicks. The Island open on that
+screen hides it and shows the glyphs in its top row, as Desk, Overview, the clock pill and a notched screen's band do.
+A notched screen in fullscreen shows no sign (the band is under a fullscreen window).
+- **Detection:** the resident controller reads PipeWire's graph from `pw-dump --monitor` (`session/in_use.py`) and
+  Niri's cast events. The microphone is an app's `Stream/Input/Audio` linked from an `Audio/Source` (or a subclass of
+  it, such as a noise filter's) or an `Audio/Duplex` interface, the camera an
+  app's `Stream/Input/Video` linked from a `Video/Source`, and the screen an active cast. PipeWire's and WirePlumber's
+  own streams (a headset's loopback) don't count. The process is read from the stream's client.
+- **The camera through PipeWire:** the trial's Chromium has `WebRtcPipeWireCamera` in its wrapper, so every launch
+  has it, whichever entry started the browser process. The camera portal asks once, for every unsandboxed app
+  (`01-camera-portal`).
+- **Naming:** by the windows of the stream's process or its nearest ancestor with one. The trial's three web apps are
+  one Chromium process, so the sign names all three.
+- **In the guest** (`tests/run_call_smoke.sh` on the branch's installed build, `docs/screenshots/2026-12-12-in-use-sign`):
+  the call smoke's in-use checks pass, from before the apps start to hang-up, through three ways of stopping a share
+  and the camera turned off, with the clock pill, a notched screen's band, a notification banner and a second
+  display. Seven neutralised shells each fail their own check, and 40 changes to the reader and the controller each fail a unit test
+  (`tests/test_in_use.py`, on `pw-dump` output saved in the guest). From *Allow* to hang-up the controller used 0.18 s
+  of CPU and `pw-dump` 0.03 s.
+- **Not yet:** Firefox's camera (it reads V4L2 unless `media.webrtc.camera.allow-pipewire` is on, which Flow doesn't set); the
+  Island's panel naming each app, with Stop sharing; the FaceTime HD camera through the portal and
+  PipeWire, a real headset and a real Teams call, on the Air.
 
 **Chromium's sharing bar: the call keeps the focus (2026-12-12).** The resident controller hands the focus back
 (`session/flow_controller.py`, `focus_back_to`). When Niri tells of a new window that is floating, has no app ID

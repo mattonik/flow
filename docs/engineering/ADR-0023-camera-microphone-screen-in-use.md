@@ -1,7 +1,8 @@
 # ADR-0023: A sign while the camera, the microphone or the screen is in use
 
 **Status:** Accepted, 12 December 2026: the user chose option B, step 0 to decide the camera, and building the first
-step during the trial (*The user's decisions*, below). Proposed earlier that day. It follows from
+step during the trial (*The user's decisions*, below). Proposed earlier that day. Step 0 chose camera option 2, and
+the first step is built and passes in the guest (*Step 0 and the first step: what the guest showed*, below). It follows from
 [ADR-0020](ADR-0020-floe-or-omarchy-trial.md)'s check 6 in the guest ([IMPLEMENTATION_STATUS](../IMPLEMENTATION_STATUS.md),
 *ADR-0020's check 6 in the guest*). Option B amends [ADR-0014](ADR-0014-resting-chrome-by-device.md).
 Mockups of the options, drawn over a screenshot of that call, are in `docs/screenshots/2026-12-12-in-use-sign-mockups`.
@@ -362,3 +363,107 @@ Each of the three open questions was answered with its recommended option:
 2. **The camera:** "Let step 0 decide". Step 0 in the guest chooses between option 2 alone and option 1 alone.
 3. **When:** "During the Air trial". The first step is on the trial's path, by the user's choice, despite ADR-0020's
    freeze.
+
+## Step 0 and the first step: what the guest showed (12 December 2026)
+
+**Step 0 chose option 2.** The call smoke ran with Chromium's `WebRtcPipeWireCamera` and passed every check:
+- **The camera portal asks once**, before Chromium's own prompt: xdg-desktop-portal-gtk's *Allow Apps to Use the
+  Camera?*, with *Deny Access* and *Grant Access*, a floating window of its own that takes the focus
+  (`docs/screenshots/2026-12-12-in-use-sign/01-camera-portal.png`). The answer is stored in the permission store
+  (`devices`, `camera`) for the empty app ID, so it covers every unsandboxed app. The smoke refuses to start with an
+  answer stored and removes the one it gave.
+- **Frames arrive** at 640×480 with the bars in order. Chromium names the camera *Floe-test-camera (V4L2)*.
+- **PipeWire holds the device**, and feeds a `Stream/Input/Video` node of Chromium's linked from the loopback's
+  `Video/Source`. At hang-up the stream goes and the device is closed.
+- **A guest-only step:** v4l2loopback with `exclusive_caps=1` offers capture only once its feeder writes, and
+  WirePlumber had probed it before that, so it made no `Video/Source`. The smoke restarts WirePlumber after the
+  feeder starts. A real camera offers capture from the start.
+
+**The process is on the client, not always on the node.** pw-record's stream and Chromium's camera stream name no
+process on their node; their client (`client.id`) does. The reader reads the client first. Chromium's camera and
+microphone streams come from two of its processes, both under the browser process that owns the windows.
+
+**The headset's loopback proves the binary filter.** With `tests/niri_bluetooth_smoke.py`'s emulated headset,
+WirePlumber makes `bluez_output.…`, a `Stream/Input/Audio` linked from the headset's `bluez_input` source, whose client
+is `wireplumber`. Only the binary filter leaves it out, and the unit test on it fails without the filter. pw-record
+recording from the headset counts.
+
+**The picker's thumbnail.** Niri casts the output, active, as soon as Chromium's picker shows it, so the screen's glyph
+shows while the picker is open, before *Share*. Niri also announces a cast as not yet active, for a moment, before its
+stream runs: it doesn't count.
+
+**The microphone before *Allow*.** In the V4L2 run Chromium had its capture stream open while it asked (its prompt's
+level meter), so the sign shows the microphone during the prompt. In the PipeWire-camera run the stream wasn't open at
+the same moment, behind the portal's dialog. The smoke checks *before the call* before the apps start.
+
+**Naming, as seen.** Chromium's streams carry nothing that names the web app or the tab. All three web apps share one
+browser process, so the sign names all three: in the guest, by their app IDs (the run's entries aren't installed). With
+the trial's entries installed, it reads *Teams · ChatGPT · Messages*.
+
+**What was built** (branch `claude/in-use-sign`):
+- `session/in_use.py`: the PipeWire graph from `pw-dump --monitor`, the rules for the microphone and the camera, Niri's
+  casts, and naming by process ancestry.
+- The resident controller runs `pw-dump --monitor` (started again if it ends), keeps Niri's cast events, and pushes
+  `{"in_use": …}` when the result changes, and to a client that starts watching.
+- The shell: the capsule on each plain screen (`flow-in-use`, overlay, no input region, 3 px down, 18 px tall, 32 px
+  wide with one glyph and 16 more for each further one). It hides where something else shows the glyphs: the Island
+  open on that screen, Desk or Overview on the screen they open on (Niri's focused output), the clock pill while it
+  shows, and a notched screen's band. A banner or panel hangs below the capsule while it shows. The Island's panel
+  with Stop sharing waits for the next step.
+- The reader reads each of `pw-dump`'s arrays from its `[` line to its `]` line. Every array after the first is a
+  change, so one that doesn't parse, is cut off or passes 64 MiB leaves the graph wrong: the controller logs and
+  counts it (`pipewire_dropped` in its stats) and ends `pw-dump`. When `pw-dump` ends, for that or any reason, the
+  controller logs it and shows nothing in use until it has read the whole graph again, from a new `pw-dump` 5 s
+  later (doubling to 60 s while it keeps ending).
+- The microphone's source may be an `Audio/Source` subclass (a noise filter's `Audio/Source/Virtual`) or an
+  `Audio/Duplex` interface. A filter that records from the microphone all along (EasyEffects) then counts, all along.
+  A duplex interface has its capture and its monitor on one node, so recording what it plays counts too.
+- The trial's Chromium has `--enable-features=WaylandWindowDecorations,WebRtcPipeWireCamera` in its wrapper
+  (`commandLineArgs`), so every launch has it. Chromium runs one process per profile, and the first launch's flags
+  hold for all its windows: a flag on the web apps' entries alone would be lost whenever the browser's own entry
+  started Chromium first. It names the wrapper's own feature too, since it comes after the wrapper's
+  `--enable-features` (with `NIXOS_OZONE_WL`). In the guest the browser's command line carries both, and the camera
+  arrives through PipeWire, so the later one holds; whether Chromium merges them or keeps the last isn't known, and
+  naming both makes it not matter. The first call after this change asks the camera portal once.
+
+**The smoke's checks**, all 61 passing (`smoke.log` there): the installed Chromium's wrapper has the flag and the
+browser's own entry runs that wrapper; nothing in use before the apps start; the camera and the
+microphone after *Allow*, both Chromium's with the call's window among theirs, in one capsule 3 px from the top; a
+click at the capsule's centre focuses the window below it and opens nothing; the Island open on the screen shows the
+glyphs and hides the capsule, which comes back when it closes; Desk's and Overview's top rows show the glyphs, with no
+capsule; the clock pill set on carries them and the capsule goes, and with the switcher open (the pill hidden) the
+capsule shows; a simulated notched screen's band carries them, with no capsule; a notification's banner hangs 27 px from the top, below the capsule; with a second display plugged in, each has
+the capsule, and Desk open on the call's display hides it there only; the screen's glyph while the screen or a window is shared, gone when each of the three ways stops it; with the camera
+turned off by the page, the microphone alone, and with the screen shared again, the screen and not the camera; nothing
+after hang-up. Each state was there at the smoke's first look, within the 2 s it allows. So the delay from a stream
+to the capsule wasn't measured more finely than that: the steps before each look took longer.
+
+**Measured:** from *Allow* to hang-up (60.2 s), the smoke's controller used 0.18 s of CPU and `pw-dump --monitor` 0.03 s.
+That is the guest's, not the Air's, but it leaves no case for moving the reader into the shell.
+
+**Neutralised**, in the guest on a copy of the installed shell, each failing at its own check: the capsule given an
+input region (*a click on the capsule*), not hidden while the Island is open (*the Island open*), the shell
+ignoring `{"in_use": …}` (*in the call*), hidden whenever the clock pill is on rather than while it shows (*the
+switcher open*), not hidden under Desk and Overview (*Desk*), hidden under Desk on every display rather than Desk's
+own (*Desk open on Virtual-1 hides the capsule there only*), and not hidden on a notched screen (*the band*).
+
+In the unit tests, 40 changes to `in_use.py` and the controller each fail a test (`unit-mutants.py` makes them,
+`unit-mutants.log` shows the tests that failed): among them the source-link rule, source subclasses and duplex
+interfaces, the stream's class, the binary filter, the client's process and the node's, `is_active`, one row per target, a removed object, a character
+split across reads, a cut or endless array and an endless line, reading again after one is lost, its log and count,
+naming by ancestry and by the first session with windows, every push and
+its dedupe, the reset when `pw-dump` or Niri's stream ends, the log when `pw-dump` ends, its restart and the backoff's
+reset.
+
+**Known gaps:**
+- **A notched screen in fullscreen shows no sign.** The band is on Niri's top layer, which a fullscreen window covers
+  (ADR-0014), and the capsule stays off where there is a band. The trial's Air has no notch.
+- **Desk or Overview on another display** than Niri's focused output would leave the capsule hidden on the focused
+  one. They open on the focused output. The smoke checks that Desk on one display leaves the capsule on the other.
+- **The microphone's glyph at 12 px** reads as a drop more than a microphone (`zoomed-capsule`).
+- **Firefox's camera shows no sign.** Firefox reads the camera through V4L2 unless its
+  `media.webrtc.camera.allow-pipewire` setting is on, and Flow doesn't set it. Its microphone and its screen shares
+  show. The trial's calls are in Chromium.
+
+**Still not covered:** the FaceTime HD camera through PipeWire and the portal on the Air; a real headset; a real Teams
+call; the Air's CPU.

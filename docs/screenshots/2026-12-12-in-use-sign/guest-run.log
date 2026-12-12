@@ -1,0 +1,28 @@
+# The guest run behind this folder, on the branch's code at 93c88bf (the commits after it change only docs), system
+# ccqr39wv…. It started from current main e6a7ff2's build (50aq331c…), which guest-run.sh installs again afterwards.
+# Earlier rounds of this branch (on 4669399, d9240e9, 57e0639 and 51acf9d) are in this file's git history.
+#
+# /etc/floe-test/installs.log, this run's lines:
+2026-12-12T18:53:23Z in-use sign: claude/in-use-sign@93c88bf installed /nix/store/ccqr39wvdzvrsy72c6zkj98pznr4qz5y-nixos-system-floe-test-26.11.20261107.f4a03c0 (switch-to-configuration test rc 0, no generation)
+2026-12-12T19:00:15Z in-use sign: main@e6a7ff2 installed /nix/store/50aq331cl2mgmam24v3wcgk2ds0ixygy-nixos-system-floe-test-26.11.20261107.f4a03c0 (switch-to-configuration test rc 0, no generation)
+
+# guest-run.sh: the smoke (61 checks pass), then seven neutralised copies of the shell, each failing at its own check.
+held 2026-12-12T18:53:21Z; current /nix/store/50aq331cl2mgmam24v3wcgk2ds0ixygy-nixos-system-floe-test-26.11.20261107.f4a03c0
+2026-12-12T18:53:23Z in-use sign: claude/in-use-sign@93c88bf installed /nix/store/ccqr39wvdzvrsy72c6zkj98pznr4qz5y-nixos-system-floe-test-26.11.20261107.f4a03c0 (switch-to-configuration test rc 0, no generation)
+=== inuse status 0 61 ok; {"result": "pass"}
+=== neut-mask status 1 14 ok; {"check": "in-use: a click on the capsule is the app's below it (it focuses that window), and opens nothing", "ok": false, "detail": "clicked 640,12: focused 523, notes is 525; island False"}
+{"result": "fail", "failed": "in-use: a click on the capsule is the app's below it (it focuses that window), and opens nothing: clicked 640,12: focused 523, notes is 525; island False"}
+=== neut-island status 1 15 ok; {"check": "in-use: the Island open on the screen shows the glyphs and hides the capsule", "ok": false, "detail": "{\"capsules\": [{\"screen\": \"Virtual-1\", \"width\": 48, \"height\": 18, \"top\": 3}], \"island_glyphs\": true}"}
+{"result": "fail", "failed": "in-use: the Island open on the screen shows the glyphs and hides the capsule: {\"capsules\": [{\"screen\": \"Virtual-1\", \"width\": 48, \"height\": 18, \"top\": 3}], \"island_glyphs\": true}"}
+=== neut-message status 1 12 ok; {"check": "in-use, in the call: the camera and the microphone, in a capsule at the top", "ok": false, "detail": "2.1 s; kinds [], text [], capsules []"}
+{"result": "fail", "failed": "in-use, in the call: the camera and the microphone, in a capsule at the top: 2.1 s; kinds [], text [], capsules []"}
+=== neut-pill status 1 46 ok; {"check": "in-use: the switcher open hides the pill, and the capsule shows instead", "ok": false, "detail": "0.0 s; kinds ['camera', 'microphone'], text ['Camera in use by chrome-127.0.0.1__call_-Default \u00b7 chrome-127.0.0.1__notes_-Default \u00b7 chrome-127.0.0.1__chat_-Default', 'Microphone in use by chrome-127.0.0.1__call_-Default \u00b7 chrome-127.0.0.1__notes_-Default \u00b7 chrome-127.0.0.1__chat_-Default'], capsules []"}
+{"result": "fail", "failed": "in-use: the switcher open hides the pill, and the capsule shows instead: 0.0 s; kinds ['camera', 'microphone'], text ['Camera in use by chrome-127.0.0.1__call_-Default \u00b7 chrome-127.0.0.1__notes_-Default \u00b7 chrome-127.0.0.1__chat_-Default', 'Microphone in use by chrome-127.0.0.1__call_-Default \u00b7 chrome-127.0.0.1__notes_-Default \u00b7 chrome-127.0.0.1__chat_-Default'], capsules []"}
+=== neut-desk status 1 17 ok; {"check": "in-use: Desk shows the glyphs in its top row, and no capsule", "ok": false, "detail": "{\"capsules\": [{\"screen\": \"Virtual-1\", \"width\": 48, \"height\": 18, \"top\": 3}], \"desk_glyphs\": true}"}
+{"result": "fail", "failed": "in-use: Desk shows the glyphs in its top row, and no capsule: {\"capsules\": [{\"screen\": \"Virtual-1\", \"width\": 48, \"height\": 18, \"top\": 3}], \"desk_glyphs\": true}"}
+=== neut-deskall status 1 52 ok; {"check": "in-use: Desk open on Virtual-1 hides the capsule there only, not on Virtual-2", "ok": false, "detail": "{\"capsules\": [], \"desk_glyphs\": true}"}
+{"result": "fail", "failed": "in-use: Desk open on Virtual-1 hides the capsule there only, not on Virtual-2: {\"capsules\": [], \"desk_glyphs\": true}"}
+=== neut-band status 1 48 ok; {"check": "in-use: a notched screen's band shows the glyphs, and no capsule", "ok": false, "detail": "{\"band_glyphs\": [\"Virtual-1\"], \"capsules\": [{\"screen\": \"Virtual-1\", \"width\": 48, \"height\": 18, \"top\": 3}]}"}
+{"result": "fail", "failed": "in-use: a notched screen's band shows the glyphs, and no capsule: {\"band_glyphs\": [\"Virtual-1\"], \"capsules\": [{\"screen\": \"Virtual-1\", \"width\": 48, \"height\": 18, \"top\": 3}]}"}
+done 2026-12-12T19:00:13Z
+2026-12-12T19:00:15Z in-use sign: main@e6a7ff2 installed /nix/store/50aq331cl2mgmam24v3wcgk2ds0ixygy-nixos-system-floe-test-26.11.20261107.f4a03c0 (switch-to-configuration test rc 0, no generation)

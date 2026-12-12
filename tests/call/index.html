@@ -143,6 +143,14 @@ async function frame(name) {
   report("frame", {width: video.videoWidth, height: video.videoHeight});
 }
 
+function cameraOff() {
+  const track = media && media.getVideoTracks()[0];
+  if (!track) return;
+  track.stop();
+  report("camera-off", {readyState: track.readyState});
+  $("state").textContent = "Camera off";
+}
+
 function hangUp() {
   for (const stream of [media, display]) stream && stream.getTracks().forEach(t => t.stop());
   for (const peer of [caller, callee]) peer && peer.close();
@@ -176,6 +184,7 @@ async function commands() {
     const command = await (await fetch("/command")).text();
     if (command === "stop") stopShare();
     if (command.startsWith("frame:")) await frame(command.slice(6));
+    if (command === "camera-off") cameraOff();
     if (command === "hangup") hangUp();
   } catch (error) { /* the server went; nothing to do */ }
 }

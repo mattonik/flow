@@ -1,0 +1,263 @@
+[
+ {
+  "id": 30,
+  "type": "PipeWire:Interface:Node",
+  "info": {
+   "props": {
+    "node.name": "Dummy-Driver"
+   }
+  }
+ },
+ {
+  "id": 31,
+  "type": "PipeWire:Interface:Node",
+  "info": {
+   "props": {
+    "node.name": "Freewheel-Driver"
+   }
+  }
+ },
+ {
+  "id": 34,
+  "type": "PipeWire:Interface:Client",
+  "info": {
+   "props": {
+    "application.name": "pipewire",
+    "application.process.binary": "pipewire",
+    "application.process.id": 67820
+   }
+  }
+ },
+ {
+  "id": 57,
+  "type": "PipeWire:Interface:Client",
+  "info": {
+   "props": {
+    "application.name": ".xdg-desktop-portal-wrapped",
+    "application.process.binary": ".xdg-desktop-portal-wrapped",
+    "application.process.id": 69288
+   }
+  }
+ },
+ {
+  "id": 98,
+  "type": "PipeWire:Interface:Client",
+  "info": {
+   "props": {
+    "application.name": "niri",
+    "application.process.binary": "niri",
+    "application.process.id": 65938
+   }
+  }
+ },
+ {
+  "id": 105,
+  "type": "PipeWire:Interface:Client",
+  "info": {
+   "props": {
+    "application.name": "WirePlumber",
+    "application.process.binary": "wireplumber",
+    "application.process.id": 130530
+   }
+  }
+ },
+ {
+  "id": 43,
+  "type": "PipeWire:Interface:Client",
+  "info": {
+   "props": {
+    "application.name": "WirePlumber [client]",
+    "application.process.binary": "wireplumber",
+    "application.process.id": 130530
+   }
+  }
+ },
+ {
+  "id": 95,
+  "type": "PipeWire:Interface:Node",
+  "info": {
+   "props": {
+    "media.class": "Midi/Bridge",
+    "node.name": "Midi-Bridge",
+    "client.id": 105
+   }
+  }
+ },
+ {
+  "id": 39,
+  "type": "PipeWire:Interface:Node",
+  "info": {
+   "props": {
+    "media.class": "Midi/Bridge",
+    "node.name": "bluez_midi.server",
+    "client.id": 43
+   }
+  }
+ },
+ {
+  "id": 53,
+  "type": "PipeWire:Interface:Client",
+  "info": {
+   "props": {
+    "application.name": ".quickshell-wrapped",
+    "application.process.binary": ".quickshell-wrapped",
+    "application.process.id": 130684
+   }
+  }
+ },
+ {
+  "id": 78,
+  "type": "PipeWire:Interface:Client",
+  "info": {
+   "props": {
+    "application.name": "WirePlumber [client]",
+    "application.process.binary": "wireplumber",
+    "application.process.id": 130530
+   }
+  }
+ },
+ {
+  "id": 103,
+  "type": "PipeWire:Interface:Node",
+  "info": {
+   "props": {
+    "media.class": "Audio/Source",
+    "node.name": "bluez_input.00:AA:01:01:00:01",
+    "client.id": 78,
+    "device.id": 35
+   }
+  }
+ },
+ {
+  "id": 45,
+  "type": "PipeWire:Interface:Node",
+  "info": {
+   "props": {
+    "media.class": "Stream/Input/Audio/Internal",
+    "node.name": "bluez_capture_internal.00:AA:01:01:00:01",
+    "client.id": 78
+   }
+  }
+ },
+ {
+  "id": 55,
+  "type": "PipeWire:Interface:Client",
+  "info": {
+   "props": {
+    "application.name": "pw-cat",
+    "application.process.binary": "pw-cat",
+    "application.process.id": 130878
+   }
+  }
+ },
+ {
+  "id": 74,
+  "type": "PipeWire:Interface:Node",
+  "info": {
+   "props": {
+    "media.class": "Stream/Input/Audio",
+    "node.name": "pw-record",
+    "client.id": 55
+   }
+  }
+ },
+ {
+  "id": 72,
+  "type": "PipeWire:Interface:Link",
+  "info": {
+   "props": {},
+   "output-node-id": 103,
+   "input-node-id": 74,
+   "state": "active"
+  }
+ },
+ {
+  "id": 96,
+  "type": "PipeWire:Interface:Node",
+  "info": {
+   "props": {
+    "media.class": "Audio/Source/Internal",
+    "node.name": "bluez_input.00_AA_01_01_00_01.0",
+    "client.id": 43,
+    "device.id": 35
+   }
+  }
+ },
+ {
+  "id": 101,
+  "type": "PipeWire:Interface:Node",
+  "info": {
+   "props": {
+    "media.class": "Audio/Sink",
+    "node.name": "bluez_output.00_AA_01_01_00_01.1",
+    "client.id": 43,
+    "device.id": 35
+   }
+  }
+ },
+ {
+  "id": 67,
+  "type": "PipeWire:Interface:Link",
+  "info": {
+   "props": {},
+   "output-node-id": 96,
+   "input-node-id": 45,
+   "state": "active"
+  }
+ },
+ {
+  "id": 63,
+  "type": "PipeWire:Interface:Node",
+  "info": {
+   "props": {
+    "media.class": "Stream/Output/Audio",
+    "node.name": "bluez_input.00_AA_01_00_00_00.0",
+    "client.id": 43,
+    "device.id": 69
+   }
+  }
+ },
+ {
+  "id": 66,
+  "type": "PipeWire:Interface:Node",
+  "info": {
+   "props": {
+    "media.class": "Stream/Input/Audio",
+    "node.name": "bluez_output.00_AA_01_00_00_00.1",
+    "client.id": 43,
+    "device.id": 69
+   }
+  }
+ },
+ {
+  "id": 85,
+  "type": "PipeWire:Interface:Link",
+  "info": {
+   "props": {},
+   "output-node-id": 63,
+   "input-node-id": 101,
+   "state": "active"
+  }
+ },
+ {
+  "id": 65,
+  "type": "PipeWire:Interface:Link",
+  "info": {
+   "props": {},
+   "output-node-id": 103,
+   "input-node-id": 66,
+   "state": "active"
+  }
+ },
+ {
+  "id": 82,
+  "type": "PipeWire:Interface:Client",
+  "info": {
+   "props": {
+    "application.name": "pw-dump",
+    "application.process.binary": "pw-dump",
+    "application.process.id": 130885
+   }
+  }
+ }
+]
