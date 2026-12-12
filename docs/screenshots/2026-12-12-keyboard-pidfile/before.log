@@ -1,0 +1,2 @@
+Keyboard toggle test failed: after Super+Shift+K: wvkbd processes [43406, 43424], expected only 43406; PID files: ['flow-keyboard-163.pid', 'flow-keyboard-607.pid']
+exit 1

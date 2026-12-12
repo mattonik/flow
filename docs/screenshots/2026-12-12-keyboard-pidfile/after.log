@@ -1,0 +1,12 @@
+{
+ "result": "pass",
+ "steps": [
+  "The installed shell restarted with XDG_SESSION_ID=607; Niri has 163",
+  "The Quick settings row (shell XDG_SESSION_ID=607) showed a keyboard, pid 44284",
+  "Super+Shift+K (Niri XDG_SESSION_ID=163) hid that keyboard; no second one started",
+  "Super+Shift+K showed it again",
+  "The row hid it again; one wvkbd ran throughout",
+  "PID files: ['flow-keyboard-wayland-1.pid']"
+ ]
+}
+exit 0
