@@ -476,7 +476,7 @@ class ControllerTest(ControllerCase):
         self.assertEqual(state.call_count, 0)
 
     def test_pw_dump_ending_forgets_the_graph_and_is_started_again(self):
-        paths = self.pw_dump("pwcam-in-call", linger=0.5)
+        self.pw_dump("pwcam-in-call", linger=0.5)
         with patch.object(fc, "OOM_RETRY", 0.3):
             self.watch()
             self.until_in_use(lambda u: u["camera"])
