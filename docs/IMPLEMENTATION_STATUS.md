@@ -14,11 +14,11 @@ The recorded test environment is an Apple Silicon Mac running UTM 5.0.8, QEMU AR
 | F-006 Layer dismissal | Partial | A Layer is a compact floating window over the current space; floating windows are no longer counted as spaces (2026-11-20). Search can open any app as a Layer, and the switcher can make the focused standalone app one. In the guest, a Layer was opened over a pinned, resized side-by-side Group and closed again. The Group, its pin, every column and width, and the Flow state were unchanged, and focus returned to the same Group app. Portrait outputs get a bottom sheet, open Layers reshape when the output rotates, and a Layer can join the Group beneath it. Touch is not implemented. |
 | F-007 Desk/Overview | Pass | Every check in *F-007 acceptance* passed in the guest on 2026-11-26, on the installed code of this change, `main` merged in (`z3rgf5cz…`, built from 5c5f754, the last to change code): 54 checks in one run. Desk, Flow's Overview and Niri's overview were each revealed and returned from by every route Flow offers. The routes covered real keys (a uinput keyboard Niri reads through libinput, so its bindings ran), the pointer, a uinput touchpad's four-finger swipe and the Platform API. The states covered a pinned app and a pinned stacked Group, a side-by-side Group, a Layer, the workspace below, two displays, a window opening and closing under Desk, toggles mid-transition and Reduce motion. After each return: the same window IDs, workspaces, columns, widths and focus (or focus on the space chosen), a pixel-identical screen between the shell's bands (so the same scroll position), unchanged state files, layer surfaces and `spaces_view`, no error, and pins still reached by Super+1, Super+2 and Super+Alt. The new checks and two NEMESIS reviews found five bugs, now fixed: Overview's Home, End and card click did nothing; a quick second Super+O was lost; Reduce motion did not reach Niri's animations; the work showed without its bands before Desk was drawn, and between Overview and Desk; and Desk on the second display moved the Island there. Each check fails with its fix switched off, but for one: a race across displays could not be reached through keys. A Desk toggle mid-rise was never ignored. Out of scope: physical touch (F-016), a real touchpad, spatial transitions of app textures, real hardware, and Super+1 from another workspace of the same display (F-004). |
 | F-008 Search | Partial | Search covers recent local files within the user’s home folder, files and folders found by name in the XDG user folders while typing (since 2026-11-22, no index; see *Files found by name*), Flow settings, quick settings, installed applications, open windows and saved pins, including closed apps. Since 2026-11-22 it also lists Flow's actions and the system's (lock, suspend, log out, restart, power off; the last three ask first; see *Commands in search*). File contents and the focused app's menu commands are missing (those commands would come from the opt-in app menu, F-020; not built). The settings shell actions were checked through IPC. Until 2026-11-21 the installed search listed nothing and opened nothing (see *Search on the installed system*); since then an app was found and opened from it on the installed configuration. On 2026-11-25 `tests/niri_search_installed_smoke.py` ran every part of the spec's sentence (“Finds installed Linux apps, spaces and settings; can launch/focus correctly”) through the *installed* shell and the *installed* `flow-search`, with no stand-ins, in the guest (see *Search end to end on the installed system*): Foot typed and opened with Return, and Foot clicked with the pointer (the same app both times), each in an app scope of its own; a pinned and an unpinned app focused by name, with focus and layout otherwise unchanged; a closed pinned app launched; Flow Settings and Quick Settings each opening what they name; and a recent file that Mousepad itself recorded, found by name and opened with Return. All passed. Touch, apps whose desktop entry lacks a matching window class, and other keyboard layouts are not covered, and file contents and the focused app's menu commands are missing, so the row stays Partial. KDE apps were checked in the guest on 2026-12-04: Kate and Okular write neither `recently-used.xbel` nor `RecentDocuments`, but each keeps a `[Recent Files]` list, Okular in `okularrc` and Kate in its session files (written only when Kate quits, so not by Flow's own ways of closing a window, SIGTERM and Niri's close-window). `recent_files()` reads both (see *Recent files of KDE apps*), and a file's place among the xbel's is approximate. Neither app is installed on Flow's system, so Search was not run with them; KDE's activity manager, which Flow doesn't run, is not used. |
-| F-009 Island/system | Partial | Island, quick settings, lock, a temporary notification inbox and notification banners exist. A click on a notification in the panel runs its default action and takes the user to the app that sent it, its whole Group in view, and the switcher, Overview and Desk show a dot on a place with notifications not yet seen (2026-12-11, see *Notifications to their place*). Apps can show Activities with progress in the island through the Platform API (ADR-0010, 2026-11-21); they are labelled with their owner and end with the app's connection. Quick Settings opens GNOME's Wi-Fi panel and the connection-profile editor, and controls one unambiguous MPRIS player. The guest showed the no-adapter Wi-Fi state; since 2026-11-22 a simulated WPA2 network (`niri_wifi_hwsim_smoke.py`, see *Simulated Wi-Fi*) was found, joined with the right passphrase and refused with a wrong one, and the Network row opened GNOME's panel listing it. Quick settings has a Bluetooth row (on or off, and what is connected, 2026-12-04, see *Bluetooth row*); pairing, scanning, a device list and connecting are not built. It has a Battery row (UPower's display device, hidden without a laptop battery, 2026-12-04, see *Battery row*), checked on a mock only; it warns when the battery runs low (Low and Critical, once per discharge, as a banner and an inbox row, 2026-12-04, at the machine's own `services.upower.percentage*` thresholds since 2026-12-05, see *Battery row*), on the mock only; the battery level is in the Island next to its clock (2026-12-04, see *Battery row*); Quick settings has a Power mode row (Power saver, Balanced, Performance, and why performance is reduced, 2026-12-05, see *Power profiles*), checked on a mock daemon only; Quick settings has an Ethernet row for each wired device NetworkManager manages (connected, not connected or cable unplugged, 2026-12-05, see *Ethernet*), checked on simulated ports only; The lock screen is Flow's own (ADR-0015, 2026-12-05, see *Flow lock*): a separate Quickshell program under a supervisor that keeps the session locked when it dies and falls back to swaylock, showing the time, the user, the battery (mock only, at the same thresholds as the shell) and the network, and nothing of the session; it takes a PIN of 4 to 12 digits on a number pad it draws, set in Settings after the password, which opens nothing but the lock screen (ADR-0017, 2026-12-05, see *Lock screen PIN*). Real Wi-Fi hardware, a real cable and USB Ethernet adapter, a real battery, a real Bluetooth adapter and devices, durable notification history and independent availability across all contexts remain unverified. |
+| F-009 Island/system | Partial | Island, quick settings, lock, a temporary notification inbox and notification banners exist. A click on a notification in the panel runs its default action and takes the user to the app that sent it, its whole Group in view, and the switcher, Overview and Desk show a dot on a place with notifications not yet seen (2026-12-11, see *Notifications to their place*). Apps can show Activities with progress in the island through the Platform API (ADR-0010, 2026-11-21); they are labelled with their owner and end with the app's connection. Quick Settings opens GNOME's Wi-Fi panel and the connection-profile editor, and controls one unambiguous MPRIS player. The guest showed the no-adapter Wi-Fi state; since 2026-11-22 a simulated WPA2 network (`niri_wifi_hwsim_smoke.py`, see *Simulated Wi-Fi*) was found, joined with the right passphrase and refused with a wrong one, and the Network row opened GNOME's panel listing it. Quick settings has a Bluetooth row (on or off, and what is connected, 2026-12-04, see *Bluetooth row*) that opens a Bluetooth page: paired devices with Connect, Disconnect and Forget, a Scan that lists devices nearby, Pair, and a *Bluetooth settings* row to GNOME's Bluetooth panel for a device that shows or asks for a code (2026-12-11, see *Bluetooth devices*), checked against BlueZ's emulated controllers only. It has a Battery row (UPower's display device, hidden without a laptop battery, 2026-12-04, see *Battery row*), checked on a mock only; it warns when the battery runs low (Low and Critical, once per discharge, as a banner and an inbox row, 2026-12-04, at the machine's own `services.upower.percentage*` thresholds since 2026-12-05, see *Battery row*), on the mock only; the battery level is in the Island next to its clock (2026-12-04, see *Battery row*); Quick settings has a Power mode row (Power saver, Balanced, Performance, and why performance is reduced, 2026-12-05, see *Power profiles*), checked on a mock daemon only; Quick settings has an Ethernet row for each wired device NetworkManager manages (connected, not connected or cable unplugged, 2026-12-05, see *Ethernet*), checked on simulated ports only; The lock screen is Flow's own (ADR-0015, 2026-12-05, see *Flow lock*): a separate Quickshell program under a supervisor that keeps the session locked when it dies and falls back to swaylock, showing the time, the user, the battery (mock only, at the same thresholds as the shell) and the network, and nothing of the session; it takes a PIN of 4 to 12 digits on a number pad it draws, set in Settings after the password, which opens nothing but the lock screen (ADR-0017, 2026-12-05, see *Lock screen PIN*). Real Wi-Fi hardware, a real cable and USB Ethernet adapter, a real battery, a real Bluetooth adapter and devices, durable notification history and independent availability across all contexts remain unverified. |
 | F-010 Real accounts | Open | Two-user and guest isolation and switching have not been verified. |
 | F-011 Display hotplug | Partial | In the guest, a second virtual output was disconnected and reconnected through its DRM connector (2026-11-20). Its pins stayed with it and nothing on the other display was reordered, then the pins came back in order. A pinned three-app Group and a single app were moved between the two outputs as one destination each. Physical monitors, docks, connector changes and serial-number identity are unit-tested only. A display that comes back without its EDID keeps its record (2026-11-28; see *A display back without its EDID*). |
 | F-012 Portal correctness | Pass | Every portal in the spec's line works in real apps in the guest, by keyboard and by pointer, on the installed code of this change (see *F-012 acceptance*). The shell's own overlap over apps' edges, found here, is fixed by resting chrome by device (ADR-0014): on a plain screen nothing of the shell rests over an app, so Nautilus's Open and Save and every edge button of a full-window page take their clicks with no rest, at 1280×800, 1920×1080 and 800 px wide (`chooser-pointer`, `edges`, and `tests/niri_device_island_smoke.py`). Passed: a sandboxed Flatpak's file chooser (open and save, access to the chosen file only) and Firefox's upload dialog; screenshots with consent, denial remembered, interactive requests (GIMP 3's included, through Flow's own Screenshot backend, as Niri lacks GNOME's `InteractiveScreenshot`) and PickColor; Firefox's screen sharing through PipeWire, refused on cancel and ended by the page or by Niri's `stop-cast`; files and text dragged from Files and Kate into Firefox; text and images copied between Firefox (GTK), Kate and KolourPaint (Qt) and xterm and Firefox on X11; each interface answered by the backend Flow intends. The search smoke (not part of F-012) lost typed keys in about half its runs on this change and 1 in 7 on main until the guest's UTM window was resized. Since then it has passed 28 times out of 28 on this change and 16 out of 16 on main, also with three of the guest's four cores kept busy. The failures stopped after that resize; their cause was not traced (see *The focus walk and the search smoke, run again*). Not covered: GTK's own text widgets (they drop the test's wtype chords), area or window screenshots, window-only sharing, a sandboxed drop target, touch, multiple displays for capture, real hardware, and the notched-MacBook band on a MacBook (simulated only). |
-| F-013 Audio/peripherals | Open | Volume control was exercised, and Quick settings' Microphone row (mute and level) against a virtual PipeWire source in the guest (see *Microphone row*); Quick settings' Bluetooth row (on/off) against a virtual controller (see *Bluetooth row*); a Bluetooth headset, a real adapter and a real microphone were not tested on physical hardware. |
+| F-013 Audio/peripherals | Open | Volume control was exercised, and Quick settings' Microphone row (mute and level) against a virtual PipeWire source in the guest (see *Microphone row*); Quick settings' Bluetooth row (on/off) against a virtual controller (see *Bluetooth row*); the Bluetooth page's pair, connect, disconnect and forget against BlueZ's emulated controllers, whose peer PipeWire offers as a headset: WirePlumber made it the default output and input by its own priorities, and the Sound and Microphone rows name it (2026-12-11, see *Bluetooth devices*). A Bluetooth headset, a real adapter and a real microphone were not tested on physical hardware. |
 | F-014 Figma day | Open | No recorded Figma workload, screenshare or browser-load test. |
 | F-015 Development day | Open | Terminal and editors run, but the native-host development, container and VM workflow is not verified. |
 | F-016 Touch day | Open | A manually invoked on-screen keyboard entered a letter, Shift and Enter into a guest terminal with a simulated pointer. Real touch, automatic text-field activation, rotation and tablet Group testing remain open. |
@@ -1858,8 +1858,8 @@ Quick settings has a *Bluetooth* row under *Microphone*: `Bluetooth.defaultAdapt
 Bluetooth* (no adapter, or BlueZ not answering), and an On/Off button sets the adapter's `enabled`. With no adapter
 the row stays and the button is disabled. `modules/flow.nix` now enables BlueZ (`hardware.bluetooth.enable`, as `lib.mkDefault`). `powerOnBoot` is left at NixOS's default (on), so paired headphones can
 reconnect after boot; the row's button still decides afterwards. A read-only `bluetooth_view()` IPC function
-serves the smoke. Not built, and next: pairing, scanning, a device list, connecting and disconnecting, and a
-settings button (GNOME Settings' Bluetooth panel is the likely target).
+serves the smoke. Pairing, scanning, the device list, connecting and the settings button came on 2026-12-11 (see
+*Bluetooth devices*).
 
 `tests/niri_bluetooth_smoke.py` (`tests/run_bluetooth_smoke.sh`, in the guest, installed shell stopped) creates a
 virtual controller through `/dev/vhci` (module `hci_vhci`; opening it and writing `0xff 0x00` creates one, closing it
@@ -1885,6 +1885,141 @@ Not covered: a real adapter, any device (so *On · NAME* and *On · N connected*
 their audio profiles, the row following a device connecting, rfkill blocking, the keyboard order of the new button,
 the narrow-screen layout and the installed (not development) shell. The smoke is run by hand; CI runs only the unit
 tests.
+
+### Bluetooth devices (2026-12-11)
+
+The Bluetooth row opens a *Bluetooth* page in Quick settings, built like the Wi-Fi picker on Quickshell 0.3.2's
+`Quickshell.Bluetooth`. The row's On/Off button stays beside it.
+- *My devices*: paired devices. A row opens to *Connect* or *Disconnect*, and *Forget…*, which asks before *Forget*
+  (not while that device's connect is under way).
+  A row says *Connected* (with the battery level when the device reports one), *Connecting…*, *Disconnecting…*,
+  *Pairing…* or *Not connected*.
+- *Nearby*: devices a scan found that have a name (a scan finds many nameless ones). *Scan* runs discovery for a
+  minute at most. It stops when the page closes or a pair or connect starts, and it only stops a scan it started.
+- *Pair*. There is no pairing agent in Flow, so BlueZ pairs as NoInputNoOutput: a device that pairs with no code
+  works. BlueZ's adapter is not pairable without an agent (`AlwaysPairable` is false), and a pair then keeps no key
+  (`Paired` but not `Bonded`), so the page makes the adapter pairable for the pair's time and puts it back. After the
+  pair it marks the device trusted, so it reconnects by itself, and connects it. A pair leaves a link up, which BlueZ
+  reports as connected and Quickshell's `connect()` then skips, so the page calls BlueZ's own `Device1.Connect`
+  (`busctl`): it adds the profiles the device has not opened itself and keeps any it has.
+- What that window exposes: while the adapter is pairable, with no agent, BlueZ also accepts a pair a nearby device
+  starts, with nobody asked (Just Works), and keeps its key. Such a device still cannot use a profile: it is not
+  trusted, and with no agent BlueZ refuses it. The window is the pair's own time (seconds; at most the minute of the
+  watchdog), and the page sets the adapter's `PairableTimeout` to 90 s before it makes it pairable, so BlueZ closes it
+  even if the shell dies in the pair; the timeout and the adapter's pairable state go back after, on the adapter the
+  pair began on. A pairing agent in Flow, asking about each pair, would close it; there is none yet.
+- A pair or connect that fails says so on the page, above *Bluetooth settings*: "Couldn't pair NAME. If it shows or
+  asks for a code, pair it in Bluetooth settings." It is the page's message, not the row's, because BlueZ removes a
+  device it never paired when its pair fails or is cancelled, and the row goes with it. A watchdog ends one BlueZ never
+  answers, after a minute.
+- *Bluetooth settings*, the page's last row, closes Quick settings and opens GNOME Settings' Bluetooth panel
+  (`flow-bluetooth-settings`), as the Network row opens its Wi-Fi panel. A device that shows or asks for a code pairs
+  there: the panel's agent runs while it is open.
+- Keyboard and screen reader as the Wi-Fi picker: each row is a button that says what it is and that it expands;
+  the actions name their device (*Disconnect NAME*); after an action from the keyboard, focus goes back to the row;
+  the list's order holds while a row is open or has the keyboard. A device that becomes paired meanwhile (in GNOME's
+  panel, say) still moves from *Nearby* to *My devices* at once, and the rows are made again, so the keyboard's place
+  is lost then.
+- The Sound and Microphone rows add the name of a Bluetooth default (*100% · NAME*).
+
+Which panel, and why: GNOME Settings' Bluetooth panel, not `blueman-manager`. Outside GNOME it said *No Bluetooth
+Found* whatever BlueZ listed. It learns whether there is Bluetooth from gnome-settings-daemon's rfkill service
+(`org.gnome.SettingsDaemon.Rfkill`, its `BluetoothHasAirplaneMode`). `gsd-rfkill` runs under Niri as it is (it warns
+once that there is no session manager), but its systemd unit refuses a start outside GNOME's session, so
+`modules/flow.nix` makes it D-Bus-activatable; it then stays for the session. It owns its bus name about 75 ms before
+it exports its object (measured in the guest), and a panel that reads in between gets no properties and stays on *No
+Bluetooth Found*. One smoke run with the service showed *No Bluetooth Found* while the panel itself had just started
+gsd-rfkill, which fits that race; 24 more cold starts in the guest (16 by `race.sh`, 8 with the page cache dropped
+by `race-cold.sh`),
+did not, with or without the wait, so it is rare. `flow-bluetooth-settings` reads the property first, waiting at most
+3 s (one read, when the service answers), and then opens the panel. With that one service the panel lists and pairs
+devices, and it matches the Wi-Fi panel Flow already uses. Blueman needs its applet running for its agent, and would
+be a second settings app beside GNOME's.
+
+Defaults: nothing in Flow sets them. WirePlumber 0.5.19 already prefers a headset: a BlueZ sink has
+`priority.session` 1010 and a BlueZ source, and the `bluez_input` loopback it makes for a headset's microphone, 2010,
+against 1009 and 2009 for an ALSA analog device (USB adds 100, so a USB headset or dock wins over Bluetooth, and a
+default chosen by hand, `default.configured.*`, wins over both). Measured in the guest: when the emulated peer
+connected, `bluez_output.00_AA_01_00_00_00.1` and `bluez_input.00:AA:01:00:00:00` became the defaults, and the Sound
+and Microphone rows said *100% · Flow Test Headset*.
+
+`tests/niri_bluetooth_smoke.py` (`tests/run_bluetooth_smoke.sh`, in the guest, installed shell stopped) now also
+runs BlueZ's emulator, `btvirt -l2` (built with `--enable-testing` by `tests/btvirt.nix`): two linked controllers
+through `/dev/vhci`, one for the shell and one set up as the peer, *Flow Test Headset*. PipeWire offers the peer's
+roles, so a pair and connect reach real BlueZ, PipeWire and WirePlumber. With the pointer and the keyboard:
+- the Bluetooth row opens the page; *Scan* lists the peer under *Nearby*;
+- *Pair*: BlueZ says Paired, Bonded and Trusted and the device is connected, its profiles through `Device1.Connect`;
+  the adapter is not pairable again; the scan stopped; the row is under *My devices* and says *Connected*; the
+  Bluetooth row says *On · Flow Test Headset*;
+- the peer's sink and microphone loopback are the defaults, and Sound and Microphone name it;
+- Tab to *Disconnect* and Return: BlueZ disconnects, the row says *Not connected*, focus is back on the row;
+  *Connect* connects it again with the adapter not pairable (the pair's key was kept);
+- *Forget…* asks; *Forget* removes the device from BlueZ;
+- a pair with the peer turned off fails, and the page says so above *Bluetooth settings*; while it runs the adapter is
+  pairable with `PairableTimeout` 90, and after it not pairable, with its old timeout; BlueZ takes about 6 s to fail
+  it (6.2 s in one run);
+- the same pair cancelled: BlueZ ends it within 1.5 s of *Cancel*, well before it would fail by itself, with no
+  message and no pairable adapter;
+- *Bluetooth settings*, with gsd-rfkill stopped first, as at a session's first use: GNOME's panel opens and lists the
+  other controller (read over AT-SPI; its adapter is whichever controller BlueZ lists first, so both are made
+  discoverable for this step), and gsd-rfkill answers;
+- btvirt stopped: the row says *No Bluetooth*.
+
+Run on this branch's build (`i6q1aqni…`, commit a29b6a4) with that commit's shell: pass, the panel listing the peer
+(`docs/screenshots/2026-12-11-bluetooth-devices/smoke.log`, and screenshot `10-`). Run again after the review's changes
+(build `ngdikanv…`, commit e222fda): every step passed up to *Bluetooth settings*, and GNOME Settings opened (its window
+at 18:41:30 in the guest's journal), but the test then aborted in pyatspi, which could not reach the accessibility bus:
+another test's run had removed the bus's socket at 18:32, and a restart of that service, not ours, waits for the user.
+So that run left no step list, only screenshots `1-` to `9-`, which are the ones committed. The panel step is unchanged
+since a29b6a4. btvirt 5.87 is not steady: in about twenty runs it died
+mid-inquiry three times (SIGSEGV twice, SIGBUS once, systemd-coredump in the journal), and once the host controller came
+up unpowered. Neither is what is tested, so the set-up (btvirt, both controllers, the peer's fixture) gets three tries,
+each logged as a step. A crash after the set-up still fails the run, and the log then says "btvirt ended by itself".
+
+What a test could not show, and what proves it instead:
+- A code. btvirt's peer pairs with none, so the PIN and passkey path is GNOME's panel's, unexercised here.
+- The watchdog, the scan's minute, a failed pair with the page closed, a second action while one is under way, and
+  the gsd-rfkill race: no run here reaches them. `tests/test_system_panels.py` reads the lines that do them, as text
+  (below); the rfkill wait it runs.
+
+Neutralised runs (`neutralised.log`, `neutralise.py` and `neutnix.sh` in the screenshots folder), each undoing one
+behaviour with its symbols kept, `__pycache__` removed first, each failing at its own step:
+- the adapter made pairable for the pair: BlueZ says Paired, not Bonded;
+- it made not pairable again: the adapter stays pairable;
+- `PairableTimeout` set before it: no timeout during the pair;
+- the device marked trusted: Trusted false;
+- the profiles connected after the pair (`Device1.Connect`): the row never says *Connected*;
+- *Cancel* cancelling in BlueZ: the pair is not ended within 1.5 s (left alone it fails after 6.2 s);
+- the scan stopped when the pair starts: still scanning;
+- the Bluetooth name on Sound and Microphone: the rows do not name it;
+- *Forget…* asking: the device goes at once;
+- focus back on the row after a keyboard action: it is not;
+- the failure message: the page never says so;
+- *Bluetooth settings* launching the panel: GNOME Settings does not open;
+- the rfkill D-Bus service (installed build): the panel says *No Bluetooth Found*.
+
+The wait for gsd-rfkill, undone in an installed build, passed the smoke: the smoke does not make that race happen.
+`tests/test_system_panels.py` runs the wait's script instead, with stand-ins for `busctl` (failing twice) and GNOME
+Settings, and fails with the wait skipped or with no retry (`neutralised-unit.log`, `neutralise_unit.py`). The rest of
+that file reads the shell's lines as text: a changed line fails it, but it does not run the behaviour. That covers the
+watchdog cancelling a stalled pair, the list held while a row is used, a removed device's row dropped, the scan
+ending after a minute, *Forget* disabled while that device's connect is under way, and the rfkill service. Behaviours
+it cannot tell apart from text that stays, as the review showed (the watchdog stopped early, a pair failing with the
+page closed, a second action at once), are unverified.
+
+What only the Intel MacBook Air with a real headset can prove (ADR-0020's check 6):
+- a real adapter (the Air's own controller) and its rfkill switch;
+- a headset that asks for or shows a code, paired in GNOME's panel;
+- the headset's own profiles: A2DP for music, and WirePlumber switching to the headset profile (HFP) when an app
+  such as Teams opens the microphone, and back after; the microphone exists only in that profile;
+- the battery level a real headset reports, on its row;
+- the headset reconnecting by itself when it is turned on, and after a reboot (`powerOnBoot` and the trust the pair
+  set);
+- a Teams call through it: audio, microphone, and the defaults not moving during the call.
+
+Not covered: a second adapter (the page uses BlueZ's first one), devices with no name (left out of *Nearby* by
+design), the narrow-screen layout, and the installed shell (the smoke runs the branch's shell; the branch's build was
+installed for `flow-bluetooth-settings` and the rfkill service).
 
 ### Battery row (2026-12-04)
 

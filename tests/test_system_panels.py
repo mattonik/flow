@@ -11,7 +11,10 @@ the component or panel each claim is about. They pin the wiring a refactor could
 - Every control in the panels is at least 44 px, the brand's touch minimum.
 How the panels look and respond is checked by screenshots in the guest (docs/IMPLEMENTATION_STATUS.md).
 """
+import os
 from pathlib import Path
+import subprocess
+import tempfile
 import re
 import unittest
 
@@ -92,12 +95,19 @@ class QuickSettingsTest(unittest.TestCase):
     def test_rows_open_what_they_name_and_take_focus(self):
         quick = panel("quickSettingsOpen")
         rows = {re.search(r'text: "([^"]+)"', row).group(1): row for row in objects(quick, "PanelRow")}
-        self.assertEqual(list(rows), ["Network", "Edit connections", "On-screen keyboard", "Displays", "Other Wi-Fi settings"])
+        self.assertEqual(list(rows), ["Network", "Edit connections", "On-screen keyboard", "Displays", "Bluetooth", "Other Wi-Fi settings",
+                                      "Bluetooth settings"])
         self.assertIn("onClicked: root.openDisplaysPage()", rows["Displays"])
         self.assertIn('root.quickPage = "wifi"', rows["Network"])
         self.assertIn('root.quickSettingsOpen = false; root.launchApp(["flow-connection-editor"], "nm\\\\x2dconnection\\\\x2deditor")', rows["Edit connections"])
         self.assertIn('root.quickSettingsOpen = false; root.launchApp(["flow-wifi-settings"], "gnome\\\\x2dwifi\\\\x2dpanel")', rows["Other Wi-Fi settings"])
         self.assertIn('root.launchDesktopPart(["flow-keyboard"], "keyboard"); root.quickSettingsOpen = false', rows["On-screen keyboard"])
+        self.assertIn('root.quickPage = "bluetooth"', rows["Bluetooth"])
+        self.assertIn("if (keyboard) bluetoothBack.forceActiveFocus()", rows["Bluetooth"])
+        self.assertIn("onClicked: root.openBluetoothSettings()", rows["Bluetooth settings"])
+        opener = function_body("openBluetoothSettings")
+        self.assertIn('launchApp(["flow-bluetooth-settings"], "gnome\\\\x2dbluetooth\\\\x2dpanel")', opener)
+        self.assertLess(opener.index("quickSettingsOpen = false"), opener.index("launchApp("))
         row = own(component("PanelRow"))
         self.assertIn("focusPolicy: Qt.StrongFocus", row)
         self.assertIn("Keys.onReturnPressed: panelRow.clicked()", row)
@@ -127,6 +137,7 @@ class QuickSettingsTest(unittest.TestCase):
         status = re.search(r"readonly property string micStatus: ([^\n]+\n[^\n]+)", SHELL).group(1)
         self.assertIn('!Pipewire.ready ? "Checking audio…" : !micAvailable ? "No microphone"', status)
         self.assertIn('Math.round(audioSource.audio.volume * 100) + "%" + (audioSource.audio.muted ? " · muted" : "")', status)
+        self.assertIn('(btAudioName(audioSource) ? " · " + btAudioName(audioSource) : "")', status)
         # One tracker keeps both nodes bound, or their volume and mute are never read.
         self.assertIn("PwObjectTracker { objects: [root.audioSink, root.audioSource].filter(node => !!node) }", SHELL)
         self.assertEqual(SHELL.count("PwObjectTracker {"), 1)
@@ -158,7 +169,8 @@ class QuickSettingsTest(unittest.TestCase):
         body = function_body("toggleBluetooth")  # no adapter: say so, write nothing
         self.assertLess(body.index("!btAvailable"), body.index("btAdapter.enabled ="))
         quick = panel("quickSettingsOpen")
-        self.assertIn('PanelValue { width: parent.width - bluetoothButton.width - parent.spacing; text: "Bluetooth"; value: root.btStatus }', quick)
+        row = next(r for r in objects(quick, "PanelRow") if "id: bluetoothRow" in r)
+        self.assertIn('width: parent.width - bluetoothButton.width - parent.spacing; text: "Bluetooth"; value: root.btStatus', row)
         button = next(b for b in objects(quick, "FlowButton") if "id: bluetoothButton" in b)
         self.assertIn("enabled: root.btAvailable", button)
         self.assertIn('text: root.btAvailable && root.btAdapter.enabled ? "Off" : "On"', button)
@@ -238,6 +250,106 @@ class QuickSettingsTest(unittest.TestCase):
         self.assertNotIn("powerOnBoot", module)  # NixOS default (on): headphones reconnect after boot
 
 
+class BluetoothPageTest(unittest.TestCase):
+    """Source checks of Quick settings' Bluetooth page. tests/niri_bluetooth_smoke.py drives it in the guest against two
+    emulated controllers (btvirt): the list, a scan, pairing, connecting, disconnecting, forgetting, a failed pair and the
+    settings row. These pin what that run cannot reach: a pair or connect BlueZ never answers, and the pieces of the
+    module only an installed build has."""
+
+    def test_the_list_is_paired_devices_then_named_ones_nearby_held_while_a_row_is_used(self):
+        live = re.search(r"readonly property var btDevicesLive: ([^\n]+\n[^\n]+\n[^\n]+\n[^\n]+)", SHELL).group(1)
+        self.assertIn("btAdapter.devices.values", live)
+        self.assertIn(".filter(d => d.paired || d.deviceName !== \"\")", live)
+        self.assertIn("(b.paired - a.paired) || (b.connected - a.connected) || btName(a).localeCompare(btName(b))", live)
+        refresh = function_body("btRefresh")
+        self.assertIn("if (btTarget || btRowFocused) return", refresh)
+        self.assertIn("onBtShownChanged: { if (btShown) btRefresh(); else { btScanStop(); btClose(); btMessage = \"\" } }", SHELL)
+
+    def test_one_action_at_a_time_and_a_pair_trusts_then_connects(self):
+        start = function_body("btStart")
+        self.assertIn("if (btPending || !device) return", start)
+        self.assertLess(start.index("btScanStop()"), start.index("device.pair()"))  # a scan slows pairing
+        self.assertIn("btWatchdog.restart()", start)
+        paired = function_body("btPaired")
+        self.assertLess(paired.index("btPairableRestore()"), paired.index("device.trusted = true"))
+        self.assertLess(paired.index("device.trusted = true"), paired.index('btStart(device, "connect")'))
+        # The pair leaves a link up, which Quickshell's connect() skips: BlueZ's own Connect adds the missing profiles,
+        # with no disconnect first (that would drop the ones a headset opened itself).
+        self.assertNotIn("disconnect()", paired)
+        self.assertIn('"org.bluez", device.dbusPath, "org.bluez.Device1", "Connect"]\n        btProfiles.running = true', paired)
+        profiles = block_at(SHELL.index("Process {\n        id: btProfiles"))
+        self.assertIn("if (code === 0 || pending.device.connected) { root.btPending = null;", profiles)
+        # With no agent the adapter is not pairable, and a pair keeps no key: pairable for the pair's time, with
+        # BlueZ's own timeout set first, so the window closes even if the shell dies in it.
+        self.assertIn("btAdapter.pairableTimeout = btPairableSeconds\n                btAdapter.pairable = true", start)
+        self.assertIn("readonly property int btPairableSeconds: 90", SHELL)
+        restore = function_body("btPairableRestore")
+        self.assertIn("adapter.pairable = false\n        adapter.pairableTimeout = btPairableTimeoutWas", restore)
+        for name in ("btPaired", "btFailed", "btCancelPair"):
+            self.assertIn("btPairableRestore()", function_body(name), name)
+        for button in ("deviceConnect", "devicePair"):
+            block = block_at(SHELL.rindex("FlowButton {", 0, SHELL.index(f"id: {button}\n")))
+            self.assertIn("!root.btPending", block, button)
+        # Forgetting a device whose connect is under way would leave that watching a removed device.
+        self.assertIn("readonly property bool busy: !!device && !!root.btPending && root.btPending.device === device", SHELL)
+        for button in ("deviceForgetAsk", "deviceForget"):
+            block = block_at(SHELL.rindex("FlowButton {", 0, SHELL.index(f"id: {button}\n")))
+            self.assertIn("enabled: !deviceActions.busy", block, button)
+
+    def test_a_failed_pair_says_so_on_the_page_above_bluetooth_settings(self):
+        failed = function_body("btFailed")
+        self.assertIn("if (!btShown) return", failed)
+        self.assertIn("pair it in Bluetooth settings", failed)
+        # The page's, not the row's: BlueZ removes a device it never paired when its pair fails, and the row goes with it.
+        page = SHELL[SHELL.index('visible: root.quickPage === "bluetooth"'):]
+        self.assertLess(page.index("text: root.btMessage"), page.index('text: "Bluetooth settings"'))
+        self.assertNotIn("root.btMessage", component("BluetoothDeviceItem"))
+        self.assertIn("if (btTarget && !live.includes(btTarget)) { btTarget = null; btAsk = \"\" }", function_body("btRefresh"))
+        # BlueZ never answering: the watchdog cancels a pair and fails it.
+        watchdog = block_at(SHELL.rindex("Timer {", 0, SHELL.index("id: btWatchdog")))
+        self.assertIn("interval: 60000", watchdog)
+        self.assertIn("\n            if (pending.device && pending.device.pairing) pending.device.cancelPair()\n", watchdog)
+        self.assertIn("root.btFailed()", watchdog)
+
+    def test_a_scan_ends_after_a_minute_and_only_stops_its_own(self):
+        self.assertIn("Timer { id: btScanTimer; interval: 60000; onTriggered: root.btScanStop() }", SHELL)
+        stop = function_body("btScanStop")
+        self.assertIn("if (btScanning && btAdapter && btAdapter.discovering) btAdapter.discovering = false", stop)
+
+    def test_the_sound_and_microphone_rows_name_a_bluetooth_default(self):
+        name = function_body("btAudioName")
+        self.assertIn('p["device.api"] === "bluez5" || p["bluez5.loopback"] === "true" || node.name.startsWith("bluez_")', name)
+        status = re.search(r"readonly property string volumeStatus: ([^\n]+\n[^\n]+)", SHELL).group(1)
+        self.assertIn('(btAudioName(audioSink) ? " · " + btAudioName(audioSink) : "")', status)
+
+    def test_the_module_ships_the_settings_wrapper_and_rfkill_for_gnomes_panel(self):
+        module = (Path(__file__).parents[1] / "modules/flow.nix").read_text()
+        self.assertIn('bluetoothSettings = pkgs.writeShellScriptBin "flow-bluetooth-settings"', module)
+        self.assertIn("exec ${gnomeSettingsBin}/bin/gnome-control-center bluetooth", module)
+        self.assertRegex(module, r"environment\.systemPackages = \(with pkgs; \[[^]]*\bbluetoothSettings\b")
+        # GNOME's panel shows "No Bluetooth Found" unless gnome-settings-daemon's rfkill service answers.
+        self.assertIn("Name=org.gnome.SettingsDaemon.Rfkill\n    Exec=${pkgs.gnome-settings-daemon}/libexec/gsd-rfkill", module)
+
+    def test_bluetooth_settings_waits_for_gsd_rfkill_then_opens_the_panel(self):
+        """Runs the wrapper's script from modules/flow.nix with stand-ins for busctl (failing twice, as gsd-rfkill does
+        while it owns its name but has not exported its object) and for GNOME Settings."""
+        module = (Path(__file__).parents[1] / "modules/flow.nix").read_text()
+        start = module.index('bluetoothSettings = pkgs.writeShellScriptBin "flow-bluetooth-settings" \'\'\n')
+        script = module[module.index("\n", start) + 1:module.index("\n  \'\';", start)]
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            (tmp / "busctl").write_text('#!/bin/sh\necho call >> "$T/calls"\n[ $(wc -l < "$T/calls") -gt 2 ]\n')
+            (tmp / "gcc").write_text('#!/bin/sh\necho "$@" > "$T/opened"\n')
+            for name in ("busctl", "gcc"):
+                (tmp / name).chmod(0o755)
+            script = (script.replace("${pkgs.systemd}/bin/busctl", str(tmp / "busctl"))
+                      .replace("${gnomeSettingsBin}/bin/gnome-control-center", str(tmp / "gcc")))
+            self.assertNotIn("${", script)
+            subprocess.run(["bash", "-c", script], env={**os.environ, "T": str(tmp)}, check=True, timeout=10)
+            self.assertEqual((tmp / "calls").read_text().count("call"), 3)   # two failures, then the answer
+            self.assertEqual((tmp / "opened").read_text().strip(), "bluetooth")
+
+
 class WifiPickerTest(unittest.TestCase):
     """Source checks of the picker's password field and scanning. They read the shell's text, not what it does: the
     simulated Wi-Fi smoke (tests/niri_wifi_hwsim_smoke.py) covers joining, failing, disconnecting and forgetting, and
@@ -263,7 +375,7 @@ class WifiPickerTest(unittest.TestCase):
         self.assertIn('property: "scannerEnabled"; value: true', binding)
         self.assertIn("when: root.wifiShown", binding)
         # Leaving the page resets it.
-        self.assertIn('onQuickSettingsOpenChanged: if (!quickSettingsOpen) { quickPage = ""; wifiClose() }', SHELL)
+        self.assertIn('onQuickSettingsOpenChanged: if (!quickSettingsOpen) { quickPage = ""; wifiClose(); btClose() }', SHELL)
 
 
 class TouchTargetTest(unittest.TestCase):
@@ -283,9 +395,9 @@ class TouchTargetTest(unittest.TestCase):
             self.assertTrue(plain or value.startswith(("Math.max(44,", "parent.width")), f"{name}: width {value}")
 
     def test_every_panel_control_is_a_full_touch_target(self):
-        for name in ("PanelRow", "PanelValue", "VolumeSlider", "NetworkRow"):  # the microphone row is a PanelValue, a VolumeSlider and a FlowButton
+        for name in ("PanelRow", "PanelValue", "VolumeSlider", "NetworkRow", "BluetoothRow"):  # the microphone row is a PanelValue, a VolumeSlider and a FlowButton
             self.assert_size(component(name), name)
-        blocks = [component("SystemPanel"), panel("quickSettingsOpen"), panel("notificationsOpen")]
+        blocks = [component("SystemPanel"), panel("quickSettingsOpen"), panel("notificationsOpen"), component("BluetoothDeviceItem")]
         buttons = [b for block in blocks for b in objects(block, "FlowButton")]
         self.assertGreaterEqual(len(buttons), 8)  # close, mute, mic mute, Bluetooth, play, clear all, dismiss, actions
         self.assertEqual(sum("id: micMuteButton" in b for b in buttons), 1)
