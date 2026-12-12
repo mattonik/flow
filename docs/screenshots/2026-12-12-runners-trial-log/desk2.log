@@ -1,0 +1,29 @@
+ok: set up pin 1 (a), pin 2 (the stacked Group b over c), the side-by-side Group d | e, f, and g on the workspace below: {'a': [1, 1], 'g': [1, 1], 'd': [3, 1], 'f': [5, 1], 'e': [4, 1], 'b': [2, 1], 'c': [2, 2]}
+moving: Escape from Desk ddddddddd?wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww
+moving: frames equal to the work view 14, to Desk's 31, of 68; order wwwwwwwwwwwwww???????????????????????ddddddddddddddddddddddddddddddd
+moving: Desk to Overview ????????????????ooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo
+moving: Overview to Desk ooooooooooooooooo??????????????????????????????ddddddddddddddddddddd
+moving: Overview to Desk by Super+H oooooooooooooo??????????????????????ddddddddddddddddddddddddddddddddddddddd
+still: Escape from Desk ddddddddddwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww
+still: frames equal to the work view 15, to Desk's 50, of 65; order wwwwwwwwwwwwwwwdddddddddddddddddddddddddddddddddddddddddddddddddd
+still: Desk to Overview ddddddddddddd????oooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo
+still: Overview to Desk oooooooooooooooooodddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd
+still: Overview to Desk by Super+H oooooooooooooooooddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd
+ok: Reduce motion: Super+H, then Escape: same windows, columns, widths, workspaces, focus, state files, layers and screen; shown on the focused display; Super+1 and Super+2 reached their pins
+ok: Reduce motion: four fingers up, then down: same windows, columns, widths, workspaces, focus, state files, layers and screen; shown on the focused display; Super+1 and Super+2 reached their pins
+ok: the work never showed between Overview and Desk, either way: from Overview by Super+O and by Super+H, and from Desk by its Overview (143 and 154 screenshots from Overview to Desk); with Reduce motion every one from Overview to Desk was Overview's or Desk's settled frame
+ok: returning from Desk by Escape, 1 of 76 screenshots (motion on) and 0 of 82 (Reduce motion) were the work without its whole work indicator; the rest Desk's or the work's settled frame
+ok: Reduce motion: no frame midway for Desk (65 screenshots) or Niri's overview (31); with it off, 23 of 68 and 8 of 32 were caught midway
+{
+ "result": "pass",
+ "checks": 6,
+ "steps": [
+  "set up pin 1 (a), pin 2 (the stacked Group b over c), the side-by-side Group d | e, f, and g on the workspace below: {'a': [1, 1], 'g': [1, 1], 'd': [3, 1], 'f': [5, 1], 'e': [4, 1], 'b': [2, 1], 'c': [2, 2]}",
+  "Reduce motion: Super+H, then Escape: same windows, columns, widths, workspaces, focus, state files, layers and screen; shown on the focused display; Super+1 and Super+2 reached their pins",
+  "Reduce motion: four fingers up, then down: same windows, columns, widths, workspaces, focus, state files, layers and screen; shown on the focused display; Super+1 and Super+2 reached their pins",
+  "the work never showed between Overview and Desk, either way: from Overview by Super+O and by Super+H, and from Desk by its Overview (143 and 154 screenshots from Overview to Desk); with Reduce motion every one from Overview to Desk was Overview's or Desk's settled frame",
+  "returning from Desk by Escape, 1 of 76 screenshots (motion on) and 0 of 82 (Reduce motion) were the work without its whole work indicator; the rest Desk's or the work's settled frame",
+  "Reduce motion: no frame midway for Desk (65 screenshots) or Niri's overview (31); with it off, 23 of 68 and 8 of 32 were caught midway"
+ ]
+}
+The real Flow state, settings, appearance, recovery markers and Niri links are unchanged before the installed shell started again, and after it but for the daily log; flow-shell active

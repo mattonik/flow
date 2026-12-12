@@ -1,0 +1,191 @@
+system: /nix/store/sfjvajprfbd7p2km1nyy18blr4l0rgll-nixos-system-floe-test-26.11.20261107.f4a03c0
+Failed to connect to user scope bus via local transport: No such file or directory
+Failed to connect to user scope bus via local transport: No such file or directory
+dbus-daemon[138605]: [session uid=1000 pid=138605 pidfd=5] Activating service name='org.freedesktop.portal.Desktop' requested by ':1.0' (uid=1000 pid=138632 comm="/run/current-system/sw/bin/firefox --new-instance")
+dbus-daemon[138605]: [session uid=1000 pid=138605 pidfd=5] Activating service name='org.freedesktop.impl.portal.PermissionStore' requested by ':1.1' (uid=1000 pid=138679 comm="/nix/store/r5075mf33g1nv7iq2v7bb1fdk983nynj-xdg-de")
+dbus-daemon[138605]: [session uid=1000 pid=138605 pidfd=5] Successfully activated service 'org.freedesktop.impl.portal.PermissionStore'
+dbus-daemon[138605]: [session uid=1000 pid=138605 pidfd=5] Activating service name='org.freedesktop.portal.Documents' requested by ':1.1' (uid=1000 pid=138679 comm="/nix/store/r5075mf33g1nv7iq2v7bb1fdk983nynj-xdg-de")
+dbus-daemon[138605]: [session uid=1000 pid=138605 pidfd=5] Successfully activated service 'org.freedesktop.portal.Documents'
+
+(/nix/store/r5075mf33g1nv7iq2v7bb1fdk983nynj-xdg-desktop-portal-1.22.1/libexec/xdg-desktop-portal:138679): xdg-desktop-portal-WARNING **: 17:25:01.605: Choosing gtk.portal for org.freedesktop.impl.portal.Lockdown as a last-resort fallback
+dbus-daemon[138605]: [session uid=1000 pid=138605 pidfd=5] Activating service name='org.freedesktop.impl.portal.desktop.gtk' requested by ':1.1' (uid=1000 pid=138679 comm="/nix/store/r5075mf33g1nv7iq2v7bb1fdk983nynj-xdg-de")
+dbus-daemon[138605]: [session uid=1000 pid=138605 pidfd=5] Activating service name='org.a11y.Bus' requested by ':1.5' (uid=1000 pid=138727 comm="/nix/store/9qjw1pifr9xgfyrc0hgzfj9czran54cc-xdg-de")
+dbus-daemon[138605]: [session uid=1000 pid=138605 pidfd=5] Successfully activated service 'org.a11y.Bus'
+dbus-daemon[138742]: Activating service name='org.a11y.atspi.Registry' requested by ':1.1' (uid=1000 pid=138727 comm="/nix/store/9qjw1pifr9xgfyrc0hgzfj9czran54cc-xdg-de")
+dbus-daemon[138605]: [session uid=1000 pid=138605 pidfd=5] Successfully activated service 'org.freedesktop.impl.portal.desktop.gtk'
+
+(/nix/store/r5075mf33g1nv7iq2v7bb1fdk983nynj-xdg-desktop-portal-1.22.1/libexec/xdg-desktop-portal:138679): xdg-desktop-portal-WARNING **: 17:25:01.646: Choosing gtk.portal for org.freedesktop.impl.portal.Access as a last-resort fallback
+dbus-daemon[138742]: Successfully activated service 'org.a11y.atspi.Registry'
+SpiRegistry daemon is running with well-known name - org.a11y.atspi.Registry
+
+(/nix/store/r5075mf33g1nv7iq2v7bb1fdk983nynj-xdg-desktop-portal-1.22.1/libexec/xdg-desktop-portal:138679): xdg-desktop-portal-WARNING **: 17:25:01.659: Choosing gtk.portal for org.freedesktop.impl.portal.Settings as a last-resort fallback
+
+(/nix/store/r5075mf33g1nv7iq2v7bb1fdk983nynj-xdg-desktop-portal-1.22.1/libexec/xdg-desktop-portal:138679): xdg-desktop-portal-WARNING **: 17:25:01.659: Choosing gtk.portal for org.freedesktop.impl.portal.FileChooser as a last-resort fallback
+
+(/nix/store/r5075mf33g1nv7iq2v7bb1fdk983nynj-xdg-desktop-portal-1.22.1/libexec/xdg-desktop-portal:138679): xdg-desktop-portal-WARNING **: 17:25:01.660: Choosing gtk.portal for org.freedesktop.impl.portal.AppChooser as a last-resort fallback
+
+(/nix/store/r5075mf33g1nv7iq2v7bb1fdk983nynj-xdg-desktop-portal-1.22.1/libexec/xdg-desktop-portal:138679): xdg-desktop-portal-WARNING **: 17:25:01.660: Choosing gtk.portal for org.freedesktop.impl.portal.Print as a last-resort fallback
+
+(/nix/store/r5075mf33g1nv7iq2v7bb1fdk983nynj-xdg-desktop-portal-1.22.1/libexec/xdg-desktop-portal:138679): xdg-desktop-portal-WARNING **: 17:25:01.661: Choosing gtk.portal for org.freedesktop.impl.portal.Notification as a last-resort fallback
+
+(/nix/store/r5075mf33g1nv7iq2v7bb1fdk983nynj-xdg-desktop-portal-1.22.1/libexec/xdg-desktop-portal:138679): xdg-desktop-portal-WARNING **: 17:25:01.661: Choosing gtk.portal for org.freedesktop.impl.portal.Inhibit as a last-resort fallback
+
+(/nix/store/r5075mf33g1nv7iq2v7bb1fdk983nynj-xdg-desktop-portal-1.22.1/libexec/xdg-desktop-portal:138679): xdg-desktop-portal-WARNING **: 17:25:01.664: Failed to connect to PipeWire: Couldn't connect to PipeWire
+
+(/nix/store/r5075mf33g1nv7iq2v7bb1fdk983nynj-xdg-desktop-portal-1.22.1/libexec/xdg-desktop-portal:138679): xdg-desktop-portal-WARNING **: 17:25:01.664: Choosing gtk.portal for org.freedesktop.impl.portal.Wallpaper as a last-resort fallback
+
+(/nix/store/r5075mf33g1nv7iq2v7bb1fdk983nynj-xdg-desktop-portal-1.22.1/libexec/xdg-desktop-portal:138679): xdg-desktop-portal-WARNING **: 17:25:01.664: Choosing gtk.portal for org.freedesktop.impl.portal.Account as a last-resort fallback
+
+(/nix/store/r5075mf33g1nv7iq2v7bb1fdk983nynj-xdg-desktop-portal-1.22.1/libexec/xdg-desktop-portal:138679): xdg-desktop-portal-WARNING **: 17:25:01.665: Choosing gtk.portal for org.freedesktop.impl.portal.Email as a last-resort fallback
+
+(/nix/store/r5075mf33g1nv7iq2v7bb1fdk983nynj-xdg-desktop-portal-1.22.1/libexec/xdg-desktop-portal:138679): xdg-desktop-portal-WARNING **: 17:25:01.665: Choosing gtk.portal for org.freedesktop.impl.portal.DynamicLauncher as a last-resort fallback
+dbus-daemon[138605]: [session uid=1000 pid=138605 pidfd=5] Successfully activated service 'org.freedesktop.portal.Desktop'
+ok: the pages may notify ({'teams': 'granted', 'chat': 'granted', 'messages': 'granted', 'firefox': 'granted'})
+ok: Chromium's three web apps are one process with an app ID each ({"teams": "chrome-127.0.0.2__teams_-Default", "chat": "chrome-127.0.0.3__chat_-Default", "messages": "chrome-127.0.0.4__messages_-Default", "firefox": "flow-notify-firefox-ff2663"})
+ok: prepare: Figma's place, the browser's, then the web apps' side-by-side Group, pinned
+ok: the banner shows ChatGPT's notification (Chat one)
+ok: a dot on the Group's space, on ChatGPT in it, and on the Group's pin ({"374": 1}, space 1, pin {'label': 'Teams + ChatGPT + Messages', 'unread': 1})
+ok: the space's name says it (Return to Teams + ChatGPT + Messages, ChatGPT 1 unread)
+
+(xdg-desktop-portal-gtk:138727): GLib-GIO-CRITICAL **: 17:25:22.348: g_dbus_connection_call_internal: assertion 'bus_name == NULL || g_dbus_is_name (bus_name)' failed
+ok: the click reached ChatGPT's page (its default action)
+ok: the click focused ChatGPT (focused 374, ChatGPT 374)
+ok: the whole Group is on screen ({"teams": 0.321, "chat": 0.321, "messages": 0.312, "firefox": 0.002})
+ok: ChatGPT's dot went (the click dismissed it) ({})
+ok: and the space's name no longer says it (Return to Teams + ChatGPT + Messages)
+ok: the click reached the browser's page
+ok: the click focused the browser place (focused 372, browser 372)
+ok: the browser fills the screen ({"teams": 0.0, "chat": 0.0, "messages": 0.0, "firefox": 1.0})
+ok: Messages' dot went when it took the focus, the notification still waiting ({})
+ok: dismissed, Teams' dot went ({})
+ok: dismissing moved nothing
+ok: one arriving while its app is focused shows no dot ({})
+
+(xdg-desktop-portal-gtk:138727): GLib-GIO-CRITICAL **: 17:25:35.853: g_dbus_connection_call_internal: assertion 'bus_name == NULL || g_dbus_is_name (bus_name)' failed
+ok: its click leaves ChatGPT focused and the Group in view ({"teams": 0.321, "chat": 0.321, "messages": 0.312, "firefox": 0.002})
+
+(xdg-desktop-portal-gtk:138727): GLib-GIO-CRITICAL **: 17:25:39.821: g_dbus_connection_call_internal: assertion 'bus_name == NULL || g_dbus_is_name (bus_name)' failed
+ok: going to ChatGPT through the Group's ends left Teams' and Messages' dots (focused 374, dots {"373": 1, "375": 1})
+{
+ "neutralise": null,
+ "measure": false,
+ "result": "pass",
+ "failure": null,
+ "steps": [
+  "ok: the pages may notify ({'teams': 'granted', 'chat': 'granted', 'messages': 'granted', 'firefox': 'granted'})",
+  "ok: Chromium's three web apps are one process with an app ID each ({\"teams\": \"chrome-127.0.0.2__teams_-Default\", \"chat\": \"chrome-127.0.0.3__chat_-Default\", \"messages\": \"chrome-127.0.0.4__messages_-Default\", \"firefox\": \"flow-notify-firefox-ff2663\"})",
+  "ok: prepare: Figma's place, the browser's, then the web apps' side-by-side Group, pinned",
+  "ok: the banner shows ChatGPT's notification (Chat one)",
+  "ok: a dot on the Group's space, on ChatGPT in it, and on the Group's pin ({\"374\": 1}, space 1, pin {'label': 'Teams + ChatGPT + Messages', 'unread': 1})",
+  "ok: the space's name says it (Return to Teams + ChatGPT + Messages, ChatGPT 1 unread)",
+  "ok: the click reached ChatGPT's page (its default action)",
+  "ok: the click focused ChatGPT (focused 374, ChatGPT 374)",
+  "ok: the whole Group is on screen ({\"teams\": 0.321, \"chat\": 0.321, \"messages\": 0.312, \"firefox\": 0.002})",
+  "ok: ChatGPT's dot went (the click dismissed it) ({})",
+  "ok: and the space's name no longer says it (Return to Teams + ChatGPT + Messages)",
+  "ok: the click reached the browser's page",
+  "ok: the click focused the browser place (focused 372, browser 372)",
+  "ok: the browser fills the screen ({\"teams\": 0.0, \"chat\": 0.0, \"messages\": 0.0, \"firefox\": 1.0})",
+  "ok: Messages' dot went when it took the focus, the notification still waiting ({})",
+  "ok: dismissed, Teams' dot went ({})",
+  "ok: dismissing moved nothing",
+  "ok: one arriving while its app is focused shows no dot ({})",
+  "ok: its click leaves ChatGPT focused and the Group in view ({\"teams\": 0.321, \"chat\": 0.321, \"messages\": 0.312, \"firefox\": 0.002})",
+  "ok: going to ChatGPT through the Group's ends left Teams' and Messages' dots (focused 374, dots {\"373\": 1, \"375\": 1})"
+ ],
+ "findings": {
+  "permission": {
+   "teams": "granted",
+   "chat": "granted",
+   "messages": "granted",
+   "firefox": "granted"
+  },
+  "app_ids": {
+   "teams": "chrome-127.0.0.2__teams_-Default",
+   "chat": "chrome-127.0.0.3__chat_-Default",
+   "messages": "chrome-127.0.0.4__messages_-Default",
+   "firefox": "flow-notify-firefox-ff2663"
+  },
+  "pids": {
+   "teams": 138884,
+   "chat": 138884,
+   "messages": 138884,
+   "firefox": 138632
+  },
+  "chromium_sender": {
+   "app_name": "",
+   "desktop_entry": "",
+   "pid": null,
+   "body": "127.0.0.3:35019\n\n"
+  },
+  "chromium_details": {
+   "summary": "Chat one",
+   "actions": [
+    [
+     "default",
+     ""
+    ],
+    [
+     "settings",
+     "Settings"
+    ]
+   ],
+   "hints": [
+    "desktop-entry",
+    "urgency"
+   ],
+   "resident": false
+  },
+  "chat_click": {
+   "page_handled": true,
+   "focused": 374,
+   "on_screen": {
+    "teams": 0.321,
+    "chat": 0.321,
+    "messages": 0.312,
+    "firefox": 0.002
+   }
+  },
+  "firefox_sender": {
+   "app_name": "Firefox",
+   "desktop_entry": "firefox",
+   "pid": 138632,
+   "body": ""
+  },
+  "firefox_details": {
+   "summary": "Browser one",
+   "actions": [
+    [
+     "default",
+     "Activate"
+    ]
+   ],
+   "hints": [
+    "desktop-entry",
+    "sender-pid",
+    "suppress-sound"
+   ],
+   "resident": false
+  },
+  "firefox_click": {
+   "page_handled": true,
+   "focused": 372,
+   "on_screen": {
+    "teams": 0.0,
+    "chat": 0.0,
+    "messages": 0.0,
+    "firefox": 1.0
+   }
+  },
+  "focused_click": {
+   "page_handled": true,
+   "focused": 374,
+   "on_screen": {
+    "teams": 0.321,
+    "chat": 0.321,
+    "messages": 0.312,
+    "firefox": 0.002
+   }
+  }
+ }
+}

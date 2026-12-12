@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Run tests/niri_notify_to_place_smoke.py in the guest, as the user, from a copy of the checkout: under the screen lock,
 # under dbus-run-session, with the installed shell stopped and started again afterwards, whatever happened. The real Flow
-# state, settings and recovery markers are checksummed before and after, and must be the same.
+# state, settings and recovery markers are checksummed before and after, and must be the same (but for ADR-0020's
+# daily log once the installed shell has started again).
 #
 # Everything under that private bus gets a runtime folder of its own (Wayland and PipeWire by their real paths). An app
 # that asks the private bus for the accessibility bus starts a second at-spi-bus-launcher, which takes the session's
@@ -20,13 +21,21 @@ fi
 echo "system: $(readlink /run/current-system)"
 eval "$(systemctl --user show-environment | grep -E '^(WAYLAND_DISPLAY|NIRI_SOCKET|XDG_RUNTIME_DIR|DISPLAY)=' | sed 's/^/export /')"
 sums() {
-    find ~/.local/state/flow -type f -print0 2>/dev/null | sort -z | xargs -0 -r sha256sum
+    # With "trial", ADR-0020's daily log (~/.local/state/flow/trial) too. Once the installed shell has started again it
+    # is left out: on a trial build the log records that start and its controller's (session/trial_log.py).
+    if [ "${1:-}" = trial ]; then
+        find ~/.local/state/flow -type f -print0 2>/dev/null | sort -z | xargs -0 -r sha256sum
+    else
+        find ~/.local/state/flow -path ~/.local/state/flow/trial -prune -o -type f -print0 2>/dev/null | sort -z \
+            | xargs -0 -r sha256sum
+    fi
     sha256sum ~/.config/flow-settings.ini ~/.config/floe-appearance.ini 2>/dev/null
     for marker in "$XDG_RUNTIME_DIR"/flow-recovery-*; do [ -f "$marker" ] && echo "$marker $(sha256sum < "$marker")"; done
     ls -l --time-style=+%s "$XDG_RUNTIME_DIR/at-spi" 2>&1
 }
 mkdir -p "$out"
-before=$(sums)
+before=$(sums trial)
+before_shell=$(sums)
 was_active=$(systemctl --user is-active flow-shell)
 systemctl --user stop flow-shell
 runtime=$(mktemp -d /tmp/flow-notify-runtime-XXXXXX)
@@ -37,12 +46,17 @@ status=$?
 # The document portal an app started may still have its FUSE mount there for a moment.
 fusermount3 -uz "$runtime/doc" 2>/dev/null || fusermount -uz "$runtime/doc" 2>/dev/null
 rm -rf "$runtime"
+# Read before the installed shell starts again too: with the daily log, which records that start on a trial build.
+during=$(sums trial)
 [ "$was_active" = active ] && systemctl --user start flow-shell
 sleep 5
 after=$(sums)
-if [ "$before" != "$after" ]; then
-    echo "The real Flow state, settings or markers changed:" >&2
-    diff <(echo "$before") <(echo "$after") >&2
+changed() {
+    echo "The real Flow state, settings or markers changed, $1:" >&2
+    diff <(echo "$3") <(echo "$2") >&2
     status=1
-fi
+}
+[ "$before" = "$during" ] || changed "before the installed shell started again" "$during" "$before"
+[ "$before_shell" = "$after" ] || changed "after the installed shell started again (but for the daily log)" "$after" \
+    "$before_shell"
 exit $status
