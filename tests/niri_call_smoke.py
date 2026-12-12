@@ -698,10 +698,12 @@ class Smoke:
         flagged = PIPEWIRE_CAMERA in wrapper.read_text(errors="replace") if wrapper.stat().st_size < 1 << 20 else False
         browser = installed_entry("chromium-browser")
         browser_exec = re.search(r"^Exec=(\S+)", browser.read_text(), re.M).group(1) if browser else None
+        browser_binary = shutil.which(browser_exec) if browser_exec else None  # the entry names "chromium" on PATH
         if flagged:
             check("set-up: the installed Chromium reads the camera through PipeWire on every launch: its wrapper has "
-                  "the flag, and the browser's own entry runs the same wrapper", browser_exec == str(wrapper),
-                  f"{wrapper}; chromium-browser.desktop runs {browser_exec}")
+                  "the flag, and the browser's own entry runs the same wrapper",
+                  bool(browser_binary) and os.path.realpath(browser_binary) == os.path.realpath(wrapper),
+                  f"{wrapper}; chromium-browser.desktop runs {browser_exec} ({browser_binary})")
             self.pipewire_camera = True
         elif self.pipewire_camera:
             self.chromium_flags = [f"--enable-features={PIPEWIRE_CAMERA}"]
