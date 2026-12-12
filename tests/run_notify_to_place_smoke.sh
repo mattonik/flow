@@ -34,6 +34,8 @@ case "$WAYLAND_DISPLAY" in /*) wayland=$WAYLAND_DISPLAY ;; *) wayland=$XDG_RUNTI
 XDG_RUNTIME_DIR=$runtime WAYLAND_DISPLAY=$wayland PIPEWIRE_RUNTIME_DIR=$XDG_RUNTIME_DIR \
     dbus-run-session -- python3 tests/niri_notify_to_place_smoke.py --out "$out" "$@" 9>&-
 status=$?
+# The document portal an app started may still have its FUSE mount there for a moment.
+fusermount3 -uz "$runtime/doc" 2>/dev/null || fusermount -uz "$runtime/doc" 2>/dev/null
 rm -rf "$runtime"
 [ "$was_active" = active ] && systemctl --user start flow-shell
 sleep 5
