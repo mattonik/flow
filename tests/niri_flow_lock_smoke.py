@@ -76,7 +76,8 @@ Groups (``--only`` picks some; each is a full lock and unlock):
   left; ``flow-lock-pin reset`` with a wrong password then fails and the count stays 1; the right PIN, pressed on the pad,
   unlocks, and the count is 0.
 
-Arguments: ``--lock PATH`` the flow-lock wrapper to test (default: the one on PATH, the installed one), ``--work DIR`` (a folder of
+Run it over ssh: the locks keep the ssh session's ``XDG_SESSION_ID``, which must not be the graphical session's (the
+preflight checks), so flow-lock has to find the graphical session itself. Arguments: ``--lock PATH`` the flow-lock wrapper to test (default: the one on PATH, the installed one), ``--work DIR`` (a folder of
 the test's own), ``--shots DIR``, ``--only GROUPS``, ``--installed``. The battery group needs ``FLOW_DBUSMOCK_PYTHON`` and
 ``FLOW_DBUSMOCK_PYTHONPATH`` (tests/run_flow_lock_smoke.sh sets them). Run it with the screen lock held.
 """
@@ -338,10 +339,9 @@ typed=$({tools['head']} -c 512 | {tools['tr']} -d '\\000\\n')
         config = self.work / ("config-light" if light else "config-dark")
         config.mkdir(exist_ok=True)
         (config / "floe-appearance.ini").write_text(f"[General]\nlightMode={'true' if light else 'false'}\nreduceMotion=false\n")
-        # XDG_SESSION_ID: the graphical session's (the test runs over ssh, in a session of its own), whose LockedHint flow-lock
-        # reads to confirm an unlock, as it does under Niri.
-        env = dict(os.environ, XDG_CONFIG_HOME=str(config), FLOW_LOCK_TEST_PAM_SERVICE=test_service, FLOW_LOCK_TEST_RUN=self.nonce,
-                   XDG_SESSION_ID=self.session)
+        # XDG_SESSION_ID stays the ssh session's (the test runs in a session of its own): flow-lock finds the graphical session,
+        # whose LockedHint Niri sets, from logind, as it must when Search's Lock runs it from a shell with a stale id.
+        env = dict(os.environ, XDG_CONFIG_HOME=str(config), FLOW_LOCK_TEST_PAM_SERVICE=test_service, FLOW_LOCK_TEST_RUN=self.nonce)
         if system_bus:
             env["DBUS_SYSTEM_BUS_ADDRESS"] = system_bus
         if pin_service:
@@ -1422,7 +1422,11 @@ exec {python} -S -P -m lock_pin --socket {self.pin_store.socket} check
         for config in (Path.home() / ".swaylock" / "config",):
             if config.exists():
                 raise Failed(f"{config} exists: flow-lock would run swaylock with it")
-        self.step("preflight", f"system {os.readlink('/run/current-system')}; lock {self.lock} (qml {self.qml}); session {self.session}")
+        ssh = os.environ.get("XDG_SESSION_ID", "")
+        if not ssh or ssh == self.session:
+            raise Failed(f"XDG_SESSION_ID is {ssh or 'unset'}, not an ssh session apart from the graphical session {self.session}")
+        self.step("preflight", f"system {os.readlink('/run/current-system')}; lock {self.lock} (qml {self.qml}); session {self.session}; "
+                               f"the locks' XDG_SESSION_ID {ssh} (ssh)")
 
     def run(self, groups):
         self.work.mkdir(parents=True, exist_ok=True)

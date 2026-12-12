@@ -1,0 +1,299 @@
+held 2026-12-12T08:44:50Z; current /nix/store/msifr9zq7139ka5qfvlgb1c8hsw5sybs-nixos-system-floe-test-26.11.20261107.f4a03c0; ssh XDG_SESSION_ID=28; Display=1
+=== before-false-exit: --only false-exit (08:44:50Z)
+ok preflight: system /nix/store/msifr9zq7139ka5qfvlgb1c8hsw5sybs-nixos-system-floe-test-26.11.20261107.f4a03c0; lock /home/floe/work-flowlock-session-20261212/run-before-false-exit/flow-lock (qml /home/floe/work-flowlock-session-20261212/run-before-false-exit/lock/lock.qml); session 1; the locks' XDG_SESSION_ID 28 (ssh)
+ok pam: /etc/pam.d/flow-lock-test installed, token in /home/floe/work-flowlock-session-20261212/run-before-false-exit/pam/token
+ok false-exit.slice: the supervisor and its lock run in /session.slice/flow-lock-6481.scope
+ok cleanup.escape: the dead lock was taken over and unlocked (attempt 1, exit 0)
+Flow lock test failed: Failed: Timed out waiting for false-exit: a new lock after the lock exited 0 with the session locked: a secure Flow lock under supervisor 6481
+=== before-false-exit status 1
+=== before-daemon: --only daemon (08:45:14Z)
+ok preflight: system /nix/store/msifr9zq7139ka5qfvlgb1c8hsw5sybs-nixos-system-floe-test-26.11.20261107.f4a03c0; lock /home/floe/work-flowlock-session-20261212/run-before-daemon/flow-lock (qml /home/floe/work-flowlock-session-20261212/run-before-daemon/lock/lock.qml); session 1; the locks' XDG_SESSION_ID 28 (ssh)
+ok pam: /etc/pam.d/flow-lock-test installed, token in /home/floe/work-flowlock-session-20261212/run-before-daemon/pam/token
+ok daemon.slice: the supervisor and its lock run in /session.slice/flow-lock-6777.scope
+ok daemon.returns: flow-lock -f returned 0 after 0.3 s, with Niri already reporting the session locked; supervisor 6777 goes on, lock 6779
+ok cleanup.escape: the dead lock was taken over and unlocked (attempt 1, exit 0)
+Flow lock test failed: Failed: daemon.second: a second flow-lock  did not return within 10 s
+=== before-daemon status 1
+=== after:  (08:45:28Z)
+ok preflight: system /nix/store/msifr9zq7139ka5qfvlgb1c8hsw5sybs-nixos-system-floe-test-26.11.20261107.f4a03c0; lock /home/floe/work-flowlock-session-20261212/run-after/flow-lock (qml /home/floe/work-flowlock-session-20261212/run-after/lock/lock.qml); session 1; the locks' XDG_SESSION_ID 28 (ssh)
+ok pam: /etc/pam.d/flow-lock-test installed, token in /home/floe/work-flowlock-session-20261212/run-after/pam/token
+ok main.slice: the supervisor and its lock run in /session.slice/flow-lock-6983.scope
+ok main.locks: Niri reports the session locked 0.2 s after flow-lock started; lock 6986 secure, PAM service flow-lock-test
+ok main.surfaces: a lock surface on each output: ['Virtual-1']
+ok main.shows: time, date, 'floe', 'Keyboard: English (US)', network 'Ethernet'; battery hidden (no laptop battery); no other text
+ok main.hotplug: Virtual-2 switched on while locked: surfaces ['Virtual-1', 'Virtual-2'], each with the time; Virtual-2 shows the lock's canvas
+ok main.notification: notification 1 taken by the session's server; its text is on no surface and the screen's top band is plain canvas
+ok main.unplug: Virtual-2 off again: surfaces ['Virtual-1']
+ok main.wrong: a wrong token: 'Wrong password' on the lock, still locked
+ok main.caps: the capslock LED set to 1 (input3::capslock) and a key typed: 'Caps Lock is on' in the warning colour
+ok main.term: SIGTERM to lock 6986: Niri logged only 'replacing existing dead lock' (no unlock) and reported the session locked at all 2 samples; the supervisor's new lock 7126 is secure
+ok main.kill: SIGKILL to lock 7126: Niri logged only 'replacing existing dead lock' (no unlock) and reported the session locked at all 2 samples; the supervisor's new lock 7155 is secure
+ok main.unlock: the right token: the supervisor exited 0 and Niri reports the session unlocked
+ok crash.slice: the supervisor and its lock run in /session.slice/flow-lock-7196.scope
+ok crash.segv: SIGSEGV to lock 7199: Niri logged only 'replacing existing dead lock' (no unlock) and reported the session locked at all 3 samples; the supervisor's new lock 7238 is secure
+ok crash.cores: no core of the crashed lock 7199 in /var/lib/systemd/coredump
+ok crash.handler: Quickshell's crash handler did not run: no report in /home/floe/.cache/quickshell/crashes, no word in the lock's log
+ok crash.unlock: the right token unlocks the restarted lock
+ok false-exit.slice: the supervisor and its lock run in /session.slice/flow-lock-7282.scope
+ok false-exit: a new lock after the lock exited 0 with the session locked.slice: the supervisor and its lock run in /session.slice/flow-lock-7282.scope
+ok false-exit: lock 7285 exited 0 with the session still locked: the supervisor went on with lock 7457; Niri reports the session locked
+ok false-exit.escape: the dead lock was taken over and unlocked (attempt 1, exit 0)
+ok pam-missing: no /etc/pam.d/flow-lock-test-missing: swaylock 7514 after 0.1 s, no Flow lock started
+ok pam-missing.escape: the dead lock was taken over and unlocked (attempt 1, exit 0)
+ok daemon.slice: the supervisor and its lock run in /session.slice/flow-lock-7539.scope
+ok daemon.returns: flow-lock -f returned 0 after 0.3 s, with Niri already reporting the session locked; supervisor 7539 goes on, lock 7541
+ok daemon.second: a second flow-lock and flow-lock -f returned 0 and started no lock
+ok daemon.unlock: the token unlocked; the background supervisor ended
+ok lock-session.swayidle: swayidle 918 swapped through Niri for 7599: /nix/store/pcqlha9gzfyxri3aqp9rpd8f9cb75xxs-swayidle-1.9.1/bin/swayidle -C /dev/null -w lock /home/floe/work-flowlock-session-20261212/run-after/flow-lock -f before-sleep /home/floe/work-flowlock-session-20261212/run-after/flow-lock -f
+ok lock-session.signal: loginctl lock-session (attempt 1) started flow-lock -f [7603, 7604]; supervisor 7604 locked 0.2 s after that Lock
+ok lock-session.slice: the supervisor and its lock run in /session.slice/flow-lock-7604.scope
+ok lock-session.lock: loginctl lock-session: swayidle ran flow-lock -f, Flow's lock 7606 is secure
+ok lock-session.unlock: unlocked with the token
+ok lock-session.restored: the session's swayidle runs again through Niri (7653), as before
+ok pam-name.slice: the supervisor and its lock run in /session.slice/flow-lock-7655.scope
+ok pam-name: FLOW_LOCK_TEST_PAM_SERVICE=login is ignored: the lock uses flow-lock (the system's /etc/pam.d/flow-lock)
+ok pam-name.escape: the dead lock was taken over and unlocked (attempt 1, exit 0)
+ok battery.dark.slice: the supervisor and its lock run in /session.slice/flow-lock-7708.scope
+ok battery.dark.low: 15% discharging: 'Battery 15% · low' in the warning colour #f1baaa
+ok battery.critical: 4%: 'Battery 4% · critically low' in the danger colour #ffb4a8
+ok battery.charging: 50% charging: 'Battery 50% · charging', neither warning nor danger
+ok battery.light.slice: the supervisor and its lock run in /session.slice/flow-lock-7761.scope
+ok battery.light.low: 15% discharging: 'Battery 15% · low' in the warning colour #805015
+ok battery.thresholds.slice: the supervisor and its lock run in /session.slice/flow-lock-7809.scope
+ok battery.thresholds: with FLOW_BATTERY_LOW=30 and FLOW_BATTERY_CRITICAL=10: 25% reads low (warning), 10% critically low (danger)
+ok battery.invalid.slice: the supervisor and its lock run in /session.slice/flow-lock-7858.scope
+ok battery.invalid.slice: the supervisor and its lock run in /session.slice/flow-lock-7902.scope
+ok battery.invalid: FLOW_BATTERY_LOW=10 with CRITICAL=30, and LOW=x: the lock falls back to 20 and 5, so 15% reads low (warning)
+ok fallback.syntax: lock.qml with a syntax error: swaylock 7959 took over after 0.2 s; Niri reports the session locked
+ok fallback.syntax.escape: the dead lock was taken over and unlocked (attempt 1, exit 0)
+ok fallback.module: lock.qml with a missing module: swaylock 7993 took over after 0.2 s; Niri reports the session locked
+ok fallback.module.escape: the dead lock was taken over and unlocked (attempt 1, exit 0)
+ok fallback.never: lock.qml with no lock: swaylock 8094 took over after 5.1 s; Niri reports the session locked
+ok fallback.never.escape: the dead lock was taken over and unlocked (attempt 1, exit 0)
+ok storm.slice: the supervisor and its lock run in /session.slice/flow-lock-8141.scope
+ok storm kill 1.slice: the supervisor and its lock run in /session.slice/flow-lock-8141.scope
+ok storm kill 2.slice: the supervisor and its lock run in /session.slice/flow-lock-8141.scope
+ok storm: the lock killed three times within a minute: swaylock 8213 took over; Niri reports the session locked
+ok storm.escape: the dead lock was taken over and unlocked (attempt 1, exit 0)
+ok pin.set: the test store on /tmp/flow-pin-store.R7FL4a/pin.sock (root, pid 8264), /etc/pam.d/flow-lock-test-pin installed; a random test PIN of 6 digits set with the token as the password (the hash root's, mode 600, scrypt:15:8:1)
+ok pin.no-password: without the password nothing changes: set, the PIN alone exit 2, set, a wrong password exit 3, set, no password exit 3, clear, a wrong password exit 3, clear, no password exit 3; a wrong password refused after 2.0 s; the hash unchanged (root, mode 600); the user can't list the store, read or write the hash or the count, or make a file there
+ok pin.real-password: a throwaway account with a random password (pam_unix, /etc/shadow): set exit 0, clear, a wrong password exit 3, clear exit 0, set, the account expired exit 3; the account and its files deleted
+ok pin.dark.slice: the supervisor and its lock run in /session.slice/flow-lock-8462.scope
+ok pin.dark.keypad: the lock asks for the PIN: 'PIN', the pad (0-9, ⌫, OK) and 'Use password instead' on ['Virtual-1']
+ok pin.dark.wrong: a wrong PIN pressed on the pad: 'Wrong PIN · 4 tries left', still locked, count 1
+ok pin.reset-no-password: reset with a wrong password and with none: exits [3, 3], the count stays 1
+ok pin.dark.right: the right PIN pressed on the pad (a digit too many taken back with ⌫): unlocked, the supervisor exited 0, count 0
+ok pin.light.slice: the supervisor and its lock run in /session.slice/flow-lock-8564.scope
+ok pin.light.keypad: the lock asks for the PIN: 'PIN', the pad (0-9, ⌫, OK) and 'Use password instead' on ['Virtual-1']
+ok pin.light.wrong: a wrong PIN pressed on the pad: 'Wrong PIN · 4 tries left', still locked, count 1
+ok pin.light.right: the right PIN pressed on the pad (a digit too many taken back with ⌫): unlocked, the supervisor exited 0, count 0
+ok pin.off-dark.slice: the supervisor and its lock run in /session.slice/flow-lock-8651.scope
+ok pin.off-dark: five wrong PINs typed: 'PIN turned off after 5 wrong tries. Unlock with your password to turn it on again.'; 'Password', no pad, no 'Use PIN'; the checker refuses the right PIN (exit 1)
+ok pin.off-dark.password: the password token unlocks, and the count is back to 0: the lock handed the token to the store, which checked it before forgetting the wrong tries
+ok pin.off-light.slice: the supervisor and its lock run in /session.slice/flow-lock-8794.scope
+ok pin.off-light: five wrong PINs typed: 'PIN turned off after 5 wrong tries. Unlock with your password to turn it on again.'; 'Password', no pad, no 'Use PIN'; the checker refuses the right PIN (exit 1)
+ok pin.off-light.password: the password token unlocks, and the count is back to 0: the lock handed the token to the store, which checked it before forgetting the wrong tries
+ok pin.typing.slice: the supervisor and its lock run in /session.slice/flow-lock-8919.scope
+ok pin.short: three digits and OK: 'A PIN has 4 to 12 digits', no try counted
+ok pin.habit: four digits then letters typed in PIN mode (a password from habit): the letter switches to the password, keeping the digits; 'Wrong password', no PIN try counted
+ok pin.instead.slice: the supervisor and its lock run in /session.slice/flow-lock-8990.scope
+ok pin.instead: 'Use password instead': 'Password', no pad, and 'Use PIN'
+ok pin.back: 'Use PIN' brings the pad back; in password mode the PIN is 'Wrong password'
+ok pin.instead.password: the password token unlocks
+ok pin.no-service.slice: the supervisor and its lock run in /session.slice/flow-lock-9061.scope
+ok pin.no-service: a PIN set but no /etc/pam.d/flow-lock-test-pin-missing (a rollback): the lock asks for the password, with no pad and no 'Use PIN'
+ok pin.name.slice: the supervisor and its lock run in /session.slice/flow-lock-9103.scope
+ok pin.name: FLOW_LOCK_TEST_PIN_SERVICE=login is ignored with its socket and state folder: the lock asks the shipped store about the user, who has no PIN there
+{
+ "result": "pass",
+ "steps": [
+  "preflight: system /nix/store/msifr9zq7139ka5qfvlgb1c8hsw5sybs-nixos-system-floe-test-26.11.20261107.f4a03c0; lock /home/floe/work-flowlock-session-20261212/run-after/flow-lock (qml /home/floe/work-flowlock-session-20261212/run-after/lock/lock.qml); session 1; the locks' XDG_SESSION_ID 28 (ssh)",
+  "pam: /etc/pam.d/flow-lock-test installed, token in /home/floe/work-flowlock-session-20261212/run-after/pam/token",
+  "main.slice: the supervisor and its lock run in /session.slice/flow-lock-6983.scope",
+  "main.locks: Niri reports the session locked 0.2 s after flow-lock started; lock 6986 secure, PAM service flow-lock-test",
+  "main.surfaces: a lock surface on each output: ['Virtual-1']",
+  "main.shows: time, date, 'floe', 'Keyboard: English (US)', network 'Ethernet'; battery hidden (no laptop battery); no other text",
+  "main.hotplug: Virtual-2 switched on while locked: surfaces ['Virtual-1', 'Virtual-2'], each with the time; Virtual-2 shows the lock's canvas",
+  "main.notification: notification 1 taken by the session's server; its text is on no surface and the screen's top band is plain canvas",
+  "main.unplug: Virtual-2 off again: surfaces ['Virtual-1']",
+  "main.wrong: a wrong token: 'Wrong password' on the lock, still locked",
+  "main.caps: the capslock LED set to 1 (input3::capslock) and a key typed: 'Caps Lock is on' in the warning colour",
+  "main.term: SIGTERM to lock 6986: Niri logged only 'replacing existing dead lock' (no unlock) and reported the session locked at all 2 samples; the supervisor's new lock 7126 is secure",
+  "main.kill: SIGKILL to lock 7126: Niri logged only 'replacing existing dead lock' (no unlock) and reported the session locked at all 2 samples; the supervisor's new lock 7155 is secure",
+  "main.unlock: the right token: the supervisor exited 0 and Niri reports the session unlocked",
+  "crash.slice: the supervisor and its lock run in /session.slice/flow-lock-7196.scope",
+  "crash.segv: SIGSEGV to lock 7199: Niri logged only 'replacing existing dead lock' (no unlock) and reported the session locked at all 3 samples; the supervisor's new lock 7238 is secure",
+  "crash.cores: no core of the crashed lock 7199 in /var/lib/systemd/coredump",
+  "crash.handler: Quickshell's crash handler did not run: no report in /home/floe/.cache/quickshell/crashes, no word in the lock's log",
+  "crash.unlock: the right token unlocks the restarted lock",
+  "false-exit.slice: the supervisor and its lock run in /session.slice/flow-lock-7282.scope",
+  "false-exit: a new lock after the lock exited 0 with the session locked.slice: the supervisor and its lock run in /session.slice/flow-lock-7282.scope",
+  "false-exit: lock 7285 exited 0 with the session still locked: the supervisor went on with lock 7457; Niri reports the session locked",
+  "false-exit.escape: the dead lock was taken over and unlocked (attempt 1, exit 0)",
+  "pam-missing: no /etc/pam.d/flow-lock-test-missing: swaylock 7514 after 0.1 s, no Flow lock started",
+  "pam-missing.escape: the dead lock was taken over and unlocked (attempt 1, exit 0)",
+  "daemon.slice: the supervisor and its lock run in /session.slice/flow-lock-7539.scope",
+  "daemon.returns: flow-lock -f returned 0 after 0.3 s, with Niri already reporting the session locked; supervisor 7539 goes on, lock 7541",
+  "daemon.second: a second flow-lock and flow-lock -f returned 0 and started no lock",
+  "daemon.unlock: the token unlocked; the background supervisor ended",
+  "lock-session.swayidle: swayidle 918 swapped through Niri for 7599: /nix/store/pcqlha9gzfyxri3aqp9rpd8f9cb75xxs-swayidle-1.9.1/bin/swayidle -C /dev/null -w lock /home/floe/work-flowlock-session-20261212/run-after/flow-lock -f before-sleep /home/floe/work-flowlock-session-20261212/run-after/flow-lock -f",
+  "lock-session.signal: loginctl lock-session (attempt 1) started flow-lock -f [7603, 7604]; supervisor 7604 locked 0.2 s after that Lock",
+  "lock-session.slice: the supervisor and its lock run in /session.slice/flow-lock-7604.scope",
+  "lock-session.lock: loginctl lock-session: swayidle ran flow-lock -f, Flow's lock 7606 is secure",
+  "lock-session.unlock: unlocked with the token",
+  "lock-session.restored: the session's swayidle runs again through Niri (7653), as before",
+  "pam-name.slice: the supervisor and its lock run in /session.slice/flow-lock-7655.scope",
+  "pam-name: FLOW_LOCK_TEST_PAM_SERVICE=login is ignored: the lock uses flow-lock (the system's /etc/pam.d/flow-lock)",
+  "pam-name.escape: the dead lock was taken over and unlocked (attempt 1, exit 0)",
+  "battery.dark.slice: the supervisor and its lock run in /session.slice/flow-lock-7708.scope",
+  "battery.dark.low: 15% discharging: 'Battery 15% · low' in the warning colour #f1baaa",
+  "battery.critical: 4%: 'Battery 4% · critically low' in the danger colour #ffb4a8",
+  "battery.charging: 50% charging: 'Battery 50% · charging', neither warning nor danger",
+  "battery.light.slice: the supervisor and its lock run in /session.slice/flow-lock-7761.scope",
+  "battery.light.low: 15% discharging: 'Battery 15% · low' in the warning colour #805015",
+  "battery.thresholds.slice: the supervisor and its lock run in /session.slice/flow-lock-7809.scope",
+  "battery.thresholds: with FLOW_BATTERY_LOW=30 and FLOW_BATTERY_CRITICAL=10: 25% reads low (warning), 10% critically low (danger)",
+  "battery.invalid.slice: the supervisor and its lock run in /session.slice/flow-lock-7858.scope",
+  "battery.invalid.slice: the supervisor and its lock run in /session.slice/flow-lock-7902.scope",
+  "battery.invalid: FLOW_BATTERY_LOW=10 with CRITICAL=30, and LOW=x: the lock falls back to 20 and 5, so 15% reads low (warning)",
+  "fallback.syntax: lock.qml with a syntax error: swaylock 7959 took over after 0.2 s; Niri reports the session locked",
+  "fallback.syntax.escape: the dead lock was taken over and unlocked (attempt 1, exit 0)",
+  "fallback.module: lock.qml with a missing module: swaylock 7993 took over after 0.2 s; Niri reports the session locked",
+  "fallback.module.escape: the dead lock was taken over and unlocked (attempt 1, exit 0)",
+  "fallback.never: lock.qml with no lock: swaylock 8094 took over after 5.1 s; Niri reports the session locked",
+  "fallback.never.escape: the dead lock was taken over and unlocked (attempt 1, exit 0)",
+  "storm.slice: the supervisor and its lock run in /session.slice/flow-lock-8141.scope",
+  "storm kill 1.slice: the supervisor and its lock run in /session.slice/flow-lock-8141.scope",
+  "storm kill 2.slice: the supervisor and its lock run in /session.slice/flow-lock-8141.scope",
+  "storm: the lock killed three times within a minute: swaylock 8213 took over; Niri reports the session locked",
+  "storm.escape: the dead lock was taken over and unlocked (attempt 1, exit 0)",
+  "pin.set: the test store on /tmp/flow-pin-store.R7FL4a/pin.sock (root, pid 8264), /etc/pam.d/flow-lock-test-pin installed; a random test PIN of 6 digits set with the token as the password (the hash root's, mode 600, scrypt:15:8:1)",
+  "pin.no-password: without the password nothing changes: set, the PIN alone exit 2, set, a wrong password exit 3, set, no password exit 3, clear, a wrong password exit 3, clear, no password exit 3; a wrong password refused after 2.0 s; the hash unchanged (root, mode 600); the user can't list the store, read or write the hash or the count, or make a file there",
+  "pin.real-password: a throwaway account with a random password (pam_unix, /etc/shadow): set exit 0, clear, a wrong password exit 3, clear exit 0, set, the account expired exit 3; the account and its files deleted",
+  "pin.dark.slice: the supervisor and its lock run in /session.slice/flow-lock-8462.scope",
+  "pin.dark.keypad: the lock asks for the PIN: 'PIN', the pad (0-9, ⌫, OK) and 'Use password instead' on ['Virtual-1']",
+  "pin.dark.wrong: a wrong PIN pressed on the pad: 'Wrong PIN · 4 tries left', still locked, count 1",
+  "pin.reset-no-password: reset with a wrong password and with none: exits [3, 3], the count stays 1",
+  "pin.dark.right: the right PIN pressed on the pad (a digit too many taken back with ⌫): unlocked, the supervisor exited 0, count 0",
+  "pin.light.slice: the supervisor and its lock run in /session.slice/flow-lock-8564.scope",
+  "pin.light.keypad: the lock asks for the PIN: 'PIN', the pad (0-9, ⌫, OK) and 'Use password instead' on ['Virtual-1']",
+  "pin.light.wrong: a wrong PIN pressed on the pad: 'Wrong PIN · 4 tries left', still locked, count 1",
+  "pin.light.right: the right PIN pressed on the pad (a digit too many taken back with ⌫): unlocked, the supervisor exited 0, count 0",
+  "pin.off-dark.slice: the supervisor and its lock run in /session.slice/flow-lock-8651.scope",
+  "pin.off-dark: five wrong PINs typed: 'PIN turned off after 5 wrong tries. Unlock with your password to turn it on again.'; 'Password', no pad, no 'Use PIN'; the checker refuses the right PIN (exit 1)",
+  "pin.off-dark.password: the password token unlocks, and the count is back to 0: the lock handed the token to the store, which checked it before forgetting the wrong tries",
+  "pin.off-light.slice: the supervisor and its lock run in /session.slice/flow-lock-8794.scope",
+  "pin.off-light: five wrong PINs typed: 'PIN turned off after 5 wrong tries. Unlock with your password to turn it on again.'; 'Password', no pad, no 'Use PIN'; the checker refuses the right PIN (exit 1)",
+  "pin.off-light.password: the password token unlocks, and the count is back to 0: the lock handed the token to the store, which checked it before forgetting the wrong tries",
+  "pin.typing.slice: the supervisor and its lock run in /session.slice/flow-lock-8919.scope",
+  "pin.short: three digits and OK: 'A PIN has 4 to 12 digits', no try counted",
+  "pin.habit: four digits then letters typed in PIN mode (a password from habit): the letter switches to the password, keeping the digits; 'Wrong password', no PIN try counted",
+  "pin.instead.slice: the supervisor and its lock run in /session.slice/flow-lock-8990.scope",
+  "pin.instead: 'Use password instead': 'Password', no pad, and 'Use PIN'",
+  "pin.back: 'Use PIN' brings the pad back; in password mode the PIN is 'Wrong password'",
+  "pin.instead.password: the password token unlocks",
+  "pin.no-service.slice: the supervisor and its lock run in /session.slice/flow-lock-9061.scope",
+  "pin.no-service: a PIN set but no /etc/pam.d/flow-lock-test-pin-missing (a rollback): the lock asks for the password, with no pad and no 'Use PIN'",
+  "pin.name.slice: the supervisor and its lock run in /session.slice/flow-lock-9103.scope",
+  "pin.name: FLOW_LOCK_TEST_PIN_SERVICE=login is ignored with its socket and state folder: the lock asks the shipped store about the user, who has no PIN there"
+ ]
+}
+=== after status 0
+Checking switch inhibitors... done
+stopping the following units: polkit.service
+activating the configuration...
+setting up /etc...
+reloading user units for floe...
+stopping the following user units: flow-screenshot-portal.service, flow-shell.service
+reloading the following user units: dbus-broker.service
+starting the following user units: flow-screenshot-portal.service, flow-shell.service
+restarting the following user units: nixos-activation.service
+restarting sysinit-reactivation.target
+reloading the following units: dbus-broker.service
+starting the following units: polkit.service
+the following new units were started: NetworkManager-dispatcher.service
+2026-12-12T08:47:11Z flow-lock graphical session: claude/flow-lock-graphical-session@43fddb3 installed /nix/store/nkmgcapski543865q6xb8kyslx1aziir-nixos-system-floe-test-26.11.20261107.f4a03c0 (switch-to-configuration test, no generation)
+=== installed: --installed --only main,false-exit,daemon,search,lock-session (08:47:16Z)
+ok preflight: system /nix/store/nkmgcapski543865q6xb8kyslx1aziir-nixos-system-floe-test-26.11.20261107.f4a03c0; lock /run/current-system/sw/bin/flow-lock (qml /nix/store/43s7yc38svc7bim129w3fg8swa47c8qm-flow-lock-files/lock.qml); session 1; the locks' XDG_SESSION_ID 28 (ssh)
+ok pam: /etc/pam.d/flow-lock-test installed, token in /home/floe/work-flowlock-session-20261212/run-installed/pam/token
+ok main.slice: the supervisor and its lock run in /session.slice/flow-lock-9513.scope
+ok main.locks: Niri reports the session locked 0.4 s after flow-lock started; lock 9516 secure, PAM service flow-lock-test
+ok main.surfaces: a lock surface on each output: ['Virtual-1']
+ok main.shows: time, date, 'floe', 'Keyboard: English (US)', network 'Ethernet'; battery hidden (no laptop battery); no other text
+ok main.hotplug: Virtual-2 switched on while locked: surfaces ['Virtual-1', 'Virtual-2'], each with the time; Virtual-2 shows the lock's canvas
+ok main.notification: notification 1 taken by the session's server; its text is on no surface and the screen's top band is plain canvas
+ok main.unplug: Virtual-2 off again: surfaces ['Virtual-1']
+ok main.wrong: a wrong token: 'Wrong password' on the lock, still locked
+ok main.caps: the capslock LED set to 1 (input3::capslock) and a key typed: 'Caps Lock is on' in the warning colour
+ok main.term: SIGTERM to lock 9516: Niri logged only 'replacing existing dead lock' (no unlock) and reported the session locked at all 2 samples; the supervisor's new lock 9658 is secure
+ok main.kill: SIGKILL to lock 9658: Niri logged only 'replacing existing dead lock' (no unlock) and reported the session locked at all 2 samples; the supervisor's new lock 9687 is secure
+ok main.unlock: the right token: the supervisor exited 0 and Niri reports the session unlocked
+ok false-exit.slice: the supervisor and its lock run in /session.slice/flow-lock-9728.scope
+ok false-exit: a new lock after the lock exited 0 with the session locked.slice: the supervisor and its lock run in /session.slice/flow-lock-9728.scope
+ok false-exit: lock 9731 exited 0 with the session still locked: the supervisor went on with lock 9905; Niri reports the session locked
+ok false-exit.escape: the dead lock was taken over and unlocked (attempt 1, exit 0)
+ok daemon.slice: the supervisor and its lock run in /session.slice/flow-lock-9943.scope
+ok daemon.returns: flow-lock -f returned 0 after 0.3 s, with Niri already reporting the session locked; supervisor 9943 goes on, lock 9945
+ok daemon.second: a second flow-lock and flow-lock -f returned 0 and started no lock
+ok daemon.unlock: the token unlocked; the background supervisor ended
+ok search.slice: the supervisor and its lock run in /session.slice/flow-lock-10000.scope
+ok search.lock: Search's Lock screen returned 0 with the session locked by Flow's lock 10002
+ok search.unlock: unlocked with the token
+ok lock-session.swayidle: swayidle 7653 swapped through Niri for 10049: /nix/store/pcqlha9gzfyxri3aqp9rpd8f9cb75xxs-swayidle-1.9.1/bin/swayidle -C /dev/null -w lock /run/current-system/sw/bin/flow-lock -f before-sleep /run/current-system/sw/bin/flow-lock -f
+ok lock-session.signal: loginctl lock-session (attempt 1) started flow-lock -f [10053]; supervisor 10054 locked 0.3 s after that Lock
+ok lock-session.slice: the supervisor and its lock run in /session.slice/flow-lock-10054.scope
+ok lock-session.lock: loginctl lock-session: swayidle ran flow-lock -f, Flow's lock 10056 is secure
+ok lock-session.unlock: unlocked with the token
+ok lock-session.restored: the session's swayidle runs again through Niri (10104), as before
+{
+ "result": "pass",
+ "steps": [
+  "preflight: system /nix/store/nkmgcapski543865q6xb8kyslx1aziir-nixos-system-floe-test-26.11.20261107.f4a03c0; lock /run/current-system/sw/bin/flow-lock (qml /nix/store/43s7yc38svc7bim129w3fg8swa47c8qm-flow-lock-files/lock.qml); session 1; the locks' XDG_SESSION_ID 28 (ssh)",
+  "pam: /etc/pam.d/flow-lock-test installed, token in /home/floe/work-flowlock-session-20261212/run-installed/pam/token",
+  "main.slice: the supervisor and its lock run in /session.slice/flow-lock-9513.scope",
+  "main.locks: Niri reports the session locked 0.4 s after flow-lock started; lock 9516 secure, PAM service flow-lock-test",
+  "main.surfaces: a lock surface on each output: ['Virtual-1']",
+  "main.shows: time, date, 'floe', 'Keyboard: English (US)', network 'Ethernet'; battery hidden (no laptop battery); no other text",
+  "main.hotplug: Virtual-2 switched on while locked: surfaces ['Virtual-1', 'Virtual-2'], each with the time; Virtual-2 shows the lock's canvas",
+  "main.notification: notification 1 taken by the session's server; its text is on no surface and the screen's top band is plain canvas",
+  "main.unplug: Virtual-2 off again: surfaces ['Virtual-1']",
+  "main.wrong: a wrong token: 'Wrong password' on the lock, still locked",
+  "main.caps: the capslock LED set to 1 (input3::capslock) and a key typed: 'Caps Lock is on' in the warning colour",
+  "main.term: SIGTERM to lock 9516: Niri logged only 'replacing existing dead lock' (no unlock) and reported the session locked at all 2 samples; the supervisor's new lock 9658 is secure",
+  "main.kill: SIGKILL to lock 9658: Niri logged only 'replacing existing dead lock' (no unlock) and reported the session locked at all 2 samples; the supervisor's new lock 9687 is secure",
+  "main.unlock: the right token: the supervisor exited 0 and Niri reports the session unlocked",
+  "false-exit.slice: the supervisor and its lock run in /session.slice/flow-lock-9728.scope",
+  "false-exit: a new lock after the lock exited 0 with the session locked.slice: the supervisor and its lock run in /session.slice/flow-lock-9728.scope",
+  "false-exit: lock 9731 exited 0 with the session still locked: the supervisor went on with lock 9905; Niri reports the session locked",
+  "false-exit.escape: the dead lock was taken over and unlocked (attempt 1, exit 0)",
+  "daemon.slice: the supervisor and its lock run in /session.slice/flow-lock-9943.scope",
+  "daemon.returns: flow-lock -f returned 0 after 0.3 s, with Niri already reporting the session locked; supervisor 9943 goes on, lock 9945",
+  "daemon.second: a second flow-lock and flow-lock -f returned 0 and started no lock",
+  "daemon.unlock: the token unlocked; the background supervisor ended",
+  "search.slice: the supervisor and its lock run in /session.slice/flow-lock-10000.scope",
+  "search.lock: Search's Lock screen returned 0 with the session locked by Flow's lock 10002",
+  "search.unlock: unlocked with the token",
+  "lock-session.swayidle: swayidle 7653 swapped through Niri for 10049: /nix/store/pcqlha9gzfyxri3aqp9rpd8f9cb75xxs-swayidle-1.9.1/bin/swayidle -C /dev/null -w lock /run/current-system/sw/bin/flow-lock -f before-sleep /run/current-system/sw/bin/flow-lock -f",
+  "lock-session.signal: loginctl lock-session (attempt 1) started flow-lock -f [10053]; supervisor 10054 locked 0.3 s after that Lock",
+  "lock-session.slice: the supervisor and its lock run in /session.slice/flow-lock-10054.scope",
+  "lock-session.lock: loginctl lock-session: swayidle ran flow-lock -f, Flow's lock 10056 is secure",
+  "lock-session.unlock: unlocked with the token",
+  "lock-session.restored: the session's swayidle runs again through Niri (10104), as before"
+ ]
+}
+=== installed status 0
+Checking switch inhibitors... done
+stopping the following units: polkit.service
+activating the configuration...
+setting up /etc...
+reloading user units for floe...
+stopping the following user units: flow-screenshot-portal.service, flow-shell.service
+reloading the following user units: dbus-broker.service
+starting the following user units: flow-screenshot-portal.service, flow-shell.service
+restarting the following user units: nixos-activation.service
+restarting sysinit-reactivation.target
+reloading the following units: dbus-broker.service
+starting the following units: polkit.service
+the following new units were started: NetworkManager-dispatcher.service
+2026-12-12T08:47:37Z flow-lock graphical session: main@52ee96b put back /nix/store/msifr9zq7139ka5qfvlgb1c8hsw5sybs-nixos-system-floe-test-26.11.20261107.f4a03c0 (switch-to-configuration test, no generation)
+done 2026-12-12T08:47:42Z; now /nix/store/msifr9zq7139ka5qfvlgb1c8hsw5sybs-nixos-system-floe-test-26.11.20261107.f4a03c0; flow-shell active
