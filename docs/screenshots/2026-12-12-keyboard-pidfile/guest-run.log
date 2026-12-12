@@ -1,0 +1,33 @@
+lock held 2026-12-12T09:59:56Z; system /nix/store/msifr9zq7139ka5qfvlgb1c8hsw5sybs-nixos-system-floe-test-26.11.20261107.f4a03c0
+=== before: main's build
+flow-shell 43093: WAYLAND_DISPLAY=wayland-1 XDG_SESSION_ID=163 
+flow-keyboard on PATH: /nix/store/s4j6pq61wfdy5mb281g2wi2g4rshk9m5-flow-keyboard/bin/flow-keyboard
+niri binding: /nix/store/s4j6pq61wfdy5mb281g2wi2g4rshk9m5-flow-keyboard/bin/flow-keyboard
+Keyboard toggle test failed: after Super+Shift+K: wvkbd processes [43406, 43424], expected only 43406; PID files: ['flow-keyboard-163.pid', 'flow-keyboard-607.pid']
+exit 1
+=== switch to branch /nix/store/sviqy9kirschczjbwrks7fqjv7ajq9yv-nixos-system-floe-test-26.11.20261107.f4a03c0
+switch exit 0
+2026-12-12T10:00:08Z keyboard pidfile: claude/keyboard-pidfile-display@56809e0 installed /nix/store/sviqy9kirschczjbwrks7fqjv7ajq9yv-nixos-system-floe-test-26.11.20261107.f4a03c0 (switch-to-configuration test, no generation)
+flow-shell 43851: WAYLAND_DISPLAY=wayland-1 XDG_SESSION_ID=163 
+flow-keyboard on PATH: /nix/store/rfy1s1mhgl8fpg2wg0137g871mj0ya4a-flow-keyboard/bin/flow-keyboard
+niri binding: /nix/store/rfy1s1mhgl8fpg2wg0137g871mj0ya4a-flow-keyboard/bin/flow-keyboard
+{
+ "result": "pass",
+ "steps": [
+  "The installed shell restarted with XDG_SESSION_ID=607; Niri has 163",
+  "The Quick settings row (shell XDG_SESSION_ID=607) showed a keyboard, pid 44284",
+  "Super+Shift+K (Niri XDG_SESSION_ID=163) hid that keyboard; no second one started",
+  "Super+Shift+K showed it again",
+  "The row hid it again; one wvkbd ran throughout",
+  "PID files: ['flow-keyboard-wayland-1.pid']"
+ ]
+}
+exit 0
+=== main back
+switch exit 0
+2026-12-12T10:00:20Z keyboard pidfile: main@52ee96b put back /nix/store/msifr9zq7139ka5qfvlgb1c8hsw5sybs-nixos-system-floe-test-26.11.20261107.f4a03c0 (switch-to-configuration test, no generation)
+system /nix/store/msifr9zq7139ka5qfvlgb1c8hsw5sybs-nixos-system-floe-test-26.11.20261107.f4a03c0
+flow-shell 44554: WAYLAND_DISPLAY=wayland-1 XDG_SESSION_ID=163 
+flow-keyboard on PATH: /nix/store/s4j6pq61wfdy5mb281g2wi2g4rshk9m5-flow-keyboard/bin/flow-keyboard
+niri binding: /nix/store/s4j6pq61wfdy5mb281g2wi2g4rshk9m5-flow-keyboard/bin/flow-keyboard
+active
