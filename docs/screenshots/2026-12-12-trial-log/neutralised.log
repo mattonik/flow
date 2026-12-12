@@ -59,4 +59,3 @@ Trial log test failed: app crash: Crashes 2: …, flow-trial-draw (SIGSEGV; plac
 {"check": "neutralised: /nix/store/a3mibx0mi42f9mwxi4mimd8xdp86g2q7-flow-session-python unmounted, as installed again", "ok": true}
 {"check": "put-back: the real state, settings, desktop entries and markers back byte for byte; the shell started", "ok": true}
 Trial log test failed: log out: the log checked the places after the log out: | 2026-12-12 | Floe | system 2ipgc0bc (Floe unknown) | 1: Draw | 0 | 2: shell (killed by SIGKILL; back in 2 s), flow-trial-draw (SIGSEGV; place Draw back) |  |  |
-09:58:25

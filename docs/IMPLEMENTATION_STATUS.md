@@ -2708,8 +2708,28 @@ and what counts. Nothing was added to the lock screen or Search.
 
 **Shown in the guest** (Niri 26.04, 1280×800, the branch's build installed with `switch-to-configuration test`) by
 `tests/niri_trial_log_smoke.py` (`tests/run_trial_log_smoke.sh`): two pinned stand-in apps, Draw and Notes (Foot
-running `cat`).
-<!-- trial-log-results -->
+running `cat`). One run went through, each step checked in `flow-trial-log today`: a drag of Draw's edge with Super
+and the right button on a uinput keyboard and Niri's virtual pointer (Rearrangements `1: Draw`), then Super+2 and
+Super+1 (still 1); the shell's main process killed by SIGKILL (`shell (killed by SIGKILL; back in 2 s)`); Draw killed
+by SIGSEGV, its core found in the user's journal, and Draw opened again by Super+1 (`flow-trial-draw (SIGSEGV; place
+Draw back)`); a log out by Niri's quit with Notes' desktop entry removed, and back in through the display manager
+(Lost places `1: flow-trial-notes (after log out, recovery paused)`, Notes named by its ID as its entry was gone; the
+crashes and the rearrangement unchanged); then `add` and `export`. The day's line:
+
+```
+| 2026-12-12 | Floe | system 2ipgc0bc (Floe unknown) | 1: Draw | 1: flow-trial-notes (after log out, recovery paused) | 2: shell (killed by SIGKILL; back in 2 s), flow-trial-draw (SIGSEGV; place Draw back) | no | 4 |
+```
+
+Each count was then neutralised in turn, in a copy of the installed session Python bind-mounted over its store path
+(its `__pycache__` removed, the change checked in force before the run): the rearrangement rule, the shell unit's
+failure, the core dump lookup and the lost-place check. Each run failed at its own step and was put back. The unit
+tests (`tests/test_trial_log.py`, `TrialLogTest` in `tests/test_flow_controller.py`) cover the counting and the
+line, and `tests/trial_log_unit_mutants.py` changes 65 rules and hooks one at a time, each caught. Logs are in
+[2026-12-12-trial-log](screenshots/2026-12-12-trial-log).
+
+At one of the five log outs in these runs the shell's unit started the shell twice within a second (its restart
+after the shell's exit 255 as Niri went, then the new session's start); the first was stopped about a second later.
+The daily log now copes (its check is once per Niri session); whether recovery is affected wasn't traced.
 
 **Not shown:** a real lock with a suspend (the unlock check is unit-tested, and the lock's calls are checked against
 `flow_lock`'s supervisor in a unit test); a reboot (*restart*) and a power loss (*session that never ended*), unit-tested

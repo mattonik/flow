@@ -1,17 +1,17 @@
-{"t":1797069158.113,"kind":"unit-start","unit":"flow-shell"}
-{"t":1797069158.853,"kind":"controller-start"}
-{"t":1797069161.861,"kind":"places","moment":"login","expected":0,"lost":[]}
-{"t":1797069165.693,"kind":"rearranged","place":"Draw","how":"by hand"}
-{"t":1797069170.78,"kind":"unit-failed","unit":"flow-shell","result":"signal","code":"killed","status":"KILL"}
-{"t":1797069172.989,"kind":"unit-start","unit":"flow-shell"}
-{"t":1797069173.725,"kind":"controller-start"}
-{"t":1797069175.834,"kind":"app-crash","app":"flow-trial-draw","signal":"SIGSEGV","place":"Draw"}
-{"t":1797069176.769,"kind":"place-back","place":"Draw"}
-{"t":1797069180.064,"kind":"session-end","result":"success","code":"exited","status":"0"}
-{"t":1797069180.089,"kind":"unit-failed","unit":"flow-shell","result":"exit-code","code":"exited","status":"255"}
-{"t":1797069180.842,"kind":"session-start","system":"2ipgc0bc","floe":"unknown","booted":225}
-{"t":1797069180.893,"kind":"unit-start","unit":"flow-shell"}
-{"t":1797069181.651,"kind":"controller-start"}
-{"t":1797069184.91,"kind":"place-back","place":"Draw"}
-{"t":1797069185.26,"kind":"places","moment":"log out","expected":2,"lost":["flow-trial-notes"],"note":"recovery paused"}
+{"t":1797069508.254,"kind":"unit-start","unit":"flow-shell"}
+{"t":1797069509.009,"kind":"controller-start"}
+{"t":1797069512.027,"kind":"places","moment":"login","expected":0,"lost":[]}
+{"t":1797069515.862,"kind":"rearranged","place":"Draw","how":"by hand"}
+{"t":1797069520.998,"kind":"unit-failed","unit":"flow-shell","result":"signal","code":"killed","status":"KILL"}
+{"t":1797069523.27,"kind":"unit-start","unit":"flow-shell"}
+{"t":1797069524.093,"kind":"controller-start"}
+{"t":1797069526.58,"kind":"app-crash","app":"flow-trial-draw","signal":"SIGSEGV","place":"Draw"}
+{"t":1797069527.391,"kind":"place-back","place":"Draw"}
+{"t":1797069530.799,"kind":"session-end","result":"success","code":"exited","status":"0"}
+{"t":1797069530.823,"kind":"unit-failed","unit":"flow-shell","result":"exit-code","code":"exited","status":"255"}
+{"t":1797069531.506,"kind":"session-start","system":"2ipgc0bc","floe":"unknown","booted":225}
+{"t":1797069531.555,"kind":"unit-start","unit":"flow-shell"}
+{"t":1797069532.243,"kind":"controller-start"}
+{"t":1797069535.517,"kind":"place-back","place":"Draw"}
+{"t":1797069535.898,"kind":"places","moment":"log out","expected":2,"lost":["flow-trial-notes"],"note":"recovery paused"}
 {"t":1797076800.0,"kind":"edit","missed":"no","comfort":4}
