@@ -97,6 +97,7 @@ M = [
                                           "lambda: trial_log.flow_acted_recently())")]),
     (C, "closed-between-refreshes-unseen", [("                    if not ids and self.pins_closed is not None:\n"
                                              "                        self.pins_closed.add(pin)\n", "")]),
+    (T, "unplaced-crash-not-looked-up", [("place=place or pinned_place(app))", "place=place)")]),
     (C, "controller-no-core-check", [("                self.check_closed(window)\n", "                pass\n")]),
     (C, "controller-no-place-back", [('                    trial_log.record("place-back", place=places.get(open_[pin]))\n',
                                       "                    pass\n")]),

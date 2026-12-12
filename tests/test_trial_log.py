@@ -368,6 +368,16 @@ class PlacesTest(LogCase):
         self.state = tl.state_dir()
         pins_file(self.state, PINS)
 
+    def test_the_pinned_place_of_an_app(self):
+        self.assertEqual([tl.pinned_place(a, self.state, name) for a in ("firefox", "chromium-chatgpt", "kate")],
+                         ["Firefox", "Teams + ChatGPT + Messages", None])
+
+    def test_a_crash_the_controller_could_not_place_is_placed_by_its_pin(self):
+        journal = lambda: json.dumps({"COREDUMP_PID": "7", "COREDUMP_SIGNAL_NAME": "SIGSEGV"})  # noqa: E731
+        with patch.object(tl, "app_label", side_effect=lambda app, n=None: name(app) or app):
+            self.assertEqual(tl.app_closed(7, "firefox", None, at(5), journal=journal)["place"], "Firefox")
+            self.assertEqual(tl.app_closed(7, "firefox", "Web", at(5), journal=journal)["place"], "Web")
+
     def test_places_on_connected_displays_by_their_apps_names(self):
         places = tl.places_now(self.state, name, observe=observed({"fig"}, other=("web",)))
         self.assertEqual({k: (v["name"], v["open"]) for k, v in places.items()},

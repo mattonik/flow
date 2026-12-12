@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """ADR-0020's daily log on the installed system: what ``flow-trial-log today`` says after real events.
 
-``run RUN`` backs up the real Flow state, settings file and recovery markers into RUN (as
+``run RUN`` backs up the real Flow state, settings file, recovery markers and the log's marks into RUN (as
 tests/niri_reboot_pins_smoke.py does), empties the state folder, turns recovery on, and opens two stand-in apps
 (Foot running ``cat``, so nothing private is on screen), Draw and Notes, each pinned. Then, checking the day's line
 after each step:
@@ -161,7 +161,10 @@ def prepare(run):
     record = {"phase": "backing up", "created": time.time(), "boot": base.boot_id(), "session": base.niri_session(),
               "state": str(state), "state_existed": state.exists(), "settings": str(settings),
               "settings_existed": settings.exists(), "entries": [str(p) for p in entries.values()],
-              "markers": sorted(p.name for p in base.runtime().glob("flow-recovery-*")),
+              # Recovery's markers, and the log's mark that a Niri session's places were checked: the test's shell
+              # start must be its session's first, on the test's empty state.
+              "markers": sorted(p.name for pattern in ("flow-recovery-*", "flow-trial-login-*")
+                                for p in base.runtime().glob(pattern)),
               "trial_runtime": sorted(p.name for p in trial_runtime())}
     base.write_record(run, record)
     base.stop_shell()

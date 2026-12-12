@@ -187,6 +187,18 @@ def pin_label(pin, name=None):
     return " + ".join(app_label(app, name) for app in pin.get("members") or [pin.get("app_id") or ""])
 
 
+def pinned_place(app, state=None, name=None):
+    """The pinned place ``app`` belongs to, from the pins Flow keeps: for a crash the controller could not place (one
+    just after the controller started, before its first look at the places)."""
+    import pin_store
+    try:
+        pins = pin_store.read((state or state_dir()) / "spaces.json")[0]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return next((pin_label(p, name) for p in pins if isinstance(p, dict)
+                 and app in (p.get("members") or [p.get("app_id")])), None)
+
+
 def places_now(state, name=None, observe=None):
     """{pin id: {"name", "open", "apps"}} for the pinned places on connected displays, from Flow's observe (which never
     writes), under Flow's lock. ``observe`` stands in for it in tests."""
@@ -508,7 +520,7 @@ def app_closed(pid, app, place, closed, wait=CORE_WAIT, journal=None, sleep=time
         except (OSError, subprocess.SubprocessError):
             signal_ = None
         if signal_:
-            return record("app-crash", t=closed, app=app, signal=signal_, place=place)
+            return record("app-crash", t=closed, app=app, signal=signal_, place=place or pinned_place(app))
         if clock() >= deadline:
             return None
         sleep(1.0)
