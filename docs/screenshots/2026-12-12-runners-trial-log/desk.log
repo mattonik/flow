@@ -1,0 +1,54 @@
+ok: set up pin 1 (a), pin 2 (the stacked Group b over c), the side-by-side Group d | e, f, and g on the workspace below: {'g': [1, 1], 'a': [1, 1], 'f': [5, 1], 'b': [2, 1], 'c': [2, 2], 'd': [3, 1], 'e': [4, 1]}
+ok: Desk: Super+H, then Super+H: same windows, columns, widths, workspaces, focus, state files, layers and screen; shown on the focused display; Super+1 and Super+2 reached their pins
+ok: Desk: Super+H, then Escape: same windows, columns, widths, workspaces, focus, state files, layers and screen; shown on the focused display; Super+1 and Super+2 reached their pins
+ok: Desk: the Island's floe., then floe. again: same windows, columns, widths, workspaces, focus, state files, layers and screen; shown on the focused display; Super+1 and Super+2 reached their pins
+ok: Desk: floe., then Desk's home indicator: same windows, columns, widths, workspaces, focus, state files, layers and screen; shown on the focused display; Super+1 and Super+2 reached their pins
+ok: Desk: Super+H, then Return to work: same windows, columns, widths, workspaces, focus, state files, layers and screen; shown on the focused display; Super+1 and Super+2 reached their pins
+ok: Desk: the Platform API's ShowDesk, then Escape: same windows, columns, widths, workspaces, focus, state files, layers and screen; shown on the focused display; Super+1 and Super+2 reached their pins
+ok: Desk: Super+H, then pin 1's card: same windows, columns, widths, workspaces, focus (moved to a), state files, layers and screen; shown on the focused display; Super+1 and Super+2 reached their pins
+ok: Desk: Super+H, then Super+2: same windows, columns, widths, workspaces, focus (moved to b), state files, layers and screen; shown on the focused display; Super+1 and Super+2 reached their pins
+ok: Desk: Super+H, then Spaces and f's space: same windows, columns, widths, workspaces, focus (moved to f), state files, layers and screen; shown on the focused display; Super+1 and Super+2 reached their pins
+ok: Overview: Super+O, then Escape: same windows, columns, widths, workspaces, focus, state files, layers and screen; shown on the focused display; Super+1 and Super+2 reached their pins
+ok: Overview: the home indicator, then Enter: same windows, columns, widths, workspaces, focus, state files, layers and screen; shown on the focused display; Super+1 and Super+2 reached their pins
+ok: Overview: a swipe up the home indicator, then Open selected: same windows, columns, widths, workspaces, focus, state files, layers and screen; shown on the focused display; Super+1 and Super+2 reached their pins
+ok: Overview: the Platform API's ShowOverview, then Escape: same windows, columns, widths, workspaces, focus, state files, layers and screen; shown on the focused display; Super+1 and Super+2 reached their pins
+ok: Overview: Super+O, then Right and Enter: same windows, columns, widths, workspaces, focus (moved to f), state files, layers and screen; shown on the focused display; Super+1 and Super+2 reached their pins
+ok: Overview: Super+O, then Home and Enter: same windows, columns, widths, workspaces, focus (moved to a), state files, layers and screen; shown on the focused display; Super+1 and Super+2 reached their pins
+ok: Overview: Super+O, then End and Enter: same windows, columns, widths, workspaces, focus (moved to f), state files, layers and screen; shown on the focused display; Super+1 and Super+2 reached their pins
+ok: Overview: Super+O, then a click on the next card and a click to open it: same windows, columns, widths, workspaces, focus (moved to f), state files, layers and screen; shown on the focused display; Super+1 and Super+2 reached their pins
+ok: Overview: Super+O, a wheel notch, then Escape: same windows, columns, widths, workspaces, focus, state files, layers and screen; shown on the focused display; Super+1 and Super+2 reached their pins
+ok: Overview, Super+O again to Desk, then Super+H: same windows, columns, widths, workspaces, focus, state files, layers and screen; shown on the focused display; Super+1 and Super+2 reached their pins
+ok: Overview, Up to Desk, then Escape: same windows, columns, widths, workspaces, focus, state files, layers and screen; shown on the focused display; Super+1 and Super+2 reached their pins
+ok: Overview, its home indicator to Desk, then Desk's: same windows, columns, widths, workspaces, focus, state files, layers and screen; shown on the focused display; Super+1 and Super+2 reached their pins
+ok: Overview, Your desk, then Return to work: same windows, columns, widths, workspaces, focus, state files, layers and screen; shown on the focused display; Super+1 and Super+2 reached their pins
+ok: Desk, its Overview, then Escape: same windows, columns, widths, workspaces, focus, state files, layers and screen; shown on the focused display; Super+1 and Super+2 reached their pins
+ok: Niri's overview: four fingers up, then four fingers down: same windows, columns, widths, workspaces, focus, state files, layers and screen; shown on the focused display; Super+1 and Super+2 reached their pins
+ok: Niri's overview: four fingers up, then Escape: same windows, columns, widths, workspaces, focus, state files, layers and screen; shown on the focused display; Super+1 and Super+2 reached their pins
+ok: Niri's overview: Spaces' Live overview, then Escape: same windows, columns, widths, workspaces, focus, state files, layers and screen; shown on the focused display; Super+1 and Super+2 reached their pins
+ok: Layer: Super+H, then Escape: same windows, columns, widths, workspaces, focus, state files, layers and screen; shown on the focused display; Super+1 and Super+2 reached their pins
+ok: Layer: Super+O, then Escape: same windows, columns, widths, workspaces, focus, state files, layers and screen; shown on the focused display; Super+1 and Super+2 reached their pins
+ok: Layer: four fingers up, then down: same windows, columns, widths, workspaces, focus, state files, layers and screen; shown on the focused display; Super+1 and Super+2 reached their pins
+ok: control, nothing shown: Super+1 from the workspace below gave focus None, error 'This pinned app is unavailable or ambiguous', surfaces ['desk']
+ok: The workspace below: Super+H, then Escape: same windows, columns, widths, workspaces, focus, state files, layers and screen; shown on the focused display; Super+1 and Super+2 reached their pins
+ok: The workspace below: Super+O, then Enter: same windows, columns, widths, workspaces, focus, state files, layers and screen; shown on the focused display; Super+1 and Super+2 reached their pins
+ok: The workspace below: four fingers up, then Escape: same windows, columns, widths, workspaces, focus, state files, layers and screen; shown on the focused display; Super+1 and Super+2 reached their pins
+ok: a window opened while Desk was shown: Desk stayed open; after Escape the row, focus and screen were as when it opens with Desk closed
+ok: the focused window closed while Desk was shown: Desk stayed open; after Escape the row, focus and screen were as when it closes with Desk closed; Super+1 and Super+2 reached their pins
+ok: Super+H again during Desk's 220 ms rise (the shell counted it there, three times) closed Desk: its layer surface was gone and the screen was the work view again
+ok: Super+H pressed three and five times in quick succession left Desk open each time, and Escape returned to the same work
+ok: with the snapshot made 0.5 s slow, Super+O pressed again 0.1, 0.2 and 0.3 s after the first, while Overview was still opening (the shell counted each), went on to Desk every time
+ok: Niri's overview, opened by four fingers and closed by four fingers straight after, and toggled twice 50 ms apart, was closed and the work the same
+moving: Escape from Desk ddddddwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww
+moving: frames equal to the work view 14, to Desk's 24, of 62; order wwwwwwwwwwwwww????????????????????????dddddddddddddddddddddddd
+moving: Desk to Overview ??????????????oooooooooooooooooooooooooooooooooooooooooooo
+moving: Overview to Desk oooooooooooooo????????????dddddddddddddddddddddd
+moving: Overview to Desk by Super+H oooooooooooo????????????ddddddddddddddddddddddddddddddddd
+still: Escape from Desk dddddddddwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww
+still: frames equal to the work view 13, to Desk's 46, of 59; order wwwwwwwwwwwwwdddddddddddddddddddddddddddddddddddddddddddddd
+still: Desk to Overview ddddddddddddd?????ooooooooooooooooooooooo
+still: Overview to Desk oooooooooooooooooooddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd
+still: Overview to Desk by Super+H ooooooooooooooooodddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd
+ok: Reduce motion: Super+H, then Escape: same windows, columns, widths, workspaces, focus, state files, layers and screen; shown on the focused display; Super+1 and Super+2 reached their pins
+ok: Reduce motion: four fingers up, then down: same windows, columns, widths, workspaces, focus, state files, layers and screen; shown on the focused display; Super+1 and Super+2 reached their pins
+F-007 Desk/Overview test failed: With Reduce motion, frames were caught midway (Desk 0 of 59, Niri's overview 1 of 26)
+The real Flow state, settings, appearance, recovery markers and Niri links are unchanged before the installed shell started again, and after it but for the daily log; flow-shell active
