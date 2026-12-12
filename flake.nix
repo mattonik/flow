@@ -340,9 +340,10 @@
     # ten generations without writing the Mac's boot variables, a login screen to Niri, NetworkManager with
     # wpa_supplicant, flakes, sudo's password, nixos-hardware's fan daemon, and no unfree package. With them on (the
     # 2013 to 2017 Airs): Broadcom's wl driver for the default kernel, that one insecure package and nothing else, and
-    # the FaceTime HD camera's driver and firmware. The 2011 to 2014 models' systems must evaluate too. Evaluated on
-    # every PR (floe-tests.yml); building it validates the rendered Niri config, and intel-mac.yml builds it with the
-    # whole system on an x86_64 runner.
+    # the FaceTime HD camera's driver and firmware. The 2011 to 2014 models' systems must evaluate too. flow-air-check,
+    # the first-boot report, is installed and told the two options. Evaluated on every
+    # PR (floe-tests.yml); building it validates the rendered Niri config and runs flow-air-check in the build, and
+    # intel-mac.yml builds it with the whole system on an x86_64 runner.
     checks.x86_64-linux.intel-mac = let
       inherit (nixpkgs) lib;
       air = self.nixosConfigurations.intel-mac-check;
@@ -360,6 +361,9 @@
                     ./tests/intel-mac-configuration.nix settings ];
       }).config.system.build.toplevel.drvPath;
       options = air.options.services.flow.intelMac;
+      # flow-air-check (session/air_check.py), told the two options and the EFI partition.
+      airCheck = config: lib.findFirst (p: lib.getName p == "flow-air-check") (throw "no flow-air-check")
+        config.environment.systemPackages;
     in assert config.services.flow.enable && !options.broadcomWifi.default && !options.camera.default;
       assert config.boot.loader.systemd-boot.enable && !config.boot.loader.efi.canTouchEfiVariables;
       assert config.boot.loader.systemd-boot.configurationLimit == 10;
@@ -379,6 +383,13 @@
       # hardware.firmware merges into one package; its definitions are the packages given to it.
       assert builtins.any (p: lib.getName p == "facetimehd-firmware" && p.drvPath != "")
         (lib.flatten air.options.hardware.firmware.definitions);
+      # flow-air-check is told what the system was built with: the two options and the EFI partition.
+      assert builtins.all (line: lib.hasInfix "\n${line}\n" (airCheck full).text) [
+        "export FLOW_AIR_BROADCOM_WIFI=1" "export FLOW_AIR_CAMERA=1" "export FLOW_AIR_ESP=/boot"
+      ];
+      assert builtins.all (line: lib.hasInfix "\n${line}\n" (airCheck config).text) [
+        "export FLOW_AIR_BROADCOM_WIFI=0" "export FLOW_AIR_CAMERA=0"
+      ];
       assert builtins.all (d: d != "") [
         (model "6" { services.flow.intelMac = { broadcomWifi = true; camera = true; }; })
         (model "5" { })
@@ -386,6 +397,46 @@
       ];
       nixpkgs.legacyPackages.x86_64-linux.runCommand "flow-intel-mac-check" { } ''
         ${lib.getExe config.programs.niri.package} validate -c ${config.environment.etc."niri/config.kdl".source}
+        # flow-air-check runs, here with no Air, no session and no network: every line is read, the failures make it exit
+        # 1, and each command it runs is on its PATH (one that isn't exits 127).
+        rc=0; ${airCheck full}/bin/flow-air-check > report || rc=$?
+        cat report
+        [ "$rc" -eq 1 ] || { echo "flow-air-check exited $rc in the build" >&2; exit 1; }
+        [ "$(grep -cE '^(PASS|FAIL|MANUAL) ' report)" -ge 21 ] || { echo "flow-air-check printed too few lines" >&2; exit 1; }
+        tail -1 report | grep -qE '^[0-9]+ PASS, [0-9]+ FAIL, [0-9]+ MANUAL$'
+        if grep -E "\(127\)|isn't installed" report; then echo "flow-air-check lacks a command on its PATH" >&2; exit 1; fi
+        touch $out
+      '';
+    # The installer ISO for an Intel MacBook Air (nixosConfigurations.intel-mac-installer, docs/intel-mac-install.md): NixOS's
+    # minimal installer with Broadcom's wl loaded and built for the ISO's own kernel, the kernel's Broadcom drivers blocked,
+    # NetworkManager (nmtui) driving the one wpa_supplicant over D-Bus, broadcom-sta the one insecure package and
+    # no other unfree one, git and lspci, flakes, and this flake's source, without the screenshots, in /etc/floe. Evaluated on every PR
+    # (floe-tests.yml); building it builds wl for that kernel, and intel-mac-iso.yml builds the ISO itself.
+    checks.x86_64-linux.intel-mac-installer = let
+      inherit (nixpkgs) lib;
+      iso = self.nixosConfigurations.intel-mac-installer.config;
+      # NixOS keeps one allowInsecurePredicate of several, whichever it merges last: the ISO must define only wl's.
+      # A definition written as a function of the package set is counted too: it may set one.
+      predicates = builtins.filter (d: !(builtins.isAttrs d) || d ? allowInsecurePredicate)
+        self.nixosConfigurations.intel-mac-installer.options.nixpkgs.config.definitions;
+      wl = iso.boot.kernelPackages.broadcom_sta;
+      allowedInsecure = name: iso.nixpkgs.config.allowInsecurePredicate { pname = name; version = "1"; };
+      names = map lib.getName iso.environment.systemPackages;
+    in assert builtins.elem "wl" iso.boot.kernelModules;
+      assert builtins.any (p: p.drvPath == wl.drvPath) iso.boot.extraModulePackages;
+      assert lib.all (m: builtins.elem m iso.boot.blacklistedKernelModules) [ "b43" "bcma" "ssb" "brcmsmac" ];
+      assert iso.networking.networkmanager.enable && iso.networking.networkmanager.wifi.backend == "wpa_supplicant"
+        && iso.networking.wireless.dbusControlled && iso.networking.wireless.networks == { };
+      assert lib.getName iso.networking.networkmanager.package == "networkmanager";  # with nmtui
+      assert allowedInsecure "broadcom-sta" && !(allowedInsecure "olm") && !(iso.nixpkgs.config.allowUnfree or false)
+        && iso.nixpkgs.config.allowUnfreePackages == [ "broadcom-sta" ] && builtins.length predicates == 1;
+      assert builtins.elem "git" names && builtins.elem "pciutils" names;
+      assert builtins.elem "flakes" iso.nix.settings.experimental-features;
+      assert builtins.pathExists "${iso.environment.etc.floe.source}/docs/intel-mac-install.md"
+        && !(builtins.pathExists "${iso.environment.etc.floe.source}/docs/screenshots");
+      assert iso.isoImage.makeEfiBootable && iso.isoImage.makeUsbBootable;
+      nixpkgs.legacyPackages.x86_64-linux.runCommand "flow-intel-mac-installer-check" { } ''
+        find -L ${iso.system.modulesTree} -name 'wl.ko*' | grep -q . || { echo "the ISO's kernel modules have no wl" >&2; exit 1; }
         touch $out
       '';
     # services.flow.displaylink.enable, off (the test system) and on (test-displaylink): on turns on nixpkgs' DisplayLink
@@ -433,6 +484,34 @@
                   ./tests/intel-mac-configuration.nix
                   { services.flow.intelMac = { broadcomWifi = true; camera = true; }; } ];
     };
+    # The installer for an Intel MacBook Air (docs/intel-mac-install.md): NixOS's minimal ISO, plus Broadcom's wl
+    # (modules/intel-mac-wifi.nix, as the installed Air has it), so a 2013 to 2017 Air joins Wi-Fi with nmtui instead of
+    # a cable. NixOS's installer already runs NetworkManager and has git and lspci: the two lines that add them change
+    # nothing today, and say what the install needs. This turns on flakes, and puts this flake's source, the one the ISO
+    # was built from, in /etc/floe, without docs/screenshots (25 of its 31 MB): docs/intel-mac-install.md is there to
+    # read during the install. intel-mac-iso.yml builds it, and uploads it.
+    nixosConfigurations.intel-mac-installer = nixpkgs.lib.nixosSystem {
+      system = "x86_64-linux";
+      modules = [
+        "${nixpkgs}/nixos/modules/installer/cd-dvd/installation-cd-minimal.nix"
+        ./modules/intel-mac-wifi.nix
+        ({ pkgs, ... }: {
+          services.flow.intelMac.broadcomWifi = true;
+          # NixOS's installer has it already, and NetworkManager runs the one wpa_supplicant over D-Bus.
+          networking.networkmanager.enable = true;
+          nix.settings.experimental-features = [ "nix-command" "flakes" ];
+          environment.systemPackages = [ pkgs.git pkgs.pciutils ];
+          environment.etc.floe.source = nixpkgs.lib.cleanSourceWith {
+            src = self.outPath;
+            name = "floe-source";
+            filter = path: _: !(nixpkgs.lib.hasSuffix "/docs/screenshots" path);
+          };
+          # nixos-floe-air-<release>-x86_64-linux.iso, and its volume ID, at most 32 characters.
+          isoImage.edition = "floe-air";
+        })
+      ];
+    };
+    packages.x86_64-linux.intel-mac-iso = self.nixosConfigurations.intel-mac-installer.config.system.build.isoImage;
     # nixosModules.macbook with fixture file systems, for the macbook check and CI; not a machine to install.
     nixosConfigurations.macbook-check = nixpkgs.lib.nixosSystem {
       system = "aarch64-linux";

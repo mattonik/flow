@@ -118,12 +118,14 @@ lsusb && sudo dmesg | grep -i bluetooth | tail
 bluetoothctl show
 ```
 
-Flow checks: Flow has no Bluetooth control of its own yet; Quick settings has no Bluetooth row. What can
-be checked is the path a user would take today:
-- GNOME's Bluetooth panel (`XDG_CURRENT_DESKTOP=GNOME gnome-control-center bluetooth`, as
-  `flow-wifi-settings` starts the Wi-Fi panel) finds and pairs a device.
-- A paired Bluetooth headset becomes a PipeWire sink (`wpctl status`), and Quick settings' *Sound*
-  slider and *Mute* then act on it (`wpctl get-volume @DEFAULT_AUDIO_SINK@`).
+Flow checks (see *Bluetooth devices* in `docs/IMPLEMENTATION_STATUS.md`):
+- Quick settings' Bluetooth row opens the Bluetooth page. *Scan* lists the headset in pairing mode under *Nearby*;
+  *Pair* pairs and connects it, and it moves to *My devices*, *Connected*, with its battery level if it reports one.
+- A headset that shows or asks for a code: *Bluetooth settings* opens GNOME's Bluetooth panel, which pairs it.
+- Once it is connected, `wpctl status` shows its sink as the default, and Quick settings' *Sound* and
+  *Microphone* rows end with its name. Opening the microphone (a call, or `pw-record /dev/null`) switches it to the
+  headset profile; the music profile comes back after.
+- *Disconnect*, *Connect* and *Forget…* act on it; turned off and on, it reconnects by itself.
 
 ### USB headset
 

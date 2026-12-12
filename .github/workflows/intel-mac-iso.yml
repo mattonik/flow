@@ -1,0 +1,47 @@
+name: Intel Mac installer ISO
+
+# The Intel MacBook Air's installer (nixosConfigurations.intel-mac-installer): NixOS's minimal ISO with Broadcom's wl,
+# built on an x86_64 runner and uploaded with its SHA-256 as the artifact docs/intel-mac-install.md downloads. It runs
+# when what the ISO holds changes (the flake, its lock, the Wi-Fi module, the guide it carries in /etc/floe), and by
+# hand: Actions, *Intel Mac installer ISO*, *Run workflow* on main, for a fresh one once the last run's artifact has
+# expired. The rest of the ISO comes from cache.nixos.org; wl is built for its kernel.
+on:
+  pull_request:
+    paths: [flake.nix, flake.lock, modules/intel-mac-wifi.nix, docs/intel-mac-install.md, .github/workflows/intel-mac-iso.yml]
+  push:
+    branches: [main]
+    paths: [flake.nix, flake.lock, modules/intel-mac-wifi.nix, docs/intel-mac-install.md, .github/workflows/intel-mac-iso.yml]
+  workflow_dispatch:
+
+concurrency:
+  group: intel-mac-iso-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  installer:
+    name: Build the Intel Mac installer ISO
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cachix/install-nix-action@v31
+      - name: Build the ISO and its check
+        run: |
+          df -h /
+          time nix build -L --out-link iso .#packages.x86_64-linux.intel-mac-iso
+          nix build -L --no-link .#checks.x86_64-linux.intel-mac-installer
+          mkdir upload
+          cp -L iso/iso/*.iso upload/
+          cd upload
+          sha256sum *.iso > SHA256SUMS
+          cat SHA256SUMS
+          ls -l *.iso | awk '{ printf "ISO: %s, %.0f MB\n", $NF, $5 / 2^20 }'
+          df -h /
+      # Already compressed (squashfs), so stored as it is. A run's artifacts are kept for the repository's retention
+      # period (90 days unless changed).
+      - uses: actions/upload-artifact@v4
+        with:
+          name: floe-air-installer
+          path: upload/
+          compression-level: 0
+          if-no-files-found: error
