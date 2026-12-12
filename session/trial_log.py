@@ -394,10 +394,23 @@ class Rearrangements:
         return sorted({self.places[i] for i, _ in hand})
 
 
+def rearranged_places(events):
+    """The place of each rearrangement in a day's events: ``rearranged`` events GAP s or less apart are one, named by
+    its first."""
+    found = sorted((e["t"], e.get("place") or "a place") for e in events if e["kind"] == "rearranged")
+    return [place for i, (t, place) in enumerate(found) if i == 0 or t - found[i - 1][0] > GAP]
+
+
 def count_rearrangements(events):
-    """Rearrangements in a day's events: ``rearranged`` events GAP s or less apart are one."""
-    times = sorted(e["t"] for e in events if e["kind"] == "rearranged")
-    return sum(1 for i, t in enumerate(times) if i == 0 or t - times[i - 1] > GAP)
+    return len(rearranged_places(events))
+
+
+def tally(names):
+    """``["Draw", "Notes", "Draw"]`` as ``["Draw (2)", "Notes"]``: each once, in the order first seen."""
+    counts = {}
+    for name in names:
+        counts[name] = counts.get(name, 0) + 1
+    return [f"{name} ({n})" if n > 1 else name for name, n in counts.items()]
 
 
 # Crashes -----------------------------------------------------------------------------------------------------------
@@ -568,11 +581,11 @@ def summary(day, events, following=(), current_build=None):
         builds.append(describe_build(current_build))
     crash_list = crashes(events, following)
     lost = lost_places(events)
-    rearranged = count_rearrangements(events)
+    rearranged = rearranged_places(events)
     missed = fixed.get("missed", "")
     comfort = fixed.get("comfort", "")
     return {"date": day, "system": SYSTEM, "build": "; ".join(builds),
-            "rearrangements": cell(rearranged, [], fixed.get("rearrangements")),
+            "rearrangements": cell(len(rearranged), tally(rearranged), fixed.get("rearrangements")),
             "lost": cell(len(lost), lost, fixed.get("lost")),
             "crashes": cell(len(crash_list), crash_list, fixed.get("crashes")),
             "missed": _text(missed), "comfort": _text(comfort)}

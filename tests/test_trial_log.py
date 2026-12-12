@@ -122,6 +122,7 @@ class DayLineTest(LogCase):
             tl.record("rearranged", t=at(10) + seconds, place="Figma")
         tl.record("rearranged", t=at(20), place="Firefox", how="Flow's keys")
         self.assertEqual(tl.count_rearrangements(self.events()), 3)  # 0-7.9 s, 30 s, and the key press
+        self.assertIn("| 3: Figma (2), Firefox |", self.line())
 
     def test_a_shell_that_failed_with_the_session_is_the_session_crash(self):
         self.start()
@@ -161,7 +162,7 @@ class DayLineTest(LogCase):
         tl.record("places", t=at(20), moment="unlock", expected=3, lost=["Firefox"])
         tl.record("edit", t=at(180), missed="no", comfort=4)
         tl.record("edit", t=at(190), comfort=3, lost=0, missed="yes: Omarchy's | dock")
-        self.assertTrue(self.line().endswith("| 1 | 0 (recorded 1: Firefox (after unlock)) | 0 | yes: Omarchy's \\| dock | 3 |"))
+        self.assertTrue(self.line().endswith("| 1: Figma | 0 (recorded 1: Firefox (after unlock)) | 0 | yes: Omarchy's \\| dock | 3 |"))
 
     def test_add_from_the_command_line(self):
         self.start()
@@ -184,8 +185,8 @@ class ExportTest(LogCase):
         (target / "log.md").write_text(tl.HEADER + omarchy + "\n| 2026-12-13 | Floe | old | 9 | 9 | 9 |  |  |\n")
         tl.export(target)
         rows = [line for line in (target / "log.md").read_text().splitlines() if line.startswith("| 2026")]
-        self.assertEqual(rows, [f"| {DAY} | Floe |  | 1 | 0 | 0 |  |  |", omarchy,
-                                "| 2026-12-15 | Floe |  | 1 | 0 | 0 |  |  |"])
+        self.assertEqual(rows, [f"| {DAY} | Floe |  | 1: Figma | 0 | 0 |  |  |", omarchy,
+                                "| 2026-12-15 | Floe |  | 1: Figma | 0 | 0 |  |  |"])
 
 
 def window(ident, app, column, width, workspace=1, focused=False):

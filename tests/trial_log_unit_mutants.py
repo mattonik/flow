@@ -20,8 +20,10 @@ M = [
     (T, "records-without-the-flag", [('    return os.environ.get("FLOW_TRIAL_LOG") == "1"\n', "    return True\n")]),
     (T, "no-record", [("            os.write(fd, (json.dumps(", "            0 and os.write(fd, (json.dumps(")]),
     # Rearrangements: what counts.
-    (T, "every-event-a-rearrangement", [("if i == 0 or t - times[i - 1] > GAP)", "if True)")]),
-    (T, "one-rearrangement-a-day", [("if i == 0 or t - times[i - 1] > GAP)", "if i == 0)")]),
+    (T, "every-event-a-rearrangement", [("if i == 0 or t - found[i - 1][0] > GAP]", "if True]")]),
+    (T, "one-rearrangement-a-day", [("if i == 0 or t - found[i - 1][0] > GAP]", "if i == 0]")]),
+    (T, "rearranged-places-unnamed", [("cell(len(rearranged), tally(rearranged),", "cell(len(rearranged), [],")]),
+    (T, "rearranged-places-not-tallied", [('[f"{name} ({n})" if n > 1 else name for', "[name for")]),
     (T, "any-window-counts", [('            if after.get("id") in self.places:\n                hand.append((after["id"], kind))\n',
                                '            hand.append((after["id"], kind))\n')]),
     (T, "flow-made-counts", [(" or now - self.opened < SETTLE or flow_made():", " or now - self.opened < SETTLE:")]),
