@@ -2722,6 +2722,36 @@ that had ended, taken from the user manager's environment. Screenshots and logs 
 - A controller busy for longer than a swipe when it begins lands one place past Niri's snap.
 - Overview and switcher clicks on a Group's app still focus the app alone, so the Group they bring into view can be cut.
 
+## The on-screen keyboard from both ways in (2026-12-12)
+
+`flow-keyboard` (ADR-0007) is started two ways: Niri's Super+Shift+K, with Niri's environment, and Quick settings'
+*On-screen keyboard* row, with the shell's (flow-shell.service, through `systemd-run --scope`). Its PID file was keyed
+on `XDG_SESSION_ID`. A user service takes that from whatever was last imported into the user manager, so the shell's
+id can be another session's or one that has ended, as with the swipe controller (ADR-0021) and flow-lock. With two
+ids there were two PID files: neither way could hide the keyboard the other showed, and each started a second one.
+
+- **Now:** the PID file is keyed on `WAYLAND_DISPLAY`, the display the keyboard shows on, which Niri gives both ways
+  (libwayland's `wayland-0` when unset). The script is `session/flow-keyboard.sh`; `modules/flow.nix` wraps it with
+  wvkbd, procps and util-linux on its PATH. A second Niri session of the same user has its own display, so its own
+  keyboard.
+- **Tests:** `tests/test_flow_keyboard.py` runs the script with a stand-in wvkbd: the same display under two session
+  ids (and none) toggles one keyboard, another display starts its own, display names become one file name, and a PID
+  file naming another process is never signalled. With the key back on `XDG_SESSION_ID` two of its tests fail; with the
+  keyboard keeping the lock's descriptor, two time out. It needs Linux (SIGRTMIN, `ps`) and skips elsewhere.
+- **In the guest:** `tests/niri_keyboard_toggle_smoke.py` restarts the installed shell with `XDG_SESSION_ID=607` in the
+  user manager (Niri had 163), then clicks the row with the pointer and presses Super+Shift+K on a uinput keyboard.
+  On the branch's build (`sviqy9ki…`, commit 56809e0) the row showed a keyboard, the chord hid it and showed it again,
+  and the row hid it, with one wvkbd throughout and one PID file, `flow-keyboard-wayland-1.pid`. On main's build
+  (`msifr9zq…`) the chord started a second keyboard (`flow-keyboard-163.pid` and `flow-keyboard-607.pid`). The smoke
+  puts the manager's `XDG_SESSION_ID` back as soon as the shell has restarted. Screenshots and logs are in
+  `docs/screenshots/2026-12-12-keyboard-pidfile/`.
+
+Open:
+- A keyboard shown before an upgrade to this change has a PID file under the old name, so the first toggle after the
+  switch starts a second keyboard. Hide it before switching, or log out.
+- The keyboard's memory-pressure protection (ADR-0019) depends on which way started it: the row puts it in a
+  `flow-keyboard-*.scope` in session.slice, while Super+Shift+K leaves it in Niri's spawn scope.
+
 ## What needs bare metal (2026-11-22)
 
 The UTM guest can test what reaches it as software or as a USB device: a simulated Wi-Fi network, and USB

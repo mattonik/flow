@@ -353,25 +353,10 @@ let
     export QML2_IMPORT_PATH="${lib.makeSearchPath "lib/qt-6/qml" [ pkgs.qt6.qtpositioning pkgs.qt6.qtlocation pkgs.kdePackages.kirigami-addons pkgs.kdePackages.kdeclarative ]}''${QML2_IMPORT_PATH:+:$QML2_IMPORT_PATH}"
     exec ${lib.getExe pkgs.kdePackages.systemsettings} "$@"
   '';
+  # Super+Shift+K and Quick settings' On-screen keyboard row (session/flow-keyboard.sh).
   keyboard = pkgs.writeShellScriptBin "flow-keyboard" ''
-    umask 077
-    session="''${XDG_SESSION_ID:-$WAYLAND_DISPLAY}"
-    session="$(printf '%s' "$session" | ${pkgs.coreutils}/bin/tr -c '[:alnum:]_.-' '_')"
-    pidfile="$XDG_RUNTIME_DIR/flow-keyboard-$session.pid"
-    exec 9>"$pidfile.lock"
-    ${pkgs.util-linux}/bin/flock -x 9
-    if [ -r "$pidfile" ]; then
-      read -r keyboard_pid < "$pidfile" || true
-      owner="$(${pkgs.procps}/bin/ps -o uid= -p "$keyboard_pid" 2>/dev/null | ${pkgs.coreutils}/bin/tr -d '[:space:]')"
-      process="$(${pkgs.procps}/bin/ps -o comm= -p "$keyboard_pid" 2>/dev/null | ${pkgs.coreutils}/bin/tr -d '[:space:]')"
-      if [ "$owner" = "$(${pkgs.coreutils}/bin/id -u)" ] && [ "$process" = "wvkbd-mobintl" ]; then
-        kill -RTMIN "$keyboard_pid"
-        exit 0
-      fi
-      rm -f "$pidfile"
-    fi
-    ${lib.getExe pkgs.wvkbd} -L 200 -H 280 9>&- &
-    printf '%s\n' "$!" > "$pidfile"
+    export PATH="${lib.makeBinPath [ pkgs.coreutils pkgs.util-linux pkgs.procps pkgs.wvkbd ]}:$PATH"
+    exec ${pkgs.bash}/bin/sh ${../session/flow-keyboard.sh} "$@"
   '';
   niriConfig = pkgs.replaceVars ../session/niri.kdl {
     # Polar Night until the shell writes the user's appearance (~/.config/flow/niri-appearance.kdl).
