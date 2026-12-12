@@ -1,0 +1,65 @@
+held 2026-12-11T17:18:15Z; current /nix/store/wlw4699s5addj7z6hhq2x0b445zb0mlk-nixos-system-floe-test-26.11.20261107.f4a03c0
+now /nix/store/wlw4699s5addj7z6hhq2x0b445zb0mlk-nixos-system-floe-test-26.11.20261107.f4a03c0; the branch's build at 3817307 is /nix/store/wlw4699s5addj7z6hhq2x0b445zb0mlk-nixos-system-floe-test-26.11.20261107.f4a03c0
+tree: 3817307 (git archive); smoke sha256 11cc25adcfa100da
+=== landing-queue neutralised
+changed lines: 1
+{"controller": {"touchpads": true, "pid": 71729}}
+{"controller": {"session": "1", "installed": "1", "graphical": "1", "logind": ["Seat=seat0", "Type=wayland", "Active=yes"]}}
+ok      {"how": "Super+1", "from": "talk", "expected": "figma", "landed": "figma", "whole": true, "on_target": true, "ms": 361, "act_ms": 83, "row": {"figma": 1278}}
+ok      {"how": "Super+2", "from": "figma", "expected": "talk", "landed": "talk", "whole": true, "on_target": true, "ms": 406, "act_ms": 82, "row": {"talk-a": 426, "talk-b": 424, "talk-c": 426}}
+ok      {"how": "Super+3", "from": "talk", "expected": "browser", "landed": "browser", "whole": true, "on_target": true, "ms": 322, "act_ms": 84, "row": {"browser": 1278}}
+ok      {"how": "Super+4", "from": "browser", "expected": "notes", "landed": "notes", "whole": true, "on_target": true, "ms": 317, "act_ms": 83, "row": {"browser": 2, "notes-b": 1278}}
+ok      {"how": "Super+2", "from": "notes", "expected": "talk", "landed": "talk", "whole": true, "on_target": true, "ms": 307, "act_ms": 83, "row": {"talk-a": 426, "talk-b": 424, "talk-c": 426, "browser": 2}}
+ok      {"how": "Super+1", "from": "talk", "expected": "figma", "landed": "figma", "whole": true, "on_target": true, "ms": 308, "act_ms": 83, "row": {"figma": 1278}}
+ok      {"how": "Super+3", "from": "figma", "expected": "browser", "landed": "browser", "whole": true, "on_target": true, "ms": 299, "act_ms": 82, "row": {"browser": 1278}}
+ok      {"how": "Super+4", "from": "browser", "expected": "notes", "landed": "notes", "whole": true, "on_target": true, "ms": 296, "act_ms": 84, "row": {"browser": 2, "notes-b": 1278}}
+ok      {"how": "Super+1", "from": "notes", "expected": "figma", "landed": "figma", "whole": true, "on_target": true, "ms": 308, "act_ms": 83, "row": {"figma": 1278}}
+ok      {"how": "Super+2", "from": "figma", "expected": "talk", "landed": "talk", "whole": true, "on_target": true, "ms": 313, "act_ms": 84, "row": {"talk-a": 426, "talk-b": 424, "talk-c": 426}}
+ok      {"how": "Super+1", "from": "talk", "expected": "figma", "landed": "figma", "whole": true, "on_target": true, "ms": 302, "act_ms": 83, "row": {"figma": 1278}}
+ok      {"how": "swipe right normal", "from": "figma", "expected": "talk", "landed": "talk", "whole": true, "on_target": true, "ms": 360, "act_ms": 330, "row": {"talk-a": 426, "talk-b": 424, "talk-c": 426}}
+ok      {"how": "swipe right normal", "from": "talk", "expected": "browser", "landed": "browser", "whole": true, "on_target": true, "ms": 370, "act_ms": 274, "row": {"browser": 1278}}
+ok      {"how": "swipe right normal", "from": "browser", "expected": "notes", "landed": "notes", "whole": true, "on_target": true, "ms": 346, "act_ms": 306, "row": {"browser": 2, "notes-b": 1278}}
+ok      {"how": "swipe right normal", "from": "notes", "expected": "notes", "landed": "notes", "whole": true, "on_target": true, "ms": 335, "act_ms": 291, "row": {"browser": 2, "notes-b": 1278}}
+ok      {"how": "swipe left normal", "from": "notes", "expected": "browser", "landed": "browser", "whole": true, "on_target": true, "ms": 330, "act_ms": 284, "row": {"browser": 1278}}
+ok      {"how": "swipe left normal", "from": "browser", "expected": "talk", "landed": "talk", "whole": true, "on_target": true, "ms": 373, "act_ms": 284, "row": {"talk-a": 426, "talk-b": 424, "talk-c": 426, "browser": 2}}
+ok      {"how": "swipe left normal", "from": "talk", "expected": "figma", "landed": "figma", "whole": true, "on_target": true, "ms": 378, "act_ms": 330, "row": {"figma": 1278}}
+ok      {"how": "swipe left normal", "from": "figma", "expected": "figma", "landed": "figma", "whole": true, "on_target": true, "ms": 317, "act_ms": 285, "row": {"figma": 1278}}
+ok      {"how": "swipe right flick", "from": "figma", "expected": "talk", "landed": "talk", "whole": true, "on_target": true, "ms": 364, "act_ms": 60, "row": {"talk-a": 426, "talk-b": 424, "talk-c": 426, "browser": 2}}
+ok      {"how": "swipe right flick", "from": "talk", "expected": "browser", "landed": "browser", "whole": true, "on_target": true, "ms": 340, "act_ms": 63, "row": {"browser": 1278}}
+ok      {"how": "swipe right flick", "from": "browser", "expected": "notes", "landed": "notes", "whole": true, "on_target": true, "ms": 323, "act_ms": 64, "row": {"browser": 2, "notes-b": 1278}}
+ok      {"how": "swipe right flick", "from": "notes", "expected": "notes", "landed": "notes", "whole": true, "on_target": true, "ms": 323, "act_ms": 60, "row": {"browser": 2, "notes-b": 1278}}
+ok      {"how": "swipe left flick", "from": "notes", "expected": "browser", "landed": "browser", "whole": true, "on_target": true, "ms": 287, "act_ms": 62, "row": {"browser": 1278}}
+ok      {"how": "swipe left flick", "from": "browser", "expected": "talk", "landed": "talk", "whole": true, "on_target": true, "ms": 337, "act_ms": 64, "row": {"talk-a": 426, "talk-b": 424, "talk-c": 426}}
+ok      {"how": "swipe left flick", "from": "talk", "expected": "figma", "landed": "figma", "whole": true, "on_target": true, "ms": 338, "act_ms": 65, "row": {"figma": 1278}}
+ok      {"how": "swipe left flick", "from": "figma", "expected": "figma", "landed": "figma", "whole": true, "on_target": true, "ms": 326, "act_ms": 66, "row": {"figma": 1278}}
+ok      {"how": "swipe right slow", "from": "figma", "expected": "talk", "landed": "talk", "whole": true, "on_target": true, "ms": 359, "act_ms": 801, "row": {"talk-a": 426, "talk-b": 424, "talk-c": 426}}
+ok      {"how": "swipe right slow", "from": "talk", "expected": "browser", "landed": "browser", "whole": true, "on_target": true, "ms": 360, "act_ms": 793, "row": {"browser": 1278}}
+ok      {"how": "swipe right slow", "from": "browser", "expected": "notes", "landed": "notes", "whole": true, "on_target": true, "ms": 362, "act_ms": 772, "row": {"browser": 2, "notes-b": 1278}}
+ok      {"how": "swipe right slow", "from": "notes", "expected": "notes", "landed": "notes", "whole": true, "on_target": true, "ms": 292, "act_ms": 800, "row": {"browser": 2, "notes-b": 1278}}
+ok      {"how": "swipe left slow", "from": "notes", "expected": "browser", "landed": "browser", "whole": true, "on_target": true, "ms": 358, "act_ms": 801, "row": {"browser": 1278}}
+ok      {"how": "swipe left slow", "from": "browser", "expected": "talk", "landed": "talk", "whole": true, "on_target": true, "ms": 379, "act_ms": 829, "row": {"talk-a": 426, "talk-b": 424, "talk-c": 426, "browser": 2}}
+ok      {"how": "swipe left slow", "from": "talk", "expected": "figma", "landed": "figma", "whole": true, "on_target": true, "ms": 363, "act_ms": 791, "row": {"figma": 1278}}
+ok      {"how": "swipe left slow", "from": "figma", "expected": "figma", "landed": "figma", "whole": true, "on_target": true, "ms": 298, "act_ms": 789, "row": {"figma": 1278}}
+ok      {"how": "swipe right half", "from": "figma", "expected": "talk", "landed": "talk", "whole": true, "on_target": true, "ms": 347, "act_ms": 305, "row": {"talk-a": 426, "talk-b": 424, "talk-c": 426}}
+ok      {"how": "swipe right half", "from": "talk", "expected": "browser", "landed": "browser", "whole": true, "on_target": true, "ms": 373, "act_ms": 292, "row": {"browser": 1278}}
+ok      {"how": "swipe right half", "from": "browser", "expected": "notes", "landed": "notes", "whole": true, "on_target": true, "ms": 353, "act_ms": 285, "row": {"browser": 2, "notes-b": 1278}}
+ok      {"how": "swipe right half", "from": "notes", "expected": "notes", "landed": "notes", "whole": true, "on_target": true, "ms": 274, "act_ms": 286, "row": {"browser": 2, "notes-b": 1278}}
+ok      {"how": "swipe left half", "from": "notes", "expected": "browser", "landed": "browser", "whole": true, "on_target": true, "ms": 344, "act_ms": 280, "row": {"browser": 1278}}
+ok      {"how": "swipe left half", "from": "browser", "expected": "talk", "landed": "talk", "whole": true, "on_target": true, "ms": 372, "act_ms": 279, "row": {"talk-a": 426, "talk-b": 424, "talk-c": 426, "browser": 2}}
+ok      {"how": "swipe left half", "from": "talk", "expected": "figma", "landed": "figma", "whole": true, "on_target": true, "ms": 368, "act_ms": 296, "row": {"figma": 1278}}
+ok      {"how": "swipe left half", "from": "figma", "expected": "figma", "landed": "figma", "whole": true, "on_target": true, "ms": 268, "act_ms": 299, "row": {"figma": 1278}}
+ok      {"how": "swipe right short", "from": "figma", "expected": "figma", "landed": "figma", "whole": true, "on_target": true, "ms": 321, "act_ms": 149, "row": {"figma": 1278}}
+ok      {"how": "swipe right normal", "from": "figma", "expected": "talk", "landed": "talk", "whole": true, "on_target": true, "ms": 366, "act_ms": 295, "row": {"talk-a": 426, "talk-b": 424, "talk-c": 426}}
+ok      {"how": "swipe left short", "from": "talk", "expected": "talk", "landed": "talk", "whole": true, "on_target": true, "ms": 240, "act_ms": 152, "row": {"talk-a": 426, "talk-b": 424, "talk-c": 426}}
+ok      {"how": "swipe right short", "from": "talk", "expected": "talk", "landed": "talk", "whole": true, "on_target": true, "ms": 334, "act_ms": 140, "row": {"talk-a": 426, "talk-b": 424, "talk-c": 426, "browser": 2}}
+ok      {"how": "swipe left normal", "from": "talk", "expected": "figma", "landed": "figma", "whole": true, "on_target": true, "ms": 380, "act_ms": 266, "row": {"figma": 1278}}
+ok      {"how": "Super+1", "from": "figma", "expected": "figma", "landed": "figma", "whole": true, "on_target": true, "ms": 0, "act_ms": 83, "row": {"figma": 1278}}
+ok      {"how": "two quick swipes right", "from": "figma", "expected": "browser", "landed": "browser", "whole": true, "on_target": true, "ms": 386, "act_ms": 746, "row": {"browser": 1278}}
+ok      {"how": "Super+1", "from": "browser", "expected": "figma", "landed": "figma", "whole": true, "on_target": true, "ms": 309, "act_ms": 83, "row": {"figma": 1278}}
+ok      {"how": "three flicks right back to back", "from": "figma", "expected": "notes", "landed": "notes", "whole": true, "on_target": true, "ms": 331, "act_ms": 181, "row": {"browser": 2, "notes-b": 1278}}
+{"controller": {"swipes": 42, "swipe_failures": 0, "touchpads": true}, "from_landing": 2}
+{"keys": 13, "keys_off": 0, "swipes_right": 21, "swipes_left": 18, "swipes_off": 0, "known_limit_as_described": [], "landing_ms_median": 346, "landing_ms_max": 386}
+PASS: every landing on target
+The real Flow state, settings, appearance, recovery markers and Niri links are unchanged, before and after the installed shell started again; flow-shell active
+landing-queue status 0
+done 2026-12-11T17:19:27Z

@@ -202,6 +202,19 @@
       ${lib.getExe pkgs.python3} -c 'import json; rows = json.load(open("files.json")); assert [r["title"] for r in rows] == ["Quarterly report.txt"], rows'
       rc=0; HOME=$TMPDIR PATH=/no-such ${search}/bin/flow-search --open file file:///no-such || rc=$?
       [ "$rc" -ne 0 ] && [ "$rc" -ne 127 ] || { echo "flow-search --open exited $rc: gio missing or a missing file opened"; exit 1; }
+      # Swipes land on places (ADR-0021): the controller names a libinput, a libudev and a libsystemd that exist, and
+      # the seat's user may read touchpads through a rule that runs before 73-seat-late.rules turns the uaccess tag
+      # into the ACL.
+      controller=$(printf '%s\n' ${lib.escapeShellArgs wrappers} | grep -- '-flow-controller$')/bin/flow-controller
+      for name in FLOW_LIBINPUT FLOW_LIBUDEV FLOW_LIBSYSTEMD; do
+        library=$(sed -n "s/^export $name=\"\(.*\)\"$/\1/p" "$controller")
+        [ -e "$library" ] || { echo "flow-controller's $name is not there: '$library'" >&2; exit 1; }
+      done
+      rules=${config.environment.etc."udev/rules.d".source}
+      grep -qxF 'ACTION!="remove", SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_TOUCHPAD}=="1", TAG+="uaccess"' \
+        "$rules/70-flow-touchpad.rules" || { echo "no touchpad rule for the seat's user" >&2; exit 1; }
+      grep -q 'RUN{builtin}+="uaccess"' "$rules/73-seat-late.rules" || { echo "73-seat-late.rules no longer applies uaccess" >&2; exit 1; }
+      grep -qF 'IMPORT{builtin}="input_id"' "$rules/60-input-id.rules" || { echo "nothing before 70 sets ID_INPUT_TOUCHPAD" >&2; exit 1; }
       # Log out, Restart and Power off (ADR-0022): the shell stops, then the browsers' windows close (flow-close-browsers
       # closes them, then waits for them to quit); at a log out then the apps' scopes stop, and only then Niri; at a
       # restart or power off then systemctl. Each from a unit of its own.

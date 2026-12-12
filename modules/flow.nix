@@ -31,10 +31,15 @@ let
   '';
   # The resident controller (session/flow_controller.py, ADR-0011): the shell starts it. It runs Flow's refresh
   # in-process, so it needs what flow-spaces needs.
+  # It also reads the touchpads' swipes (session/swipe.py, ADR-0021), through libinput and libudev, and asks logind
+  # (libsystemd) whether its session is the active one.
   controller = pkgs.writeShellScriptBin "flow-controller" ''
     export PYTHONPATH="${sessionPython}"
     ${dataDirs}
     export PATH="${pkgs.glib}/bin:$PATH"
+    export FLOW_LIBINPUT="${lib.getLib pkgs.libinput}/lib/libinput.so.10"
+    export FLOW_LIBUDEV="${lib.getLib config.systemd.package}/lib/libudev.so.1"
+    export FLOW_LIBSYSTEMD="${lib.getLib config.systemd.package}/lib/libsystemd.so.0"
     exec ${pkgs.python3}/bin/python3 -S -P -m flow_controller "$@"
   '';
   recovery = pkgs.writeShellScriptBin "flow-recovery" ''
@@ -505,6 +510,19 @@ in {
     '';
   };
   config = lib.mkIf cfg.enable {
+    # The seat's user may open touchpads, and no other input device, so that the controller can land a swipe on a
+    # place (session/swipe.py, ADR-0021). logind's ACL is read and write: any process of the user could also write
+    # touchpad events or grab the device (ADR-0021, Exposure). Before 73-seat-late.rules, which turns the uaccess tag
+    # into the ACL; ID_INPUT_TOUCHPAD is set by 60-input-id.rules.
+    services.udev.packages = [
+      (pkgs.writeTextFile {
+        name = "flow-touchpad-udev-rules";
+        destination = "/lib/udev/rules.d/70-flow-touchpad.rules";
+        text = ''
+          ACTION!="remove", SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_TOUCHPAD}=="1", TAG+="uaccess"
+        '';
+      })
+    ];
     # DisplayLink (above). After the machine's own list, so an X server that some other module runs keeps its drivers
     # first; "modesetting" is there for a machine that defines none, whose default list this definition replaces.
     services.xserver.videoDrivers = lib.mkIf cfg.displaylink.enable (lib.mkAfter [ "modesetting" "displaylink" ]);

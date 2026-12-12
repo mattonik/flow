@@ -2581,6 +2581,71 @@ controller is restarting is not announced. swayidle is spawned by Niri into app.
 (it is the smallest candidate, so the last); without it the screen no longer locks by itself. Real hardware, real apps (Firefox, an IDE) filling memory, and the
 1 GiB devices of docs/performance.md were not run.
 
+## A touchpad swipe lands on a place (2026-12-10)
+
+For [ADR-0020](engineering/ADR-0020-floe-or-omarchy-trial.md)'s bar check 3, chosen in
+[ADR-0021](engineering/ADR-0021-swipe-lands-on-a-place.md) (option B). Niri 26.04 has no gesture binds: its
+three-finger sideways swipe scrolls the view and snaps to the nearest column edge, so it could stop inside a side-by-side
+Group or pass several places after a flick. Now the resident controller also reads the touchpad through libinput
+(`session/swipe.py`) and sees the same swipe. When the fingers lift, it focuses the next place from the one the swipe
+began on, through `flow-spaces navigate`, the path of Super+Left and Super+Right. Niri still draws the drag; its
+animation turns towards Floe's place. The direction comes from the fingers' travel alone: past about 6 mm, one place
+that way; short of it, or past the last place, the place it began on. Swipes are ignored while Niri's overview is open
+and while the session isn't the seat's active one. A udev rule gives the seat's user read and write access to touchpads only, not
+keyboards. If libinput can't be loaded, the controller says so in its log and swipes are Niri's own, as before.
+
+- **Two displays.** Niri moves the display under the pointer, which need not have focus. The controller records each
+  display's active window when a swipe begins, and the swipe lands on the display whose active window Niri changed.
+  If none changed, the swipe may have been on another display that Niri snapped back or that had no place to go, so
+  nothing moves; a swipe that ended while another landed lands on the focused display then, from where that landing
+  went.
+- **A Layer.** A swipe from a Layer moves from the space beneath it, the tiled window the controller saw last active
+  there, and a short one leaves the Layer focused.
+- **A whole Group.** A side-by-side Group is brought whole into view by a swipe, Super+Left/Right, the wheel or
+  Super+N: Flow focuses the Group's two ends before the app, since Niri scrolls only as far as the focused column
+  needs. Before, Super+2 onto a Group from a full-screen app showed two thirds of that app and one of the Group.
+
+**Shown in the guest** (Niri 26.04, 1280×800, the branch's build installed), by `tests/niri_swipe_places_smoke.py
+--layer --displays` with a uinput touchpad. The places were a Figma-like app, a three-app side-by-side Group, a
+browser-like app and a stacked Group. 52 swipe landings and 29 Super+N presses were all where expected: slow, quick,
+half, short of the distance, two and three in a row, four from a Layer (one raised over a place before Niri had
+recorded its focus), and with Virtual-2 on and focus on the first display: two that landed on Virtual-2, two there
+that Niri snapped back or had nowhere to go and that moved nothing, a flick from a Layer on the first display that
+landed, one on Virtual-2 while a Layer had focus on the first display, which stayed its active window, and the three known-limit cases below. They were judged from the screen's pixels: the place whole on the display and nothing
+else but a 4 px sliver. Landing took 333 ms at the median from the fingers lifting, Niri's animation included. Each
+part switched off failed the same smoke: the landing, 35 landings off target; the Group's ends, 9; finding the display
+Niri moved, 4; moving nothing when that isn't known, 5; `focus-tiling` beneath a Layer, 1; giving that Layer its focus
+back after a swipe on the other display; the space beneath a Layer; the controller's record of it; and watching the
+session in the controller's environment, which the smoke refused. A swipe that begins or ends while a landing runs
+waits for it; two flicks did begin during one, but whether starting them from Niri's state instead lands them
+elsewhere wasn't shown, so only the unit tests show the waiting matters. The controller watches the user's graphical
+session as logind names it, not `XDG_SESSION_ID`: an earlier run found the installed controller watching a session
+that had ended, taken from the user manager's environment. Screenshots and logs are in
+[2026-12-10-swipe-places](screenshots/2026-12-10-swipe-places).
+
+**Not shown, or not right:**
+- The trial's Intel MacBook Air touchpad (bcm5974, through libinput) is untested on the Air: its units per
+  millimetre, palm rejection and jitter. The 6 mm distance comes from the guest's uinput touchpad, about 9.7 libinput
+  units per millimetre.
+- A real monitor through the dock.
+- **Known limits, with two displays,** both shown in the guest. Niri's IPC doesn't say which display the pointer is
+  on, so Floe goes by which display's active window changed:
+  - A half swipe on the focused display that Niri snaps back stays where it was, with or without a Layer; with one
+    display it lands on the next place. Nothing changed, so Floe can't tell it from a swipe on the other display.
+  - A swipe on the other display while a Layer is its active window keeps Niri's own snap there, which can stop inside
+    a Group. Niri leaves the Layer as that display's active window, and Floe can't ask what moved beneath it without
+    moving focus to that display. On the focused display Floe asks (`focus-tiling`), so a Layer there is handled.
+- Typing and Niri's window switcher: Floe's libinput sees no keyboard, so disable-while-typing doesn't hold back a
+  three-finger swipe just after a key, and Floe lands swipes while the window switcher is open, which Niri ignores.
+- The controller's CPU (0.02% at rest, 2.9% while a finger moves) is the guest's, on its host's processor, not
+  the Air's.
+- Any process of the seat's user can open the touchpad read and write under the udev rule (logind's ACL): it could
+  write touchpad clicks or grab the touchpad (ADR-0021, Exposure).
+- Switching to another session or a text console (logind's active session) isn't tried in the guest, nor a touchpad
+  plugged in while the session isn't active, which the controller doesn't open until it starts again.
+- A controller busy for longer than a swipe when it begins lands one place past Niri's snap.
+- Overview and switcher clicks on a Group's app still focus the app alone, so the Group they bring into view can be cut.
+
 ## What needs bare metal (2026-11-22)
 
 The UTM guest can test what reaches it as software or as a USB device: a simulated Wi-Fi network, and USB
@@ -2607,7 +2672,8 @@ Wi-Fi and Bluetooth dongles, headsets and DisplayLink docks passed through from 
   brightness are untested.
 - **The warm-reboot hang** (F-001): a warm reboot hung in UTM. Whether UTM, the guest's firmware or the
   session causes it needs a real machine to tell.
-- **Physical input devices:** a touchpad's smooth scrolling and libinput's acceleration (see *Pointer in
+- **Physical input devices:** a touchpad's smooth scrolling, its three-finger swipe (see *A touchpad swipe lands on
+  a place*) and libinput's acceleration (see *Pointer in
   the guest tests*), and keyboard layouts and media keys from a real keyboard. A USB keyboard or mouse
   could be passed through, but the Mac's own touchpad cannot.
 - **Built-in hardware a laptop has and a VM does not:** hybrid or discrete GPUs (PRIME, NVIDIA), a real

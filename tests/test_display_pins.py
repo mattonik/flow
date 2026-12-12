@@ -1,4 +1,5 @@
 import contextlib
+import copy
 import io
 import json
 from pathlib import Path
@@ -227,8 +228,9 @@ class RoutingTest(unittest.TestCase):
         self.actions = []
 
     def focused(self):
+        # Copies, as Niri's replies are: a step that doesn't ask again sees what it saw before.
         ws = next(w for w in self.workspaces if w["is_focused"])
-        return ws, self.windows
+        return copy.deepcopy(ws), copy.deepcopy(self.windows)
 
     def niri(self, *args):
         self.actions.append(args)
@@ -241,6 +243,9 @@ class RoutingTest(unittest.TestCase):
                 ws["is_focused"] = ws["id"] == target["workspace_id"]
                 if ws["is_focused"]:
                     ws["active_window_id"] = target["id"]
+        elif args[:2] == ("action", "focus-tiling"):
+            ws = next(w for w in self.workspaces if w["is_focused"])
+            ws["active_window_id"] = self.scrolling[ws["id"]]
         elif args[:2] == ("action", "move-column-to-index"):
             pass
         return ""
@@ -248,7 +253,8 @@ class RoutingTest(unittest.TestCase):
     def invoke(self, *args, outputs=None):
         with patch.object(sys, "argv", ["flow-spaces", *args]), \
              patch.object(spaces, "snapshot", side_effect=self.focused), \
-             patch.object(spaces, "display_state", side_effect=lambda: (outputs or self.outputs, self.workspaces)), \
+             patch.object(spaces, "display_state",
+                          side_effect=lambda: (outputs or self.outputs, copy.deepcopy(self.workspaces))), \
              patch.object(spaces, "full_state", side_effect=lambda: (*spaces.snapshot(), *spaces.display_state())), \
              patch.object(spaces, "session_id", return_value="session"), \
              patch.object(spaces, "command", side_effect=self.niri), \
@@ -295,6 +301,55 @@ class RoutingTest(unittest.TestCase):
         for arg, message in (("x", "by its number"), ("3", "Select one non-floating")):
             with self.subTest(arg=arg), self.assertRaisesRegex(ValueError, message):
                 self.invoke("pin", arg)
+
+    def test_a_swipe_lands_on_the_display_niri_moved_with_its_pins(self):
+        # The pointer was on the monitor: Niri's gesture moved it from the terminal (3) to the browser (4), and focus
+        # stayed on the laptop. A swipe right from the terminal lands on the browser, as a place of the monitor.
+        self.pins([{"id": "t", "label": "Terminal", "app_id": "terminal", "display": MONITOR_KEY}])
+        self.windows.append(window(4, "browser", 2, 2))
+        self.workspaces[1]["active_window_id"] = 4
+        result = self.invoke("navigate", "right@1,3")
+        self.assertEqual([a for a in self.actions if a[:2] == ("action", "focus-window")],
+                         [("action", "focus-window", "--id", 4)])
+        self.assertEqual(result["display"]["key"], MONITOR_KEY)
+        self.assertEqual([p["id"] for p in result["pins"]], ["t"])
+
+    def layer_on_the_laptop(self, niri_moved_to, start="right@9:2,3"):
+        # A Layer (9) over the laptop's notes (2, its first column), focused. Niri's gesture moved the columns beneath
+        # it to the mail (1), or snapped back to the notes; the Layer stays focused either way.
+        self.windows.append({**window(9, "layer", 0, 1), "is_floating": True})
+        self.workspaces[0]["active_window_id"] = 9
+        self.scrolling = {1: niri_moved_to}
+        return self.invoke("navigate", start)
+
+    def test_a_swipe_that_waited_on_a_landing_is_probed_from_its_layer_too(self):
+        self.layer_on_the_laptop(1, start="right@~9:2,3")
+        self.assertEqual(self.actions, [("action", "focus-tiling"), ("action", "focus-window", "--id", 1)])
+
+    def test_a_swipe_on_the_other_display_gives_the_layer_its_focus_back(self):
+        # The probe took focus from the Layer; the swipe was on the monitor, which Niri moved to the browser (4).
+        self.windows.append(window(4, "browser", 2, 2))
+        self.workspaces[1]["active_window_id"] = 4
+        self.layer_on_the_laptop(2)
+        self.assertEqual(self.actions, [("action", "focus-tiling"), ("action", "focus-window", "--id", 9),
+                                        ("action", "focus-window", "--id", 4)])
+        self.assertEqual(self.workspaces[0]["active_window_id"], 9)
+
+    def test_no_probe_when_the_layer_is_no_longer_the_focused_displays_active_window(self):
+        self.windows.append({**window(9, "layer", 0, 1), "is_floating": True})
+        self.scrolling = {1: 2}
+        self.invoke("navigate", "right@9:2,3")  # the mail (1) has focus on the laptop now
+        self.assertNotIn(("action", "focus-tiling"), self.actions)
+
+    def test_a_swipe_from_a_layer_lands_on_the_focused_display_when_niri_moved_it(self):
+        self.layer_on_the_laptop(1)
+        self.assertEqual(self.actions, [("action", "focus-tiling"), ("action", "focus-window", "--id", 1)])
+
+    def test_a_swipe_from_a_layer_niri_did_not_move_keeps_the_layer(self):
+        # On the monitor, or snapped back: nothing moves, and the Layer keeps focus over a whole place.
+        self.layer_on_the_laptop(2)
+        self.assertEqual(self.actions, [("action", "focus-tiling"), ("action", "focus-window", "--id", 2),
+                                        ("action", "focus-window", "--id", 9)])
 
     def test_focusing_another_displays_pin_moves_display_focus_first(self):
         self.pins([{"id": "t", "label": "Terminal", "app_id": "terminal", "display": MONITOR_KEY}])

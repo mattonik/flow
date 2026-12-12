@@ -243,7 +243,7 @@ class WatchTest(ControllerCase):
         self.assertEqual(oom_notice.MONITOR[:3], ["gdbus", "monitor", "--system"])
         self.assertIn("org.freedesktop.oom1", oom_notice.MONITOR)
         source = Path(fc.__file__).read_text()
-        self.assertIn("Controller(Path(state_home()) / \"flow\", niri_path, server, listened, oom_notice.MONITOR).serve()", source)
+        self.assertIn("Controller(Path(state_home()) / \"flow\", niri_path, server, listened, oom_notice.MONITOR, touchpads).serve()", source)
 
 
 class ShellNoticeTest(unittest.TestCase):

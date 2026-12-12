@@ -1,0 +1,40 @@
+  INFO: Launching config: "/etc/flow/shell.qml"
+  INFO: Shell ID: "0a8f2b9ec4e7040ce873c4b4a9c06e1e" Path ID "0a8f2b9ec4e7040ce873c4b4a9c06e1e"
+  INFO: Saving logs to "/run/user/1000/quickshell/by-id/tpe1o75wpt/log.qslog"
+  WARN quickshell.dbus.objectmanager: Failed to create DBusObjectManagerInterface for "org.bluez" "/" : QDBusError("", "")
+  INFO: Configuration Loaded
+  WARN scene: QML FileView at @shell.qml[852:5]: Read of /run/user/1000/flow-activities.json failed: File does not exist.
+  WARN qml: flow-controller: libinput error: event5  - Flow test touchpad: kernel bug: Touch jump detected and discarded.
+  WARN qml: flow-controller: See https://wayland.freedesktop.org/libinput/doc/1.31.3/touchpad-jumping-cursors.html for details
+  WARN qml: flow-controller: libinput error: event5  - Flow test touchpad: kernel bug: Touch jump detected and discarded.
+  WARN qml: flow-controller: See https://wayland.freedesktop.org/libinput/doc/1.31.3/touchpad-jumping-cursors.html for details
+  WARN qml: flow-controller: libinput error: event5  - Flow test touchpad: kernel bug: Touch jump detected and discarded.
+  WARN qml: flow-controller: See https://wayland.freedesktop.org/libinput/doc/1.31.3/touchpad-jumping-cursors.html for details
+  WARN qml: flow-controller: libinput error: event5  - Flow test touchpad: kernel bug: Touch jump detected and discarded.
+  WARN qml: flow-controller: See https://wayland.freedesktop.org/libinput/doc/1.31.3/touchpad-jumping-cursors.html for details
+  WARN qml: flow-controller: libinput error: event5  - Flow test touchpad: kernel bug: Touch jump detected and discarded.
+  WARN qml: flow-controller: See https://wayland.freedesktop.org/libinput/doc/1.31.3/touchpad-jumping-cursors.html for details
+  WARN qml: flow-controller: libinput error: event5  - Flow test touchpad: WARNING: log rate limit exceeded (5 msgs per 24h). Discarding future messages.
+  WARN qml: flow-controller: Traceback (most recent call last):
+  WARN qml: flow-controller:   File "<frozen runpy>", line 203, in _run_module_as_main
+  WARN qml: flow-controller:   File "<frozen runpy>", line 88, in _run_code
+  WARN qml: flow-controller:   File "/home/floe/work-swipe5-20261211/landing-queue/flow_controller.py", line 1045, in <module>
+  WARN qml: flow-controller:     sys.exit(main())
+  WARN qml: flow-controller:              ~~~~^^
+  WARN qml: flow-controller:   File "/home/floe/work-swipe5-20261211/landing-queue/flow_controller.py", line 1030, in main
+  WARN qml: flow-controller:     Controller(Path(state_home()) / "flow", niri_path, server, listened, oom_notice.MONITOR, touchpads).serve()
+  WARN qml: flow-controller:     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  WARN qml: flow-controller:   File "/home/floe/work-swipe5-20261211/landing-queue/flow_controller.py", line 912, in serve
+  WARN qml: flow-controller:     timeout = self.turn(timeout)
+  WARN qml: flow-controller:   File "/home/floe/work-swipe5-20261211/landing-queue/flow_controller.py", line 901, in turn
+  WARN qml: flow-controller:     self.read_touchpads(now)
+  WARN qml: flow-controller:     ~~~~~~~~~~~~~~~~~~~^^^^^
+  WARN qml: flow-controller:   File "/home/floe/work-swipe5-20261211/landing-queue/flow_controller.py", line 543, in read_touchpads
+  WARN qml: flow-controller:     self.land(direction, start, from_landing=self.swipe_in_landing)
+  WARN qml: flow-controller:     ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  WARN qml: flow-controller:   File "/home/floe/work-swipe5-20261211/landing-queue/flow_controller.py", line 563, in land
+  WARN qml: flow-controller:     f"{direction}@{spaces.QUEUED if queued else ''}{','.join(start)}"],
+  WARN qml: flow-controller:                                                     ~~~~~~~~^^^^^^^
+  WARN qml: flow-controller: TypeError: can only join an iterable
+  WARN quickshell.io.socket: Socket error for Socket(0xe2f6cd56a140) QLocalSocket::PeerClosedError
+  WARN quickshell.io.socket: Socket error for Socket(0xe2f6cd56a140) QLocalSocket::ServerNotFoundError
