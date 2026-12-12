@@ -2935,12 +2935,14 @@ Chromium's sharing bar, while the screen is shared. It isn't a small change, so 
 `claude/in-use-sign`). While an app uses the camera, the microphone or the screen, a capsule of their glyphs rests at
 the top centre of each plain screen, 3 px below the edge, over apps, and takes no clicks. The Island open on that
 screen hides it and shows the glyphs in its top row, as Desk, Overview, the clock pill and a notched screen's band do.
+A notched screen in fullscreen shows no sign (the band is under a fullscreen window).
 - **Detection:** the resident controller reads PipeWire's graph from `pw-dump --monitor` (`session/in_use.py`) and
   Niri's cast events. The microphone is an app's `Stream/Input/Audio` linked from an `Audio/Source`, the camera an
   app's `Stream/Input/Video` linked from a `Video/Source`, and the screen an active cast. PipeWire's and WirePlumber's
   own streams (a headset's loopback) don't count. The process is read from the stream's client.
-- **The camera through PipeWire:** the trial's web apps run Chromium with `WebRtcPipeWireCamera`. The camera portal
-  asks once, for every unsandboxed app (`01-camera-portal`).
+- **The camera through PipeWire:** the trial's Chromium has `WebRtcPipeWireCamera` in its wrapper, so every launch
+  has it, whichever entry started the browser process. The camera portal asks once, for every unsandboxed app
+  (`01-camera-portal`).
 - **Naming:** by the windows of the stream's process or its nearest ancestor with one. The trial's three web apps are
   one Chromium process, so the sign names all three.
 - **In the guest** (`tests/run_call_smoke.sh` on the branch's installed build, `docs/screenshots/2026-12-12-in-use-sign`):

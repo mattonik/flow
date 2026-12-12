@@ -388,10 +388,18 @@ let
     keyboard = lib.getExe keyboard;
     inherit logoutAsk;
   };
+  # The trial's Chromium reads the camera through the camera portal and PipeWire (WebRtcPipeWireCamera), so the in-use
+  # capsule sees it (ADR-0023); the portal asks once, for every unsandboxed app. The flag is the wrapper's, so every
+  # launch has it: Chromium runs one process per profile, and the first launch's flags hold for every window of it,
+  # the browser's own entry's included. It goes after the wrapper's own --enable-features (WaylandWindowDecorations,
+  # with NIXOS_OZONE_WL) and names both, so it holds whether Chromium keeps the last of them or merges them (not
+  # checked).
+  chromium = pkgs.chromium.override {
+    commandLineArgs = "--enable-features=WaylandWindowDecorations,WebRtcPipeWireCamera";
+  };
   # ADR-0020's apps (docs/engineering/ADR-0022-trial-apps.md). Flow knows an app by its Wayland app ID and opens it from
   # the desktop entry of that name. A Chromium --app window's ID is chrome-<host>_<path>-Default, and only on Wayland:
-  # through XWayland every one is Chromium-browser. Chromium reads the camera through the camera portal and PipeWire
-  # (WebRtcPipeWireCamera), so the in-use capsule sees it (ADR-0023); the portal asks once, for every unsandboxed app.
+  # through XWayland every one is Chromium-browser.
   webApp = name: url: let
     # As Chromium names an --app window: host, "_", path, with every "/" an "_" (https://chatgpt.com/ is
     # chrome-chatgpt.com__-Default).
@@ -406,7 +414,7 @@ let
       Type=Application
       Name=${name}
       Comment=${name} in Chromium, as an app
-      Exec=${lib.getExe pkgs.chromium} --ozone-platform=wayland --enable-features=WebRtcPipeWireCamera --app=${url}
+      Exec=${lib.getExe chromium} --ozone-platform=wayland --app=${url}
       Icon=internet-chat
       Categories=Network;Chat;
       StartupWMClass=${id}
@@ -453,7 +461,7 @@ let
   };
   firefoxStartPage = { Value = 3; Status = "default"; };
   trialApps = [
-    pkgs.chromium figma figmaEntry
+    chromium figma figmaEntry
     (webApp "Teams" "https://teams.microsoft.com/")
     (webApp "ChatGPT" "https://chatgpt.com/")
     (webApp "Messages" "https://messages.google.com/web/")

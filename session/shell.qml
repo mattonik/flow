@@ -402,8 +402,11 @@ ShellRoot {
         }
         return (kind === "camera" ? "Camera" : "Microphone") + " in use by " + Array.from(new Set(entries.map(e => e.app))).join(", ")
     }
+    // Hidden where something else shows the glyphs: a notched screen's band, the clock pill while it shows, the open
+    // Island, and Desk or Overview, which open on Niri's focused output (workScreen).
     function inUseCapsuleOn(screen) {
-        return !!screen && inUseKinds.length > 0 && !bandFor(screen) && !pillOn(screen) && !workCovered
+        return !!screen && inUseKinds.length > 0 && !bandFor(screen) && !pillShown(screen)
+            && !(workCovered && (!workScreen || workScreen.name === screen.name))
             && !(islandOpen && islandScreenName === screen.name)
     }
     function unreadCount(ids) { return (ids || []).reduce((sum, id) => sum + (unreadWindows[String(id)] || 0), 0) }
@@ -1201,6 +1204,10 @@ ShellRoot {
     readonly property string mainDisplayName: {
         const ranked = displays.filter(d => d.output).sort((a, b) => (a.number ?? 99) - (b.number ?? 99))
         return ranked.length ? ranked[0].output : (Quickshell.screens.length ? Quickshell.screens[0].name : "")
+    }
+    // The clock pill on this screen, as it shows: set on, and nothing over the work view.
+    function pillShown(screen) {
+        return pillOn(screen) && restingView && !workCovered && !(islandOpen && islandScreenName === screen.name)
     }
     function pillOn(screen) {
         if (!screen || bandFor(screen)) return false
@@ -3769,6 +3776,9 @@ ShellRoot {
                                     capsules: inUseCapsules.instances.filter(w => w.visible).map(w => ({ screen: w.screen ? w.screen.name : "",
                                         width: w.implicitWidth, height: w.implicitHeight, top: w.margins.top })),
                                     island_glyphs: workIsland.visible && workIslandContent.showsInUse,
+                                    pill_glyphs: clockPills.instances.filter(w => w.showsInUse).map(w => w.screen ? w.screen.name : ""),
+                                    band_glyphs: bands.instances.filter(w => w.showsInUse).map(w => w.screen ? w.screen.name : ""),
+                                    banner_top: notificationBanner.visible ? notificationBanner.margins.top : null,
                                     desk_glyphs: deskWindow.visible && deskIsland.showsInUse,
                                     overview_glyphs: spacesOverview.visible && overviewIsland.showsInUse })
         }
@@ -6437,8 +6447,9 @@ ShellRoot {
             id: clockPill
             required property var modelData
             screen: modelData
-            visible: root.pillOn(modelData) && root.restingView && !root.workCovered
-                && !(root.islandOpen && root.islandScreenName === modelData.name)
+            visible: root.pillShown(modelData)
+            // For tests/niri_call_smoke.py (in_use): it carries the glyphs of the devices in use.
+            readonly property bool showsInUse: visible && pillInUse.visible
             anchors.top: true
             margins.top: 4
             implicitWidth: pillLabel.width + 20 + (pillInUse.visible ? pillInUse.width + 6 : 0); implicitHeight: 22
@@ -6495,6 +6506,8 @@ ShellRoot {
             required property var modelData
             readonly property var geometry: root.bandFor(modelData)
             readonly property real h: geometry ? geometry.height : 1
+            // For tests/niri_call_smoke.py (in_use): it carries the glyphs of the devices in use.
+            readonly property bool showsInUse: visible && bandInUse.visible
             readonly property real side: geometry ? geometry.cutout / 2 + 10 : 0
             screen: modelData
             visible: !!geometry
@@ -6598,6 +6611,7 @@ ShellRoot {
                 height: band.h; spacing: 2
                 InUseGlyphs {
                     // The devices in use (ADR-0023): beside the camera, as the band holds the rest of the Island.
+                    id: bandInUse
                     anchors.verticalCenter: parent.verticalCenter; rightPadding: 6
                     size: Math.max(14, Math.round(band.h * 0.42))
                 }

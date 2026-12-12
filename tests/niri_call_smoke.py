@@ -30,7 +30,10 @@ Checks, in order:
 - ``in-use``: the camera and the microphone are in use, Chromium's, with the call's window among theirs, in one
   capsule 3 px from the top. A click at the capsule's centre focuses the window below it and opens nothing. The
   Island opened on the screen shows the glyphs and hides the capsule, which comes back when it closes; Desk's and
-  Overview's top rows show the glyphs.
+  Overview's top rows show the glyphs, and no capsule.
+- ``in-use`` again, after ``stop-cast``: the clock pill set on carries the glyphs and the capsule goes; with the
+  switcher open the pill hides and the capsule shows. A simulated notched screen's band carries the glyphs, and no
+  capsule. A notification's banner hangs below the capsule.
 - ``microphone``: Chromium's capture stream is in PipeWire, and the received audio has a level, which falls to next
   to nothing when the source is muted and comes back.
 - ``sound``: the tone plays out: the speakers' monitor has it at 440 Hz and not at 1 kHz; with the source muted,
@@ -689,8 +692,16 @@ class Smoke:
         if not teams:
             raise Failed(f"No installed {TEAMS}.desktop: services.flow.trialApps is off")
         teams_exec = re.search(r"^Exec=(.*)$", teams.read_text(), re.M).group(1)
-        # The trial's entries read the camera through PipeWire (ADR-0023); --pipewire-camera adds it to an older one.
-        if PIPEWIRE_CAMERA in teams_exec:
+        # The trial's Chromium reads the camera through PipeWire (ADR-0023: its wrapper's flags, on every launch, the
+        # browser's own entry's too); --pipewire-camera adds it to an older one.
+        wrapper = Path(shlex.split(teams_exec)[0])
+        flagged = PIPEWIRE_CAMERA in wrapper.read_text(errors="replace") if wrapper.stat().st_size < 1 << 20 else False
+        browser = installed_entry("chromium-browser")
+        browser_exec = re.search(r"^Exec=(\S+)", browser.read_text(), re.M).group(1) if browser else None
+        if flagged:
+            check("set-up: the installed Chromium reads the camera through PipeWire on every launch: its wrapper has "
+                  "the flag, and the browser's own entry runs the same wrapper", browser_exec == str(wrapper),
+                  f"{wrapper}; chromium-browser.desktop runs {browser_exec}")
             self.pipewire_camera = True
         elif self.pipewire_camera:
             self.chromium_flags = [f"--enable-features={PIPEWIRE_CAMERA}"]
@@ -827,11 +838,53 @@ class Smoke:
                                  f"{surface}'s glyphs", timeout=5)
             except Failed:
                 found = self.in_use()
-            check(f"in-use: {surface.capitalize()} shows the glyphs in its top row", bool(found.get(f"{surface}_glyphs")),
+            check(f"in-use: {surface.capitalize()} shows the glyphs in its top row, and no capsule",
+                  bool(found.get(f"{surface}_glyphs")) and found.get("capsules") == [],
                   json.dumps({k: found.get(k) for k in ("capsules", f"{surface}_glyphs")}))
             self.shot(f"in-use-{surface}")
             self.ipc(closer)
             time.sleep(1)
+
+    def check_in_use_elsewhere(self):
+        """The clock pill, a notched screen's band and a banner, with the camera and the microphone in use."""
+        output = self.workspace["output"]
+        kinds = ["camera", "microphone"]
+        try:
+            # The clock pill carries the glyphs where it shows; where it doesn't (the switcher open), the capsule does.
+            self.ipc("clock_pill", "main")
+            found = wait_for(lambda: (lambda u: u.get("pill_glyphs") and u)(self.in_use()), "the pill's glyphs", timeout=5)
+            check("in-use: the clock pill on shows the glyphs, and no capsule",
+                  found["pill_glyphs"] == [output] and found["capsules"] == [],
+                  json.dumps({k: found[k] for k in ("pill_glyphs", "capsules")}))
+            self.shot("in-use-pill")
+            self.ipc("switcher")
+            try:
+                self.expect_in_use("in-use: the switcher open hides the pill, and the capsule shows instead", kinds, within=5)
+            finally:
+                self.ipc("switcher")
+            self.ipc("clock_pill", "off")
+            self.expect_in_use("in-use: the clock pill off, the capsule again", kinds, within=5)
+            # A notched MacBook's band (simulated) carries them instead of the capsule.
+            self.ipc("notch_panel", "air-13")
+            found = wait_for(lambda: (lambda u: u.get("band_glyphs") and u)(self.in_use()), "the band's glyphs", timeout=5)
+            check("in-use: a notched screen's band shows the glyphs, and no capsule",
+                  found["band_glyphs"] == [output] and found["capsules"] == [],
+                  json.dumps({k: found[k] for k in ("band_glyphs", "capsules")}))
+            self.shot("in-use-band")
+        finally:
+            self.ipc("clock_pill", "off")
+            self.ipc("notch_panel", "")
+        self.expect_in_use("in-use: the band gone, the capsule again", kinds, within=5)
+        # A banner hangs below the capsule.
+        subprocess.run(["busctl", "--user", "call", "org.freedesktop.Notifications", "/org/freedesktop/Notifications",
+                        "org.freedesktop.Notifications", "Notify", "susssasa{sv}i", "Call test", "0", "", "In a call",
+                        "A banner during the call", "0", "0", "4000"], check=True, timeout=10, stdout=subprocess.DEVNULL)
+        found = wait_for(lambda: (lambda u: u.get("banner_top") is not None and u)(self.in_use()), "the banner", timeout=5)
+        below = CAPSULE_TOP + CAPSULE_HEIGHT + 6
+        check(f"in-use: a banner hangs below the capsule ({below} px from the top)",
+              found["banner_top"] == below and found["capsules"], json.dumps({k: found[k] for k in ("banner_top", "capsules")}))
+        self.shot("in-use-banner")
+        wait_for(lambda: self.in_use().get("banner_top") is None, "the banner to go", timeout=15)
 
     def check_camera_off(self):
         self.pages.commands.put("camera-off")
@@ -901,12 +954,20 @@ class Smoke:
         # Chromium reads the camera itself (V4L2), or, with WebRtcPipeWireCamera, through PipeWire, which then holds
         # the device and feeds a stream of Chromium's.
         through_pipewire = bool(chromium_cameras(pipewire()))
-        held = all(("pipewire" if through_pipewire else "chromium") in h for h in holders)
+        browser = self.window("call").get("pid")
+        try:
+            argv = Path(f"/proc/{browser}/cmdline").read_bytes().decode(errors="replace").split("\0")
+        except OSError:
+            argv = []
+        features = [a.split("=", 1)[1] for a in argv if a.startswith("--enable-features=")]
+        held = all(("pipewire" if through_pipewire else "chromium") in h for h in holders) \
+            and through_pipewire == self.pipewire_camera
         self.dump("in-call")
         check("camera: Chromium holds the camera's device, or PipeWire does for a stream of Chromium's, and frames "
               "arrive at 640×480 showing the test pattern's bars in order", bool(holders) and held and frames >= 40
               and (camera.get("frameWidth"), camera.get("frameHeight")) == (640, 480) and bars_match(later["cameraBars"]),
-              f"{self.devices.video} held by {holders}{' (through PipeWire)' if through_pipewire else ''}; "
+              f"{self.devices.video} held by {holders}{' (through PipeWire)' if through_pipewire else ''}, Chromium's "
+              f"--enable-features {features}; "
               f"{frames} frames in 2 s, {camera.get('frameWidth')}×"
               f"{camera.get('frameHeight')}, bars {later['cameraBars']}")
         self.shot("in-call")
@@ -1257,6 +1318,7 @@ def main():
             smoke.check_screen()
             smoke.check_window()
             smoke.check_stop_cast()
+            smoke.check_in_use_elsewhere()
             smoke.check_camera_off()
             smoke.check_hang_up()
             later = smoke.cpu_seconds()

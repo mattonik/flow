@@ -697,8 +697,7 @@ class Controller:
             self.pipewire_ended(now)
             return
         os.set_blocking(self.pipewire.stdout.fileno(), False)
-        self.pipewire_started, self.pipewire_reader = now, in_use.Monitor()
-        self.graph = in_use.Graph()  # its first array is the whole graph
+        self.pipewire_started, self.pipewire_reader = now, in_use.Monitor()  # its first array is the whole graph
         self.selector.register(self.pipewire.stdout, selectors.EVENT_READ, "pipewire")
 
     def pipewire_ended(self, now):
@@ -707,7 +706,9 @@ class Controller:
             self.pipewire.stdout.close()
             if self.pipewire.poll() is None:
                 self.pipewire.kill()
-            self.pipewire.wait()
+            code = self.pipewire.wait()
+            print(f"flow-controller: pw-dump ended ({code}); nothing is known to be in use until it is read again",
+                  file=sys.stderr, flush=True)
             self.pipewire = None
             if now - self.pipewire_started >= OOM_HEALTHY:
                 self.pipewire_ends = 0
@@ -726,7 +727,11 @@ class Controller:
         if not data:
             self.pipewire_ended(now)
             return
+        dropped = self.pipewire_reader.dropped
         arrays = self.pipewire_reader.feed(data)
+        if self.pipewire_reader.dropped > dropped:
+            print(f"flow-controller: dropped {self.pipewire_reader.dropped - dropped} of pw-dump's arrays that did not "
+                  "parse", file=sys.stderr, flush=True)
         for objects in arrays:
             self.graph.apply(objects)
         if arrays:
@@ -1159,6 +1164,7 @@ class Controller:
                                                         "session": self.touchpads and self.touchpads.session(),
                                                         "oom_notices": list(self.oom_notices),
                                                         "pipewire_watching": self.pipewire is not None,
+                                                        "pipewire_dropped": self.pipewire_reader.dropped,
                                                         "in_use": self.in_use,
                                                         "pid": os.getpid()}}).encode() + b"\n")
 

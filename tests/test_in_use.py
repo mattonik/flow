@@ -9,6 +9,7 @@ The PipeWire graphs are ``pw-dump`` output saved in the guest, trimmed by tests/
 
 casts.jsonl is Niri 26.04's casts during the pwcam run, polled every 0.25 s, with seconds since the run began.
 """
+import io
 import json
 from pathlib import Path
 import sys
@@ -42,7 +43,24 @@ def casts_at(t):
     return found
 
 
+def made(source_class, binary="zoom"):
+    """A graph of one source of ``source_class`` and one app's capture stream from it."""
+    return in_use.Graph([
+        {"id": 1, "type": "PipeWire:Interface:Node", "info": {"props": {"media.class": source_class}}},
+        {"id": 2, "type": "PipeWire:Interface:Client", "info": {"props": {"application.process.binary": binary,
+                                                                          "application.process.id": 4242}}},
+        {"id": 3, "type": "PipeWire:Interface:Node", "info": {"props": {"media.class": "Stream/Input/Audio",
+                                                                        "client.id": 2}}},
+        {"id": 4, "type": "PipeWire:Interface:Link", "info": {"output-node-id": 1, "input-node-id": 3}}])
+
+
 class Microphone(unittest.TestCase):
+    def test_a_filters_source_and_a_pro_audio_interface_are_microphones(self):
+        for source in ("Audio/Source/Virtual", "Audio/Duplex", "Audio/Source"):
+            self.assertEqual(in_use.streams(made(source), "microphone"), [("zoom", 4242)], source)
+        for other in ("Audio/Sink", "Audio/SourceX", "Video/Source"):
+            self.assertEqual(in_use.streams(made(other), "microphone"), [], other)
+
     def test_chromium_in_a_call(self):
         self.assertEqual(in_use.streams(graph("pwcam-in-call"), "microphone"), [("chromium", 135454)])
 
@@ -131,6 +149,19 @@ class Screen(unittest.TestCase):
         rows = in_use.screens([first, second])
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["sessions"], [206, 207])
+
+    def test_a_cast_with_no_target_yet_is_still_in_use(self):
+        cast = dict(casts_at(47)[0])
+        del cast["target"]
+        self.assertEqual(in_use.screens([cast])[0]["target"], {"Nothing": {}})
+        self.assertEqual(in_use.screens([dict(cast, target={"Nothing": {}})])[0]["target"], {"Nothing": {}})
+
+    def test_a_screencopy_is_named_by_its_process(self):
+        cast = {"stream_id": 9, "session_id": 9, "kind": "WlrScreencopy", "target": {"Output": {"name": "eDP-1"}},
+                "is_active": True, "pid": 77}
+        windows = [{"id": 5, "pid": 70, "app_id": "obs"}]
+        found = in_use.state(in_use.Graph(), [cast], windows, {"obs": "OBS"}.get, {77: 70}.get)["screen"]
+        self.assertEqual([(e["app"], e["pid"], e["windows"], e["kinds"]) for e in found], [("OBS", 77, [5], ["WlrScreencopy"])])
 
     def test_niris_events(self):
         casts = in_use.Casts()
@@ -241,6 +272,30 @@ class Graph(unittest.TestCase):
     def test_monitor_skips_a_line_that_is_not_json(self):
         monitor = in_use.Monitor()
         self.assertEqual(monitor.feed(b"warning: something\n[ ]\n"), [[]])
+        self.assertEqual(monitor.dropped, 0)
+
+    VALID = b'[\n  {\n    "id": 5,\n    "info": null\n  }\n]\n'
+
+    def test_monitor_drops_an_array_cut_off_and_reads_the_next(self):
+        monitor = in_use.Monitor()
+        self.assertEqual(monitor.feed(b'[\n  {\n    "id": 4,\n    "info": {'), [])
+        self.assertEqual(monitor.feed(b"\n" + self.VALID), [[{"id": 5, "info": None}]])
+        self.assertEqual(monitor.dropped, 1)
+
+    def test_monitor_drops_an_array_that_does_not_parse_and_reads_the_next(self):
+        monitor = in_use.Monitor()
+        self.assertEqual(monitor.feed(b'[\n  {\n    "id": nan\n  }\n]\n' + self.VALID), [[{"id": 5, "info": None}]])
+        self.assertEqual(monitor.dropped, 1)
+
+    def test_monitor_drops_an_array_that_never_ends(self):
+        with patch.object(in_use.Monitor, "MAX_FRAME", 100):
+            monitor = in_use.Monitor()
+            self.assertEqual(monitor.feed(b"[\n" + b'  "x",\n' * 40), [])
+            self.assertEqual(monitor.dropped, 1)
+            self.assertEqual(monitor.feed(b'  "y"\n]\n' + self.VALID), [[{"id": 5, "info": None}]])
+            self.assertEqual(monitor.feed(b"x" * 200), [])  # a line that never ends
+            self.assertEqual(monitor.dropped, 2)
+            self.assertEqual(monitor.feed(b"\n" + self.VALID), [[{"id": 5, "info": None}]])
 
 
 def change(before, after):
@@ -260,7 +315,11 @@ FAKE_PW_DUMP = textwrap.dedent("""\
     for i, name in enumerate(files):
         while i and not os.path.exists(name + ".go"):
             time.sleep(0.02)
-        text = json.dumps(json.load(open(name)), indent=2) + "\\n"
+        raw = open(name, "rb").read()
+        try:
+            text = json.dumps(json.loads(raw), indent=2) + "\\n"
+        except ValueError:
+            text = raw.decode()
         half = len(text) // 2
         sys.stdout.write(text[:half]); sys.stdout.flush()  # an array may come in two reads
         time.sleep(0.05)
@@ -280,7 +339,10 @@ class ControllerTest(ControllerCase):
         paths = []
         for i, array in enumerate(arrays):
             path = self.tmp / f"pw-{i}.json"
-            path.write_text(json.dumps(array) if isinstance(array, list) else (DATA / f"{array}.json").read_text())
+            if isinstance(array, bytes):  # printed as it is
+                path.write_bytes(array)
+            else:
+                path.write_text(json.dumps(array) if isinstance(array, list) else (DATA / f"{array}.json").read_text())
             paths.append(path)
         self.controller.pipewire_command = [sys.executable, str(script), str(linger), *map(str, paths)]
         self.addCleanup(lambda: self.controller.pipewire is not None and self.controller.pipewire_ended(time.monotonic()))
@@ -399,6 +461,54 @@ class ControllerTest(ControllerCase):
             self.until_in_use(lambda u: not u["camera"])  # it ended
             self.assertGreaterEqual(self.controller.pipewire_ends, 1)
             self.until_in_use(lambda u: u["camera"])  # started again, it prints the graph again
+
+    def test_an_array_cut_off_is_dropped_and_the_next_read(self):
+        whole = json.dumps(json.loads((DATA / "pwcam-in-call.json").read_bytes()), indent=2).encode()
+        cut = whole[:whole.index(b"\n", 3000) + 1]  # pw-dump writes whole lines
+        paths = self.pw_dump(cut, "pwcam-in-call")
+        self.watch()
+        self.wait_until(lambda _: self.controller.graph.objects == {} and self.controller.pipewire is not None)
+        self.go(paths[1])
+        self.until_in_use(lambda u: u["camera"])
+        self.ask({"get": "stats"})
+        [reply] = [m["reply"] for m in self.wait_until(lambda seen: any("reply" in m for m in seen)) if "reply" in m]
+        self.assertEqual(reply["pipewire_dropped"], 1)
+
+    def test_pw_dump_ending_mid_array_is_read_afresh_when_started_again(self):
+        cut = json.dumps(json.loads((DATA / "pwcam-in-call.json").read_bytes()), indent=2).encode()[:3000]
+        self.pw_dump(cut, linger=0.3)
+        errors = io.StringIO()
+        with patch.object(fc, "OOM_RETRY", 0.3), patch.object(sys, "stderr", errors):
+            self.watch()
+            self.wait_until(lambda _: self.controller.pipewire_ends >= 1)
+            self.pw_dump("pwcam-in-call")
+            self.until_in_use(lambda u: u["camera"])
+        self.assertIn("flow-controller: pw-dump ended (0)", errors.getvalue())
+
+    def test_the_wait_doubles_and_starts_again_after_a_healthy_run(self):
+        controller, now = self.controller, 1000.0
+        waits = []
+        for _ in range(6):
+            controller.pipewire_ended(now)
+            waits.append(controller.pipewire_retry - now)
+        self.assertEqual(waits, [5.0, 10.0, 20.0, 40.0, 60.0, 60.0])
+        controller.pipewire_command = [sys.executable, "-c", "import time; time.sleep(30)"]
+        controller.start_pipewire(now)
+        controller.pipewire_ended(now + fc.OOM_HEALTHY)
+        self.assertEqual(controller.pipewire_retry - (now + fc.OOM_HEALTHY), 5.0)
+        controller.start_pipewire(now)
+        controller.pipewire_ended(now + 1)
+        self.assertEqual(controller.pipewire_retry - (now + 1), 10.0)
+
+    def test_an_app_in_use_is_named_again_when_a_window_closes(self):
+        for window in self.niri.windows:
+            window["pid"] = 135454
+        self.pw_dump("pwcam-in-call")
+        self.watch()
+        self.until_in_use(lambda u: u["microphone"] and u["microphone"][0]["windows"] == [7, 8])
+        self.niri.send({"WindowClosed": {"id": 8}})
+        found = self.until_in_use(lambda u: u["microphone"] and u["microphone"][0]["windows"] == [7])
+        self.assertEqual(found[-1]["microphone"][0]["windows"], [7])
 
     def test_pw_dump_missing_is_tried_again_and_the_controller_serves_on(self):
         self.controller.pipewire_command = [str(self.tmp / "no-such-pw-dump")]

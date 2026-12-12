@@ -4,7 +4,9 @@ The resident controller feeds it two sources, and pushes ``{"in_use": state(...)
 changes:
 
 - **PipeWire's graph**, from ``pw-dump --monitor`` (``Graph``, ``Monitor``):
-  - The microphone is a ``Stream/Input/Audio`` node linked from an ``Audio/Source`` node.
+  - The microphone is a ``Stream/Input/Audio`` node linked from an ``Audio/Source`` node (or a subclass, or an
+    ``Audio/Duplex`` one). An app that records from a filter's source (noise suppression) counts, and so does the
+    filter, which records from the microphone all along.
   - The camera is a ``Stream/Input/Video`` node linked from a ``Video/Source`` node. Chromium reads the camera
     through PipeWire with its ``WebRtcPipeWireCamera`` feature (ADR-0023's camera option 2).
   - Either counts only when its client is an app's process, not PipeWire's or WirePlumber's own: those make loopbacks,
@@ -23,8 +25,14 @@ from pathlib import Path
 
 # PipeWire's own processes: their streams are loopbacks and filters, not apps using a device.
 PIPEWIRE_OWN = frozenset({"pipewire", "pipewire-pulse", "wireplumber"})
-# (stream's media class, the class of the node it must be linked from), by kind.
-DEVICES = {"microphone": ("Stream/Input/Audio", "Audio/Source"), "camera": ("Stream/Input/Video", "Video/Source")}
+# (stream's media class, the classes of the node it must be linked from), by kind. A source class covers its
+# subclasses (Audio/Source/Virtual, as a noise filter's output is); Audio/Duplex is a pro-audio interface's.
+DEVICES = {"microphone": ("Stream/Input/Audio", ("Audio/Source", "Audio/Duplex")),
+           "camera": ("Stream/Input/Video", ("Video/Source",))}
+
+
+def is_source(media_class, sources):
+    return isinstance(media_class, str) and any(media_class == s or media_class.startswith(s + "/") for s in sources)
 MAX_ANCESTORS = 64  # a parent chain longer than this is a loop, or not worth walking
 
 
@@ -71,9 +79,9 @@ class Graph:
 
 def streams(graph, kind):
     """The streams of ``kind`` ("microphone" or "camera") an app has open: [(binary, pid)], one per stream."""
-    stream_class, source_class = DEVICES[kind]
+    stream_class, source_classes = DEVICES[kind]
     nodes = graph.nodes()
-    fed = {target for source, target in graph.links() if nodes.get(source, {}).get("media.class") == source_class}
+    fed = {target for source, target in graph.links() if is_source(nodes.get(source, {}).get("media.class"), source_classes)}
     found = []
     for ident, props in nodes.items():
         if props.get("media.class") != stream_class or ident not in fed:
@@ -153,7 +161,7 @@ def name(binary, windows, app_name):
     """What to call an app: its windows' app names (each once, in window order), else its binary."""
     names = []
     for window in windows:
-        found = app_name(window.get("app_id") or "") if window.get("app_id") else None
+        found = app_name(window["app_id"]) if window.get("app_id") else None
         found = found or window.get("app_id")
         if found and found not in names:
             names.append(found)
@@ -184,38 +192,56 @@ def state(graph, casts, windows, app_name, parent=parent):
 
 
 class Monitor:
-    """``pw-dump --monitor``'s output, fed in pieces as bytes: its JSON arrays, decoded as each one is complete."""
+    """``pw-dump --monitor``'s output, fed in pieces as bytes: its JSON arrays, each as soon as it is complete.
+
+    pw-dump prints each array from a line ``[`` to a line ``]``, everything inside indented (an empty one may be one
+    line, ``[]``). Each array is read as such a frame of lines: one that doesn't parse, is cut off by the next ``[``,
+    or grows past ``MAX_FRAME`` characters is dropped and counted in ``dropped``, and reading goes on with the next.
+    A line outside a frame (a warning pw-dump printed) is skipped."""
+
+    MAX_FRAME = 64 << 20  # a whole graph is about 1 MB as text; past this, a frame has lost its end
 
     def __init__(self):
-        self.buffer = ""
+        self.partial = ""  # the line not yet ended
+        self.frame = None  # the lines of the array being read
+        self.size = 0
+        self.dropped = 0
         self.text = codecs.getincrementaldecoder("utf-8")(errors="replace")  # a character may span two reads
-        self.decoder = json.JSONDecoder()
 
     def feed(self, data):
         """The arrays complete in what has come so far."""
-        self.buffer += self.text.decode(data)
+        *lines, self.partial = (self.partial + self.text.decode(data)).split("\n")
+        if len(self.partial) > self.MAX_FRAME:
+            self.partial, self.frame = "", None
+            self.dropped += 1
         arrays = []
-        while True:
-            start = len(self.buffer) - len(self.buffer.lstrip())
-            if start == len(self.buffer):
-                self.buffer = ""
-                break
-            try:
-                value, end = self.decoder.raw_decode(self.buffer, start)
-            except ValueError:
-                if self.buffer[start] not in "[{":
-                    # Not JSON (a warning pw-dump printed): skip the line.
-                    newline = self.buffer.find("\n", start)
-                    if newline < 0:
-                        break
-                    self.buffer = self.buffer[newline + 1:]
-                    continue
-                self.buffer = self.buffer[start:]
-                break
-            self.buffer = self.buffer[end:]
-            if isinstance(value, list):
-                arrays.append(value)
+        for line in lines:
+            if line.startswith("["):
+                if self.frame is not None:
+                    self.dropped += 1  # the last one never ended
+                self.frame, self.size = [line], len(line)
+                if line.rstrip().endswith("]"):
+                    self.end(arrays)
+            elif self.frame is not None:
+                self.frame.append(line)
+                self.size += len(line) + 1
+                if line.rstrip() == "]":
+                    self.end(arrays)
+                elif self.size > self.MAX_FRAME:
+                    self.frame = None
+                    self.dropped += 1
         return arrays
+
+    def end(self, arrays):
+        frame, self.frame = self.frame, None
+        try:
+            value = json.loads("\n".join(frame))
+        except ValueError:
+            value = None
+        if isinstance(value, list):
+            arrays.append(value)
+        else:
+            self.dropped += 1
 
 
 MONITOR = ("pw-dump", "--monitor", "--no-colors")
