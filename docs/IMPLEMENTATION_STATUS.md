@@ -2958,9 +2958,9 @@ and the smoke fails. Should it open the bar unfocused, the smoke still passes, a
 The smoke's `known` line is now a check, for the screen and the window shares: *"the call keeps the keyboard focus
 while Chromium's sharing bar shows, and a word typed reaches the call"*. After the bar opens, Niri's focused window
 must be the call's, and a word of eight random letters typed with wtype must reach the page, which shows and reports
-what it gets (`Typed: …`). The detail gives the controller's hand-backs during the share. The word is new each run, after a lone Shift: Niri doesn't resend a virtual keymap
-equal to the last one, and a run that typed the same word as the run before got `1234` in the page, with the call
-focused.
+what it gets (`Typed: …`). The detail gives the controller's hand-backs during the share. The word is new each run,
+after a lone Shift: Niri doesn't resend a virtual keymap equal to the last one, and a run that typed the same word as
+the run before got `1234` in the page, with the call focused.
 
 **Results in the guest** (`docs/screenshots/2026-12-12-share-bar-focus`, every install in `/etc/floe-test/installs.log`):
 - **Before, on main's build** (`msifr9zq…`): the smoke printed `"known" … "still": true`, the bar focused, its app ID
@@ -2969,8 +2969,9 @@ focused.
   29 checks passing, both focus checks among them. In every share the controller handed the focus back once, the bar
   and the call were of one process, and the page got the word typed. In the last two runs the runner's exit status
   was 0 with the user's state unchanged. The three before them ended with status 1 from the runner's own state check:
-  the daily log had the installed shell's restart in it (left out of that check since).
-- **Neutralised:** the installed controller's `focus_back_to` answering None (a copy of the store's Python with its
+  the daily log had the installed shell's restart in it. The runner now leaves the daily log out of its comparison
+  after it starts the installed shell again, and only there (not run in the guest since).
+- **Neutralised** (c948307's smoke): the installed controller's `focus_back_to` answering None (a copy of the store's Python with its
   `__pycache__` removed, on `PATH` as `flow-controller` for the smoke's shell). The smoke failed at the screen check:
   the bar focused, no hand-back, nothing typed in the page.
 - Main's build (`sfjvajpr…`, 09e5960) was put back after each hold.

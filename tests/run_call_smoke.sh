@@ -53,17 +53,22 @@ while IFS= read -r line; do
     export "$name=$value"
 done < <(systemctl --user show-environment)
 sums() {
-    # Not ADR-0020's daily log (~/.local/state/flow/trial): on a trial build it records the installed shell's start
-    # and its controller's, which this script's restart of the shell makes (session/trial_log.py).
-    find ~/.local/state/flow -path ~/.local/state/flow/trial -prune -o -type f -print0 2>/dev/null | sort -z \
-        | xargs -0 -r sha256sum
+    # With "trial", ADR-0020's daily log (~/.local/state/flow/trial) too. Once the installed shell has started again it
+    # is left out: on a trial build the log records that start and its controller's (session/trial_log.py).
+    if [ "${1:-}" = trial ]; then
+        find ~/.local/state/flow -type f -print0 2>/dev/null | sort -z | xargs -0 -r sha256sum
+    else
+        find ~/.local/state/flow -path ~/.local/state/flow/trial -prune -o -type f -print0 2>/dev/null | sort -z \
+            | xargs -0 -r sha256sum
+    fi
     sha256sum ~/.config/flow-settings.ini ~/.config/floe-appearance.ini 2>/dev/null
     for link in ~/.config/flow/niri-*.kdl; do [ -L "$link" ] && echo "$link -> $(readlink "$link")"; done
     for marker in "$XDG_RUNTIME_DIR"/flow-recovery-*; do [ -f "$marker" ] && echo "$marker $(sha256sum < "$marker")"; done
     find ~/.local/state/wireplumber -type f -print0 2>/dev/null | sort -z | xargs -0 -r sha256sum
 }
 command -v flow-niri-appearance >/dev/null && flow-niri-appearance
-before=$(sums)
+before=$(sums trial)
+before_shell=$(sums)
 wireplumber=$(mktemp -d)
 if [ -d ~/.local/state/wireplumber ]; then
     cp -a ~/.local/state/wireplumber/. "$wireplumber/" || { echo "Could not keep WirePlumber's state" >&2; exit 1; }
@@ -112,18 +117,19 @@ fi
 rm -rf ~/.local/state/wireplumber && mkdir -p ~/.local/state/wireplumber && cp -a "$wireplumber/." ~/.local/state/wireplumber/
 rm -rf "$wireplumber"
 systemctl --user start wireplumber
-during=$(sums)
+during=$(sums trial)
 [ "$was_active" = active ] && systemctl --user start flow-shell
 sleep 5
 after=$(sums)
 changed() {
     echo "The real Flow state, settings, appearance, markers, Niri links or WirePlumber state changed, $1:" >&2
-    diff <(echo "$before") <(echo "$2") >&2
+    diff <(echo "$3") <(echo "$2") >&2
     status=1
 }
-[ "$before" = "$during" ] || changed "before the installed shell started again" "$during"
-[ "$before" = "$after" ] || changed "after the installed shell started again" "$after"
-if [ "$before" = "$during" ] && [ "$before" = "$after" ]; then
+[ "$before" = "$during" ] || changed "before the installed shell started again" "$during" "$before"
+[ "$before_shell" = "$after" ] || changed "after the installed shell started again (but for the daily log)" "$after" \
+    "$before_shell"
+if [ "$before" = "$during" ] && [ "$before_shell" = "$after" ]; then
     echo "The real Flow state, settings, appearance, recovery markers, Niri links and WirePlumber state are unchanged" \
         "(its default devices before it was put back); flow-shell $(systemctl --user is-active flow-shell)"
 fi
