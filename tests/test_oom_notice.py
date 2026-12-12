@@ -142,6 +142,20 @@ class WatchTest(ControllerCase):
         self.assertTrue(reply["oom_watching"])
         self.assertEqual([n["unit"] for _, n in reply["oom_notices"]], ["app-flow-hog-0badcafe.scope", "run-p1-i2.scope"])
 
+    def test_a_kill_is_a_crash_in_the_daily_log_with_its_place(self):
+        uid = os.getuid()
+        self.monitor([line(f"/user.slice/user-{uid}.slice/user@{uid}.service/app.slice/app-flow-hog-0badcafe.scope")])
+        self.controller.trial = True
+        self.controller.trial_state = lambda result: None  # the places below stand
+        self.controller.app_places = {"hog": ("Hog", "p")}
+        with patch.dict(os.environ, {"FLOW_TRIAL_LOG": "1"}):
+            self.ask({"watch": True})
+            self.wait_until(lambda seen: any("oom_killed" in m for m in seen))
+        import trial_log
+        crashes = [e for d in trial_log.days() for e in trial_log.read_day(d) if e["kind"] == "app-crash"]
+        self.assertEqual([(e["app"], e["signal"], e["place"], e["pin"]) for e in crashes],
+                         [("hog", "systemd-oomd", "Hog", "p")])
+
     def test_the_app_is_named_by_its_desktop_entry(self):
         uid = os.getuid()
         apps = self.tmp / "data/applications"
@@ -243,7 +257,7 @@ class WatchTest(ControllerCase):
         self.assertEqual(oom_notice.MONITOR[:3], ["gdbus", "monitor", "--system"])
         self.assertIn("org.freedesktop.oom1", oom_notice.MONITOR)
         source = Path(fc.__file__).read_text()
-        self.assertIn("Controller(Path(state_home()) / \"flow\", niri_path, server, listened, oom_notice.MONITOR, touchpads).serve()", source)
+        self.assertIn("Controller(Path(state_home()) / \"flow\", niri_path, server, listened, oom_notice.MONITOR, touchpads,\n", source)
 
 
 class ShellNoticeTest(unittest.TestCase):

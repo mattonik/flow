@@ -23,8 +23,12 @@ let
     user_name="''${USER:-$(${pkgs.coreutils}/bin/id -un)}"
     export XDG_DATA_DIRS="''${XDG_DATA_DIRS:+$XDG_DATA_DIRS:}$HOME/.nix-profile/share:$HOME/.local/state/nix/profile/share:/etc/profiles/per-user/$user_name/share:/nix/var/nix/profiles/default/share:/run/current-system/sw/share:/usr/local/share:/usr/share"
   '';
+  # ADR-0020's daily log (session/trial_log.py): Flow's helpers record its events only where this is set
+  # (services.flow.trialLog.enable).
+  trialFlag = lib.optionalString cfg.trialLog.enable "export FLOW_TRIAL_LOG=1";
   spaces = pkgs.writeShellScriptBin "flow-spaces" ''
     export PYTHONPATH="${sessionPython}"
+    ${trialFlag}
     ${dataDirs}
     export PATH="${pkgs.glib}/bin:$PATH"
     exec ${pkgs.python3}/bin/python3 -S -P -m spaces "$@"
@@ -35,6 +39,7 @@ let
   # (libsystemd) whether its session is the active one.
   controller = pkgs.writeShellScriptBin "flow-controller" ''
     export PYTHONPATH="${sessionPython}"
+    ${trialFlag}
     ${dataDirs}
     export PATH="${pkgs.glib}/bin:$PATH"
     export FLOW_LIBINPUT="${lib.getLib pkgs.libinput}/lib/libinput.so.10"
@@ -44,6 +49,7 @@ let
   '';
   recovery = pkgs.writeShellScriptBin "flow-recovery" ''
     export PYTHONPATH="${sessionPython}"
+    ${trialFlag}
     ${dataDirs}
     export PATH="${pkgs.glib}/bin:$PATH"
     exec ${pkgs.python3}/bin/python3 -S -P -m restore "$@"
@@ -112,11 +118,22 @@ let
   flowLock = pkgs.writeShellScriptBin "flow-lock" ''
     export PATH="${lib.makeBinPath [ config.programs.niri.package config.systemd.package pkgs.getent pkgs.coreutils pkgs.bash lockPin ]}:$PATH"
     export PYTHONPATH="${sessionPython}"
+    ${trialFlag}
+    ${dataDirs}
     # The lock's battery warns at UPower's own thresholds, as the shell does (shellLauncher).
     export FLOW_BATTERY_LOW=${toString config.services.upower.percentageLow}
     export FLOW_BATTERY_CRITICAL=${toString config.services.upower.percentageCritical}
     exec ${pkgs.python3}/bin/python3 -S -P -m flow_lock --quickshell ${lib.getExe pkgs.quickshell} --qml ${lockFiles}/lock.qml \
       --swaylock ${lib.getExe pkgs.swaylock} --themes ${../design/generated} -- "$@"
+  '';
+  # flow-trial-log (session/trial_log.py): ADR-0020's daily log. The user runs today, add and export; niri.service,
+  # flow-shell, the shell, the controller and the lock run the rest. journalctl finds a crashed app's core dump.
+  trialLog = pkgs.writeShellScriptBin "flow-trial-log" ''
+    export PYTHONPATH="${sessionPython}"
+    export FLOW_TRIAL_LOG=1
+    ${dataDirs}
+    export PATH="${lib.makeBinPath [ config.systemd.package ]}:$PATH"
+    exec ${pkgs.python3}/bin/python3 -S -P -m trial_log "$@"
   '';
   shellLauncher = pkgs.writeShellScriptBin "flow-shell" ''
     # A NixOS unit gets its own PATH; the shell and the apps it opens need the login session's, which
@@ -479,6 +496,22 @@ in {
       docks tested by name (docs/IMPLEMENTATION_STATUS.md, F-019).
     '';
   };
+  options.services.flow.trialLog.enable = lib.mkOption {
+    type = lib.types.bool;
+    default = true;
+    description = ''
+      Whether Floe records the counts of the Floe or Omarchy trial's daily log
+      (docs/engineering/ADR-0020-floe-or-omarchy-trial.md, *3. The daily log*): the build, rearrangements, lost places and
+      crashes, in ~/.local/state/flow/trial/, for `flow-trial-log today` to print and `flow-trial-log export` to write
+      out. Place names (apps' names), app IDs, signals and times only: no titles, message content or documents. On while
+      the trial runs.
+    '';
+  };
+  options.services.flow.revision = lib.mkOption {
+    type = lib.types.str;
+    default = "unknown";
+    description = "Floe's commit, for the daily log's build; this flake's nixosModules set it.";
+  };
   options.services.flow.trialApps.enable = lib.mkOption {
     type = lib.types.bool;
     default = true;
@@ -704,7 +737,7 @@ in {
       flowPower
       xwayland-satellite mesa-demos wayland-utils recovery search wireplumber networkmanager flowCli controller
       displaysReader
-    ]) ++ lib.optionals config.services.desktopManager.plasma6.enable [ (lib.hiPrio kdeSettings) ]
+    ]) ++ lib.optionals cfg.trialLog.enable [ trialLog ] ++ lib.optionals config.services.desktopManager.plasma6.enable [ (lib.hiPrio kdeSettings) ]
       ++ lib.optionals cfg.trialApps.enable trialApps;
     services.dbus.packages = [ flowApiActivation ];
     # Started on first use by D-Bus activation; it reads Flow state through flow-spaces.
@@ -754,6 +787,10 @@ in {
         ExecStart = "${shellLauncher}/bin/flow-shell";
         Restart = "on-failure";
         RestartSec = 2;
+        # The daily log (session/trial_log.py): each start, and a stop systemd calls a failure (its $SERVICE_RESULT), for
+        # Crashes. A "-": the log never fails the shell.
+        ExecStartPost = lib.mkIf cfg.trialLog.enable "-${trialLog}/bin/flow-trial-log unit-start flow-shell";
+        ExecStopPost = lib.mkIf cfg.trialLog.enable "-${trialLog}/bin/flow-trial-log unit-stop flow-shell";
         # The desktop's slice, beside Niri: never in swap, CPU first, never closed by systemd-oomd (ADR-0019). The
         # controller and the shell's other helpers run in this unit too.
         Slice = "session.slice";
@@ -762,6 +799,13 @@ in {
         KillMode = "process";
       };
     };
+    # The daily log's session: its start, with the build, and how it ended (Niri's unit's $SERVICE_RESULT). A drop-in on
+    # Niri's own unit, which a switch never restarts (X-RestartIfChanged=false).
+    systemd.user.services.niri.serviceConfig = lib.mkIf cfg.trialLog.enable {
+      ExecStartPost = "-${trialLog}/bin/flow-trial-log session-start";
+      ExecStopPost = "-${trialLog}/bin/flow-trial-log session-end";
+    };
+    environment.etc."flow-revision".text = cfg.revision + "\n";
     environment.etc."niri/config.kdl".source = niriConfig;
     environment.etc."flow".source = shellFiles;
     # The browser place (ADR-0022) comes back with its tabs: a log out quits Firefox as its close buttons do, and

@@ -162,6 +162,44 @@ it: no message content, documents or account names.
 | Missed | Yes or no: did the day need something only the other system has; if yes, which, in a few words |
 | Comfort | 1 to 5: did the day's work flow |
 
+**On Floe, Floe fills in the counts; the user adds the two judgments.** Floe records what it sees, as it happens, in
+`~/.local/state/flow/trial/<date>.jsonl` (one file per local day, readable by the user only). `flow-trial-log today`
+prints the day's line with Missed and Comfort empty; `flow-trial-log add --missed "no" --comfort 4` fills them in
+(Missed starts with yes or no, then what, in a few words), and `--rearrangements`, `--lost` and `--crashes` correct
+a count, which the line then shows beside what was recorded. `flow-trial-log export DIR` writes `DIR/log.md` with a
+row per recorded day, keeping the rows of other systems already in it. The recording is on by default
+(`services.flow.trialLog.enable`); nothing is added to the lock screen or Search. What is recorded, and nothing else:
+place names (a place's apps' names, from their desktop entries), app desktop IDs, process IDs, signals and exit
+statuses, times, and the build.
+No window title, message, document or account name.
+
+- **Build:** the booted NixOS generation (or the system's store hash when the running system is not a generation, as
+  after `switch-to-configuration test`) and the Floe commit it was built from (`/etc/flow-revision`; *unknown* when
+  the flake was built from a `path:` input, as in the test guest).
+- **Rearrangements** count every change the user made by hand to a window of a pinned place or a Group's member,
+  whether or not it was to get the place back (the table's meaning), so the count is at most too high; the line names
+  each place, and `--rearrangements` corrects it. They come from Niri's event stream as the controller reads it: a new size, a move to another workspace, or the focused window
+  moved to another column, and a resize with Flow's keys. Changes 3 s or less apart are one rearrangement (one drag,
+  a key pressed several times). Not counted: Niri's reflow when a window opens or closes (1 s after), a change to
+  every column at once (a display's mode or scale), and anything Flow does: its actions, Group settles, swipe
+  landings and recovery, and any change within 1.5 s of an action Flow sent Niri. Limits: a change the user makes
+  within those 1.5 s is counted as Flow's; an app that resizes its own window as a hand would counts, and so does a
+  display's change on a workspace with a single column.
+- **Lost places** are checked at each unlock (*unlock*, or *resume* when the machine slept while locked: a pinned
+  place with a window at lock and none at unlock) and at each Niri session's first shell start, once automatic recovery
+  has run (*log out* on the same boot, *restart* after a reboot): the pinned places whose apps were all in the saved
+  session and have no window now. The line names them, and the moment, with *recovery off* or *recovery paused*
+  when that is why.
+- **Crashes:** the Niri session ending with a failure, or a session that never ended (power lost, a freeze, a forced
+  power-off, seen at the next login); the shell (`flow-shell`) failing, and how long until its unit had it back; the
+  controller exiting with an error inside the shell; and an app whose window closed when its process dumped core
+  (the user's journal, `coredumpctl`), or that systemd-oomd stopped, with whether its place had a window again by the
+  end of the next day (an app back in its pinned place, or a window in a place left with none). A process that
+  closes several windows as it crashes is one crash. A shell that fails as its session ends is the session's crash,
+  not two. An app crash that dumps no core leaves no trace and isn't counted: one killed by SIGKILL, and one an app's
+  own crash handler catches and ends without a core. Whether Firefox's and Chromium's crashes dump core on Floe is
+  untested, so a browser crash may be missing: add it with `--crashes`.
+
 ### 4. Decision rules
 
 Over each system's five days, compute: the bar (passed or failed), mean Comfort, total Rearrangements, total Lost

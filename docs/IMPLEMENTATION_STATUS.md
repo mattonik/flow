@@ -2722,6 +2722,67 @@ that had ended, taken from the user manager's environment. Screenshots and logs 
 - A controller busy for longer than a swipe when it begins lands one place past Niri's snap.
 - Overview and switcher clicks on a Group's app still focus the app alone, so the Group they bring into view can be cut.
 
+## ADR-0020's daily log, recorded by Floe (2026-12-12)
+
+The trial's daily log ([ADR-0020](engineering/ADR-0020-floe-or-omarchy-trial.md), *3. The daily log*) is kept every
+workday, so on Floe it has to take a minute. Floe now records the counts as they happen (`session/trial_log.py`), and
+`flow-trial-log` prints the day's line, takes the user's two judgments (`add --missed "no" --comfort 4`), corrects a
+count, and exports `log.md` for `docs/screenshots/<date>-direction-trial/`. ADR-0020 §3 lists what fills each field
+and what counts. Nothing was added to the lock screen or Search.
+
+- **Who records what:** the controller reads Niri's events for Rearrangements and app windows closing (a core dump
+  then looked up in the user's journal by a helper of its own, as systemd-coredump writes it a moment later); the
+  `flow-shell` unit's `ExecStopPost` records the shell failing and its `ExecStartPost` its return; a drop-in on
+  `niri.service` records each session's start (with the build) and end, and a session that never ended; the lock
+  notes the places at lock and checks them at unlock; automatic recovery checks them at each Niri session's first
+  shell start; `flow-spaces` records a resize with Flow's keys and marks Flow's own Niri actions. Each writes only when
+  its wrapper sets `FLOW_TRIAL_LOG=1` (`services.flow.trialLog.enable`, on by default), so tests and development
+  shells never write to the user's log.
+- **What a run in the guest found.** The first runs counted Notes as rearranged when Draw crashed (Niri tells the
+  window a close moved before the close itself), counted the shell's exit 255 at every log out as a crash, and missed
+  a place that closed and opened again between two of the controller's refreshes. A change is now judged only once
+  1 s has passed with no window opening or closing either side of it, a shell that fails within 10 s of a clean
+  session end is part of that end, and a window closing marks its app missing from its pinned place at once.
+- **What the review found.** A process that crashed closed all its windows and was counted once per window; it is
+  now looked for once and counted once (its process ID and signal). A Group's member that crashed and opened again
+  was never *back*, as only a place left with no window could come back; a crash is now judged by its pinned place
+  and app. The line names apps by their desktop entries' names, read when it is printed (an app removed since shows
+  its ID). Recovery claims its check with `O_EXCL` after it has run, a lost session goes on the day it was last seen,
+  `export` keeps Floe's rows for days the local log lacks, and the lock reads the time asleep as it starts. Whether
+  Firefox's and Chromium's crashes dump core here is untested, so a browser crash may be missing; ADR-0020 says so.
+
+**Shown in the guest** (Niri 26.04, 1280×800, the branch's build installed with `switch-to-configuration test`) by
+`tests/niri_trial_log_smoke.py` (`tests/run_trial_log_smoke.sh`): two pinned stand-in apps, Draw and Notes (Foot
+running `cat`). One run went through, each step checked in `flow-trial-log today`: a drag of Draw's edge with Super
+and the right button on a uinput keyboard and Niri's virtual pointer (Rearrangements `1: Draw`), then Super+2, Super+1,
+and Flow moving Draw's place after Notes and back (`flow-spaces right` and `left`; still 1); the shell's main process
+killed by SIGKILL (`shell (killed by SIGKILL; back in 2 s)`); Draw killed by SIGSEGV, its core found in the user's
+journal, and Draw opened again by Super+1 (`Draw (SIGSEGV; place Draw back)`); a log out by Niri's quit with Notes' desktop entry removed, and back in through the display manager
+(Lost places `1: flow-trial-notes (after log out, recovery paused)`, Notes named by its ID as its entry was gone; the
+crashes and the rearrangement unchanged); then `add` and `export`. The day's line:
+
+```
+| 2026-12-12 | Floe | system w23pnklq (Floe unknown) | 1: Draw | 1: flow-trial-notes (after log out, recovery paused) | 2: shell (killed by SIGKILL; back in 2 s), Draw (SIGSEGV; place Draw back) | no | 4 |
+```
+
+Each count was then neutralised in turn, in a copy of the installed session Python bind-mounted over its store path
+(its `__pycache__` removed, the change checked in force before the run): the rearrangement rule, the rule that
+Flow's own moves don't count (Flow's two moves then counted: `3: Draw (2), Notes`), the shell unit's failure, the
+core dump lookup and the lost-place check. Each run failed at its own step and was put back. The unit tests
+(`tests/test_trial_log.py`, `TrialLogTest` and `MainTest` in `tests/test_flow_controller.py`, and the systemd-oomd
+case in `tests/test_oom_notice.py`) cover the counting and the line, and `tests/trial_log_unit_mutants.py` changes
+99 rules, guards and hooks one at a time, each caught. Logs are in
+[2026-12-12-trial-log](screenshots/2026-12-12-trial-log).
+
+At one of the five log outs in these runs the shell's unit started the shell twice within a second (its restart
+after the shell's exit 255 as Niri went, then the new session's start); the first was stopped about a second later.
+The daily log now copes (its check is once per Niri session); whether recovery is affected wasn't traced.
+
+**Not shown:** a real lock with a suspend (the unlock check is unit-tested, and the lock's calls are checked against
+`flow_lock`'s supervisor in a unit test); a reboot (*restart*) and a power loss (*session that never ended*), unit-tested
+only; systemd-oomd stopping an app (unit-tested with a stand-in monitor); a Group's member crashing or resized by the pointer (the controller's unit tests cover a
+Group); the Floe commit on the guest, which builds from a `path:` input and so reads *unknown*; the trial machine.
+
 ## The on-screen keyboard from both ways in (2026-12-12)
 
 `flow-keyboard` (ADR-0007) is started two ways: Niri's Super+Shift+K, with Niri's environment, and Quick settings'

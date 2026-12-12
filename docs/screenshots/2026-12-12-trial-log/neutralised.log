@@ -1,0 +1,77 @@
+== --neutralise rearrangements
+{"check": "neutralise rearrangements: the copy runs it changed, the store as installed", "ok": true, "detail": "copy neutralised, store intact"}
+{"check": "neutralise rearrangements: the copy is bind-mounted over /nix/store/w2z7m8q0ahprmiqhm4lx8p341bb2nbq2-flow-session-python", "ok": true}
+{"check": "prepare: the installed shell runs, with automatic recovery on and ready, on an empty state", "ok": true}
+{"check": "prepare: Draw and Notes pinned, in that order", "ok": true, "detail": "[\"flow-trial-draw\", \"flow-trial-notes\"]"}
+{"check": "prepare: the day's line starts with no rearrangement, lost place or crash, and the build", "ok": true, "detail": "| 2026-12-12 | Floe | system w23pnklq (Floe unknown) | 0 | 0 | 0 |  |  |"}
+{"check": "drag: Super and the right button resized Draw", "ok": true, "detail": "[1278.0, 794.0] became [1158.0, 794.0]"}
+{"check": "drag: Rearrangements 1: Draw", "ok": false, "detail": "| 2026-12-12 | Floe | system w23pnklq (Floe unknown) | 0 | 0 | 0 |  |  |"}
+{"check": "neutralised: /nix/store/w2z7m8q0ahprmiqhm4lx8p341bb2nbq2-flow-session-python unmounted, as installed again", "ok": true}
+{"check": "put-back: the real state, settings, desktop entries and markers back byte for byte; the shell started", "ok": true}
+Trial log test failed: drag: Rearrangements 1: Draw: | 2026-12-12 | Floe | system w23pnklq (Floe unknown) | 0 | 0 | 0 |  |  |
+== --neutralise flow-made
+{"check": "neutralise flow-made: the copy runs it changed, the store as installed", "ok": true, "detail": "copy neutralised, store intact"}
+{"check": "neutralise flow-made: the copy is bind-mounted over /nix/store/w2z7m8q0ahprmiqhm4lx8p341bb2nbq2-flow-session-python", "ok": true}
+{"check": "prepare: the installed shell runs, with automatic recovery on and ready, on an empty state", "ok": true}
+{"check": "prepare: Draw and Notes pinned, in that order", "ok": true, "detail": "[\"flow-trial-draw\", \"flow-trial-notes\"]"}
+{"check": "prepare: the day's line starts with no rearrangement, lost place or crash, and the build", "ok": true, "detail": "| 2026-12-12 | Floe | system w23pnklq (Floe unknown) | 0 | 0 | 0 |  |  |"}
+{"check": "drag: Super and the right button resized Draw", "ok": true, "detail": "[1278.0, 794.0] became [1158.0, 794.0]"}
+{"check": "drag: Rearrangements 1: Draw", "ok": true, "detail": "| 2026-12-12 | Floe | system w23pnklq (Floe unknown) | 1: Draw | 0 | 0 |  |  |"}
+{"check": "Flow's moves: Super+2, Super+1, and Draw's place moved after Notes and back by Flow", "ok": true, "detail": "columns (1, 2), then (1, 2)"}
+{"check": "Flow's own moves: Rearrangements still 1", "ok": false, "detail": "| 2026-12-12 | Floe | system w23pnklq (Floe unknown) | 3: Draw (2), Notes | 0 | 0 |  |  |"}
+{"check": "neutralised: /nix/store/w2z7m8q0ahprmiqhm4lx8p341bb2nbq2-flow-session-python unmounted, as installed again", "ok": true}
+{"check": "put-back: the real state, settings, desktop entries and markers back byte for byte; the shell started", "ok": true}
+Trial log test failed: Flow's own moves: Rearrangements still 1: | 2026-12-12 | Floe | system w23pnklq (Floe unknown) | 3: Draw (2), Notes | 0 | 0 |  |  |
+== --neutralise shell-crash
+{"check": "neutralise shell-crash: the copy runs it changed, the store as installed", "ok": true, "detail": "copy neutralised, store intact"}
+{"check": "neutralise shell-crash: the copy is bind-mounted over /nix/store/w2z7m8q0ahprmiqhm4lx8p341bb2nbq2-flow-session-python", "ok": true}
+{"check": "prepare: the installed shell runs, with automatic recovery on and ready, on an empty state", "ok": true}
+{"check": "prepare: Draw and Notes pinned, in that order", "ok": true, "detail": "[\"flow-trial-draw\", \"flow-trial-notes\"]"}
+{"check": "prepare: the day's line starts with no rearrangement, lost place or crash, and the build", "ok": true, "detail": "| 2026-12-12 | Floe | system w23pnklq (Floe unknown) | 0 | 0 | 0 |  |  |"}
+{"check": "drag: Super and the right button resized Draw", "ok": true, "detail": "[1278.0, 794.0] became [1158.0, 794.0]"}
+{"check": "drag: Rearrangements 1: Draw", "ok": true, "detail": "| 2026-12-12 | Floe | system w23pnklq (Floe unknown) | 1: Draw | 0 | 0 |  |  |"}
+{"check": "Flow's moves: Super+2, Super+1, and Draw's place moved after Notes and back by Flow", "ok": true, "detail": "columns (1, 2), then (1, 2)"}
+{"check": "Flow's own moves: Rearrangements still 1", "ok": true, "detail": "| 2026-12-12 | Floe | system w23pnklq (Floe unknown) | 1: Draw | 0 | 0 |  |  |"}
+{"check": "shell crash: the shell's main process killed by SIGKILL, and its unit started it again", "ok": true, "detail": "49594 became 49808"}
+{"check": "shell crash: Crashes 1: shell (killed by SIGKILL; back in N s)", "ok": false, "detail": "| 2026-12-12 | Floe | system w23pnklq (Floe unknown) | 1: Draw | 0 | 0 |  |  |"}
+{"check": "neutralised: /nix/store/w2z7m8q0ahprmiqhm4lx8p341bb2nbq2-flow-session-python unmounted, as installed again", "ok": true}
+{"check": "put-back: the real state, settings, desktop entries and markers back byte for byte; the shell started", "ok": true}
+Trial log test failed: shell crash: Crashes 1: shell (killed by SIGKILL; back in N s): | 2026-12-12 | Floe | system w23pnklq (Floe unknown) | 1: Draw | 0 | 0 |  |  |
+== --neutralise app-crash
+{"check": "neutralise app-crash: the copy runs it changed, the store as installed", "ok": true, "detail": "copy neutralised, store intact"}
+{"check": "neutralise app-crash: the copy is bind-mounted over /nix/store/w2z7m8q0ahprmiqhm4lx8p341bb2nbq2-flow-session-python", "ok": true}
+{"check": "prepare: the installed shell runs, with automatic recovery on and ready, on an empty state", "ok": true}
+{"check": "prepare: Draw and Notes pinned, in that order", "ok": true, "detail": "[\"flow-trial-draw\", \"flow-trial-notes\"]"}
+{"check": "prepare: the day's line starts with no rearrangement, lost place or crash, and the build", "ok": true, "detail": "| 2026-12-12 | Floe | system w23pnklq (Floe unknown) | 0 | 0 | 0 |  |  |"}
+{"check": "drag: Super and the right button resized Draw", "ok": true, "detail": "[1278.0, 794.0] became [1158.0, 794.0]"}
+{"check": "drag: Rearrangements 1: Draw", "ok": true, "detail": "| 2026-12-12 | Floe | system w23pnklq (Floe unknown) | 1: Draw | 0 | 0 |  |  |"}
+{"check": "Flow's moves: Super+2, Super+1, and Draw's place moved after Notes and back by Flow", "ok": true, "detail": "columns (1, 2), then (1, 2)"}
+{"check": "Flow's own moves: Rearrangements still 1", "ok": true, "detail": "| 2026-12-12 | Floe | system w23pnklq (Floe unknown) | 1: Draw | 0 | 0 |  |  |"}
+{"check": "shell crash: the shell's main process killed by SIGKILL, and its unit started it again", "ok": true, "detail": "50854 became 51069"}
+{"check": "shell crash: Crashes 1: shell (killed by SIGKILL; back in N s)", "ok": true, "detail": "| 2026-12-12 | Floe | system w23pnklq (Floe unknown) | 1: Draw | 0 | 1: shell (killed by SIGKILL; back in 2 s) |  |  |"}
+{"check": "app crash: Draw's process killed by SIGSEGV, its window gone", "ok": true, "detail": "50938"}
+{"check": "app crash: Super+1 opened Draw in its place again", "ok": true}
+{"check": "app crash: Crashes 2: \u2026, Draw (SIGSEGV; place Draw back)", "ok": false, "detail": "| 2026-12-12 | Floe | system w23pnklq (Floe unknown) | 1: Draw | 0 | 1: shell (killed by SIGKILL; back in 2 s) |  |  |"}
+{"check": "neutralised: /nix/store/w2z7m8q0ahprmiqhm4lx8p341bb2nbq2-flow-session-python unmounted, as installed again", "ok": true}
+{"check": "put-back: the real state, settings, desktop entries and markers back byte for byte; the shell started", "ok": true}
+Trial log test failed: app crash: Crashes 2: …, Draw (SIGSEGV; place Draw back): | 2026-12-12 | Floe | system w23pnklq (Floe unknown) | 1: Draw | 0 | 1: shell (killed by SIGKILL; back in 2 s) |  |  |
+== --neutralise lost
+{"check": "neutralise lost: the copy runs it changed, the store as installed", "ok": true, "detail": "copy neutralised, store intact"}
+{"check": "neutralise lost: the copy is bind-mounted over /nix/store/w2z7m8q0ahprmiqhm4lx8p341bb2nbq2-flow-session-python", "ok": true}
+{"check": "prepare: the installed shell runs, with automatic recovery on and ready, on an empty state", "ok": true}
+{"check": "prepare: Draw and Notes pinned, in that order", "ok": true, "detail": "[\"flow-trial-draw\", \"flow-trial-notes\"]"}
+{"check": "prepare: the day's line starts with no rearrangement, lost place or crash, and the build", "ok": true, "detail": "| 2026-12-12 | Floe | system w23pnklq (Floe unknown) | 0 | 0 | 0 |  |  |"}
+{"check": "drag: Super and the right button resized Draw", "ok": true, "detail": "[1278.0, 794.0] became [1158.0, 794.0]"}
+{"check": "drag: Rearrangements 1: Draw", "ok": true, "detail": "| 2026-12-12 | Floe | system w23pnklq (Floe unknown) | 1: Draw | 0 | 0 |  |  |"}
+{"check": "Flow's moves: Super+2, Super+1, and Draw's place moved after Notes and back by Flow", "ok": true, "detail": "columns (1, 2), then (1, 2)"}
+{"check": "Flow's own moves: Rearrangements still 1", "ok": true, "detail": "| 2026-12-12 | Floe | system w23pnklq (Floe unknown) | 1: Draw | 0 | 0 |  |  |"}
+{"check": "shell crash: the shell's main process killed by SIGKILL, and its unit started it again", "ok": true, "detail": "51381 became 51598"}
+{"check": "shell crash: Crashes 1: shell (killed by SIGKILL; back in N s)", "ok": true, "detail": "| 2026-12-12 | Floe | system w23pnklq (Floe unknown) | 1: Draw | 0 | 1: shell (killed by SIGKILL; back in 2 s) |  |  |"}
+{"check": "app crash: Draw's process killed by SIGSEGV, its window gone", "ok": true, "detail": "51466"}
+{"check": "app crash: Super+1 opened Draw in its place again", "ok": true}
+{"check": "app crash: Crashes 2: \u2026, Draw (SIGSEGV; place Draw back)", "ok": true, "detail": "| 2026-12-12 | Floe | system w23pnklq (Floe unknown) | 1: Draw | 0 | 2: shell (killed by SIGKILL; back in 2 s), Draw (SIGSEGV; place Draw back) |  |  |"}
+{"check": "log out: logged in again with Notes' desktop entry gone; recovery finished", "ok": true, "detail": "{\"setting\": true, \"paused\": true, \"lifts\": false, \"pause_told\": false, \"working\": false, \"saving\": false, \"message\": \"\", \"pause_reason\": \"\", \"login_notes\": \"\", \"set_aside\": \"\", \"set_aside_left\": \"\", \"connected\": true}"}
+{"check": "log out: the log checked the places after the log out", "ok": false, "detail": "| 2026-12-12 | Floe | system w23pnklq (Floe unknown) | 1: Draw | 0 | 2: shell (killed by SIGKILL; back in 2 s), Draw (SIGSEGV; place Draw back) |  |  |"}
+{"check": "neutralised: /nix/store/w2z7m8q0ahprmiqhm4lx8p341bb2nbq2-flow-session-python unmounted, as installed again", "ok": true}
+{"check": "put-back: the real state, settings, desktop entries and markers back byte for byte; the shell started", "ok": true}
+Trial log test failed: log out: the log checked the places after the log out: | 2026-12-12 | Floe | system w23pnklq (Floe unknown) | 1: Draw | 0 | 2: shell (killed by SIGKILL; back in 2 s), Draw (SIGSEGV; place Draw back) |  |  |
