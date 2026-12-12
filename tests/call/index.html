@@ -2,7 +2,8 @@
 <!-- ADR-0020 check 6 in the guest: a call to itself. The camera and microphone (getUserMedia) and the screen
      (getDisplayMedia) go through one RTCPeerConnection to another in this page, as a call's media goes to the other
      side; the received tracks are shown and played, and what arrives is reported to the test's server
-     (tests/niri_call_smoke.py) every half second. Commands come back from it: stop the share, send a frame, hang up. -->
+     (tests/niri_call_smoke.py) every half second. Commands come back from it: stop the share, send a frame, hang up.
+     The letters typed in it are reported as they come, as a chat box would take them. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -177,6 +178,14 @@ async function commands() {
     if (command === "hangup") hangUp();
   } catch (error) { /* the server went; nothing to do */ }
 }
+
+// What is typed in the call: its letters so far, each time one comes (the smoke types a word while it shares).
+let typed = "";
+document.addEventListener("keydown", event => {
+  if (event.key.length !== 1) return;
+  typed += event.key;
+  report("typed", {text: typed});
+});
 
 setInterval(stats, 500);
 setInterval(commands, 300);

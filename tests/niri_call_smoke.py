@@ -28,8 +28,9 @@ Checks, in order:
 - ``screen``: *Share screen*, Chromium's picker, its *Entire Screen*, the portal's Share Screen dialog (Floe's
   picker, xdg-desktop-portal-gnome), Share in both. Niri casts the output, the page gets the screen at its size, a
   received frame shows what grim shows, and the Group keeps its windows, widths and pin. The page stops its track:
-  the cast ends, Chromium's sharing bar goes, Niri's PipeWire stream goes. A known fault is reported, not failed:
-  Chromium's sharing bar takes the keyboard focus from the call (``{"known": …, "still": true}``).
+  the cast ends, Chromium's sharing bar goes, Niri's PipeWire stream goes. While the share runs, the call keeps the
+  keyboard focus, which Chromium's sharing bar takes as it opens and Floe's controller hands back
+  (flow_controller.focus_back_to): a word typed (wtype) reaches the page.
 - ``window``: the same through *Window*: the portal's window list, a row whose window is one of the other web apps,
   Niri casting that window, and a frame of that app's colour at about its size. Chromium's own *Stop sharing* bar
   ends it: the page's track ends and the cast with it.
@@ -95,6 +96,8 @@ DIALOG_SHARE = (-45, 23)
 DIALOG_FIRST_ROW, DIALOG_ROW_STEP = (330, 147), 55
 # Chromium's "… is sharing …" bar: Stop sharing, from its right edge.
 BAR_STOP = (-125, 33)
+# Typed in the call while it shares the screen: letters only (Space or Enter in the bar would press Stop sharing).
+FOCUS_WORD = "floe"
 
 
 class Failed(AssertionError):
@@ -719,10 +722,7 @@ class Smoke:
         check("screen: Chromium's sharing bar is a floating window, outside the Group, of no app ID",
               bar.get("app_id") in ("", None), json.dumps({k: bar.get(k) for k in ("app_id", "title", "is_floating")}))
         self.group_intact("screen")
-        focused = json.loads(niri("-j", "focused-window") or "null") or {}
-        print(json.dumps({"known": "screen: Chromium's sharing bar takes the keyboard focus from the call",
-                          "still": focused.get("id") == bar["id"],
-                          "focused": {k: focused.get(k) for k in ("id", "app_id", "title", "is_floating")}}), flush=True)
+        self.keeps_focus(bar)
         from niri_portals_smoke import Image
         report = self.frame("screen")
         screen = Image(self.shot("sharing-screen").read_bytes())
@@ -749,6 +749,30 @@ class Smoke:
         self.stopped("screen, stopped by the page", node)
         self.group_intact("screen, after")
         check("screen: stopping the share ends the cast, Chromium's bar and Niri's stream", True)
+
+    def keeps_focus(self, bar):
+        """Niri focuses Chromium's sharing bar as it opens, as it does every new window; Floe's controller hands the
+        focus back to the call (flow_controller.focus_back_to). Then a word typed goes to the call, not to the bar."""
+        call = self.window("call")
+        focused = lambda: json.loads(niri("-j", "focused-window") or "null") or {}
+        try:
+            wait_for(lambda: focused().get("id") == call["id"], "the call to have the focus", timeout=3)
+        except Failed:
+            pass  # the check below says which window has it
+        now = focused()
+        self.pages.drain()
+        run("wtype", FOCUS_WORD)
+        typed, end = "", time.monotonic() + 5
+        while not typed.endswith(FOCUS_WORD) and time.monotonic() < end:
+            try:
+                typed = self.pages.wait(["typed"], timeout=max(0.1, end - time.monotonic()))["text"]
+            except Failed:
+                break
+        check("screen: the call keeps the keyboard focus while Chromium's sharing bar shows, and a word typed reaches "
+              "the call", now.get("id") == call["id"] and typed.endswith(FOCUS_WORD), json.dumps({
+                  "focused": {k: now.get(k) for k in ("id", "app_id", "title", "is_floating", "pid")},
+                  "call": {k: call.get(k) for k in ("id", "pid")}, "bar": {k: bar.get(k) for k in ("id", "pid")},
+                  "typed": typed}))
 
     def frame(self, name):
         """The page's received screen video, saved as frame-NAME.png; its report."""

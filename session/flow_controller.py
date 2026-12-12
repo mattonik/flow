@@ -38,6 +38,10 @@ Watching clients also get ``{"resize_refused": "..."}`` when such a resize was p
 app of this user's (session/oom_notice.py; ADR-0019), for the shell to say so. The installed controller watches
 oomd's signal through ``gdbus monitor``, started again if it ends.
 
+When an app opens a floating window of no app ID while a window of the same process has the focus (Chromium's "… is
+sharing your screen" bar, when a web app such as Teams starts a screen share), the controller hands the focus back to
+that window once Niri has given it to the new one (``focus_back_to``; IMPLEMENTATION_STATUS, ADR-0020's check 6).
+
 A state that cannot be read is ``{"state": {"error": "..."}}``, as ``flow-spaces`` prints it.
 
 For ADR-0020's daily log (session/trial_log.py), while ``FLOW_TRIAL_LOG=1``, the controller records the rearrangements
@@ -108,6 +112,9 @@ SWIPE_HOLD = 5.0
 # A notification's app is seen once the focus has rested on it this long, and no Flow action holds the locks: a Flow
 # action focuses a Group's ends before its app, and Super+Left/Right held passes over apps the user doesn't stop at.
 SEEN_REST = 0.5
+# A window an app opens unasked, that the focus is handed back from (focus_back_to), takes the focus only within this
+# long of opening: Niri focuses a window as it opens, and a click on it later is the user's.
+UNASKED_FOCUS = 1.0
 INBOX_LIMIT = 1 << 20  # no request is this long
 OUTBOX_LIMIT = 16 << 20  # a client this far behind has stopped reading
 # The events the shell reacts to itself: the app menu follows focus, and Niri's own overview hides the shell.
@@ -176,6 +183,34 @@ def title_only(before, after):
     return {k: v for k, v in before.items() if k != "title"} == {k: v for k, v in after.items() if k != "title"}
 
 
+def focus_back_to(window, focused):
+    """The window to hand the keyboard focus back to when ``window`` opens with ``focused`` focused, or None.
+
+    Chromium's "… is sharing your screen" bar (Stop sharing, Hide) opens as a floating window of no app ID when a web
+    app starts a screen share, and Niri focuses it, as it does every new window: typing in the call (Teams' chat) then
+    goes to the bar. Its title is localised, so it is told by what it is: a floating window of no app ID that the same
+    process as the focused window opened. The window it took the focus from gets it back. A window of no app ID of
+    another process, a tiled one, or one opened with nothing focused keeps the focus Niri gave it."""
+    if not isinstance(window, dict) or not isinstance(focused, dict):
+        return None
+    if window.get("app_id") or not window.get("is_floating") or not window.get("pid"):
+        return None
+    if focused.get("id") == window.get("id") or focused.get("pid") != window["pid"]:
+        return None
+    return focused.get("id")
+
+
+def niri_action(path, action):
+    """Send ``{"Action": action}`` to Niri over its socket; Niri's reply. An action that moves the focus is answered
+    at once, so the loop does not wait on an app."""
+    with unix_socket.socket(unix_socket.AF_UNIX, unix_socket.SOCK_STREAM) as connection:
+        connection.settimeout(1)
+        connection.connect(path)
+        connection.sendall(json.dumps({"Action": action}).encode() + b"\n")
+        with connection.makefile("rb") as stream:
+            return json.loads(stream.readline() or b"null")
+
+
 class Client:
     def __init__(self, connection):
         self.connection = connection
@@ -227,7 +262,7 @@ class Controller:
                       "reshapes": 0, "failures": 0, "refresh_ms": 0.0, "first_watcher_ms": None,
                       "auto_saves": 0, "auto_save_writes": 0, "auto_save_ms": 0.0, "settles": 0,
                       "settles_refused": 0, "swipes": 0, "swipe_failures": 0,
-                      "swipes_dropped": 0}
+                      "swipes_dropped": 0, "focus_handed_back": 0}
         # When it began listening: how soon the first watcher came, for the smoke.
         self.started = time.monotonic() if listened is None else listened
         # systemd-oomd's kills (oom_notice.MONITOR's output), while oom_command is given: main() gives it.
@@ -260,6 +295,9 @@ class Controller:
         self.unread = notify_sender.Unread()
         self.unread_line = json.dumps({"unread": {}}).encode() + b"\n"
         self.seen_due = None  # when to look at which app the focus rested on
+        # Window ID: (the window to hand the focus back to, until when), for each window an app opened unasked
+        # (focus_back_to) that has not yet taken the focus.
+        self.focus_back = {}
         # ADR-0020's daily log (session/trial_log.py), while ``trial`` (main() gives it when FLOW_TRIAL_LOG=1).
         self.trial = trial
         self.rearrangements = trial_log.Rearrangements()
@@ -334,6 +372,10 @@ class Controller:
             # Niri sends a window's layout here, not in WindowLayoutsChanged, when its title or workspace changed too.
             self.drags([(window.get("id"), window.get("layout"))], now)
             only_title = title_only(self.niri.windows.get(window.get("id")), window)
+            if self.niri.ready and window.get("id") not in self.niri.windows:
+                back = focus_back_to(window, self.niri.windows.get(self.niri.focused_window_id))
+                if back is not None:
+                    self.focus_back[window["id"]] = (back, now + UNASKED_FOCUS)
             self.niri.apply(event)
             self.stats["title_only"] += only_title
             self.coalescer.event(now, title_only=only_title)
@@ -373,6 +415,8 @@ class Controller:
             self.niri.apply(event)
             self.track_tiled(name, event)
             self.coalescer.event(now)
+        if self.focus_back and name in ("WindowOpenedOrChanged", "WindowFocusChanged"):
+            self.hand_focus_back(now)
         if name == "OverviewOpenedOrClosed":
             self.overview_open = bool((event[name] or {}).get("is_open"))
         if name in ("WindowOpenedOrChanged", "WindowsChanged", "WindowClosed", "WindowFocusChanged") \
@@ -383,6 +427,23 @@ class Controller:
                 self.seen_due = now + SEEN_REST
         if name in FORWARDED:
             self.broadcast({"event": event})
+
+    def hand_focus_back(self, now):
+        """Give the focus back to the window an app's window opened unasked took it from (focus_back_to), once,
+        if Niri focused that window within UNASKED_FOCUS of its opening."""
+        self.focus_back = {ident: entry for ident, entry in self.focus_back.items() if now <= entry[1]}
+        back, _ = self.focus_back.pop(self.niri.focused_window_id, (None, None))
+        if back is None or back not in self.niri.windows:
+            return
+        try:
+            reply = niri_action(self.niri_path, {"FocusWindow": {"id": back}})
+        except (OSError, ValueError):
+            self.fail("Handing the focus back")
+            return
+        if isinstance(reply, dict) and "Ok" in reply:
+            self.stats["focus_handed_back"] += 1
+        else:
+            print(f"flow-controller: Niri refused to focus window {back}: {reply}", file=sys.stderr, flush=True)
 
     # ADR-0020's daily log ------------------------------------------------------------------------------------
 
