@@ -6,7 +6,8 @@ changes:
 - **PipeWire's graph**, from ``pw-dump --monitor`` (``Graph``, ``Monitor``):
   - The microphone is a ``Stream/Input/Audio`` node linked from an ``Audio/Source`` node (or a subclass, or an
     ``Audio/Duplex`` one). An app that records from a filter's source (noise suppression) counts, and so does the
-    filter, which records from the microphone all along.
+    filter, which records from the microphone all along. A duplex interface's node has its capture and its monitor
+    on one node, so recording what it plays counts as its microphone too.
   - The camera is a ``Stream/Input/Video`` node linked from a ``Video/Source`` node. Chromium reads the camera
     through PipeWire with its ``WebRtcPipeWireCamera`` feature (ADR-0023's camera option 2).
   - Either counts only when its client is an app's process, not PipeWire's or WirePlumber's own: those make loopbacks,
@@ -32,7 +33,10 @@ DEVICES = {"microphone": ("Stream/Input/Audio", ("Audio/Source", "Audio/Duplex")
 
 
 def is_source(media_class, sources):
+    """Whether ``media_class`` is one of ``sources`` or a subclass of one (``Audio/Source/Virtual``)."""
     return isinstance(media_class, str) and any(media_class == s or media_class.startswith(s + "/") for s in sources)
+
+
 MAX_ANCESTORS = 64  # a parent chain longer than this is a loop, or not worth walking
 
 
@@ -81,7 +85,8 @@ def streams(graph, kind):
     """The streams of ``kind`` ("microphone" or "camera") an app has open: [(binary, pid)], one per stream."""
     stream_class, source_classes = DEVICES[kind]
     nodes = graph.nodes()
-    fed = {target for source, target in graph.links() if is_source(nodes.get(source, {}).get("media.class"), source_classes)}
+    fed = {target for source, target in graph.links()
+           if is_source(nodes.get(source, {}).get("media.class"), source_classes)}
     found = []
     for ident, props in nodes.items():
         if props.get("media.class") != stream_class or ident not in fed:
@@ -183,7 +188,7 @@ def state(graph, casts, windows, app_name, parent=parent):
         result[kind] = list(entries.values())
     result["screen"] = []
     for row in screens(casts):
-        own = next((windows_of(pid, windows, parent) for pid in row["pids"]), [])
+        own = next((w for w in (windows_of(pid, windows, parent) for pid in row["pids"]) if w), [])
         shared = (row["target"].get("Window") or {}).get("id")
         result["screen"].append({"target": row["target"], "sessions": row["sessions"], "kinds": row["kinds"],
                                  "app": name(None, own, app_name) if own else None, "pid": (row["pids"] or [None])[0],

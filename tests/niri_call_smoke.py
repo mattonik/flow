@@ -33,7 +33,8 @@ Checks, in order:
   Overview's top rows show the glyphs, and no capsule.
 - ``in-use`` again, after ``stop-cast``: the clock pill set on carries the glyphs and the capsule goes; with the
   switcher open the pill hides and the capsule shows. A simulated notched screen's band carries the glyphs, and no
-  capsule. A notification's banner hangs below the capsule.
+  capsule. A notification's banner hangs below the capsule. With a second display (Virtual-2, plugged in through
+  sysfs) each display has the capsule, and Desk open on the call's display hides it there only.
 - ``microphone``: Chromium's capture stream is in PipeWire, and the received audio has a level, which falls to next
   to nothing when the source is muted and comes back.
 - ``sound``: the tone plays out: the speakers' monitor has it at 440 Hz and not at 1 kHz; with the source muted,
@@ -107,6 +108,9 @@ SINK, TONE, SOURCE = "flow-call-out", "flow-call-tone", "flow-call-mic"
 CAMERA_LABEL = "Floe-test-camera"
 # The in-use capsule (ADR-0023): 3 px below the top edge, 18 px tall; it shows and goes within this many seconds.
 CAPSULE_TOP, CAPSULE_HEIGHT, IN_USE_WITHIN = 3, 18, 2.0
+# The guest's second virtual output, plugged in through sysfs (as tests/niri_desk_overview_smoke.py does).
+SECOND_DISPLAY = "Virtual-2"
+SECOND_DISPLAY_STATUS = f"/sys/class/drm/card1-{SECOND_DISPLAY}/status"
 # videotestsrc's "smpte", its top two thirds, left to right: white, yellow, cyan, green, magenta, red, blue.
 SMPTE = [(255, 255, 255), (255, 255, 0), (0, 255, 255), (0, 255, 0), (255, 0, 255), (255, 0, 0), (0, 0, 255)]
 TONE_HZ, RATE = 440, 48000
@@ -887,6 +891,46 @@ class Smoke:
               found["banner_top"] == below and found["capsules"], json.dumps({k: found[k] for k in ("banner_top", "capsules")}))
         self.shot("in-use-banner")
         wait_for(lambda: self.in_use().get("banner_top") is None, "the banner to go", timeout=15)
+        self.check_in_use_second_display(output, kinds)
+
+    def check_in_use_second_display(self, output, kinds):
+        """With a second display, each has the capsule, and Desk on the call's display hides it there only."""
+        def plug(on):
+            subprocess.run(["sudo", "-n", "tee", SECOND_DISPLAY_STATUS], input=("on" if on else "off") + "\n", text=True,
+                           check=True, timeout=10, stdout=subprocess.DEVNULL)
+            subprocess.run(["sudo", "-n", "udevadm", "trigger", "--action=change", "/sys/class/drm/card1"], check=True,
+                           timeout=10)
+            wait_for(lambda: bool((json.loads(niri("-j", "outputs")).get(SECOND_DISPLAY) or {}).get("logical")) == on,
+                     f"{SECOND_DISPLAY} to turn {'on' if on else 'off'}", timeout=15)
+
+        def screens():
+            return sorted(c["screen"] for c in self.in_use().get("capsules") or [])
+
+        try:
+            plug(True)
+            niri("action", "focus-window", "--id", str(self.ids["call"]))
+            both = sorted([output, SECOND_DISPLAY])
+            try:
+                wait_for(lambda: screens() == both, "a capsule on each display", timeout=5)
+            except Failed:
+                pass
+            check(f"in-use: with {SECOND_DISPLAY} plugged in, each display has the capsule", screens() == both,
+                  json.dumps(self.in_use().get("capsules")))
+            self.ipc("desk_open")
+            try:
+                wait_for(lambda: self.in_use().get("desk_glyphs"), "Desk's glyphs", timeout=5)
+                time.sleep(0.3)
+            except Failed:
+                pass
+            shown = screens()
+            check(f"in-use: Desk open on {output} hides the capsule there only, not on {SECOND_DISPLAY}",
+                  bool(self.in_use().get("desk_glyphs")) and shown == [SECOND_DISPLAY],
+                  json.dumps({"capsules": shown, "desk_glyphs": self.in_use().get("desk_glyphs")}))
+            self.ipc("leave")
+            time.sleep(1)
+        finally:
+            plug(False)
+        self.expect_in_use(f"in-use: {SECOND_DISPLAY} unplugged, the capsule on {output} alone", kinds, within=5)
 
     def check_camera_off(self):
         self.pages.commands.put("camera-off")

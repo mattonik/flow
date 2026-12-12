@@ -314,6 +314,7 @@ class Controller:
         self.pipewire_retry = time.monotonic()
         self.pipewire_started = 0.0
         self.pipewire_ends = 0
+        self.pipewire_dropped = 0  # pw-dump's arrays that did not parse, over every run of it
         self.graph = in_use.Graph()
         self.casts = in_use.Casts()
         self.in_use = in_use.state(self.graph, [], [], spaces.app_name)
@@ -727,11 +728,15 @@ class Controller:
         if not data:
             self.pipewire_ended(now)
             return
-        dropped = self.pipewire_reader.dropped
         arrays = self.pipewire_reader.feed(data)
-        if self.pipewire_reader.dropped > dropped:
-            print(f"flow-controller: dropped {self.pipewire_reader.dropped - dropped} of pw-dump's arrays that did not "
-                  "parse", file=sys.stderr, flush=True)
+        if self.pipewire_reader.dropped:
+            # Each array after the first is a change, so the graph is wrong from a lost one on: start pw-dump again,
+            # and its first array is the whole graph.
+            self.pipewire_dropped += self.pipewire_reader.dropped
+            print(f"flow-controller: {self.pipewire_reader.dropped} of pw-dump's arrays did not parse; reading the "
+                  "whole graph again", file=sys.stderr, flush=True)
+            self.pipewire_ended(now)
+            return
         for objects in arrays:
             self.graph.apply(objects)
         if arrays:
@@ -1164,7 +1169,7 @@ class Controller:
                                                         "session": self.touchpads and self.touchpads.session(),
                                                         "oom_notices": list(self.oom_notices),
                                                         "pipewire_watching": self.pipewire is not None,
-                                                        "pipewire_dropped": self.pipewire_reader.dropped,
+                                                        "pipewire_dropped": self.pipewire_dropped,
                                                         "in_use": self.in_use,
                                                         "pid": os.getpid()}}).encode() + b"\n")
 

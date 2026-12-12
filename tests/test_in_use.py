@@ -61,6 +61,19 @@ class Microphone(unittest.TestCase):
         for other in ("Audio/Sink", "Audio/SourceX", "Video/Source"):
             self.assertEqual(in_use.streams(made(other), "microphone"), [], other)
 
+    def test_an_apps_sink_fed_from_the_microphone_is_not_a_stream(self):
+        # Only a capture stream counts: an app's own sink or filter node linked from the microphone does not.
+        for node_class in ("Audio/Sink", "Stream/Output/Audio", "Audio/Source"):
+            objects = made("Audio/Source")
+            objects.objects[3]["info"]["props"]["media.class"] = node_class
+            self.assertEqual(in_use.streams(objects, "microphone"), [], node_class)
+
+    def test_a_client_without_a_process_id_is_named_by_the_nodes(self):
+        objects = made("Audio/Source")
+        del objects.objects[2]["info"]["props"]["application.process.id"]
+        objects.objects[3]["info"]["props"]["application.process.id"] = "5151"
+        self.assertEqual(in_use.streams(objects, "microphone"), [("zoom", 5151)])
+
     def test_chromium_in_a_call(self):
         self.assertEqual(in_use.streams(graph("pwcam-in-call"), "microphone"), [("chromium", 135454)])
 
@@ -162,6 +175,15 @@ class Screen(unittest.TestCase):
         windows = [{"id": 5, "pid": 70, "app_id": "obs"}]
         found = in_use.state(in_use.Graph(), [cast], windows, {"obs": "OBS"}.get, {77: 70}.get)["screen"]
         self.assertEqual([(e["app"], e["pid"], e["windows"], e["kinds"]) for e in found], [("OBS", 77, [5], ["WlrScreencopy"])])
+
+    def test_a_shared_target_is_named_by_the_first_session_whose_process_has_windows(self):
+        casts = [{"stream_id": 9, "session_id": 9, "kind": "PipeWire", "target": {"Output": {"name": "eDP-1"}},
+                  "is_active": True, "pid": 77},
+                 {"stream_id": 10, "session_id": 10, "kind": "PipeWire", "target": {"Output": {"name": "eDP-1"}},
+                  "is_active": True, "pid": 88}]
+        windows = [{"id": 5, "pid": 88, "app_id": "obs"}]
+        [row] = in_use.state(in_use.Graph(), casts, windows, {"obs": "OBS"}.get, {}.get)["screen"]
+        self.assertEqual((row["app"], row["windows"]), ("OBS", [5]))
 
     def test_niris_events(self):
         casts = in_use.Casts()
@@ -462,14 +484,25 @@ class ControllerTest(ControllerCase):
             self.assertGreaterEqual(self.controller.pipewire_ends, 1)
             self.until_in_use(lambda u: u["camera"])  # started again, it prints the graph again
 
-    def test_an_array_cut_off_is_dropped_and_the_next_read(self):
+    def test_an_array_that_does_not_parse_starts_pw_dump_again_for_the_whole_graph(self):
+        # Each array after the first is a change: one lost (here the camera's going) leaves the graph wrong, so the
+        # controller starts pw-dump again, which prints the whole graph first.
         whole = json.dumps(json.loads((DATA / "pwcam-in-call.json").read_bytes()), indent=2).encode()
         cut = whole[:whole.index(b"\n", 3000) + 1]  # pw-dump writes whole lines
-        paths = self.pw_dump(cut, "pwcam-in-call")
-        self.watch()
-        self.wait_until(lambda _: self.controller.graph.objects == {} and self.controller.pipewire is not None)
-        self.go(paths[1])
-        self.until_in_use(lambda u: u["camera"])
+        paths = self.pw_dump("pwcam-in-call", cut + whole)
+        errors = io.StringIO()
+        with patch.object(fc, "OOM_RETRY", 0.3), patch.object(sys, "stderr", errors):
+            self.watch()
+            self.until_in_use(lambda u: u["camera"])
+            first = self.controller.pipewire
+            self.pw_dump("pwcam-after-hang-up")  # what pw-dump prints when started again
+            self.go(paths[1])
+            self.until_in_use(lambda u: u == {"camera": [], "microphone": [], "screen": []})
+            self.wait_until(lambda _: self.controller.pipewire not in (None, first) and self.controller.graph.objects)
+        self.assertEqual(set(self.controller.graph.objects), {o["id"] for o in json.loads(
+            (DATA / "pwcam-after-hang-up.json").read_text())})
+        self.assertIn("flow-controller: 1 of pw-dump's arrays did not parse; reading the whole graph again",
+                      errors.getvalue())
         self.ask({"get": "stats"})
         [reply] = [m["reply"] for m in self.wait_until(lambda seen: any("reply" in m for m in seen)) if "reply" in m]
         self.assertEqual(reply["pipewire_dropped"], 1)
