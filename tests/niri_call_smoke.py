@@ -28,11 +28,13 @@ Checks, in order:
 - ``screen``: *Share screen*, Chromium's picker, its *Entire Screen*, the portal's Share Screen dialog (Floe's
   picker, xdg-desktop-portal-gnome), Share in both. Niri casts the output, the page gets the screen at its size, a
   received frame shows what grim shows, and the Group keeps its windows, widths and pin. The page stops its track:
-  the cast ends, Chromium's sharing bar goes, Niri's PipeWire stream goes. A known fault is reported, not failed:
-  Chromium's sharing bar takes the keyboard focus from the call (``{"known": …, "still": true}``).
+  the cast ends, Chromium's sharing bar goes, Niri's PipeWire stream goes. While the share runs, the call keeps the
+  keyboard focus, which Chromium's sharing bar takes as it opens and Floe's controller hands back
+  (flow_controller.focus_back_to): a word typed (wtype, random letters) reaches the page. The detail shows how many
+  times the controller handed the focus back during the share.
 - ``window``: the same through *Window*: the portal's window list, a row whose window is one of the other web apps,
-  Niri casting that window, and a frame of that app's colour at about its size. Chromium's own *Stop sharing* bar
-  ends it: the page's track ends and the cast with it.
+  Niri casting that window, and a frame of that app's colour at about its size. The call keeps the keyboard focus here
+  too. Chromium's own *Stop sharing* bar ends it: the page's track ends and the cast with it.
 - ``stop-cast``: a share ended from outside the app, by Niri's ``stop-cast`` (what a Floe control would run): the
   page's track ends.
 - ``hang-up``: every track ends; nothing holds the camera's device, and Chromium's PipeWire capture stream is gone.
@@ -48,6 +50,7 @@ the empty X11 screen through XWayland, with no portal; ``screen`` must fail.
 
 import argparse
 import array
+import hashlib
 import http.server
 import json
 import math
@@ -59,6 +62,7 @@ import re
 import shlex
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -95,6 +99,10 @@ DIALOG_SHARE = (-45, 23)
 DIALOG_FIRST_ROW, DIALOG_ROW_STEP = (330, 147), 55
 # Chromium's "… is sharing …" bar: Stop sharing, from its right edge.
 BAR_STOP = (-125, 33)
+# Typed in the call while it shares the screen: letters only (Space or Enter in the bar would press Stop sharing).
+# A word of its own each run, after a lone Shift: Niri does not resend a virtual keymap equal to the last one, and a
+# client then reads wtype's keycodes with an older keymap ("floe" arrived as "1234" once).
+FOCUS_LETTERS, FOCUS_LENGTH = "abcdefghijklmnopqrstuvwxyz", 8
 
 
 class Failed(AssertionError):
@@ -697,6 +705,7 @@ class Smoke:
                  f"{how}: Niri's PipeWire stream {node} to go", timeout=10)
 
     def check_screen(self):
+        handed = self.handed_back()
         self.open_picker("screen")
         dialog = self.portal_dialog()
         self.shot("portal-share-screen")
@@ -719,10 +728,7 @@ class Smoke:
         check("screen: Chromium's sharing bar is a floating window, outside the Group, of no app ID",
               bar.get("app_id") in ("", None), json.dumps({k: bar.get(k) for k in ("app_id", "title", "is_floating")}))
         self.group_intact("screen")
-        focused = json.loads(niri("-j", "focused-window") or "null") or {}
-        print(json.dumps({"known": "screen: Chromium's sharing bar takes the keyboard focus from the call",
-                          "still": focused.get("id") == bar["id"],
-                          "focused": {k: focused.get(k) for k in ("id", "app_id", "title", "is_floating")}}), flush=True)
+        self.keeps_focus("screen", bar, handed)
         from niri_portals_smoke import Image
         report = self.frame("screen")
         screen = Image(self.shot("sharing-screen").read_bytes())
@@ -750,6 +756,48 @@ class Smoke:
         self.group_intact("screen, after")
         check("screen: stopping the share ends the cast, Chromium's bar and Niri's stream", True)
 
+    def handed_back(self):
+        """How many times the smoke's own controller has handed the focus back (``{"get": "stats"}``)."""
+        name = hashlib.md5(self.env["XDG_STATE_HOME"].encode()).hexdigest()[:12]
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
+            connection.settimeout(10)
+            connection.connect(str(Path(self.env["XDG_RUNTIME_DIR"]) / f"flow-controller-{name}.sock"))
+            connection.sendall(b'{"get": "stats"}\n')
+            for line in connection.makefile("rb"):
+                message = json.loads(line)
+                if isinstance(message, dict) and "reply" in message:
+                    return message["reply"].get("focus_handed_back")
+        raise Failed("The smoke's controller did not answer for its stats")
+
+    def keeps_focus(self, how, bar, handed):
+        """Niri focuses Chromium's sharing bar as it opens, as it does every new window; Floe's controller hands the
+        focus back to the call (flow_controller.focus_back_to). Then a word typed goes to the call, not to the bar.
+        ``handed``: the controller's count of hand-backs before the share."""
+        call = self.window("call")
+        focused = lambda: json.loads(niri("-j", "focused-window") or "null") or {}
+        try:
+            wait_for(lambda: focused().get("id") == call["id"], "the call to have the focus", timeout=3)
+        except Failed:
+            pass  # the check below says which window has it
+        now = focused()
+        self.pages.drain()
+        word = "".join(random.choice(FOCUS_LETTERS) for _ in range(FOCUS_LENGTH))
+        run("wtype", "-k", "Shift_L", word)
+        typed, end = "", time.monotonic() + 5
+        while not typed.endswith(word) and time.monotonic() < end:
+            try:
+                typed = self.pages.wait(["typed"], timeout=max(0.1, end - time.monotonic()))["text"]
+            except Failed:
+                break
+        self.shot(f"typed-while-sharing-{how}")
+        # Shown, not checked: a Chromium that opened the bar unfocused would pass with no hand-back.
+        check(f"{how}: the call keeps the keyboard focus while Chromium's sharing bar shows, and a word typed reaches "
+              "the call", now.get("id") == call["id"] and typed.endswith(word), json.dumps({
+                  "focused": {k: now.get(k) for k in ("id", "app_id", "title", "is_floating", "pid")},
+                  "call": {k: call.get(k) for k in ("id", "pid")}, "bar": {k: bar.get(k) for k in ("id", "pid")},
+                  "handed_back": self.handed_back() - handed,
+                  "word": word, "typed": typed}))
+
     def frame(self, name):
         """The page's received screen video, saved as frame-NAME.png; its report."""
         self.pages.commands.put(f"frame:{name}")
@@ -767,6 +815,7 @@ class Smoke:
         return x + WIDTHS[name] // 2, 600  # below Chromium's sharing bar, which sits across the middle
 
     def check_window(self):
+        handed = self.handed_back()
         target = None
         for row in range(4):
             self.open_picker("window")
@@ -808,6 +857,7 @@ class Smoke:
         node = wait_for(lambda: (lambda c: len(c) == 1 and c[0]["is_active"] and c[0])(self.casts()),
                         "the share's cast")["pw_node_id"]
         bar = wait_for(self.bar, "Chromium's sharing bar")
+        self.keeps_focus("window", bar, handed)
         self.pointer.click(self.floating_at(bar, BAR_STOP))
         ended = self.pages.wait(["share-ended"])
         self.stopped("window, stopped by Chromium's bar", node)
