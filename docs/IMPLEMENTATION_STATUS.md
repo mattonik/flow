@@ -2379,7 +2379,7 @@ half, short of the distance, two and three in a row, four from a Layer (one rais
 recorded its focus), and with Virtual-2 on and focus on the first display: two that landed on Virtual-2, two there
 that Niri snapped back or had nowhere to go and that moved nothing, a flick from a Layer on the first display that
 landed, one on Virtual-2 while a Layer had focus on the first display, which stayed its active window, and the three known-limit cases below. They were judged from the screen's pixels: the place whole on the display and nothing
-else but a 4 px sliver. Landing took 337 ms at the median from the fingers lifting, Niri's animation included. Each
+else but a 4 px sliver. Landing took 333 ms at the median from the fingers lifting, Niri's animation included. Each
 part switched off failed the same smoke: the landing, 35 landings off target; the Group's ends, 9; finding the display
 Niri moved, 4; moving nothing when that isn't known, 5; `focus-tiling` beneath a Layer, 1; giving that Layer its focus
 back after a swipe on the other display; the space beneath a Layer; the controller's record of it; and watching the

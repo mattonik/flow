@@ -229,20 +229,22 @@ focused window is in the expected place, that place fills at least 95% of the ro
 quarter of it, and any other place no more than 4 px (Niri's rounding of thirds leaves a 2 px sliver). With a Layer
 up, the row is read below it, at 85% of the height.
 
-**Results, 11 December 2026,** on the branch's build installed in the guest (0be4dfe, with main's b03827c merged in;
-`guest-run.log`): every landing was where expected, 52 swipe landings (55 swipes: 34 landings right, 18 left) and 29
-Super+N presses, the three known-limit cases among them. From the fingers lifting to the screen being still took 337 ms
-at the median and 463 ms at most, Niri's animation included; with the landing switched off, Niri's own snap took 316 ms
-at the median. No landing showed Niri's snap winning the race in *Against*. The controller watched the graphical
-session (1, Wayland, seat0), which logind called active, while the smoke ran in its ssh session (754). Two of the
-back-to-back flicks began while a landing ran and started from where it landed (the controller's log); none ended
-during one. In the *`focus-tiling`* switch-off's run, where a landing took 5 s, two swipes ended during one and landed
-where expected, on one display; the two-display handling of a swipe that waited (below) is shown by unit tests only. With a Layer
-focused over Figma on the first display, a swipe on Virtual-2 landed there and the Layer stayed the first display's
-active window. The controller used 0.02% of a core with the touchpad still and 2.9% while one finger moved the
-pointer for a minute (65 strokes of about 100 motion events, each waking it).
+**Results, 12 December 2026,** on the branch's build installed in the guest (73b0f00, with main's b03827c merged in;
+`guest-final.log`): every landing was where expected, 52 swipe landings (55 swipes: 34 landings right, 18 left) and 29
+Super+N presses, the three known-limit cases among them. From the fingers lifting to the screen being still took 333 ms
+at the median and 431 ms at most, Niri's animation included; with the landing switched off, Niri's own snap took 316 ms
+at the median (at 0be4dfe). No landing showed Niri's snap winning the race in *Against*. The installed controller and
+the smoke's both watched the graphical session (1, Wayland, seat0), which logind called active, while the smoke ran in
+its ssh session (1227); no swipe was dropped. Two of the back-to-back flicks began while a landing ran and started from
+where it landed (the controller's log); none ended during one. In the *`focus-tiling`* switch-off's run at 0be4dfe,
+where a landing took 5 s, two swipes ended during one and landed where expected, on one display; the two-display
+handling of a swipe that waited (below) is shown by unit tests only. With a Layer focused over Figma on the first
+display, a swipe on Virtual-2 landed there and the Layer stayed the first display's active window. The controller used
+0.02% of a core with the touchpad still and 2.9% while one finger moved the pointer for a minute (65 strokes of about
+100 motion events, each waking it; at 0be4dfe).
 
-Earlier runs: at 3817307 (`guest-run-3817307.log`) the same cases landed, with the same counts. At eed53e7 the
+Earlier runs: at 0be4dfe (`guest-run-0be4dfe.log`) and 3817307 (`guest-run-3817307.log`) the same cases landed, with
+the same counts. At eed53e7 the
 installed controller watched session 607, a session that had already ended, as it took `XDG_SESSION_ID` from the user
 manager's environment; the smoke refused to run, and the controller now asks logind instead. At 5d2513a, on 10
 December, the controller had the ssh session's id, which logind calls active whatever the seat shows.
@@ -260,7 +262,7 @@ doesn't say where the pointer is.
   over a side-by-side Group it can stop inside it.
 
 **The fix neutralised,** symbols kept, each a run of the same smoke on the same installed build. The counts are
-0be4dfe's (`guest-run.log`). Its *`focus-tiling`* and *no space beneath* runs had landings of 5 and 7.6 s, likely from
+0be4dfe's (`guest-run-0be4dfe.log`, `landings-neutral-*.json`). Its *`focus-tiling`* and *no space beneath* runs had landings of 5 and 7.6 s, likely from
 the host's load, and the guest was paused for 11 hours (the Mac slept) between the *no space beneath* and *record*
 runs (their output is dated 19:19 and 06:18), so only each run's own failure is counted from those three. The
 screenshots are 3817307's, which ran undisturbed (`guest-run-3817307.log`, `guest-run-3817307.sh`): the same
@@ -298,8 +300,8 @@ switched-off parts failed, with the counts the bullets give where they differ.
 - **The controller watches the session in its environment:** the smoke refused to run: the controller watched the ssh
   session (754), not the graphical one (1).
 
-The unit tests catch 85 neutralised behaviours of the controller, the reader and `navigate`, one at a time
-(`unit-mutants.log`): 83 by a failing test, and two (no swipe deadline; a touchpad error escaping the loop) only by
+The unit tests catch 90 neutralised behaviours of the controller, the reader and `navigate`, one at a time
+(`unit-mutants.log`): 88 by a failing test, and two (no swipe deadline; a touchpad error escaping the loop) only by
 the crash they cause, which is the behaviour they remove.
 
 **The set distance.** The guest's uinput touchpad gives about 9.7 of libinput's units per millimetre (a 1600-unit swipe
