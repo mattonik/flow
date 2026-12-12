@@ -89,7 +89,7 @@ M = [
  ("reader fallback for OSError only", "session/swipe.py",
   'except Exception as exc:  # noqa: BLE001 — an optional reader', 'except OSError as exc:  # noqa: BLE001 — an optional reader'),
  ("session check always said on", "session/swipe.py",
-  'live = touchpads.sd is not None and bool(os.environ.get("XDG_SESSION_ID"))', 'live = True'),
+  "f'on, for session {session}' if session else 'off'", "f'on, for session {session}'"),
  ("overview mid-swipe lands", "session/flow_controller.py",
   'if direction is None or start is None or self.overview_open:', 'if direction is None or start is None:'),
  ("no landing poll deadline", "session/flow_controller.py",

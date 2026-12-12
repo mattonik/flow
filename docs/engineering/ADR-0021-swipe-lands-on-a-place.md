@@ -177,7 +177,9 @@ What the build does:
 - **`session/swipe.py`:** the swipe rule, a copy of Niri's, and the libinput reader.
 - **The resident controller** (`session/flow_controller.py`): it reads the touchpad's file descriptor in its existing
   selector loop. It ignores vertical and four-finger swipes, swipes while Niri's overview is open or opens during
-  them, and swipes while its session isn't the seat's active one (logind's `sd_session_is_active`). It starts the focus without waiting on it, as it starts
+  them, and swipes while the user's graphical session isn't the seat's active one (logind's `sd_uid_get_display` and
+  `sd_session_is_active`; not `XDG_SESSION_ID`, which a user service takes from whatever was last imported into the
+  user manager). It starts the focus without waiting on it, as it starts
   other actions, and holds its own refreshes from a swipe's first finger to its landing: a refresh in between
   would record the app Niri's snap focused as a Group's chosen app. One landing runs at a time: swipes that end
   while one runs wait in order, and each lands from where the one before it did on the focused display, and from
@@ -226,18 +228,22 @@ focused window is in the expected place, that place fills at least 95% of the ro
 quarter of it, and any other place no more than 4 px (Niri's rounding of thirds leaves a 2 px sliver). With a Layer
 up, the row is read below it, at 85% of the height.
 
-**Results, 11 December 2026,** on the branch's build installed in the guest (3817307, with main's e2634c2 merged in;
+**Results, 11 December 2026,** on the branch's build installed in the guest (0be4dfe, with main's b03827c merged in;
 `guest-run.log`): every landing was where expected, 52 swipe landings (55 swipes: 34 landings right, 18 left) and 29
-Super+N presses, the three known-limit cases among them. From the fingers lifting to the screen being still took 338 ms
-at the median and 426 ms at most, Niri's animation included; with the landing switched off, Niri's own snap took 318 ms
-at the median. No landing showed Niri's snap winning the race in *Against*. The smoke's controller and the installed
-one both had the seat's graphical session (Wayland, seat0), which logind called active. Two of the back-to-back flicks
-began while a landing ran and started from where it landed (the controller's log). With a Layer focused over Figma on
-the first display, a swipe on Virtual-2 landed there and the Layer stayed the first display's active window. The
-controller used 0.05% of a core with the touchpad still and 1.9% while one finger moved the pointer for a minute (62
-strokes of about 100 motion events, each waking it). An earlier run on 10 December (5d2513a) had the same results
-without that Layer case, but its controller had the ssh session's id, which logind calls active whatever the seat
-shows, so it didn't test the session check.
+Super+N presses, the three known-limit cases among them. From the fingers lifting to the screen being still took 337 ms
+at the median and 463 ms at most, Niri's animation included; with the landing switched off, Niri's own snap took 316 ms
+at the median. No landing showed Niri's snap winning the race in *Against*. The controller watched the graphical
+session (1, Wayland, seat0), which logind called active, while the smoke ran in its ssh session (754). Two of the
+back-to-back flicks began while a landing ran and started from where it landed (the controller's log); none ended
+during one, so the two-display handling of a swipe that waited (below) is shown by unit tests only. With a Layer
+focused over Figma on the first display, a swipe on Virtual-2 landed there and the Layer stayed the first display's
+active window. The controller used 0.02% of a core with the touchpad still and 2.9% while one finger moved the
+pointer for a minute (65 strokes of about 100 motion events, each waking it).
+
+Earlier runs: at 3817307 (`guest-run-3817307.log`) the same cases landed, with the same counts. At eed53e7 the
+installed controller watched session 607, a session that had already ended, as it took `XDG_SESSION_ID` from the user
+manager's environment; the smoke refused to run, and the controller now asks logind instead. At 5d2513a, on 10
+December, the controller had the ssh session's id, which logind calls active whatever the seat shows.
 
 **The known limits, shown.** With two displays, Floe goes by which display's active window Niri changed, as Niri's IPC
 doesn't say where the pointer is.
@@ -251,39 +257,47 @@ doesn't say where the pointer is.
   but Niri's own snap there: on Virtual-2 it ended on the next app, whole, as Virtual-2's apps each fill the display;
   over a side-by-side Group it can stop inside it.
 
-**The fix neutralised,** symbols kept, each a run of the same smoke on the same installed build:
+**The fix neutralised,** symbols kept, each a run of the same smoke on the same installed build. The counts are
+0be4dfe's (`guest-run.log`); its runs from the Layer on, with Virtual-2 on, had landings of 5 and 7.6 s from the
+host's load, and the guest was paused for 11 hours (the Mac slept) between the *no space beneath* and *record* runs,
+so only each run's own failure is counted from those. The screenshots are 3817307's, which ran undisturbed with the
+same failures (`guest-run-3817307.log`).
 - **The controller starts `true` instead of `flow-spaces navigate`:** 35 landings off target. Niri stopped inside the
   Group (a third of Figma, two of its apps), flicks passed two or three places, slow and half swipes stopped in the
   Group, two quick swipes stopped in it, swipes from a Layer ended on the fourth place or inside the Group, and on
   Virtual-2 Niri's snap stood, with focus left on the first display. Keys stayed on target, and so did the three
   back-to-back flicks, where Niri's own snap happened to end on the fourth place.
-- **`focus_space` focuses only the app, not the Group's ends first:** 8 off. Super+2 twice and six swipes onto the
+- **`focus_space` focuses only the app, not the Group's ends first:** 9 off. Super+2 twice and seven swipes onto the
   Group showed Figma's last two thirds and one app of the Group, since Niri scrolls only as far as the focused column
   needs.
 - **No display's active window is seen to change:** 4 off. The swipes on Virtual-2, with and without a Layer focused on
   the first display, and the flick from a Layer on the first display moved nothing.
 - **Ambiguous: with nothing changed, the swipe lands on the focused display anyway:** 5 off. The half swipe on
-  Virtual-2, the swipe from its last app and the swipe under its Layer each moved the first display from Figma to the
-  Group, and the two half swipes on the first display landed on the fourth place (the first known limit's other
-  side).
+  Virtual-2 and the swipe from its last app each moved the first display from Figma to the Group, and the three
+  known-limit cases came out the other way: the two half swipes on the first display landed on the fourth place, and
+  the swipe under Virtual-2's Layer moved the first display.
 - **No `focus-tiling` beneath a Layer on the focused display:** 1 off. With Virtual-2 on, the flick from the Layer
   over Figma moved nothing.
-- **A swipe on the other display doesn't give the Layer back the focus `focus-tiling` took:** 1 off. With a Layer
-  focused over Figma on the first display, the swipe on Virtual-2 landed there, but the first display's active window
-  was then Figma, not the Layer. Only focus differs, so the screenshots are the same as the branch's.
-- **No space beneath a Layer:** 3 off. Each swipe from the Layer that should have moved (flick, half, and the flick
-  raised at once) kept Niri's snap.
+- **A swipe on the other display doesn't give the Layer back the focus `focus-tiling` took:** the swipe on Virtual-2
+  with a Layer focused over Figma landed there, but the first display's active window was then Figma, not the Layer
+  (at 3817307 and 0be4dfe). At 0be4dfe the Super+1 after it also missed. Only focus differs, so the screenshots are
+  the same as the branch's.
+- **No space beneath a Layer:** the swipes from the Layer that should have moved (flick, half, and the flick raised at
+  once) kept Niri's snap, 3 off at 3817307; at 0be4dfe the short one from the Layer also stopped with part of the
+  Group in view (4).
 - **The space beneath a Layer from Niri's record of focus, not the controller's:** 1 off. The flick from the Layer
-  over the browser landed on the Group, the place after Figma.
+  over the browser landed on the Group, the place after Figma (at 0be4dfe after the pause, with a Super+1 also off).
 - **A swipe that begins while a landing runs starts from where Niri is now and lands at once, beside that landing:**
-  none off. The waiting was reached: two of the back-to-back flicks began while a landing ran (the controller's log).
-  The run's first form of this neutralisation passed the waiting marker on to `navigate` and stopped the controller
-  with a TypeError (`landing-queue-crash-shell.log`), which isn't counted. Rewritten (`guest-queue.sh`,
-  `guest-queue.log`), the three flicks still landed on the fourth place, so the smoke can't tell the two apart here;
-  the waiting is shown by the unit tests only.
+  not shown. At 3817307 the three flicks still landed on the fourth place (`guest-queue-3817307.log`); at 0be4dfe,
+  after the pause, one stopped on the browser. The first form of this neutralisation, at 3817307, passed the waiting
+  marker on to `navigate` and stopped the controller with a TypeError (`landing-queue-crash-shell-3817307.log`), which
+  isn't counted either; it did show that one flick ended during a landing. The waiting is shown by the unit tests.
+- **The controller watches the session in its environment:** the smoke refused to run: the controller watched the ssh
+  session (754), not the graphical one (1).
 
-The unit tests catch 70 neutralised behaviours of the controller, the reader and `navigate`, one at a time
-(`unit-mutants.log`).
+The unit tests catch 85 neutralised behaviours of the controller, the reader and `navigate`, one at a time
+(`unit-mutants.log`): 83 by a failing test, and two (no swipe deadline; a touchpad error escaping the loop) only by
+the crash they cause, which is the behaviour they remove.
 
 **The set distance.** The guest's uinput touchpad gives about 9.7 of libinput's units per millimetre (a 1600-unit swipe
 travelled 386, a 500-unit one 99, a 260-unit one 34). The set distance is 60 units, about 6 mm, and the short swipes of
@@ -293,14 +307,14 @@ travelled 386, a 500-unit one 99, a 260-unit one 34). The set distance is 60 uni
 - The trial's Intel MacBook Air touchpad (the kernel's bcm5974 driver, through libinput): untested on the Air. Its
   units per millimetre, palm rejection, jitter and acceleration are not the uinput touchpad's.
 - A real second monitor through the dock (Virtual-2 is virtio-gpu's).
-- The controller's CPU on the Air: 0.05% and 1.93% of a core are the guest's, on its host's processor.
+- The controller's CPU on the Air: 0.02% and 2.9% of a core are the guest's, on its host's processor.
 - Typing and the window switcher. Floe's libinput sees no keyboard, so libinput's disable-while-typing, which keeps a
   palm's touch from moving the pointer just after a key, doesn't apply to Floe's reading: a three-finger swipe that
   Niri ignores just after typing is landed by Floe. Floe also lands swipes while Niri's window switcher is open,
   which Niri ignores them in. Neither is tried in the guest.
 - Switching to another session or a text console: the controller asks logind (`sd_session_is_active`), but the guest
-  has one session at the seat (the smoke checks that the controllers have that graphical session and that logind
-  calls it active; never inactive). A touchpad plugged in while the session isn't the active one isn't opened until the controller
+  has one session at the seat (the smoke checks that the controller watches that graphical session, not the ssh
+  session it runs in, and that logind calls it active; never inactive). A touchpad plugged in while the session isn't the active one isn't opened until the controller
   starts again.
 - A controller busy for longer than a swipe when it begins (a flick lasts about 60 ms): it then reads Niri's events,
   including the snap's, before the swipe's, and lands one place past Niri's.

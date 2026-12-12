@@ -1,9 +1,10 @@
-held 2026-12-11T17:19:48Z; current /nix/store/wlw4699s5addj7z6hhq2x0b445zb0mlk-nixos-system-floe-test-26.11.20261107.f4a03c0
+• Added input 'flow/nixos-hardware/nixpkgs':
+    follows 'flow/nixpkgs'
+held 2026-12-12T06:23:47Z; current /nix/store/6y0wjcladrkjlgwc4ns5gznhr1k1q2j3-nixos-system-floe-test-26.11.20261107.f4a03c0
 Checking switch inhibitors... done
 stopping the following units: polkit.service
 activating the configuration...
 setting up /etc...
-removing obsolete symlink ‘/etc/firefox/policies/policies.json’...
 reloading user units for floe...
 stopping the following user units: flow-screenshot-portal.service, flow-shell.service
 reloading the following user units: dbus-broker.service
@@ -14,6 +15,6 @@ reloading the following units: dbus-broker.service
 restarting the following units: systemd-udevd.service
 starting the following units: polkit.service
 the following new units were started: NetworkManager-dispatcher.service
-2026-12-11T17:19:49Z swipe places: main@1dced5b put back /nix/store/bjf61rmmsslxpdnyrjz735q2gxp6vpwl-nixos-system-floe-test-26.11.20261107.f4a03c0 (switch-to-configuration test, no generation)
-now /nix/store/bjf61rmmsslxpdnyrjz735q2gxp6vpwl-nixos-system-floe-test-26.11.20261107.f4a03c0; flow-shell active
+2026-12-12T06:23:49Z swipe places: main@b03827c put back /nix/store/lqmhv3apqghzl50j4izisc942nwsdsm6-nixos-system-floe-test-26.11.20261107.f4a03c0 (switch-to-configuration test, no generation)
+now /nix/store/lqmhv3apqghzl50j4izisc942nwsdsm6-nixos-system-floe-test-26.11.20261107.f4a03c0; flow-shell active
 /etc/floe-test/flow

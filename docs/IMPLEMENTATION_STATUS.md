@@ -2364,7 +2364,8 @@ keyboards. If libinput can't be loaded, the controller says so in its log and sw
 - **Two displays.** Niri moves the display under the pointer, which need not have focus. The controller records each
   display's active window when a swipe begins, and the swipe lands on the display whose active window Niri changed.
   If none changed, the swipe may have been on another display that Niri snapped back or that had no place to go, so
-  nothing moves.
+  nothing moves; a swipe that ended while another landed lands on the focused display then, from where that landing
+  went.
 - **A Layer.** A swipe from a Layer moves from the space beneath it, the tiled window the controller saw last active
   there, and a short one leaves the Layer focused.
 - **A whole Group.** A side-by-side Group is brought whole into view by a swipe, Super+Left/Right, the wheel or
@@ -2378,12 +2379,15 @@ half, short of the distance, two and three in a row, four from a Layer (one rais
 recorded its focus), and with Virtual-2 on and focus on the first display: two that landed on Virtual-2, two there
 that Niri snapped back or had nowhere to go and that moved nothing, a flick from a Layer on the first display that
 landed, one on Virtual-2 while a Layer had focus on the first display, which stayed its active window, and the three known-limit cases below. They were judged from the screen's pixels: the place whole on the display and nothing
-else but a 4 px sliver. Landing took 338 ms at the median from the fingers lifting, Niri's animation included. Each
-part switched off failed the same smoke: the landing, 35 landings off target; the Group's ends, 8; finding the display
+else but a 4 px sliver. Landing took 337 ms at the median from the fingers lifting, Niri's animation included. Each
+part switched off failed the same smoke: the landing, 35 landings off target; the Group's ends, 9; finding the display
 Niri moved, 4; moving nothing when that isn't known, 5; `focus-tiling` beneath a Layer, 1; giving that Layer its focus
-back after a swipe on the other display, 1; the space beneath a Layer, 3; the controller's record of it, 1. A swipe
-that begins or ends while a landing runs waits for it; two flicks did begin during one, but starting them from Niri's
-state instead landed them on the same place, so only the unit tests show the waiting matters. Screenshots and logs are in
+back after a swipe on the other display; the space beneath a Layer; the controller's record of it; and watching the
+session in the controller's environment, which the smoke refused. A swipe that begins or ends while a landing runs
+waits for it; two flicks did begin during one, but whether starting them from Niri's state instead lands them
+elsewhere wasn't shown, so only the unit tests show the waiting matters. The controller watches the user's graphical
+session as logind names it, not `XDG_SESSION_ID`: an earlier run found the installed controller watching a session
+that had ended, taken from the user manager's environment. Screenshots and logs are in
 [2026-12-10-swipe-places](screenshots/2026-12-10-swipe-places).
 
 **Not shown, or not right:**
@@ -2400,7 +2404,7 @@ state instead landed them on the same place, so only the unit tests show the wai
     moving focus to that display. On the focused display Floe asks (`focus-tiling`), so a Layer there is handled.
 - Typing and Niri's window switcher: Floe's libinput sees no keyboard, so disable-while-typing doesn't hold back a
   three-finger swipe just after a key, and Floe lands swipes while the window switcher is open, which Niri ignores.
-- The controller's CPU (0.05% at rest, 1.93% while a finger moves) is the guest's, on its host's processor, not
+- The controller's CPU (0.02% at rest, 2.9% while a finger moves) is the guest's, on its host's processor, not
   the Air's.
 - Any process of the seat's user can open the touchpad read and write under the udev rule (logind's ACL): it could
   write touchpad clicks or grab the touchpad (ADR-0021, Exposure).
