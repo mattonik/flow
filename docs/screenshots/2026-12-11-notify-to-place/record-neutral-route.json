@@ -1,0 +1,70 @@
+{
+ "neutralise": "route",
+ "measure": false,
+ "result": "fail",
+ "failure": "the click focused ChatGPT: focused 212, ChatGPT 215",
+ "steps": [
+  "ok: the pages may notify ({'teams': 'granted', 'chat': 'granted', 'messages': 'granted', 'firefox': 'granted'})",
+  "ok: Chromium's three web apps are one process with an app ID each ({\"teams\": \"chrome-127.0.0.2__teams_-Default\", \"chat\": \"chrome-127.0.0.3__chat_-Default\", \"messages\": \"chrome-127.0.0.4__messages_-Default\", \"firefox\": \"flow-notify-firefox-22d395\"})",
+  "ok: prepare: Figma's place, the browser's, then the web apps' side-by-side Group, pinned",
+  "ok: the banner shows ChatGPT's notification (Chat one)",
+  "ok: a dot on the Group's space, on ChatGPT in it, and on the Group's pin ({\"215\": 1}, space 1, pin {'label': 'Teams + ChatGPT + Messages', 'unread': 1})",
+  "ok: the space's name says it (Return to Teams + ChatGPT + Messages, ChatGPT 1 unread)",
+  "ok: the click reached ChatGPT's page (its default action)",
+  "FAIL: the click focused ChatGPT (focused 212, ChatGPT 215)"
+ ],
+ "findings": {
+  "permission": {
+   "teams": "granted",
+   "chat": "granted",
+   "messages": "granted",
+   "firefox": "granted"
+  },
+  "app_ids": {
+   "teams": "chrome-127.0.0.2__teams_-Default",
+   "chat": "chrome-127.0.0.3__chat_-Default",
+   "messages": "chrome-127.0.0.4__messages_-Default",
+   "firefox": "flow-notify-firefox-22d395"
+  },
+  "pids": {
+   "teams": 147890,
+   "chat": 147890,
+   "messages": 147890,
+   "firefox": 147608
+  },
+  "chromium_sender": {
+   "app_name": "",
+   "desktop_entry": "",
+   "pid": null,
+   "body": "127.0.0.3:41107\n\nChatGPT: a message for the test"
+  },
+  "chromium_details": {
+   "summary": "Chat one",
+   "actions": [
+    [
+     "default",
+     ""
+    ],
+    [
+     "settings",
+     "Settings"
+    ]
+   ],
+   "hints": [
+    "desktop-entry",
+    "urgency"
+   ],
+   "resident": false
+  },
+  "chat_click": {
+   "page_handled": true,
+   "focused": 212,
+   "on_screen": {
+    "teams": 0.0,
+    "chat": 0.0,
+    "messages": 0.0,
+    "firefox": 0.0
+   }
+  }
+ }
+}
