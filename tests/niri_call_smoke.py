@@ -657,13 +657,17 @@ class Smoke:
               json.dumps(shared)[:400])
         wait_for(lambda: (self.pages.latest["stats"]["inbound"].get("screen") or {}).get("framesDecoded", 0) > 10,
                  "screen frames to arrive", timeout=15)
-        node = self.casts()[0]["pw_node_id"]
+        node = wait_for(lambda: (lambda c: len(c) == 1 and c[0]["is_active"] and c[0])(self.casts()),
+                        "the share's cast")["pw_node_id"]
         check("screen: Niri's PipeWire stream reaches Chromium", any(o["id"] == node for o in streams(
             pipewire(), "Stream/Output/Video")) and streams(pipewire(), "Stream/Input/Video"), f"node {node}")
         bar = wait_for(self.bar, "Chromium's sharing bar")
         check("screen: Chromium's sharing bar is a floating window, outside the Group, of no app ID",
               bar.get("app_id") in ("", None), json.dumps({k: bar.get(k) for k in ("app_id", "title", "is_floating")}))
         self.group_intact("screen")
+        focused = json.loads(niri("-j", "focused-window") or "null")
+        print(json.dumps({"info": "screen: focus once sharing", "focused": focused and
+                          {k: focused.get(k) for k in ("id", "app_id", "title", "is_floating")}}), flush=True)
         from niri_portals_smoke import Image
         self.pages.commands.put("frame")
         report = self.pages.wait(["frame"])
@@ -675,6 +679,17 @@ class Smoke:
         check("screen: a received frame shows the screen: 120 of its 160 blocks as grim shows them, both web apps' "
               "colours where they are", report.get("width") == frame.width and same >= 120 and len(panes) == 2,
               f"{frame.width}×{frame.height}, {same}/160 blocks, panes {panes}")
+        # What Floe itself shows during the call and the share (IMPLEMENTATION_STATUS, *Camera, microphone and screen in
+        # use*): the Island and Quick settings, opened as Super+B and the Island's button open them. Shots only.
+        self.ipc("island")
+        time.sleep(1)
+        self.shot("island-while-sharing")
+        self.ipc("island")
+        self.ipc("quick_open")
+        time.sleep(1)
+        self.shot("quick-settings-while-sharing")
+        self.ipc("quick")
+        time.sleep(0.5)
         self.pages.commands.put("stop")
         self.pages.wait(["share-stopped"])
         self.stopped("screen, stopped by the page", node)
@@ -713,18 +728,24 @@ class Smoke:
         check("window: the page gets a window", shared["kind"] == "shared"
               and shared["settings"].get("displaySurface") == "window", json.dumps(shared)[:400])
         from niri_portals_smoke import Image
-        wait_for(lambda: (self.pages.latest["stats"]["received"] or {}).get("width"), "a window frame", timeout=15)
+        width = self.window(name)["layout"]["window_size"][0]
+        # The received video shows the screen share's last frame until the window's first one arrives.
+        try:
+            wait_for(lambda: abs(self.pages.stats()["received"]["width"] - width) <= 16, "a frame of the window's size",
+                     timeout=15)
+        except Failed:
+            pass  # the check below says what arrived
         self.pages.commands.put("frame")
         self.pages.wait(["frame"])
         self.shot("sharing-window")
         frame = Image((self.out / f"frame-{self.pages.frames}.png").read_bytes())
-        width = self.window(name)["layout"]["window_size"][0]
         middle = frame.pixel(frame.width // 2, frame.height // 2)
         check(f"window: the frame is the {name} app's window: about its {width} px and its colour",
               abs(frame.width - width) <= 16 and all(abs(a - b) <= 24 for a, b in zip(middle, self.colours[name])),
               f"{frame.width}×{frame.height}, middle {middle}, the window's colour {self.colours[name]}")
         self.group_intact("window")
-        node = self.casts()[0]["pw_node_id"]
+        node = wait_for(lambda: (lambda c: len(c) == 1 and c[0]["is_active"] and c[0])(self.casts()),
+                        "the share's cast")["pw_node_id"]
         bar = wait_for(self.bar, "Chromium's sharing bar")
         self.pointer.click(self.floating_at(bar, BAR_STOP))
         ended = self.pages.wait(["share-ended"])
@@ -736,7 +757,8 @@ class Smoke:
         self.pointer.click(self.floating_at(self.portal_dialog(), DIALOG_SHARE))
         wait_for(lambda: self.casts(), "Niri to cast", timeout=10)
         check("stop-cast: shared again", self.finish_picker()["kind"] == "shared")
-        cast = self.casts()[0]
+        # Chromium's Share starts a portal session of its own after the picker's (the thumbnail's): wait for it.
+        cast = wait_for(lambda: (lambda c: len(c) == 1 and c[0]["is_active"] and c[0])(self.casts()), "the share's cast")
         niri("action", "stop-cast", "--session-id", str(cast["session_id"]))
         ended = self.pages.wait(["share-ended"])
         self.stopped("stop-cast", cast["pw_node_id"])
