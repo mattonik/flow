@@ -2736,8 +2736,9 @@ and what counts. Nothing was added to the lock screen or Search.
   `niri.service` records each session's start (with the build) and end, and a session that never ended; the lock
   notes the places at lock and checks them at unlock; automatic recovery checks them at each Niri session's first
   shell start; `flow-spaces` records a resize with Flow's keys and marks Flow's own Niri actions. Each writes only when
-  its wrapper sets `FLOW_TRIAL_LOG=1` (`services.flow.trialLog.enable`, on by default), so tests and development
-  shells never write to the user's log.
+  its wrapper sets `FLOW_TRIAL_LOG=1` (`services.flow.trialLog.enable`, on by default), so the unit tests never write
+  to the user's log. A development copy of the shell run on an installed Floe does: it calls the installed
+  `flow-trial-log`, and so do the guest tests, which back up and put back the log's folder.
 - **What a run in the guest found.** The first runs counted Notes as rearranged when Draw crashed (Niri tells the
   window a close moved before the close itself), counted the shell's exit 255 at every log out as a crash, and missed
   a place that closed and opened again between two of the controller's refreshes. A change is now judged only once
@@ -2750,16 +2751,25 @@ and what counts. Nothing was added to the lock screen or Search.
   its ID). Recovery claims its check with `O_EXCL` after it has run, a lost session goes on the day it was last seen,
   `export` keeps Floe's rows for days the local log lacks, and the lock reads the time asleep as it starts. Whether
   Firefox's and Chromium's crashes dump core here is untested, so a browser crash may be missing; ADR-0020 says so.
+- **What a second review found.** A crash's line is written once its core dump is found, which for a large process
+  takes seconds, so an app opened again quickly had its *back* written first and read *not back*: back is now judged
+  by the events' times. A place counted as back when any window of the crashed app was left in it, when another app
+  of a Group reopened, or when an emptied place had any window again; the controller now waits for as many of the
+  app's windows as the place had just before one closed. A crashed window in no place was given its app's pinned
+  place; it now has none. A process with windows in two places was named by the first to close; the controller now
+  looks for its core dump once per process and place, systemd-oomd's kill is recorded for each place, and the line
+  names every place of one crash. A process ID used again more than 10 s later is another crash.
 
 **Shown in the guest** (Niri 26.04, 1280×800, the branch's build installed with `switch-to-configuration test`) by
-`tests/niri_trial_log_smoke.py` (`tests/run_trial_log_smoke.sh`): two pinned stand-in apps, Draw and Notes (Foot
-running `cat`). One run went through, each step checked in `flow-trial-log today`: a drag of Draw's edge with Super
-and the right button on a uinput keyboard and Niri's virtual pointer (Rearrangements `1: Draw`), then Super+2, Super+1,
-and Flow moving Draw's place after Notes and back (`flow-spaces right` and `left`; still 1); the shell's main process
-killed by SIGKILL (`shell (killed by SIGKILL; back in 2 s)`); Draw killed by SIGSEGV, its core found in the user's
-journal, and Draw opened again by Super+1 (`Draw (SIGSEGV; place Draw back)`); a log out by Niri's quit with Notes' desktop entry removed, and back in through the display manager
-(Lost places `1: flow-trial-notes (after log out, recovery paused)`, Notes named by its ID as its entry was gone; the
-crashes and the rearrangement unchanged); then `add` and `export`. The day's line:
+`tests/niri_trial_log_smoke.py` (`tests/run_trial_log_smoke.sh`): two pinned stand-in apps, Draw and Notes (Foot running
+`cat`). One run went through, each step checked in `flow-trial-log today`: a drag of Draw's edge with Super and the
+right button on a uinput keyboard and Niri's virtual pointer (Rearrangements `1: Draw`), then Super+2, Super+1, and Flow
+moving Draw's place after Notes and back (`flow-spaces right` and `left`; still 1); the shell's main process killed by
+SIGKILL (`shell (killed by SIGKILL; back in 2 s)`); Draw killed by SIGSEGV, its core found in the user's journal, and
+Draw opened again by Super+1 (`Draw (SIGSEGV; place Draw back)`); a log out by Niri's quit with Notes' desktop entry
+removed, and back in through the display manager (Lost places `1: flow-trial-notes (after log out, recovery paused)`,
+Notes named by its ID as its entry was gone; the crashes and the rearrangement unchanged); then `add` and `export`. The
+day's line:
 
 ```
 | 2026-12-12 | Floe | system w23pnklq (Floe unknown) | 1: Draw | 1: flow-trial-notes (after log out, recovery paused) | 2: shell (killed by SIGKILL; back in 2 s), Draw (SIGSEGV; place Draw back) | no | 4 |
@@ -2779,9 +2789,11 @@ after the shell's exit 255 as Niri went, then the new session's start); the firs
 The daily log now copes (its check is once per Niri session); whether recovery is affected wasn't traced.
 
 **Not shown:** a real lock with a suspend (the unlock check is unit-tested, and the lock's calls are checked against
-`flow_lock`'s supervisor in a unit test); a reboot (*restart*) and a power loss (*session that never ended*), unit-tested
-only; systemd-oomd stopping an app (unit-tested with a stand-in monitor); a Group's member crashing or resized by the pointer (the controller's unit tests cover a
-Group); the Floe commit on the guest, which builds from a `path:` input and so reads *unknown*; the trial machine.
+`flow_lock`'s supervisor in a unit test); a reboot (*restart*) and a power loss (*session that never ended*),
+unit-tested only; systemd-oomd stopping an app (unit-tested with a stand-in monitor); a Group's member crashing or
+resized by the pointer, a crashed app with another of its windows left in its place, and a process with windows in two
+places (the controller's unit tests cover each); the Floe commit on the guest, which builds from a `path:` input and so
+reads *unknown*; the trial machine.
 
 ## The on-screen keyboard from both ways in (2026-12-12)
 
