@@ -64,12 +64,13 @@ def function_body(name):
 
 class SystemPanelTest(unittest.TestCase):
     def test_a_panel_hangs_below_the_island_and_fits_the_screen(self):
-        # Below the opened Island's card (6 px under it), else below a notched screen's band or near the top edge.
+        # Below the opened Island's card (6 px under it), else below a notched screen's band, or the in-use capsule
+        # (ADR-0023: 3 px down, 18 px tall), or near the top edge.
         system_panel = own(component("SystemPanel"))
         self.assertIn("margins.top: root.panelTop", system_panel)
         self.assertIn("readonly property real panelTop: !bandFor(panelScreen) && islandOpen ? islandCard.height + 12 : topInset(panelScreen)", SHELL)
         self.assertIn("screen: root.panelScreen", system_panel)
-        self.assertIn("return geometry ? geometry.height + 8 : 8", SHELL)
+        self.assertIn("return geometry ? geometry.height + 8 : inUseCapsuleOn(screen) ? 3 + 18 + 6 : 8", SHELL)
         self.assertIn("implicitHeight: Math.min(screen.height - 80, panelBody.implicitHeight", system_panel)
         scroller = block_at(SHELL.rindex("ScrollView {", 0, SHELL.index("id: panelScroller")))
         self.assertIn("contentHeight: panelBody.implicitHeight", own(scroller))

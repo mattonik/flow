@@ -385,6 +385,27 @@ ShellRoot {
     // notification's sender to a window (session/notify_sender.py) and drops those whose app has been focused.
     // The switcher, Overview and Desk show a dot on a space or pin that holds one.
     property var unreadWindows: ({})
+    // What uses the camera, the microphone or the screen (ADR-0023): the controller's {"in_use": ...}, each kind a list of
+    // {app, binary, pid, windows}, a screen's also {target, sessions, kinds, shared_window}. The kinds in use, in a fixed
+    // order, rest at the top of each plain screen as a capsule of glyphs that takes no clicks (inUseCapsules), and show
+    // in the Island's, Desk's and Overview's top row, the clock pill and a notched screen's band.
+    property var inUse: ({ camera: [], microphone: [], screen: [] })
+    readonly property var inUseKinds: ["camera", "microphone", "screen"].filter(kind => (inUse[kind] || []).length > 0)
+    function inUseColor(kind) { return kind === "camera" ? floeTheme.success : kind === "microphone" ? floeTheme.warning : floeTheme.danger }
+    // "Microphone in use by Chromium", "Screen shared: the whole screen", for each kind in use.
+    function inUseText(kind) {
+        const entries = inUse[kind] || []
+        if (kind === "screen") {
+            const what = entries.map(e => e.shared_window !== null && e.shared_window !== undefined ? "a window"
+                : e.target && e.target.Output ? "the whole screen" : "the screen")
+            return "Screen shared: " + Array.from(new Set(what)).join(", ")
+        }
+        return (kind === "camera" ? "Camera" : "Microphone") + " in use by " + Array.from(new Set(entries.map(e => e.app))).join(", ")
+    }
+    function inUseCapsuleOn(screen) {
+        return !!screen && inUseKinds.length > 0 && !bandFor(screen) && !pillOn(screen) && !workCovered
+            && !(islandOpen && islandScreenName === screen.name)
+    }
     function unreadCount(ids) { return (ids || []).reduce((sum, id) => sum + (unreadWindows[String(id)] || 0), 0) }
     // For a name: ", 2 unread" for one app's space or pin, ", Teams 2 unread" for each app of a Group's that has some.
     function unreadPhrase(members) {
@@ -947,6 +968,7 @@ ShellRoot {
                 } else if (message.event) root.niriEvent(message.event)
                 else if (message.auto_saved) root.autoSaved(message.auto_saved)
                 else if (message.unread) { if (JSON.stringify(root.unreadWindows) !== JSON.stringify(message.unread)) root.unreadWindows = message.unread }
+                else if (message.in_use) { if (JSON.stringify(root.inUse) !== JSON.stringify(message.in_use)) root.inUse = message.in_use }
                 else if (message.oom_killed) root.appClosedForMemory(message.oom_killed)
                 // A Group app resized with the mouse that Flow put back (below the minimum, or refused by an app).
                 else if (message.resize_refused) root.showToast(message.resize_refused)
@@ -2370,8 +2392,24 @@ ShellRoot {
         "lock": "M8 11v-3a4 4 0 0 1 8 0v3 M6.5 11h11v8.5h-11z",
         // Desk's tools.
         "grid": "M5 5h5v5h-5z M14 5h5v5h-5z M5 14h5v5h-5z M14 14h5v5h-5z",
-        "folder": "M4 7.5a2 2 0 0 1 2 -2h3.5l2 2h6.5a2 2 0 0 1 2 2v7a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2z"
+        "folder": "M4 7.5a2 2 0 0 1 2 -2h3.5l2 2h6.5a2 2 0 0 1 2 2v7a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2z",
+        // The devices in use (ADR-0023).
+        "camera": "M5 7.5h9a1.5 1.5 0 0 1 1.5 1.5v6a1.5 1.5 0 0 1 -1.5 1.5h-9a1.5 1.5 0 0 1 -1.5 -1.5v-6a1.5 1.5 0 0 1 1.5 -1.5z M15.5 10.5l5 -2.5v8l-5 -2.5",
+        "microphone": "M9.5 6.5a2.5 2.5 0 0 1 5 0v5a2.5 2.5 0 0 1 -5 0z M6.5 11a5.5 5.5 0 0 0 11 0 M12 16.5v3.5",
+        "screen": "M4.5 5.5h15v10h-15z M9 19.5h6 M12 15.5v4"
     })
+    // The glyphs of the devices in use (root.inUseKinds), each in its colour. Read as one: "Camera in use by …".
+    component InUseGlyphs: Row {
+        property real size: 14
+        spacing: Math.round(size / 3)
+        visible: root.inUseKinds.length > 0
+        Repeater {
+            model: root.inUseKinds
+            FlowIcon { required property string modelData; name: modelData; size: parent.size; color: root.inUseColor(modelData) }
+        }
+        Accessible.role: Accessible.StaticText
+        Accessible.name: root.inUseKinds.map(kind => root.inUseText(kind)).join(". ")
+    }
     component FlowIcon: Item {
         id: flowIcon
         property string name
@@ -3052,6 +3090,8 @@ ShellRoot {
         property alias controlsItem: islandControls
         // For tests/niri_device_island_smoke.py (pointer_target island_apps).
         property alias appsItem: islandApps
+        // For tests/niri_call_smoke.py (in_use): it draws the glyphs of the devices in use.
+        readonly property bool showsInUse: visible && islandInUseBox.visible && islandInUse.width > 0
         // Its chip shows a breathing dot (the shared busy clock moves it), with motion on.
         readonly property bool breathing: activityChip.visible && !activityChip.determinate && !activityChip.compact
             && root.motionQuick > 0
@@ -3142,6 +3182,13 @@ ShellRoot {
                 Accessible.description: activityChip.current ? (activityChip.current.progress >= 0
                     ? Math.round(activityChip.current.progress * 100) + " percent" : "in progress")
                     + (root.activities.length > 1 ? ", and " + (root.activities.length - 1) + " more in Desk" : "") : ""
+            }
+            Item {
+                // The devices in use (ADR-0023): the same glyphs the capsule shows over apps.
+                id: islandInUseBox
+                visible: root.inUseKinds.length > 0
+                width: islandInUse.width + 16; height: 44
+                InUseGlyphs { id: islandInUse; anchors.centerIn: parent; size: 18 }
             }
             Text {
                 id: islandClock
@@ -3713,6 +3760,17 @@ ShellRoot {
                                     home: homeIndicator.visible, touch: root.touchPresent,
                                     banner: notificationBanner.visible,
                                     panel_screen: root.panelScreen ? root.panelScreen.name : "" })
+        }
+        // Read-only, for tests/niri_call_smoke.py (ADR-0023): what the controller says is in use, the kinds shown, and
+        // each capsule on screen with its screen and size.
+        function in_use(): string {
+            return JSON.stringify({ state: root.inUse, kinds: root.inUseKinds,
+                                    text: root.inUseKinds.map(kind => root.inUseText(kind)),
+                                    capsules: inUseCapsules.instances.filter(w => w.visible).map(w => ({ screen: w.screen ? w.screen.name : "",
+                                        width: w.implicitWidth, height: w.implicitHeight, top: w.margins.top })),
+                                    island_glyphs: workIsland.visible && workIslandContent.showsInUse,
+                                    desk_glyphs: deskWindow.visible && deskIsland.showsInUse,
+                                    overview_glyphs: spacesOverview.visible && overviewIsland.showsInUse })
         }
         // For tests: the clock pill's setting ("off", "main" or "all"), the notch override ("" to match, "none", or a
         // panel's id), and a fresh look for a touch device.
@@ -6341,6 +6399,34 @@ ShellRoot {
             if (++away >= (reached ? 5 : 15)) root.closeIsland()
         }
     }
+    // The in-use capsule (ADR-0023, amending ADR-0014): while an app uses the camera, the microphone or the screen, a
+    // small capsule of their glyphs rests at the top centre of each plain screen, 3 px below the edge, over apps and
+    // fullscreen ones, and takes no clicks (an empty input region: a click there is the app's). The Island, which opens
+    // right there, says which app; it hides the capsule on its screen. Desk and Overview show the glyphs in their own
+    // top row, the clock pill and a notched screen's band in theirs. A banner hangs below it (topInset).
+    Variants {
+        id: inUseCapsules
+        model: Quickshell.screens
+        PanelWindow {
+            id: inUseCapsule
+            required property var modelData
+            screen: modelData
+            visible: root.inUseCapsuleOn(modelData)
+            anchors.top: true
+            margins.top: 3
+            implicitWidth: capsuleGlyphs.width + 20; implicitHeight: 18
+            mask: Region {}
+            color: "transparent"; exclusionMode: ExclusionMode.Ignore
+            WlrLayershell.layer: WlrLayer.Overlay
+            WlrLayershell.namespace: "flow-in-use"
+            WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+            Rectangle {
+                anchors.fill: parent; radius: height / 2
+                color: Qt.alpha(floeTheme.canvas, 0.92); border.width: 1; border.color: Qt.alpha(floeTheme.border, 0.6)
+                InUseGlyphs { id: capsuleGlyphs; anchors.centerIn: parent; size: 12 }
+            }
+        }
+    }
     // The clock pill (Settings: off by default, the main display only, or every display): small, 4 px below the top
     // edge of a plain screen, taking clicks only on itself, which open the Island there. A screen with a band shows
     // the clock in it instead.
@@ -6355,7 +6441,7 @@ ShellRoot {
                 && !(root.islandOpen && root.islandScreenName === modelData.name)
             anchors.top: true
             margins.top: 4
-            implicitWidth: pillLabel.width + 20; implicitHeight: 22
+            implicitWidth: pillLabel.width + 20 + (pillInUse.visible ? pillInUse.width + 6 : 0); implicitHeight: 22
             color: "transparent"; exclusionMode: ExclusionMode.Ignore
             WlrLayershell.layer: WlrLayer.Overlay
             WlrLayershell.namespace: "flow-clock-pill"
@@ -6364,10 +6450,17 @@ ShellRoot {
                 anchors.fill: parent; radius: height / 2
                 color: Qt.alpha(floeTheme.canvas, 0.9); border.width: 1
                 border.color: pillArea.containsMouse ? Qt.alpha(floeTheme.accent, 0.7) : Qt.alpha(floeTheme.border, 0.5)
+                InUseGlyphs {
+                    // The devices in use (ADR-0023): the pill carries them where it shows, instead of the capsule.
+                    id: pillInUse
+                    anchors { left: parent.left; leftMargin: 9; verticalCenter: parent.verticalCenter }
+                    size: 12
+                }
                 Text {
                     // The time, and the newest activity's owner and progress while one runs.
                     id: pillLabel
                     anchors.centerIn: parent
+                    anchors.horizontalCenterOffset: pillInUse.visible ? (pillInUse.width + 6) / 2 : 0
                     readonly property var activity: root.activities.length ? root.activities[0] : null
                     width: Math.min(implicitWidth, 220); elide: Text.ElideRight
                     text: Qt.formatTime(clock.date, "hh:mm") + (activity ? "  ·  " + activity.owner
@@ -6503,6 +6596,11 @@ ShellRoot {
             Row {
                 anchors { left: parent.horizontalCenter; leftMargin: band.side }
                 height: band.h; spacing: 2
+                InUseGlyphs {
+                    // The devices in use (ADR-0023): beside the camera, as the band holds the rest of the Island.
+                    anchors.verticalCenter: parent.verticalCenter; rightPadding: 6
+                    size: Math.max(14, Math.round(band.h * 0.42))
+                }
                 Text {
                     anchors.verticalCenter: parent.verticalCenter; rightPadding: 6
                     text: Qt.formatTime(clock.date, "hh:mm"); textFormat: Text.PlainText; color: floeTheme.bandText
@@ -6534,7 +6632,7 @@ ShellRoot {
     // Below the band on a notched screen, else near the top: where panels and the banner hang.
     function topInset(screen) {
         const geometry = bandFor(screen)
-        return geometry ? geometry.height + 8 : 8
+        return geometry ? geometry.height + 8 : inUseCapsuleOn(screen) ? 3 + 18 + 6 : 8
     }
     PanelWindow {
         // Temporary feedback for shortcuts and Group focus changes; it never takes keyboard focus.

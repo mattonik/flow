@@ -426,6 +426,22 @@ def devices(ipc, view, target, click, key, row, screenshot, pointer, steps, chil
                      lambda: f"the peer's sink and microphone as the defaults, named in the rows ({view()})", timeout=30)
     steps.append(f"PipeWire made the peer's nodes the defaults ({audio['sink']}, {audio['source']}); Sound says "
                  f"{audio['sound']!r} and Microphone {audio['microphone']!r}")
+    if os.environ.get("FLOW_BT_PWDUMP"):
+        # For ADR-0023's unit tests: PipeWire's graph with the headset connected, idle and while an app records its
+        # microphone (pw-record, saved after 1.5 s), into the folder FLOW_BT_PWDUMP names.
+        folder = Path(os.environ["FLOW_BT_PWDUMP"])
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "headset-idle.json").write_text(subprocess.run(["pw-dump"], capture_output=True, text=True,
+                                                                 check=True).stdout)
+        recorder = subprocess.Popen(["pw-record", "--target", audio["source"], "/dev/null"],
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            time.sleep(1.5)
+            (folder / "headset-recording.json").write_text(subprocess.run(["pw-dump"], capture_output=True, text=True,
+                                                                          check=True).stdout)
+        finally:
+            recorder.terminate()
+            recorder.wait(5)
     click("quick_button:‹ Quick settings", "Back")
     wait_for(lambda: (v := view()) and v["page"] == "", lambda: f"the main page ({view()})")
     screenshot("7-quick-settings-headset.png")

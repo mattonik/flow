@@ -1,0 +1,13 @@
+{"t": 0.26, "casts": []}
+{"t": 36.65, "casts": [{"stream_id": 206, "session_id": 206, "kind": "PipeWire", "target": {"Output": {"name": "Virtual-1"}}, "is_dynamic_target": false, "is_active": true, "pid": null, "pw_node_id": 77}]}
+{"t": 38.71, "casts": [{"stream_id": 207, "session_id": 207, "kind": "PipeWire", "target": {"Output": {"name": "Virtual-1"}}, "is_dynamic_target": false, "is_active": true, "pid": null, "pw_node_id": 77}]}
+{"t": 43.35, "casts": []}
+{"t": 46.96, "casts": [{"stream_id": 208, "session_id": 208, "kind": "PipeWire", "target": {"Window": {"id": 360}}, "is_dynamic_target": false, "is_active": true, "pid": null, "pw_node_id": 77}]}
+{"t": 47.22, "casts": []}
+{"t": 50.34, "casts": [{"stream_id": 209, "session_id": 209, "kind": "PipeWire", "target": {"Window": {"id": 362}}, "is_dynamic_target": false, "is_active": false, "pid": null, "pw_node_id": null}]}
+{"t": 50.59, "casts": [{"stream_id": 209, "session_id": 209, "kind": "PipeWire", "target": {"Window": {"id": 362}}, "is_dynamic_target": false, "is_active": true, "pid": null, "pw_node_id": 77}]}
+{"t": 52.92, "casts": [{"stream_id": 210, "session_id": 210, "kind": "PipeWire", "target": {"Window": {"id": 362}}, "is_dynamic_target": false, "is_active": true, "pid": null, "pw_node_id": 77}]}
+{"t": 53.44, "casts": []}
+{"t": 56.24, "casts": [{"stream_id": 211, "session_id": 211, "kind": "PipeWire", "target": {"Output": {"name": "Virtual-1"}}, "is_dynamic_target": false, "is_active": true, "pid": null, "pw_node_id": 77}]}
+{"t": 58.3, "casts": [{"stream_id": 212, "session_id": 212, "kind": "PipeWire", "target": {"Output": {"name": "Virtual-1"}}, "is_dynamic_target": false, "is_active": true, "pid": null, "pw_node_id": 110}]}
+{"t": 58.56, "casts": []}

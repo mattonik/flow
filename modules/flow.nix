@@ -36,12 +36,13 @@ let
   # The resident controller (session/flow_controller.py, ADR-0011): the shell starts it. It runs Flow's refresh
   # in-process, so it needs what flow-spaces needs.
   # It also reads the touchpads' swipes (session/swipe.py, ADR-0021), through libinput and libudev, and asks logind
-  # (libsystemd) whether its session is the active one.
+  # (libsystemd) whether its session is the active one. pw-dump tells it what uses the camera and the microphone
+  # (session/in_use.py, ADR-0023).
   controller = pkgs.writeShellScriptBin "flow-controller" ''
     export PYTHONPATH="${sessionPython}"
     ${trialFlag}
     ${dataDirs}
-    export PATH="${pkgs.glib}/bin:$PATH"
+    export PATH="${pkgs.glib}/bin:${config.services.pipewire.package}/bin:$PATH"
     export FLOW_LIBINPUT="${lib.getLib pkgs.libinput}/lib/libinput.so.10"
     export FLOW_LIBUDEV="${lib.getLib config.systemd.package}/lib/libudev.so.1"
     export FLOW_LIBSYSTEMD="${lib.getLib config.systemd.package}/lib/libsystemd.so.0"
@@ -389,7 +390,8 @@ let
   };
   # ADR-0020's apps (docs/engineering/ADR-0022-trial-apps.md). Flow knows an app by its Wayland app ID and opens it from
   # the desktop entry of that name. A Chromium --app window's ID is chrome-<host>_<path>-Default, and only on Wayland:
-  # through XWayland every one is Chromium-browser.
+  # through XWayland every one is Chromium-browser. Chromium reads the camera through the camera portal and PipeWire
+  # (WebRtcPipeWireCamera), so the in-use capsule sees it (ADR-0023); the portal asks once, for every unsandboxed app.
   webApp = name: url: let
     # As Chromium names an --app window: host, "_", path, with every "/" an "_" (https://chatgpt.com/ is
     # chrome-chatgpt.com__-Default).
@@ -404,7 +406,7 @@ let
       Type=Application
       Name=${name}
       Comment=${name} in Chromium, as an app
-      Exec=${lib.getExe pkgs.chromium} --ozone-platform=wayland --app=${url}
+      Exec=${lib.getExe pkgs.chromium} --ozone-platform=wayland --enable-features=WebRtcPipeWireCamera --app=${url}
       Icon=internet-chat
       Categories=Network;Chat;
       StartupWMClass=${id}

@@ -11,16 +11,26 @@ side in a pinned Group with two more web apps of the same profile (two plain pag
 Messages, at Teams' 553 px and their 300 and 426).
 
 The devices are fakes, made for the run and removed after it, never part of Floe's module:
-- the camera: v4l2loopback (FLOW_V4L2LOOPBACK, the module built for the running kernel), fed GStreamer's SMPTE bars;
+- the camera: v4l2loopback (FLOW_V4L2LOOPBACK, the module built for the running kernel), fed GStreamer's SMPTE bars.
+  When Chromium reads the camera through PipeWire (WebRtcPipeWireCamera: in the Teams entry's flags, as ADR-0023 has
+  the trial's, or added by ``--pipewire-camera``), WirePlumber is restarted once the feeder writes, so that it offers
+  the loopback as a camera; the camera portal's dialog is answered *Grant Access*, and the answer it stores is
+  removed after the run (the run refuses to start with one stored);
 - the microphone: a 440 Hz tone played into a null sink (``flow-call-tone``), whose monitor a remapped source
   (``flow-call-mic``) offers as a microphone;
 - the speakers: a null sink (``flow-call-out``), made the default by its priority, whose monitor is recorded.
 
 Checks, in order:
+- ``in-use, before the apps``: the shell shows nothing in use, and no capsule (ADR-0023; the shell's ``in_use``).
 - ``group``: the three web apps open from their entries, each with its own app ID, as a pinned side-by-side Group.
 - ``prompt``: Chromium asks for the camera and the microphone in the call's window (no window of its own), and the
   page has nothing until *Allow this time* is clicked.
-- ``camera``: Chromium holds the camera's device, and frames arrive at 640×480 showing the bars in their order.
+- ``camera``: Chromium holds the camera's device (PipeWire does, for a stream of Chromium's, through PipeWire), and
+  frames arrive at 640×480 showing the bars in their order.
+- ``in-use``: the camera and the microphone are in use, Chromium's, with the call's window among theirs, in one
+  capsule 3 px from the top. A click at the capsule's centre focuses the window below it and opens nothing. The
+  Island opened on the screen shows the glyphs and hides the capsule, which comes back when it closes; Desk's and
+  Overview's top rows show the glyphs.
 - ``microphone``: Chromium's capture stream is in PipeWire, and the received audio has a level, which falls to next
   to nothing when the source is muted and comes back.
 - ``sound``: the tone plays out: the speakers' monitor has it at 440 Hz and not at 1 kHz; with the source muted,
@@ -37,7 +47,13 @@ Checks, in order:
   too. Chromium's own *Stop sharing* bar ends it: the page's track ends and the cast with it.
 - ``stop-cast``: a share ended from outside the app, by Niri's ``stop-cast`` (what a Floe control would run): the
   page's track ends.
+- ``camera-off``: the page stops its camera track: the microphone alone is in use. Shared again, the screen is in
+  use and the camera isn't (Chromium's stream of the screen is a video stream too); stopped, the microphone alone.
 - ``hang-up``: every track ends; nothing holds the camera's device, and Chromium's PipeWire capture stream is gone.
+  Nothing is in use, and no capsule.
+Each of ``screen``, ``window`` and ``stop-cast`` also checks the screen's glyph while it shares and its going after.
+The in-use states must show within ``IN_USE_WITHIN`` (2 s). A measurement closes the run: the CPU seconds of the
+smoke's controller and its ``pw-dump`` from *Allow* to hang-up.
 
 Run it with tests/run_call_smoke.sh, which builds the tools, holds the screen lock, stops the installed shell, removes
 whatever fake device a killed run left (FLOW_CALL_LEFTOVERS), and checks the user's Flow state and WirePlumber's
@@ -45,7 +61,9 @@ default devices are the same afterwards. SIGTERM and SIGHUP end the run through 
 shell of its own, from the installed /etc/flow/shell.qml, on a state folder of its own, and opens its windows on an
 empty workspace.
 ``--neutralise session-type`` launches the apps with XDG_SESSION_TYPE=tty (as from an ssh login): Chromium then shares
-the empty X11 screen through XWayland, with no portal; ``screen`` must fail.
+the empty X11 screen through XWayland, with no portal; ``screen`` must fail. ``--shell PATH`` runs another shell (a
+changed copy of the installed one, with FloeTheme.qml beside it). ``--dumps DIR`` saves ``pw-dump`` at named moments and
+Niri's casts as they change (the data of tests/test_in_use.py, trimmed by tests/in_use/trim.py).
 """
 
 import argparse
@@ -77,12 +95,15 @@ from pointer import Pointer  # noqa: E402
 ROOT = Path(__file__).resolve().parents[1]
 PAGE = ROOT / "tests" / "call" / "index.html"
 SHELL = "/etc/flow/shell.qml"
+PIPEWIRE_CAMERA = "WebRtcPipeWireCamera"
 TEAMS = "chrome-teams.microsoft.com__-Default"
 APPS = {"call": "chrome-127.0.0.1__call_-Default", "notes": "chrome-127.0.0.1__notes_-Default",
         "chat": "chrome-127.0.0.1__chat_-Default"}
 WIDTHS = {"call": 553, "notes": 300, "chat": 426}  # the trial's Group: Teams one step wider (ADR-0022)
 SINK, TONE, SOURCE = "flow-call-out", "flow-call-tone", "flow-call-mic"
 CAMERA_LABEL = "Floe-test-camera"
+# The in-use capsule (ADR-0023): 3 px below the top edge, 18 px tall; it shows and goes within this many seconds.
+CAPSULE_TOP, CAPSULE_HEIGHT, IN_USE_WITHIN = 3, 18, 2.0
 # videotestsrc's "smpte", its top two thirds, left to right: white, yellow, cyan, green, magenta, red, blue.
 SMPTE = [(255, 255, 255), (255, 255, 0), (0, 255, 255), (0, 255, 0), (255, 0, 255), (255, 0, 0), (0, 0, 255)]
 TONE_HZ, RATE = 440, 48000
@@ -99,6 +120,11 @@ DIALOG_SHARE = (-45, 23)
 DIALOG_FIRST_ROW, DIALOG_ROW_STEP = (330, 147), 55
 # Chromium's "… is sharing …" bar: Stop sharing, from its right edge.
 BAR_STOP = (-125, 33)
+# The camera portal's "Allow Apps to Use the Camera?" (xdg-desktop-portal-gtk's Access dialog, with Chromium's
+# WebRtcPipeWireCamera): Grant Access, from its bottom right.
+PORTAL_GRANT = (-128, -23)
+PERMISSIONS = ["busctl", "--user", "--json=short", "call", "org.freedesktop.impl.portal.PermissionStore",
+               "/org/freedesktop/impl/portal/PermissionStore", "org.freedesktop.impl.portal.PermissionStore"]
 # Typed in the call while it shares the screen: letters only (Space or Enter in the bar would press Stop sharing).
 # A word of its own each run, after a lone Shift: Niri does not resend a virtual keymap equal to the last one, and a
 # client then reads wtype's keycodes with an older keymap ("floe" arrived as "1234" once).
@@ -189,15 +215,16 @@ def window_frame_fits(frame_width, window_width):
     return window_width <= frame_width <= window_width + 32
 
 
-def call_exec(teams_exec, url, profile):
+def call_exec(teams_exec, url, profile, extra=()):
     """The test page's Exec, from the installed Teams entry's: its Chromium and flags, a profile of the run's own (a
-    plain-text password store, as the guest's automatic login unlocks no keyring), and the page instead of Teams."""
+    plain-text password store, as the guest's automatic login unlocks no keyring), and the page instead of Teams.
+    ``extra`` flags go after the entry's (``--chromium-flag``)."""
     argv = shlex.split(teams_exec)
     apps = [a for a in argv if a.startswith("--app=")]
     if len(apps) != 1 or not argv[0].endswith("/chromium"):
         raise ValueError(f"The Teams entry's Exec is not a Chromium --app: {teams_exec}")
     flags = [a for a in argv[1:] if not a.startswith("--app=")]
-    return shlex.join([argv[0], *flags, f"--user-data-dir={profile}", "--password-store=basic", f"--app={url}"])
+    return shlex.join([argv[0], *flags, *extra, f"--user-data-dir={profile}", "--password-store=basic", f"--app={url}"])
 
 
 # --- The page's server ----------------------------------------------------------------------------------------------
@@ -291,8 +318,9 @@ class Pages:
 class Devices:
     """The camera, microphone and speakers of the run, and their removal."""
 
-    def __init__(self, run_dir):
+    def __init__(self, run_dir, pipewire_camera=False):
         self.dir, self.modules, self.processes, self.video, self.logs = run_dir, [], [], None, []
+        self.pipewire_camera = pipewire_camera
         # What a run killed outright leaves, for tests/run_call_smoke.sh to remove: "window ID", "folder PATH",
         # "pgid N" and "module N" lines, cleared once the clean-up has removed them.
         self.leftovers = Path(os.environ["FLOW_CALL_LEFTOVERS"]) if os.environ.get("FLOW_CALL_LEFTOVERS") else None
@@ -320,6 +348,16 @@ class Devices:
         self.spawn("camera", ["gst-launch-1.0", "-q", "videotestsrc", "is-live=true", "pattern=smpte", "!",
                               "video/x-raw,width=640,height=480,framerate=30/1", "!", "videoconvert", "!",
                               "video/x-raw,format=YUY2", "!", "v4l2sink", f"device={self.video}"])
+        if self.pipewire_camera:
+            # With exclusive_caps, v4l2loopback offers capture only once the feeder writes, and WirePlumber, which
+            # looked at the device as it appeared, made no source of it. Restarted, it looks again (the runner puts
+            # WirePlumber's state back after the run). A real camera captures from the start.
+            time.sleep(2)
+            run("systemctl", "--user", "restart", "wireplumber")
+            node = wait_for(lambda: camera_node(pipewire(), self.video), f"a PipeWire source for {self.video}",
+                            timeout=20, step=0.5)
+            check("devices: PipeWire offers the camera (for Chromium's PipeWire camera)", True,
+                  json.dumps({k: v for k, v in node.items() if k.startswith(("media.", "node.name", "object.path"))}))
         # The speakers first, and the most wanted: WirePlumber makes the default the sink of highest priority, so the
         # user's default choice (default-nodes) is never written.
         self.load("module-null-sink", f"sink_name={SINK}", "sink_properties=device.description=Flow-call-out "
@@ -443,6 +481,84 @@ def chromium_capture():
             if o["info"]["props"].get("application.process.binary") == "chromium"]
 
 
+def chromium_cameras(objects):
+    """Chromium's video streams in PipeWire that are linked from a camera (a ``Video/Source`` node): its camera when
+    it reads it through PipeWire (``WebRtcPipeWireCamera``), not its screen shares, which Niri's node feeds."""
+    props = {o["id"]: ((o.get("info") or {}).get("props") or {}) for o in objects}
+    nodes = {o["id"]: props[o["id"]] for o in objects if o.get("type") == "PipeWire:Interface:Node"}
+    sources = {i for i, node in nodes.items() if node.get("media.class") == "Video/Source"}
+    linked = {(o.get("info") or {}).get("input-node-id") for o in objects if o.get("type") == "PipeWire:Interface:Link"
+              and (o.get("info") or {}).get("output-node-id") in sources}
+    # Through the portal's PipeWire connection, the process is named on the stream's client, not on the node.
+    return [i for i, node in nodes.items() if node.get("media.class") == "Stream/Input/Video" and i in linked
+            and props.get(node.get("client.id"), {}).get("application.process.binary") == "chromium"]
+
+
+def camera_node(objects, video):
+    """The props of PipeWire's ``Video/Source`` node for the V4L2 device ``video``, or None."""
+    props = {o["id"]: ((o.get("info") or {}).get("props") or {}) for o in objects}
+    for ident, node in props.items():
+        device = props.get(node.get("device.id"), {})
+        if node.get("media.class") == "Video/Source" and (device.get("api.v4l2.path") == video
+                                                          or node.get("api.v4l2.path") == video):
+            return node
+    return None
+
+
+def camera_permission():
+    """The portal's stored camera answers (the permission store's devices/camera entry), or None."""
+    done = subprocess.run([*PERMISSIONS, "Lookup", "ss", "devices", "camera"], text=True, capture_output=True,
+                          timeout=10)
+    if done.returncode:
+        if "No entry" in done.stderr or "not found" in done.stderr.lower():
+            return None
+        raise Failed(f"The permission store: {done.stderr.strip()}")
+    return json.loads(done.stdout)["data"][0]
+
+
+class Observer:
+    """For ``--dumps DIR``: ``pw-dump`` saved at named moments (DIR/NAME.json), and every change to Niri's casts, read
+    four times a second, in DIR/casts.jsonl with the seconds since the start."""
+
+    def __init__(self, folder):
+        self.folder = Path(folder)
+        self.folder.mkdir(parents=True, exist_ok=True)
+        self.start = time.monotonic()
+        self.done = threading.Event()
+        self.thread = threading.Thread(target=self.watch, daemon=True)
+        self.thread.start()
+
+    def watch(self):
+        last = None
+        with open(self.folder / "casts.jsonl", "a") as log:
+            while not self.done.wait(0.25):
+                try:
+                    casts = read("casts")
+                except Exception as exc:  # noqa: BLE001  logged, and the watch goes on
+                    casts = {"error": str(exc)}
+                if casts != last:
+                    log.write(json.dumps({"t": round(time.monotonic() - self.start, 2), "casts": casts}) + "\n")
+                    log.flush()
+                    last = casts
+
+    def dump(self, name):
+        (self.folder / f"{name}.json").write_text(run("pw-dump"))
+        print(json.dumps({"dump": name, "t": round(time.monotonic() - self.start, 2)}), flush=True)
+
+    def dump_during(self, name, step, delay=0.4):
+        """``step()``, with a dump taken ``delay`` seconds after it starts."""
+        thread = threading.Thread(target=lambda: (time.sleep(delay), self.dump(name)))
+        thread.start()
+        try:
+            return step()
+        finally:
+            thread.join()
+
+    def close(self):
+        self.done.set()
+        self.thread.join(2)
+
+
 def gio():
     """The gio Flow's installed helpers open apps with (tests/niri_reboot_pins_smoke.py's way)."""
     found = re.search(r"/nix/store/[^/:\"]*-glib-[^/:\"]*/bin", Path(shutil.which("flow-recovery")).read_text())
@@ -460,12 +576,16 @@ def installed_entry(app):
 
 
 class Smoke:
-    def __init__(self, tmp, out, neutralise=None):
+    def __init__(self, tmp, out, neutralise=None, pipewire_camera=False, dumps=None, shell=SHELL):
         self.tmp, self.out, self.neutralise = Path(tmp), Path(out), neutralise
+        self.shell_path = shell
+        self.pipewire_camera = pipewire_camera  # or the Teams entry's flags ask for it (set_up)
+        self.chromium_flags = []
+        self.observer = Observer(dumps) if dumps else None
         self.out.mkdir(parents=True, exist_ok=True)
         self.env = dict(os.environ, XDG_STATE_HOME=str(self.tmp))
         self.config = Path(shell_config(tmp))
-        self.devices = Devices(self.out)
+        self.devices = Devices(self.out, pipewire_camera)
         self.pages = None
         self.shell = None
         self.shell_log = None
@@ -489,12 +609,12 @@ class Smoke:
         return value
 
     def ipc(self, *args):
-        return subprocess.run(["quickshell", "ipc", "-p", SHELL, "call", "desk", *map(str, args)], text=True,
+        return subprocess.run(["quickshell", "ipc", "-p", self.shell_path, "call", "desk", *map(str, args)], text=True,
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=10).stdout.strip()
 
     def start_shell(self):
         self.shell_log = open(self.out / "shell.log", "a")
-        self.shell = subprocess.Popen(["quickshell", "-p", SHELL], env=dict(self.env, XDG_CONFIG_HOME=str(self.config)),
+        self.shell = subprocess.Popen(["quickshell", "-p", self.shell_path], env=dict(self.env, XDG_CONFIG_HOME=str(self.config)),
                                       start_new_session=True, stdin=subprocess.DEVNULL, stdout=self.shell_log,
                                       stderr=subprocess.STDOUT)
         wait_for(lambda: self.shell.poll() is None and self.ipc("toast") == "", "the shell to start", timeout=30,
@@ -554,23 +674,37 @@ class Smoke:
     def set_up(self):
         if self.casts():
             raise Failed(f"Niri casts already: {self.casts()}")
+        # The camera portal stores its answer for every unsandboxed app: the run's is removed after it, so none may be
+        # there before.
+        if camera_permission() is not None:
+            raise Failed(f"The camera portal has an answer stored already: {camera_permission()}; remove it first "
+                         "(busctl --user call … PermissionStore Delete ss devices camera)")
+        self.permission_asked = False
         session_type = "tty" if self.neutralise == "session-type" else os.environ.get("XDG_SESSION_TYPE")
         check("set-up: the apps get the Niri session's environment", os.environ.get("XDG_SESSION_TYPE") == "wayland"
               and os.environ.get("XDG_CURRENT_DESKTOP"), f"XDG_SESSION_TYPE={os.environ.get('XDG_SESSION_TYPE')}, "
               f"XDG_CURRENT_DESKTOP={os.environ.get('XDG_CURRENT_DESKTOP')} (tests/run_call_smoke.sh exports the "
               "user manager's)")
-        self.devices.start()
-        rng = random.Random(uuid.uuid4().int)
-        self.colours = {name: tuple(rng.randrange(40, 200) for _ in range(3)) for name in ("notes", "chat")}
-        self.pages = Pages(self.out, self.colours)
         teams = installed_entry(TEAMS)
         if not teams:
             raise Failed(f"No installed {TEAMS}.desktop: services.flow.trialApps is off")
         teams_exec = re.search(r"^Exec=(.*)$", teams.read_text(), re.M).group(1)
+        # The trial's entries read the camera through PipeWire (ADR-0023); --pipewire-camera adds it to an older one.
+        if PIPEWIRE_CAMERA in teams_exec:
+            self.pipewire_camera = True
+        elif self.pipewire_camera:
+            self.chromium_flags = [f"--enable-features={PIPEWIRE_CAMERA}"]
+        self.devices.pipewire_camera = self.pipewire_camera
+        self.devices.start()
+        rng = random.Random(uuid.uuid4().int)
+        self.colours = {name: tuple(rng.randrange(40, 200) for _ in range(3)) for name in ("notes", "chat")}
+        self.pages = Pages(self.out, self.colours)
         entries = self.tmp / "applications"
         entries.mkdir()
         launch_env = dict(os.environ, XDG_SESSION_TYPE=session_type)
         self.start_shell()
+        # Before the apps start: Chromium opens the microphone for its prompt's level meter, before the answer.
+        self.expect_in_use("in-use, before the apps: nothing in use, no capsule", [])
         # An empty workspace of the run's own: the last, which Niri always keeps empty.
         self.workspace = next(w for w in read("workspaces") if w["is_focused"])
         last = max((w for w in read("workspaces") if w["output"] == self.workspace["output"]), key=lambda w: w["idx"])
@@ -582,7 +716,7 @@ class Smoke:
         for name in ("call", "notes", "chat"):
             entry = entries / f"{APPS[name]}.desktop"
             entry.write_text("[Desktop Entry]\nType=Application\n"
-                             f"Name=Call test {name}\nExec={call_exec(teams_exec, self.pages.url(name), self.profile)}\n"
+                             f"Name=Call test {name}\nExec={call_exec(teams_exec, self.pages.url(name), self.profile, self.chromium_flags)}\n"
                              f"StartupWMClass={APPS[name]}\n")
             with open(self.out / "chromium.log", "a") as log:
                 subprocess.run(["systemd-run", "--user", "--scope", "--collect", "--quiet", "--", gio(), "launch",
@@ -592,7 +726,9 @@ class Smoke:
                               f"a window of {APPS[name]}", timeout=30)
             self.ids[name] = window["id"]
             self.devices.note(f"window {window['id']}")
-            wait_for(lambda: next(w for w in read("workspaces") if w["is_focused"])["active_window_id"] == window["id"],
+            # With Chromium's PipeWire camera, the camera portal's dialog may open, and take the focus, first.
+            wait_for(lambda: next(w for w in read("workspaces") if w["is_focused"])["active_window_id"] == window["id"]
+                     or (name == "call" and self.floating(lambda w: w["app_id"] == "xdg-desktop-portal-gtk")),
                      f"{name} to take focus")
         check("group: the three web apps open from their entries, each with its own app ID",
               [a for _, a in self.columns()] == [APPS["call"], APPS["notes"], APPS["chat"]],
@@ -612,10 +748,136 @@ class Smoke:
         check("group: a pinned side-by-side Group, the call one step wider (553, 300 and 426 px, as the trial's)",
               [p["window_ids"] for p in pins] == [[self.ids[n] for n in ("call", "notes", "chat")]],
               f"widths {self.group_widths}, pins {[p['window_ids'] for p in pins]}")
+        self.dump("before-call")
+
+    def dump(self, name):
+        if self.observer:
+            self.observer.dump(name)
+
+    # --- the in-use sign (ADR-0023) --------------------------------------------------------------------------------
+    def in_use(self):
+        return json.loads(self.ipc("in_use") or "null") or {}
+
+    def expect_in_use(self, name, kinds, within=IN_USE_WITHIN, capsule=None):
+        """Wait up to ``within`` s for the shell to show ``kinds``; check it, and a capsule on the screen exactly when
+        something is in use (or as ``capsule`` says). The shell's in_use."""
+        start = time.monotonic()
+        try:
+            found = wait_for(lambda: (lambda u: u.get("kinds") == kinds and u)(self.in_use()), name, timeout=within,
+                             step=0.1)
+        except Failed:
+            found = self.in_use()
+        took = time.monotonic() - start
+        capsule = bool(kinds) if capsule is None else capsule
+        output = self.workspace["output"] if self.workspace else None
+        capsules = found.get("capsules") or []
+        shown = [c for c in capsules if c["screen"] == output] if output else capsules
+        check(name, found.get("kinds") == kinds and bool(shown) == capsule
+              and all((c["top"], c["height"]) == (CAPSULE_TOP, CAPSULE_HEIGHT) for c in shown),
+              f"{took:.1f} s; kinds {found.get('kinds')}, text {found.get('text')}, capsules {capsules}")
+        return found
+
+    def capsule_centre(self):
+        width, _ = self.screen_size()
+        return width // 2, CAPSULE_TOP + CAPSULE_HEIGHT // 2
+
+    def under(self, x):
+        """The Group member whose column covers ``x``."""
+        for name in self.ids:
+            left, _ = self.origin(name)
+            if left <= x < left + WIDTHS[name]:
+                return name
+        raise Failed(f"No Group member at x={x}")
+
+    def check_in_use_in_call(self):
+        found = self.expect_in_use("in-use, in the call: the camera and the microphone, in a capsule at the top",
+                                   ["camera", "microphone"])
+        own = {kind: [e for e in found["state"][kind] if self.ids["call"] in e["windows"]] for kind in ("camera", "microphone")}
+        check("in-use: each is Chromium's, named by its windows: the call's among them", all(own.values()),
+              json.dumps({k: [(e["app"], e["binary"], e["windows"]) for e in found["state"][k]] for k in own}))
+        self.shot("in-use-capsule")
+        # A click on the capsule is the app's below it: the capsule takes no clicks.
+        x, y = self.capsule_centre()
+        below = self.under(x)
+        other = "call" if below != "call" else "chat"
+        niri("action", "focus-window", "--id", str(self.ids[other]))
+        wait_for(lambda: (json.loads(niri("-j", "focused-window") or "null") or {}).get("id") == self.ids[other],
+                 f"{other} to take focus")
+        self.pointer.click((x, y))
+        time.sleep(0.5)
+        focused = (json.loads(niri("-j", "focused-window") or "null") or {}).get("id")
+        island = json.loads(self.ipc("island_state") or "{}")
+        check("in-use: a click on the capsule is the app's below it (it focuses that window), and opens nothing",
+              focused == self.ids[below] and not island.get("open"),
+              f"clicked {x},{y}: focused {focused}, {below} is {self.ids[below]}; island {island.get('open')}")
+        niri("action", "focus-window", "--id", str(self.ids["call"]))
+        # The Island, opened on this screen, says it instead; Desk and Overview say it in their top row.
+        self.ipc("island")
+        found = wait_for(lambda: (lambda u: u.get("island_glyphs") and u)(self.in_use()), "the Island's glyphs",
+                         timeout=5)
+        check("in-use: the Island open on the screen shows the glyphs and hides the capsule",
+              found["island_glyphs"] and not found["capsules"], json.dumps({k: found[k] for k in ("capsules", "island_glyphs")}))
+        self.shot("in-use-island")
+        self.ipc("island")
+        self.expect_in_use("in-use: the capsule comes back when the Island closes", ["camera", "microphone"], within=5)
+        for surface, opener, closer in (("desk", "desk_open", "leave"), ("overview", "overview_open", "overview_close")):
+            self.ipc(opener)
+            try:
+                found = wait_for(lambda: (lambda u: u.get(f"{surface}_glyphs") and u)(self.in_use()),
+                                 f"{surface}'s glyphs", timeout=5)
+            except Failed:
+                found = self.in_use()
+            check(f"in-use: {surface.capitalize()} shows the glyphs in its top row", bool(found.get(f"{surface}_glyphs")),
+                  json.dumps({k: found.get(k) for k in ("capsules", f"{surface}_glyphs")}))
+            self.shot(f"in-use-{surface}")
+            self.ipc(closer)
+            time.sleep(1)
+
+    def check_camera_off(self):
+        self.pages.commands.put("camera-off")
+        off = self.pages.wait(["camera-off"])
+        check("camera-off: the page stops its camera track", off["readyState"] == "ended", json.dumps(off))
+        self.expect_in_use("in-use, camera off: the microphone alone", ["microphone"])
+        # Shared again: Chromium's stream of the screen is a video stream too, and not the camera.
+        self.open_picker("screen")
+        self.pointer.click(self.floating_at(self.portal_dialog(), DIALOG_SHARE))
+        wait_for(lambda: self.casts(), "Niri to cast", timeout=10)
+        check("camera-off: shared again", self.finish_picker()["kind"] == "shared")
+        cast = wait_for(lambda: (lambda c: len(c) == 1 and c[0]["is_active"] and c[0])(self.casts()), "the share's cast")
+        self.expect_in_use("in-use, camera off and sharing: the screen, not the camera", ["microphone", "screen"])
+        self.pages.commands.put("stop")
+        self.pages.wait(["share-stopped"])
+        self.stopped("camera-off, stopped by the page", cast["pw_node_id"])
+        self.expect_in_use("in-use, camera off, the share stopped: the microphone alone", ["microphone"])
+
+    def cpu_seconds(self):
+        """User and system CPU seconds of the smoke's controller and its pw-dump, so far."""
+        pid = self.controller_stats()["pid"]
+        children = Path(f"/proc/{pid}/task/{pid}/children").read_text().split()
+        found = {}
+        for process, label in [(pid, "controller")] + [(int(c), None) for c in children]:
+            try:
+                comm = Path(f"/proc/{process}/comm").read_text().strip()
+                fields = Path(f"/proc/{process}/stat").read_text().rsplit(")", 1)[1].split()
+            except OSError:
+                continue
+            if label or comm == "pw-dump":
+                found[label or comm] = (int(fields[11]) + int(fields[12])) / os.sysconf("SC_CLK_TCK")
+        return found
 
     # --- the checks ------------------------------------------------------------------------------------------------
     def check_prompt(self):
         time.sleep(3)
+        portal = self.floating(lambda w: w["app_id"] == "xdg-desktop-portal-gtk")
+        if portal:
+            # With Chromium's PipeWire camera the camera portal asks first, in a dialog of its own.
+            self.permission_asked = True
+            self.shot("camera-portal")
+            self.pointer.click(self.floating_at(portal[0], PORTAL_GRANT))
+            wait_for(lambda: not self.floating(lambda w: w["app_id"] == "xdg-desktop-portal-gtk"),
+                     "the camera portal's dialog to close")
+            print(json.dumps({"camera_portal": "asked, granted", "stored": camera_permission()}), flush=True)
+            time.sleep(3)
         shot = self.shot("permission-prompt")
         check("prompt: Chromium asks in the call's window, which opens no window of its own",
               len([w for w in read("windows") if w["workspace_id"] == self.window("call")["workspace_id"]]) == 3,
@@ -624,8 +886,9 @@ class Smoke:
               "media" not in self.pages.latest and "media-refused" not in self.pages.latest, str(shot))
         self.pointer.click(self.at("call", ALLOW_THIS_TIME))
         media = self.pages.wait(["media", "media-refused"])
+        # Through PipeWire, Chromium adds the node's API to the name: "Floe-test-camera (V4L2)".
         check("prompt: Allow this time gives the page the camera and the microphone", media["kind"] == "media"
-              and media["camera"] == CAMERA_LABEL, json.dumps(media)[:400])
+              and media["camera"] in (CAMERA_LABEL, f"{CAMERA_LABEL} (V4L2)"), json.dumps(media)[:400])
         self.pages.wait(["connected", "call-failed"])
 
     def check_camera(self):
@@ -635,10 +898,16 @@ class Smoke:
         camera = later["inbound"].get("camera") or {}
         frames = later["frames"]["camera"] - first["frames"]["camera"]
         holders = self.devices.holders()
-        check("camera: Chromium holds the camera's device, and frames arrive at 640×480 showing the test pattern's bars "
-              "in order", bool(holders) and all("chromium" in h for h in holders) and frames >= 40
+        # Chromium reads the camera itself (V4L2), or, with WebRtcPipeWireCamera, through PipeWire, which then holds
+        # the device and feeds a stream of Chromium's.
+        through_pipewire = bool(chromium_cameras(pipewire()))
+        held = all(("pipewire" if through_pipewire else "chromium") in h for h in holders)
+        self.dump("in-call")
+        check("camera: Chromium holds the camera's device, or PipeWire does for a stream of Chromium's, and frames "
+              "arrive at 640×480 showing the test pattern's bars in order", bool(holders) and held and frames >= 40
               and (camera.get("frameWidth"), camera.get("frameHeight")) == (640, 480) and bars_match(later["cameraBars"]),
-              f"{self.devices.video} held by {holders}; {frames} frames in 2 s, {camera.get('frameWidth')}×"
+              f"{self.devices.video} held by {holders}{' (through PipeWire)' if through_pipewire else ''}; "
+              f"{frames} frames in 2 s, {camera.get('frameWidth')}×"
               f"{camera.get('frameHeight')}, bars {later['cameraBars']}")
         self.shot("in-call")
 
@@ -656,7 +925,8 @@ class Smoke:
     def check_microphone_and_sound(self):
         capture = chromium_capture()
         on = self.level()
-        heard = self.devices.record(f"{SINK}.monitor", 1)
+        record = lambda: self.devices.record(f"{SINK}.monitor", 1)  # noqa: E731
+        heard = self.observer.dump_during("recording-monitor", record) if self.observer else record()
         tone, other = tone_amplitude(heard, TONE_HZ), tone_amplitude(heard, 1000)
         self.devices.mute(True)
         try:
@@ -722,12 +992,16 @@ class Smoke:
                  "screen frames to arrive", timeout=15)
         node = wait_for(lambda: (lambda c: len(c) == 1 and c[0]["is_active"] and c[0])(self.casts()),
                         "the share's cast")["pw_node_id"]
+        self.dump("sharing")
         check("screen: Niri's PipeWire stream reaches Chromium", any(o["id"] == node for o in streams(
             pipewire(), "Stream/Output/Video")) and streams(pipewire(), "Stream/Input/Video"), f"node {node}")
         bar = wait_for(self.bar, "Chromium's sharing bar")
         check("screen: Chromium's sharing bar is a floating window, outside the Group, of no app ID",
               bar.get("app_id") in ("", None), json.dumps({k: bar.get(k) for k in ("app_id", "title", "is_floating")}))
         self.group_intact("screen")
+        found = self.expect_in_use("in-use, sharing the screen: the screen too", ["camera", "microphone", "screen"])
+        check("in-use: the screen's text says the whole screen", "Screen shared: the whole screen" in found["text"],
+              json.dumps(found["text"]))
         self.keeps_focus("screen", bar, handed)
         from niri_portals_smoke import Image
         report = self.frame("screen")
@@ -753,11 +1027,16 @@ class Smoke:
         self.pages.commands.put("stop")
         self.pages.wait(["share-stopped"])
         self.stopped("screen, stopped by the page", node)
+        self.expect_in_use("in-use, the page stopped the share: no screen", ["camera", "microphone"])
         self.group_intact("screen, after")
         check("screen: stopping the share ends the cast, Chromium's bar and Niri's stream", True)
 
     def handed_back(self):
         """How many times the smoke's own controller has handed the focus back (``{"get": "stats"}``)."""
+        return self.controller_stats().get("focus_handed_back")
+
+    def controller_stats(self):
+        """The smoke's own controller's ``{"get": "stats"}`` reply."""
         name = hashlib.md5(self.env["XDG_STATE_HOME"].encode()).hexdigest()[:12]
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
             connection.settimeout(10)
@@ -766,7 +1045,7 @@ class Smoke:
             for line in connection.makefile("rb"):
                 message = json.loads(line)
                 if isinstance(message, dict) and "reply" in message:
-                    return message["reply"].get("focus_handed_back")
+                    return message["reply"]
         raise Failed("The smoke's controller did not answer for its stats")
 
     def keeps_focus(self, how, bar, handed):
@@ -854,6 +1133,9 @@ class Smoke:
               window_frame_fits(frame.width, width) and all(abs(a - b) <= 24 for a, b in zip(middle, self.colours[name])),
               f"{frame.width}×{frame.height}, middle {middle}, the window's colour {self.colours[name]}")
         self.group_intact("window")
+        found = self.expect_in_use("in-use, sharing a window: the screen too", ["camera", "microphone", "screen"])
+        check("in-use: the screen's text says a window", "Screen shared: a window" in found["text"]
+              and found["state"]["screen"][0]["shared_window"] == target, json.dumps(found["state"]["screen"]))
         node = wait_for(lambda: (lambda c: len(c) == 1 and c[0]["is_active"] and c[0])(self.casts()),
                         "the share's cast")["pw_node_id"]
         bar = wait_for(self.bar, "Chromium's sharing bar")
@@ -861,6 +1143,7 @@ class Smoke:
         self.pointer.click(self.floating_at(bar, BAR_STOP))
         ended = self.pages.wait(["share-ended"])
         self.stopped("window, stopped by Chromium's bar", node)
+        self.expect_in_use("in-use, Chromium's bar stopped the share: no screen", ["camera", "microphone"])
         check("window: Chromium's own Stop sharing ends the page's track and the cast", ended["readyState"] == "ended")
 
     def check_stop_cast(self):
@@ -873,6 +1156,7 @@ class Smoke:
         niri("action", "stop-cast", "--session-id", str(cast["session_id"]))
         ended = self.pages.wait(["share-ended"])
         self.stopped("stop-cast", cast["pw_node_id"])
+        self.expect_in_use("in-use, stop-cast ended the share: no screen", ["camera", "microphone"])
         check("stop-cast: Niri's stop-cast ends the page's track, the cast and Chromium's bar",
               ended["readyState"] == "ended")
 
@@ -882,7 +1166,10 @@ class Smoke:
         wait_for(lambda: not self.devices.holders(), lambda: f"nothing but the test pattern to hold "
                  f"{self.devices.video}: {self.devices.holders()}", timeout=10)
         wait_for(lambda: not chromium_capture(), "Chromium's capture stream to go", timeout=10)
+        self.expect_in_use("in-use, hung up: nothing in use, no capsule", [])
         self.shot("hung-up")
+        time.sleep(1)
+        self.dump("after-hang-up")
         check("hang-up: every track ends, the camera's device is closed, Chromium's capture stream is gone",
               set(hung["tracks"]) == {"ended"}, json.dumps(hung))
 
@@ -913,6 +1200,13 @@ class Smoke:
                 os.kill(pid, signal.SIGTERM)
             errors.append("Chromium did not quit with its windows")
         shutil.rmtree(self.profile, ignore_errors=True)
+        try:  # the camera portal's answer, stored for every unsandboxed app
+            if camera_permission() is not None:
+                subprocess.run([*PERMISSIONS, "Delete", "ss", "devices", "camera"], check=True, timeout=10)
+        except Exception as exc:  # noqa: BLE001
+            errors.append(f"the camera portal's stored answer: {exc}")
+        if self.observer:
+            self.observer.close()
         # Each step on its own: the fake devices go even when the shell or Niri fails.
         for label, step in (("pages", self.pages and self.pages.close), ("shell", self.shell and self.stop_shell),
                             ("devices", self.devices.stop),
@@ -941,22 +1235,34 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--out", required=True, help="the folder for screenshots, frames and logs")
     parser.add_argument("--neutralise", choices=["session-type"])
+    parser.add_argument("--pipewire-camera", action="store_true",
+                        help="Chromium reads the camera through the camera portal and PipeWire (WebRtcPipeWireCamera)")
+    parser.add_argument("--dumps", metavar="DIR", help="save pw-dump at named moments, and Niri's casts as they change")
+    parser.add_argument("--shell", default=SHELL, help="the shell to run (a neutralised copy of the installed one)")
     args = parser.parse_args()
     # The runner's trap passes SIGTERM on (an ssh drop gives SIGHUP): either ends the run through its clean-up.
     for number in (signal.SIGTERM, signal.SIGHUP):
         signal.signal(number, lambda *_: sys.exit(143))
     failed = None
     with IsolatedState("flow-call-") as tmp:
-        smoke = Smoke(tmp, args.out, args.neutralise)
+        smoke = Smoke(tmp, args.out, args.neutralise, args.pipewire_camera, args.dumps, args.shell)
         try:
             smoke.set_up()
             smoke.check_prompt()
+            cpu = smoke.cpu_seconds()
+            started = time.monotonic()
             smoke.check_camera()
+            smoke.check_in_use_in_call()
             smoke.check_microphone_and_sound()
             smoke.check_screen()
             smoke.check_window()
             smoke.check_stop_cast()
+            smoke.check_camera_off()
             smoke.check_hang_up()
+            later = smoke.cpu_seconds()
+            print(json.dumps({"measured": "CPU seconds of the smoke's controller and its pw-dump, from Allow to hang-up",
+                              "seconds": round(time.monotonic() - started, 1),
+                              "cpu": {k: round(later.get(k, 0) - cpu.get(k, 0), 2) for k in later}}), flush=True)
         except Exception as exc:  # noqa: BLE001  a smoke's own error fails it too, with the clean-up done
             failed = str(exc) if isinstance(exc, Failed) else f"{type(exc).__name__}: {exc}"
             try:

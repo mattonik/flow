@@ -33,6 +33,11 @@ when the swipe began. A swipe that begins while the previous one's landing still
 Refreshes wait from a swipe's first finger to its landing, for up to ``SWIPE_HOLD``.
 ``{"get": "stats"}`` lists the last landings in ``swipes``.
 
+Watching clients get ``{"in_use": {"camera": [...], "microphone": [...], "screen": [...]}}`` whenever what uses the
+camera, the microphone or the screen changes, and the current one when they start watching (session/in_use.py;
+ADR-0023): the screen from Niri's cast events, the camera and the microphone from PipeWire's graph, which the installed
+controller reads from ``pw-dump --monitor``, started again if it ends.
+
 Watching clients also get ``{"resize_refused": "..."}`` when such a resize was put back (spaces.settle_resize), and
 ``{"oom_killed": {"app", "app_id", "unit", "reason"}}`` each time systemd-oomd closes an
 app of this user's (session/oom_notice.py; ADR-0019), for the shell to say so. The installed controller watches
@@ -64,6 +69,7 @@ import tempfile
 import time
 import traceback
 
+import in_use
 from niri_state import NiriState
 import notify_sender
 import oom_notice
@@ -91,6 +97,7 @@ RECONNECT = 5.0  # which is reconnected this long after it ends.
 OOM_RETRY = 5.0  # The oomd watcher, should it end, is started again this long after,
 OOM_RETRY_MAX = 60.0  # twice as long each time it ends again within OOM_HEALTHY, up to this.
 OOM_HEALTHY = 60.0
+# pw-dump --monitor, should it end (PipeWire restarted), is started again on the same schedule.
 # Automatic session saving (restore.py), while a client asks for it (the shell, while the setting is on and
 # recovery is not paused): this long after the first refresh that events or a client asked for since the last save,
 AUTO_SAVE_WAIT = 2.0
@@ -231,7 +238,8 @@ class Client:
 
 
 class Controller:
-    def __init__(self, state_dir, niri_path, server, listened=None, oom_command=None, touchpads=None, trial=False):
+    def __init__(self, state_dir, niri_path, server, listened=None, oom_command=None, touchpads=None, trial=False,
+                 pipewire_command=None):
         self.state_dir = state_dir
         self.niri_path = niri_path
         self.server = server
@@ -298,6 +306,18 @@ class Controller:
         if touchpads is not None:
             self.selector.register(touchpads, selectors.EVENT_READ, "touchpad")
         self.oom_notices = collections.deque(maxlen=100)  # [wall clock, notice] sent, for the smoke
+        # What uses the camera, the microphone or the screen (ADR-0023): PipeWire's graph from pipewire_command's
+        # output (in_use.MONITOR: main() gives it), Niri's casts from its events, and the last {"in_use": ...} pushed.
+        self.pipewire_command = pipewire_command
+        self.pipewire = None  # the monitor, while it runs
+        self.pipewire_reader = in_use.Monitor()
+        self.pipewire_retry = time.monotonic()
+        self.pipewire_started = 0.0
+        self.pipewire_ends = 0
+        self.graph = in_use.Graph()
+        self.casts = in_use.Casts()
+        self.in_use = in_use.state(self.graph, [], [], spaces.app_name)
+        self.in_use_line = json.dumps({"in_use": self.in_use}).encode() + b"\n"
         # The shell's notifications not yet seen, and the last {"unread": ...} line pushed.
         self.unread = notify_sender.Unread()
         self.unread_line = json.dumps({"unread": {}}).encode() + b"\n"
@@ -341,6 +361,8 @@ class Controller:
         self.stream.close()
         self.stream = None
         self.niri.reset()
+        self.casts.reset()  # the next stream's CastsChanged says what casts
+        self.push_in_use()
         self.stream_retry = now + RECONNECT
         self.coalescer.now()
 
@@ -432,6 +454,10 @@ class Controller:
             self.push_unread()
             if name == "WindowFocusChanged" or self.seen_due is None:  # a title changing doesn't put it off
                 self.seen_due = now + SEEN_REST
+        if self.casts.apply(name, event[name]):
+            self.push_in_use()
+        elif self.in_use_any() and name in ("WindowOpenedOrChanged", "WindowsChanged", "WindowClosed"):
+            self.push_in_use()  # an app in use is named by its windows
         if name in FORWARDED:
             self.broadcast({"event": event})
 
@@ -642,6 +668,69 @@ class Controller:
             self.stats["settles_refused"] += 1
             self.broadcast({"resize_refused": result["error"]})
         self.coalescer.now()
+
+    # The camera, the microphone and the screen in use (ADR-0023) -------------------------------------------------
+
+    def in_use_any(self):
+        return any(self.in_use.values())
+
+    def push_in_use(self):
+        try:
+            found = in_use.state(self.graph, self.casts.casts.values(), self.niri.windows.values(), spaces.app_name)
+        except Exception:  # noqa: BLE001 — a shape PipeWire or Niri changed must not stop the loop
+            self.fail("Reading what is in use")
+            return
+        line = json.dumps({"in_use": found}).encode() + b"\n"
+        if line != self.in_use_line:
+            self.in_use, self.in_use_line = found, line
+            for client in list(self.clients):
+                if client.watching:
+                    self.send(client, line)
+
+    def start_pipewire(self, now):
+        try:
+            self.pipewire = subprocess.Popen(self.pipewire_command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                             stderr=subprocess.DEVNULL, env=in_use.environment(),
+                                             preexec_fn=die_with_parent)
+        except (OSError, subprocess.SubprocessError) as exc:
+            print(f"flow-controller: cannot watch PipeWire: {exc}", file=sys.stderr, flush=True)
+            self.pipewire_ended(now)
+            return
+        os.set_blocking(self.pipewire.stdout.fileno(), False)
+        self.pipewire_started, self.pipewire_reader = now, in_use.Monitor()
+        self.graph = in_use.Graph()  # its first array is the whole graph
+        self.selector.register(self.pipewire.stdout, selectors.EVENT_READ, "pipewire")
+
+    def pipewire_ended(self, now):
+        if self.pipewire is not None:
+            self.selector.unregister(self.pipewire.stdout)
+            self.pipewire.stdout.close()
+            if self.pipewire.poll() is None:
+                self.pipewire.kill()
+            self.pipewire.wait()
+            self.pipewire = None
+            if now - self.pipewire_started >= OOM_HEALTHY:
+                self.pipewire_ends = 0
+            self.graph = in_use.Graph()  # nothing known is in use until it is read again
+            self.push_in_use()
+        self.pipewire_retry = now + min(OOM_RETRY * 2 ** self.pipewire_ends, OOM_RETRY_MAX)
+        self.pipewire_ends += 1
+
+    def read_pipewire(self, now):
+        try:
+            data = os.read(self.pipewire.stdout.fileno(), 1 << 20)
+        except BlockingIOError:
+            return
+        except OSError:
+            data = b""
+        if not data:
+            self.pipewire_ended(now)
+            return
+        arrays = self.pipewire_reader.feed(data)
+        for objects in arrays:
+            self.graph.apply(objects)
+        if arrays:
+            self.push_in_use()
 
     # systemd-oomd's kills -----------------------------------------------------------------------------------
 
@@ -1041,6 +1130,7 @@ class Controller:
                 if self.state_line:
                     self.send(client, self.state_line)
                 self.send(client, self.unread_line)
+                self.send(client, self.in_use_line)
             if request.get("refresh"):
                 client.asked = request["refresh"]
                 client.waiting.append([client.asked, time.monotonic()])
@@ -1068,6 +1158,8 @@ class Controller:
                                                         "touchpads": self.touchpads is not None,
                                                         "session": self.touchpads and self.touchpads.session(),
                                                         "oom_notices": list(self.oom_notices),
+                                                        "pipewire_watching": self.pipewire is not None,
+                                                        "in_use": self.in_use,
                                                         "pid": os.getpid()}}).encode() + b"\n")
 
     def send(self, client, line):
@@ -1114,6 +1206,8 @@ class Controller:
             deadlines.append(self.stream_retry)
         if self.oom_command and self.oom is None:
             deadlines.append(self.oom_retry)
+        if self.pipewire_command and self.pipewire is None:
+            deadlines.append(self.pipewire_retry)
         if self.lander is not None:
             deadlines.append(time.monotonic() + LANDING_POLL)
         return min(deadlines)
@@ -1124,6 +1218,8 @@ class Controller:
             self.connect_stream(now)
         if self.oom_command and self.oom is None and now >= self.oom_retry:
             self.start_oom(now)
+        if self.pipewire_command and self.pipewire is None and now >= self.pipewire_retry:
+            self.start_pipewire(now)
         if self.reshaper is not None and self.reshaper.poll() is not None:
             self.reshaper = None
         if self.settler is not None and self.settler[0].poll() is not None:
@@ -1175,6 +1271,8 @@ class Controller:
                 self.read_stream(now)
             elif key.data == "oom":
                 self.read_oom(now)
+            elif key.data == "pipewire":
+                self.read_pipewire(now)
             elif key.data == "touchpad":
                 self.read_touchpads(now)
             else:
@@ -1203,6 +1301,9 @@ class Controller:
         if self.oom is not None:
             self.selector.unregister(self.oom.stdout)
             self.oom.stdout.close()
+        if self.pipewire is not None:
+            self.selector.unregister(self.pipewire.stdout)
+            self.pipewire.stdout.close()
         if self.settler is not None:
             self.settler[1].close()
             self.settler = None
@@ -1307,7 +1408,7 @@ def main():
     trial_log.record("controller-start")
     try:
         Controller(Path(state_home()) / "flow", niri_path, server, listened, oom_notice.MONITOR, touchpads,
-                   trial=trial_log.enabled()).serve()
+                   trial=trial_log.enabled(), pipewire_command=in_use.MONITOR).serve()
     except KeyboardInterrupt:
         pass
     finally:
