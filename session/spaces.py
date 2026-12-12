@@ -14,6 +14,7 @@ import groups as group_store
 import notify_sender
 import pin_store
 import orphan_io
+import trial_log
 from launching import app_command
 
 MAX_MEMBERS = group_store.MAX_MEMBERS
@@ -25,6 +26,8 @@ valid_members = group_store.valid_members
 
 
 def command(*args):
+    if args and args[0] == "action":
+        trial_log.flow_acted()  # the layout changes it makes are Flow's, not a rearrangement (trial_log.Rearrangements)
     return subprocess.check_output(["niri", "msg", *map(str, args)], text=True, stderr=subprocess.PIPE)
 
 
@@ -2471,6 +2474,12 @@ def run_locked(state, op=None, arg=None, emit=True, reshape=True):
         SESSION = STATE = None
     if op == "navigate" and isinstance(result, dict):
         result["landed"] = LANDED[0]  # the window it focused last: where the controller's next swipe begins
+    if op == "resize" and isinstance(result, dict) and trial_log.enabled():
+        # Super+Minus and Super+Equal (Shift for heights) on a place's window: a rearrangement, by Flow's keys.
+        focused = next((w["id"] for w in result.get("all_windows") or [] if w.get("focused")), None)
+        place = trial_log.place_windows(result, app_name).get(focused)
+        if place:
+            trial_log.record("rearranged", place=place, how="Flow's keys")
     if emit:
         print(json.dumps(result))
     return result

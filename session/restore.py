@@ -16,6 +16,7 @@ import spaces
 import groups as group_store
 import pin_store
 import orphan_io
+import trial_log
 from launching import app_command
 
 
@@ -1538,6 +1539,11 @@ def main():
         print(json.dumps(import_snapshot(path.parent, data, sys.argv[3], spaces.data_dirs())))
         return
     if op in ("auto-start", "auto-save", "auto-ready", "auto-pause", "auto-seen"):
+        # A Niri instance's first shell start (no marker yet): after recovery, ADR-0020's daily log notes the places
+        # that didn't come back (session/trial_log.py). What the saved session held is read first: recovery may set it
+        # aside.
+        login = op in ("auto-start", "auto-seen") and trial_log.enabled() and not recovery_marker().exists()
+        saved = trial_log.saved_apps(path) if login else set()
         try:
             answer = automatic(op, path)
         except (ValueError, KeyError, OSError, json.JSONDecodeError, subprocess.SubprocessError):
@@ -1546,6 +1552,11 @@ def main():
             raise
         if op in ("auto-start", "auto-seen"):  # a shell's start, a restart too: the set-aside session it shows
             answer.update(aside_answer(path, answer.get("set_aside", "")))
+        if login:
+            try:
+                trial_log.login_check(path.parent, saved, answer, op == "auto-start")
+            except Exception as exc:  # noqa: BLE001 — the daily log never fails recovery's answer
+                print(f"flow-recovery: the daily log's places not checked: {exc}", file=sys.stderr)
         print(json.dumps(answer))
         return
     if op == "dismiss":

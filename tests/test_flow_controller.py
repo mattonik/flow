@@ -960,6 +960,103 @@ class ResizeSettleTest(ClockedCase):
         self.assertEqual(self.controller.stats["settles_refused"], 1)
 
 
+class TrialLogTest(ClockedCase):
+    """ADR-0020's daily log (session/trial_log.py), as the controller records it from Niri's events."""
+
+    def setUp(self):
+        super().setUp()
+        patcher = patch.dict(os.environ, {"FLOW_TRIAL_LOG": "1"})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.controller.trial = True
+        self.state = self.group_state(pin_open=True)
+        patcher = patch.object(spaces, "run_locked", side_effect=lambda *a, **k: json.loads(json.dumps(self.state)))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        patcher = patch.object(spaces, "app_name", side_effect=lambda app: {"foot": "Foot"}.get(app))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.started = []
+
+        def popen(args, stdin=None, stdout=None):
+            self.started.append(args)
+            if stdout is not None and hasattr(stdout, "write"):
+                stdout.write(b"{}")
+            process = unittest.mock.Mock()
+            process.poll.return_value = 0
+            return process
+        patcher = patch.object(fc.subprocess, "Popen", side_effect=popen)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    @staticmethod
+    def group_state(pin_open):
+        return {"pins": [{"id": "p", "window_ids": [7, 8] if pin_open else []}], "windows": [], "action": "refresh",
+                "spaces": [{"id": 7, "group_id": "g", "group_layout": "side-by-side", "members": [{"id": 7}, {"id": 8}]}],
+                "all_windows": [{"id": 7, "app_id": "foot", "title": "one"}, {"id": 8, "app_id": "foot", "title": "two"}]}
+
+    def recorded(self, kind):
+        import trial_log
+        days = trial_log.days()
+        return [e for d in days for e in trial_log.read_day(d) if e["kind"] == kind]
+
+    def width(self, ident, px):
+        self.niri.send({"WindowLayoutsChanged": {"changes": [[ident, {"pos_in_scrolling_layout": [1, 1],
+                                                                       "tile_size": [float(px), 800.0]}]]}})
+
+    def test_a_hand_resize_of_a_group_app_is_one_rearrangement(self):
+        self.watching()
+        for px in range(606, 700, 6):
+            self.width(7, px)
+            self.messages(0.05)
+        self.wait_until(lambda _: self.recorded("rearranged"))
+        self.messages(1.0)
+        self.assertEqual([(e["place"], e["how"]) for e in self.recorded("rearranged")], [("Foot + Foot", "by hand")])
+
+    def test_a_resize_just_after_flow_acted_is_flows(self):
+        self.watching()
+        import trial_log
+        trial_log.flow_acted()  # as spaces.command does for each Niri action
+        self.width(7, 650)
+        self.messages(1.0)
+        self.assertEqual(self.recorded("rearranged"), [])
+
+    def test_a_resize_while_an_action_holds_flows_lock_is_flows(self):
+        self.watching()
+        (self.tmp / "state").mkdir(exist_ok=True)
+        with (self.tmp / "state" / "session.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            self.width(7, 650)
+            self.messages(1.0)
+        self.assertEqual(self.recorded("rearranged"), [])
+
+    def test_a_closed_window_is_looked_at_for_a_core_dump_with_its_place(self):
+        self.watching()
+        self.niri.send({"WindowClosed": {"id": 7}})
+        self.wait_until(lambda _: any("app-closed" in a for a in self.started))
+        args = next(a for a in self.started if "app-closed" in a)
+        self.assertEqual(args[args.index("--pid") + 1:args.index("--pid") + 2], ["107"])
+        self.assertEqual(args[args.index("--place") + 1], "Foot + Foot")
+        self.assertEqual(args[args.index("--app") + 1], "foot")
+
+    def test_a_pinned_place_that_has_windows_again_is_back(self):
+        self.state = self.group_state(pin_open=False)
+        self.watching()
+        self.assertEqual(self.recorded("place-back"), [])
+        self.state = self.group_state(pin_open=True)
+        self.ask({"refresh": 1})
+        self.wait_until(lambda seen: any(m.get("refreshed") == 1 for m in seen))
+        self.assertEqual([e["place"] for e in self.recorded("place-back")], ["Foot + Foot"])
+
+    def test_nothing_is_recorded_without_the_trial(self):
+        self.controller.trial = False
+        self.watching()
+        self.width(7, 650)
+        self.niri.send({"WindowClosed": {"id": 8}})
+        self.messages(1.0)
+        self.assertEqual((self.recorded("rearranged"), [a for a in self.started if "app-closed" in a]), ([], []))
+
+
 class AutoSaveTest(ClockedCase):
     """Automatic session saving, with restore.automatic faked: when the controller saves and whom it tells, on the
     controller's own clock."""

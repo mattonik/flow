@@ -39,6 +39,10 @@ app of this user's (session/oom_notice.py; ADR-0019), for the shell to say so. T
 oomd's signal through ``gdbus monitor``, started again if it ends.
 
 A state that cannot be read is ``{"state": {"error": "..."}}``, as ``flow-spaces`` prints it.
+
+For ADR-0020's daily log (session/trial_log.py), while ``FLOW_TRIAL_LOG=1``, the controller records the rearrangements
+Niri's events show (``trial_log.Rearrangements`` says what counts), an app that systemd-oomd closed, a place that has
+windows again, and, for each window that closes, starts ``trial_log app-closed`` to look for its process's core dump.
 """
 import collections
 import ctypes
@@ -61,6 +65,7 @@ import notify_sender
 import oom_notice
 import spaces
 import swipe
+import trial_log
 
 QUIET = 0.15  # a refresh this long after the last structural event,
 MAX_WAIT = 1.0  # but never later than this after the first one it answers,
@@ -174,7 +179,7 @@ class Client:
 
 
 class Controller:
-    def __init__(self, state_dir, niri_path, server, listened=None, oom_command=None, touchpads=None):
+    def __init__(self, state_dir, niri_path, server, listened=None, oom_command=None, touchpads=None, trial=False):
         self.state_dir = state_dir
         self.niri_path = niri_path
         self.server = server
@@ -245,6 +250,12 @@ class Controller:
         self.unread = notify_sender.Unread()
         self.unread_line = json.dumps({"unread": {}}).encode() + b"\n"
         self.seen_due = None  # when to look at which app the focus rested on
+        # ADR-0020's daily log (session/trial_log.py), while ``trial`` (main() gives it when FLOW_TRIAL_LOG=1).
+        self.trial = trial
+        self.rearrangements = trial_log.Rearrangements()
+        self.pins_closed = None  # the pinned places the last state showed without a window
+        self.app_places = {}  # app ID: the place a window of it is in, from the last state
+        self.checkers = []  # the ``trial_log app-closed`` processes still looking for a core dump
 
     # Niri's event stream -------------------------------------------------------------------------------------
 
@@ -298,6 +309,8 @@ class Controller:
     def niri_event(self, event, now):
         self.stats["events"] += 1
         name = next(iter(event), None)
+        if self.trial:
+            self.trial_event(name, event[name] or {}, now)
         if name == "WindowOpenedOrChanged":
             window = (event[name] or {}).get("window") or {}
             # Niri sends a window's layout here, not in WindowLayoutsChanged, when its title or workspace changed too.
@@ -352,6 +365,68 @@ class Controller:
                 self.seen_due = now + SEEN_REST
         if name in FORWARDED:
             self.broadcast({"event": event})
+
+    # ADR-0020's daily log ------------------------------------------------------------------------------------
+
+    def trial_event(self, name, data, now):
+        """What one Niri event means for the daily log, read before the event is applied: ``self.niri`` still knows
+        each window as it was."""
+        if name == "WindowOpenedOrChanged":
+            window = data.get("window") or {}
+            before = self.niri.windows.get(window.get("id"))
+            if before is None:
+                self.rearrangements.opened_or_closed(now)
+            else:
+                self.trial_changes([(before, window)], now)
+        elif name == "WindowLayoutsChanged":
+            changes = [(before, {**before, "layout": layout}) for ident, layout in data.get("changes") or []
+                       if isinstance(before := self.niri.windows.get(ident), dict) and isinstance(layout, dict)]
+            self.trial_changes(changes, now)
+        elif name == "WindowClosed":
+            self.rearrangements.opened_or_closed(now)
+            window = self.niri.windows.get(data.get("id"))
+            if window and window.get("pid"):
+                self.check_closed(window)
+
+    def trial_changes(self, changes, now):
+        try:
+            places = self.rearrangements.changes(changes, now,
+                                                 lambda: self.flow_busy() or trial_log.flow_acted_recently())
+        except Exception:  # noqa: BLE001 — the log must never stop the loop
+            self.fail("Counting a rearrangement")
+            return
+        if places:
+            trial_log.record("rearranged", place=" & ".join(places), how="by hand")
+
+    def check_closed(self, window):
+        """Look for a core dump of a closed window's process, in a process of its own: the journal has it only once
+        systemd-coredump has written the core, which this loop never waits for."""
+        command = [sys.executable, "-S", "-P", "-m", "trial_log", "app-closed", "--pid", str(window["pid"]),
+                   "--app", window.get("app_id") or "", "--at", str(time.time())]
+        place = self.rearrangements.places.get(window.get("id"))
+        try:
+            self.checkers.append(subprocess.Popen(command + (["--place", place] if place else []),
+                                                  stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL))
+        except OSError:
+            self.fail("Looking for an app's core dump")
+
+    def trial_state(self, result):
+        """A refresh's state: which windows are places', and the pinned places that have windows again."""
+        if not isinstance(result, dict) or result.get("error"):
+            return
+        try:
+            self.rearrangements.state(result, spaces.app_name)
+            places = self.rearrangements.places
+            apps = {w.get("id"): w.get("app_id") for w in result.get("all_windows") or [] if isinstance(w, dict)}
+            self.app_places = {apps[i]: place for i, place in places.items() if apps.get(i)}
+            pins = (result.get("pins") or []) + (result.get("other_pins") or [])
+            open_ = {p.get("id"): p["window_ids"][0] for p in pins if p.get("window_ids")}
+            if self.pins_closed is not None:
+                for pin in self.pins_closed & set(open_):
+                    trial_log.record("place-back", place=places.get(open_[pin]))
+            self.pins_closed = {p.get("id") for p in pins} - set(open_)
+        except Exception:  # noqa: BLE001 — the log must never stop the loop
+            self.fail("Reading the places for the daily log")
 
     # Notifications not yet seen -------------------------------------------------------------------------------
 
@@ -503,6 +578,9 @@ class Controller:
             if notice is not None:
                 self.oom_notices.append([time.time(), notice])
                 self.broadcast({"oom_killed": notice})
+                if self.trial:
+                    trial_log.record("app-crash", app=notice.get("app_id") or notice.get("unit"), signal="systemd-oomd",
+                                     place=self.app_places.get(notice.get("app_id")))
 
     # Touchpad swipes (ADR-0021) ------------------------------------------------------------------------------
 
@@ -698,6 +776,8 @@ class Controller:
         self.stats["refresh_ms"] += (time.perf_counter() - started) * 1000
         self.recent.append(time.time())
         self.last_state = result
+        if self.trial:
+            self.trial_state(result)
         self.coalescer.ran(now)
         self.last_refresh = now
         if result.get("reshape_due") and self.reshaper is None:
@@ -931,6 +1011,8 @@ class Controller:
             self.settled()
         if self.lander is not None and self.lander[0].poll() is not None:
             self.landed(now)
+        if self.checkers:
+            self.checkers = [checker for checker in self.checkers if checker.poll() is None]
         due = self.coalescer.due()
         safety = self.last_refresh + (SAFETY if self.stream else STREAM_DOWN)
         busy = False
@@ -1101,8 +1183,10 @@ def main():
     listened = time.monotonic()
     print("listening", flush=True)  # the shell connects on this line rather than waiting for its next try
     touchpads = swipe.open_touchpads()
+    trial_log.record("controller-start")
     try:
-        Controller(Path(state_home()) / "flow", niri_path, server, listened, oom_notice.MONITOR, touchpads).serve()
+        Controller(Path(state_home()) / "flow", niri_path, server, listened, oom_notice.MONITOR, touchpads,
+                   trial=trial_log.enabled()).serve()
     except KeyboardInterrupt:
         pass
     finally:

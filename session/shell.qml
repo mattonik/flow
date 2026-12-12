@@ -910,7 +910,9 @@ ShellRoot {
         // Without setpriv it still runs, only without that guarantee.
         command: ["sh", "-c", "command -v setpriv >/dev/null && exec setpriv --pdeathsig TERM flow-controller; exec flow-controller"]
         running: true
-        onExited: {
+        onExited: (code, status) => {
+            // ADR-0020's daily log (session/trial_log.py): a controller that failed. One the shell's end stopped exits 0.
+            if (code !== 0 || status !== 0) Quickshell.execDetached(["flow-trial-log", "controller-exit", String(code), String(status)])
             controllerRestart.interval = Math.min(2000 * Math.pow(2, root.controllerExits), 60000)
             root.controllerExits += 1
             controllerRestart.restart()

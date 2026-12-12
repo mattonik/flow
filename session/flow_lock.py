@@ -236,6 +236,20 @@ class Supervisor:
             remove(self.ready_file)
 
 
+def trial_log(env, what):
+    """ADR-0020's daily log (session/trial_log.py): ``lock`` notes the places open as the lock goes on, ``unlock`` the
+    ones without a window once it is off. In a process of its own, never waited for: the lock never waits on Flow's
+    state. Only where the installed wrapper says so (FLOW_TRIAL_LOG=1)."""
+    if env.get("FLOW_TRIAL_LOG") != "1":
+        return None
+    try:
+        return subprocess.Popen([sys.executable, "-S", "-P", "-m", "trial_log", what], env=env, stdin=subprocess.DEVNULL,
+                                stdout=subprocess.DEVNULL, start_new_session=True)
+    except OSError as exc:
+        log(f"the daily log's {what} did not start: {exc}")
+        return None
+
+
 def into_desktop_slice(env):
     """The supervisor, and the locks it starts after this, go into a scope of their own in the user manager's
     session.slice (ADR-0019): never in swap, ahead of apps for CPU, never closed by systemd-oomd. Started from swayidle or a
@@ -353,8 +367,12 @@ def main(argv=None, env=None):
         os.dup2(devnull, 0)
         os.close(devnull)
     into_desktop_slice(env)
+    trial_log(env, "lock")
     try:
-        return Supervisor(programs, env, runtime, notify).run()
+        result = Supervisor(programs, env, runtime, notify).run()
+        if result == 0:
+            trial_log(env, "unlock")
+        return result
     finally:
         os.close(lock_fd)  # the flock ends with the supervisor
 

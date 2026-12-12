@@ -14,7 +14,9 @@
     url = "github:NixOS/nixos-hardware";
     inputs.nixpkgs.follows = "nixpkgs";
   };
-  outputs = { self, nixpkgs, apple-silicon, nixos-hardware, ... }: {
+  outputs = { self, nixpkgs, apple-silicon, nixos-hardware, ... }: let
+    revision = { services.flow.revision = self.shortRev or self.dirtyShortRev or "unknown"; };
+  in {
     checks.aarch64-linux.spaces = let pkgs = nixpkgs.legacyPackages.aarch64-linux; in
       pkgs.runCommand "flow-spaces-tests" { nativeBuildInputs = [ pkgs.python3 ]; } ''
         cd ${./.}
@@ -465,16 +467,17 @@
         grep -qx 'export FLOW_DISPLAYLINK=0' ${reader off}/bin/flow-displays
         touch $out
       '';
-    # A path, not an import, so a machine that imports this and nixosModules.macbook gets Flow's module once.
-    nixosModules.default = ./modules/flow.nix;
+    # Flow's module by its path, so a machine that imports this and nixosModules.macbook gets it once; and Floe's commit,
+    # for the trial's daily log (flow-trial-log). A tree with no git (a path: input) is "unknown".
+    nixosModules.default = { imports = [ ./modules/flow.nix revision ]; };
     # Floe on an Apple Silicon MacBook: Flow, nixos-apple-silicon and the machine profile (modules/macbook.nix).
     nixosModules.macbook = {
-      imports = [ ./modules/flow.nix apple-silicon.nixosModules.apple-silicon-support ./modules/macbook.nix ];
+      imports = [ ./modules/flow.nix revision apple-silicon.nixosModules.apple-silicon-support ./modules/macbook.nix ];
     };
     # Floe on an Intel MacBook Air without a T2 chip, from 2011 to 2017: Flow and the machine profile
     # (modules/intel-mac.nix). A machine adds its model's nixos-hardware profile, from this flake's nixos-hardware input
     # (docs/intel-mac-install.md).
-    nixosModules.intel-mac = { imports = [ ./modules/flow.nix ./modules/intel-mac.nix ]; };
+    nixosModules.intel-mac = { imports = [ ./modules/flow.nix revision ./modules/intel-mac.nix ]; };
     # A 2015 or 2017 Air as docs/intel-mac-install.md sets one up, with fixture file systems: nixosModules.intel-mac,
     # nixos-hardware's profile for model 7, Broadcom's driver and the camera. For the intel-mac check and CI; not a
     # machine to install.
