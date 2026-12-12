@@ -1,0 +1,16 @@
+{"t":1797081928.104,"kind":"unit-start","unit":"flow-shell"}
+{"t":1797081928.838,"kind":"controller-start"}
+{"t":1797081931.85,"kind":"places","moment":"login","expected":0,"lost":[]}
+{"t":1797081935.731,"kind":"rearranged","place":"Draw","how":"by hand"}
+{"t":1797081947.052,"kind":"unit-failed","unit":"flow-shell","result":"signal","code":"killed","status":"KILL"}
+{"t":1797081949.149,"kind":"unit-start","unit":"flow-shell"}
+{"t":1797081949.831,"kind":"controller-start"}
+{"t":1797081951.611,"kind":"app-crash","app":"flow-trial-draw","pid":60616,"signal":"SIGSEGV","place":"Draw","pin":"57d682757efd44a7a2394baf7c9a6d90"}
+{"t":1797081952.559,"kind":"place-back","pin":"57d682757efd44a7a2394baf7c9a6d90","app":"flow-trial-draw","place":"Draw"}
+{"t":1797081953.347,"kind":"session-end","result":"success","code":"exited","status":"0"}
+{"t":1797081953.351,"kind":"unit-failed","unit":"flow-shell","result":"exit-code","code":"exited","status":"255"}
+{"t":1797081953.972,"kind":"session-start","system":"4yxxcfb0","floe":"unknown","booted":225}
+{"t":1797081954.036,"kind":"unit-start","unit":"flow-shell"}
+{"t":1797081954.782,"kind":"controller-start"}
+{"t":1797081958.386,"kind":"places","moment":"log out","expected":2,"lost":["flow-trial-notes"],"note":"recovery paused"}
+{"t":1797076800.0,"kind":"edit","missed":"no","comfort":4}

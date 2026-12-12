@@ -2758,7 +2758,11 @@ and what counts. Nothing was added to the lock screen or Search.
   app's windows as the place had just before one closed. A crashed window in no place was given its app's pinned
   place; it now has none. A process with windows in two places was named by the first to close; the controller now
   looks for its core dump once per process and place, systemd-oomd's kill is recorded for each place, and the line
-  names every place of one crash. A process ID used again more than 10 s later is another crash.
+  names every place of one crash. A process ID used again more than 10 s later is another crash. The guest smoke
+  passed again on the fixed build, and failed at the app crash with the core dump lookup neutralised, or with a
+  crash's place back only by another app; in that run the crash's line came first, so the reordering itself is
+  shown by the unit tests only. Logs are in
+  [2026-12-12-trial-log-back-by-time](screenshots/2026-12-12-trial-log-back-by-time).
 
 **Shown in the guest** (Niri 26.04, 1280×800, the branch's build installed with `switch-to-configuration test`) by
 `tests/niri_trial_log_smoke.py` (`tests/run_trial_log_smoke.sh`): two pinned stand-in apps, Draw and Notes (Foot running
