@@ -138,6 +138,11 @@ class DayLineTest(LogCase):
         self.assertIn("| 2: Firefox (systemd-oomd; place Firefox not back; place Firefox + Teams not back), "
                       "Firefox (systemd-oomd) |", self.line())
 
+    def test_a_shell_back_after_midnight_is_back(self):
+        tl.record("unit-failed", t=at(15 * 60 - 0.5), unit="flow-shell", result="signal", code="killed", status="KILL")
+        tl.record("unit-start", t=at(15 * 60 + 0.1), unit="flow-shell")  # 00:00:06 the next day
+        self.assertIn("1: shell (killed by SIGKILL; back in 36 s)", self.line())
+
     def test_a_group_app_back_in_its_place_is_back(self):
         tl.record("app-crash", t=at(120), app="chromium-chatgpt", signal="SIGSEGV", place="Teams + ChatGPT", pin="grp")
         tl.record("place-back", t=at(121), pin="grp", app="chromium-chatgpt")

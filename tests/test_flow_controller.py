@@ -1169,14 +1169,12 @@ class TrialLogTest(ClockedCase):
         self.assertEqual([(e["pin"], e["app"]) for e in self.recorded("place-back")], [("p", "foot")])
 
     def test_a_place_unpinned_meanwhile_is_not_back(self):
-        self.state = self.group_state(pin_open=False)
         self.watching()
-        self.state = {**self.group_state(pin_open=True), "pins": []}
-        self.ask({"refresh": 1})
-        self.wait_until(lambda seen: any(m.get("refreshed") == 1 for m in seen))
-        self.state = self.group_state(pin_open=True)  # pinned again, a new place to the log: no "back" from before
-        self.ask({"refresh": 2})
-        self.wait_until(lambda seen: any(m.get("refreshed") == 2 for m in seen))
+        self.niri.send({"WindowClosed": {"id": 7}})
+        self.messages(0.1)
+        self.refresh_with({**self.group_state(pin_open=True), "pins": []}, 1)
+        self.assertEqual(self.controller.pins_missing, {})
+        self.refresh_with(self.group_state(pin_open=True), 2)  # pinned again, a new place: no "back" from before
         self.assertEqual(self.recorded("place-back"), [])
 
     def test_a_window_opened_or_changed(self):
