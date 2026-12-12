@@ -1,0 +1,17 @@
+# /etc/floe-test/installs.log, this branch's lines (the first install failed in the run script itself: its log file's name held a '/'; nothing was switched, and main's build was put back regardless)
+2026-12-12T17:45:06Z in-use sign: claude/in-use-sign@74ec87a installed /nix/store/fmss1mgivf1rpsapx9l4g3yb1c7d6hdp-nixos-system-floe-test-26.11.20261107.f4a03c0 (switch-to-configuration test rc 1, no generation)
+2026-12-12T17:45:46Z in-use sign: main@09e5960 put back /nix/store/sfjvajprfbd7p2km1nyy18blr4l0rgll-nixos-system-floe-test-26.11.20261107.f4a03c0 (switch-to-configuration test rc 0, no generation)
+2026-12-12T17:48:41Z in-use sign: claude/in-use-sign@4669399 installed /nix/store/nzxhvzymcym8chfk688ddgrfwm4wyrm6-nixos-system-floe-test-26.11.20261107.f4a03c0 (switch-to-configuration test rc 0, no generation)
+2026-12-12T17:51:13Z in-use sign: main@09e5960 put back /nix/store/sfjvajprfbd7p2km1nyy18blr4l0rgll-nixos-system-floe-test-26.11.20261107.f4a03c0 (switch-to-configuration test rc 0, no generation)
+2026-12-12T17:51:56Z in-use sign: claude/in-use-sign@d9240e9 installed /nix/store/nzxhvzymcym8chfk688ddgrfwm4wyrm6-nixos-system-floe-test-26.11.20261107.f4a03c0 (switch-to-configuration test rc 0, no generation)
+2026-12-12T17:53:42Z in-use sign: main@09e5960 put back /nix/store/sfjvajprfbd7p2km1nyy18blr4l0rgll-nixos-system-floe-test-26.11.20261107.f4a03c0 (switch-to-configuration test rc 0, no generation)
+
+# The first full run on 4669399 (merge of main): positive 48 checks, then island and message neutralised, each failing at its own check; mask failed at set-up (pins []), so it was run again.
+# The last run on d9240e9 (STEPS='inuse mask'):
+held 2026-12-12T17:51:55Z; current /nix/store/sfjvajprfbd7p2km1nyy18blr4l0rgll-nixos-system-floe-test-26.11.20261107.f4a03c0
+2026-12-12T17:51:56Z in-use sign: claude/in-use-sign@d9240e9 installed /nix/store/nzxhvzymcym8chfk688ddgrfwm4wyrm6-nixos-system-floe-test-26.11.20261107.f4a03c0 (switch-to-configuration test rc 0, no generation)
+=== inuse status 0 51 ok; {"result": "pass"}
+=== neut-mask status 1 13 ok; {"check": "in-use: a click on the capsule is the app's below it (it focuses that window), and opens nothing", "ok": false, "detail": "clicked 640,12: focused 439, notes is 441; island False"}
+{"result": "fail", "failed": "in-use: a click on the capsule is the app's below it (it focuses that window), and opens nothing: clicked 640,12: focused 439, notes is 441; island False"}
+done 2026-12-12T17:53:41Z
+2026-12-12T17:53:42Z in-use sign: main@09e5960 put back /nix/store/sfjvajprfbd7p2km1nyy18blr4l0rgll-nixos-system-floe-test-26.11.20261107.f4a03c0 (switch-to-configuration test rc 0, no generation)

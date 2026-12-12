@@ -44,7 +44,9 @@ name (`spaces.desktop_file`). Teams, ChatGPT and Google Messages have no Linux a
    trial runs:
    - Chromium, and an entry for each web app, named by Chromium's app ID: `chrome-teams.microsoft.com__-Default.desktop`
      (Teams), `chrome-chatgpt.com__-Default.desktop` (ChatGPT) and `chrome-messages.google.com__web_-Default.desktop`
-     (Messages). Each runs `chromium --ozone-platform=wayland --app=URL` in Chromium's default profile, so the three
+     (Messages). Each runs `chromium --ozone-platform=wayland --enable-features=WebRtcPipeWireCamera --app=URL` (the
+     camera through the camera portal and PipeWire, since [ADR-0023](ADR-0023-camera-microphone-screen-in-use.md)) in
+     Chromium's default profile, so the three
      share one process and one sign-in store. Omarchy's web apps are Chromium `--app` windows too, so both systems run
      the same apps.
    - `flow-figma` and its entry `flow-figma.desktop`: Firefox with `--name flow-figma` and the profile
