@@ -85,7 +85,7 @@ class DayLineTest(LogCase):
         tl.record("unit-failed", t=at(60), unit="flow-shell", result="signal", code="killed", status="KILL")
         tl.record("unit-start", t=at(60) + 3, unit="flow-shell")
         tl.record("app-crash", t=at(120), app="flow-figma", pid=40, signal="SIGSEGV", place="Figma", pin="fig")
-        tl.record("place-back", t=at(122), pin="fig", app="*", place="Figma")
+        tl.record("place-back", t=at(122), pin="fig", app="flow-figma", place="Figma")
         self.assertEqual(self.line(), f"| {DAY} | Floe | generation 225 (Floe 52ee96b) | 0 | 0 | "
                          "2: shell (killed by SIGKILL; back in 3 s), Figma (SIGSEGV; place Figma back) |  |  |")
 
@@ -104,6 +104,44 @@ class DayLineTest(LogCase):
         tl.record("app-crash", t=at(14 * 60 + 50), app="flow-figma", signal="SIGSEGV", place="Figma", pin="fig")
         tl.record("place-back", t=at(15 * 60 + 10), pin="fig", app="flow-figma")  # 00:10 the next day
         self.assertIn("Figma (SIGSEGV; place Figma back)", self.line())
+
+    def test_a_place_back_before_its_crash_was_written_is_back(self):
+        """The crash's line is written once its core dump is found, which for a large process takes seconds: the app
+        may be back in its place, and that written, first."""
+        tl.record("place-back", t=at(120) + 3, pin="fig", app="flow-figma", place="Figma")
+        tl.record("app-crash", t=at(120), app="flow-figma", pid=40, signal="SIGSEGV", place="Figma", pin="fig")
+        self.assertIn("1: Figma (SIGSEGV; place Figma back)", self.line())
+
+    def test_a_crash_is_back_only_by_its_own_app_after_it(self):
+        tl.record("app-crash", t=at(120), app="foot", pid=41, signal="SIGSEGV", place="Foot + Figma", pin="grp")
+        tl.record("place-back", t=at(120) - 0.01, pin="grp", app="foot")  # just before the crash
+        tl.record("place-back", t=at(125), pin="grp", app="flow-figma")  # another app of the place, after it
+        tl.record("place-back", t=at(125), pin="grp", app="*")  # an older log's "any window"
+        self.assertIn("1: Foot (SIGSEGV; place Foot + Figma not back)", self.line())
+
+    def test_a_crash_of_a_process_with_windows_in_two_places_names_both(self):
+        tl.record("app-crash", t=at(120), app="firefox", pid=77, signal="SIGSEGV")  # a window in no place first
+        tl.record("app-crash", t=at(120), app="firefox", pid=77, signal="SIGSEGV", place="Firefox", pin="web")
+        tl.record("app-crash", t=at(120), app="firefox", pid=77, signal="SIGSEGV", place="Firefox + Teams", pin="grp")
+        tl.record("place-back", t=at(121), pin="web", app="firefox")
+        self.assertIn("| 1: Firefox (SIGSEGV; place Firefox back; place Firefox + Teams not back) |", self.line())
+
+    def test_a_process_id_used_again_later_is_another_crash(self):
+        tl.record("app-crash", t=at(120), app="foot", pid=50, signal="SIGSEGV")
+        tl.record("app-crash", t=at(300), app="foot", pid=50, signal="SIGSEGV")
+        self.assertIn("| 2: Foot (SIGSEGV), Foot (SIGSEGV) |", self.line())
+
+    def test_one_systemd_oomd_kill_is_one_crash_with_each_place(self):
+        for place, pin in (("Firefox", "web"), ("Firefox + Teams", "grp")):
+            tl.record("app-crash", t=at(120), app="firefox", signal="systemd-oomd", place=place, pin=pin)
+        tl.record("app-crash", t=at(120) + 2, app="firefox", signal="systemd-oomd")  # a second kill
+        self.assertIn("| 2: Firefox (systemd-oomd; place Firefox not back; place Firefox + Teams not back), "
+                      "Firefox (systemd-oomd) |", self.line())
+
+    def test_a_shell_back_after_midnight_is_back(self):
+        tl.record("unit-failed", t=at(15 * 60 - 0.5), unit="flow-shell", result="signal", code="killed", status="KILL")
+        tl.record("unit-start", t=at(15 * 60 + 0.1), unit="flow-shell")  # 00:00:06 the next day
+        self.assertIn("1: shell (killed by SIGKILL; back in 36 s)", self.line())
 
     def test_a_group_app_back_in_its_place_is_back(self):
         tl.record("app-crash", t=at(120), app="chromium-chatgpt", signal="SIGSEGV", place="Teams + ChatGPT", pin="grp")
@@ -176,6 +214,17 @@ class DayLineTest(LogCase):
         tl.session_start()  # days later
         self.assertEqual([(e["t"], e["since"]) for e in self.events() if e["kind"] == "session-lost"],
                          [(round(at(30), 3), at(-60))])
+
+    def test_a_session_lost_after_midnight_is_on_the_day_it_was_last_seen(self):
+        tl.record("session-start", t=at(-60))
+        tl.record("lock", t=at(24 * 60 + 30))  # 09:30 the next day
+        (tl.state_dir() / "trial" / "session-open").write_text(json.dumps({"t": at(-60)}))
+        tl.session_start()
+        next_day = (datetime.date.fromisoformat(DAY) + datetime.timedelta(days=1)).isoformat()
+        self.assertEqual([e["t"] for e in self.events(next_day) if e["kind"] == "session-lost"],
+                         [round(at(24 * 60 + 30), 3)])
+        self.assertIn("| 1: session (ended without stopping", self.line(next_day))
+        self.assertNotIn("session (ended", self.line())
 
     def test_a_clean_session_end_is_no_crash(self):
         self.start()
@@ -405,15 +454,11 @@ class PlacesTest(LogCase):
         self.state = tl.state_dir()
         pins_file(self.state, PINS)
 
-    def test_the_pinned_place_of_an_app(self):
-        self.assertEqual([tl.pinned_place(a, self.state, name) for a in ("firefox", "chromium-chatgpt", "kate")],
-                         [("web", "Firefox"), ("grp", "Teams + ChatGPT + Messages"), (None, None)])
-
-    def test_a_crash_the_controller_could_not_place_is_placed_by_its_pin(self):
+    def test_a_crash_of_a_window_in_no_place_has_none_though_its_app_is_pinned(self):
         journal = lambda: json.dumps({"COREDUMP_PID": "7", "COREDUMP_SIGNAL_NAME": "SIGSEGV"})  # noqa: E731
         with patch.object(tl, "app_label", side_effect=lambda app, n=None: name(app) or app):
-            self.assertEqual([tl.app_closed(7, "firefox", None, at(5), journal=journal)[k] for k in ("place", "pin")],
-                             ["Firefox", "web"])
+            self.assertEqual([tl.app_closed(7, "firefox", None, at(5), journal=journal).get(k) for k in ("place", "pin")],
+                             [None, None])  # firefox is pinned ("web"), this window was not in it
             self.assertEqual([tl.app_closed(7, "firefox", "Web", at(5), "g", journal=journal)[k] for k in ("place", "pin")],
                              ["Web", "g"])
 
@@ -456,6 +501,18 @@ class PlacesTest(LogCase):
         with patch("sys.stdout"), patch.object(tl, "lock_snapshot") as snapshot:
             tl.main(["lock", "--asleep", "50.000"])
         self.assertEqual(snapshot.call_args.kwargs, {"slept": 50.0})
+
+    def test_only_the_lock_reads_the_time_asleep(self):
+        """``unlock`` takes no --asleep: given one, its process would stop on the argument and check nothing."""
+        import flow_lock
+        with patch.object(flow_lock.subprocess, "Popen") as popen, \
+                patch.object(flow_lock.time, "CLOCK_BOOTTIME", "boot", create=True), \
+                patch.object(flow_lock.time, "CLOCK_MONOTONIC", "monotonic"), \
+                patch.object(flow_lock.time, "clock_gettime", side_effect={"boot": 200.0, "monotonic": 150.0}.get):
+            flow_lock.trial_log({"FLOW_TRIAL_LOG": "1"}, "unlock")
+        self.assertEqual(popen.call_args.args[0][-3:], ["-m", "trial_log", "unlock"])
+        with patch("sys.stderr"), self.assertRaises(SystemExit):
+            tl.main(["unlock", "--asleep", "50.000"])
 
     def test_places_niri_does_not_answer_for_are_told_not_raised(self):
         with patch.object(tl, "places_now", side_effect=subprocess.CalledProcessError(1, ["niri"])), \

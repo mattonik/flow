@@ -67,6 +67,16 @@ import spaces
 import swipe
 import trial_log
 
+
+def unit_of(pid):
+    """The systemd unit (a scope or service) process ``pid`` runs in, from its cgroup, or None."""
+    try:
+        path = Path(f"/proc/{pid}/cgroup").read_text().splitlines()[-1].split(":", 2)[2]  # cgroup v2: "0::/…"
+    except (OSError, IndexError):
+        return None
+    return next((part for part in reversed(path.split("/")) if part.endswith((".scope", ".service"))), None)
+
+
 QUIET = 0.15  # a refresh this long after the last structural event,
 MAX_WAIT = 1.0  # but never later than this after the first one it answers,
 MIN_INTERVAL = 0.5  # and never sooner than this after the previous refresh began.
@@ -253,12 +263,17 @@ class Controller:
         # ADR-0020's daily log (session/trial_log.py), while ``trial`` (main() gives it when FLOW_TRIAL_LOG=1).
         self.trial = trial
         self.rearrangements = trial_log.Rearrangements()
-        # (pin id, app ID) for each pinned place's app whose window closed since the last state, and (pin id, "*")
-        # for each pinned place the last state showed with no window: None until the first state.
-        self.pins_missing = None
+        # (pin id, app ID): how many of the app's windows the pinned place had just before one of them closed, for
+        # each app whose window closed and that has not had as many there since.
+        self.pins_missing = {}
         self.window_pins = {}  # window id: the pinned place it is in, from the last state
-        self.app_places = {}  # app ID: (the place a window of it is in, its pin id or None), from the last state
-        self.checkers = {}  # pid: the ``trial_log app-closed`` process looking for that process's core dump
+        # systemd unit (an app's scope): each (place, its pin id or None) a window of its processes is in, from the
+        # last state, for a kill systemd-oomd names by its unit
+        self.unit_places = {}
+        self.pid_units = {}  # a window's process ID: its unit, read once
+        # (pid, the closed window's pin or place): the ``trial_log app-closed`` process looking for that process's
+        # core dump, with that place
+        self.checkers = {}
 
     # Niri's event stream -------------------------------------------------------------------------------------
 
@@ -389,9 +404,14 @@ class Controller:
             self.rearrangements.opened_or_closed(now)
             window = self.niri.windows.get(data.get("id")) or {}
             pin = self.window_pins.get(data.get("id"))
-            if pin and self.pins_missing is not None:
-                # Its app is missing from its place now, even if it opens again before the next refresh.
-                self.pins_missing.add((pin, window.get("app_id") or ""))
+            if pin and window:
+                # Its app is missing from its place now, even if it opens again before the next refresh, until the
+                # place has as many of its windows as it had just before this one closed (the last to close, when
+                # several do): a window of it left there is not its return. (A window Niri never told of has no app
+                # to wait for.)
+                app = window.get("app_id") or ""
+                self.pins_missing[(pin, app)] = sum(1 for i, w in self.niri.windows.items()
+                                                    if self.window_pins.get(i) == pin and (w.get("app_id") or "") == app)
             if window.get("pid"):
                 self.check_closed(window, pin)
 
@@ -408,16 +428,17 @@ class Controller:
 
     def check_closed(self, window, pin=None):
         """Look for a core dump of a closed window's process, in a process of its own: the journal has it only once
-        systemd-coredump has written the core, which this loop never waits for. One look per process: a process that
-        crashes closes all its windows at once."""
+        systemd-coredump has written the core, which this loop never waits for. One look per process and place: a
+        process that crashes closes all its windows at once, and the log names each place it had windows in."""
         pid = window["pid"]
-        if pid in self.checkers and self.checkers[pid].poll() is None:
+        place = self.rearrangements.places.get(window.get("id"))
+        key = (pid, pin or place)
+        if key in self.checkers and self.checkers[key].poll() is None:
             return
         command = [sys.executable, "-S", "-P", "-m", "trial_log", "app-closed", "--pid", str(pid),
                    "--app", window.get("app_id") or "", "--at", str(time.time())]
-        place = self.rearrangements.places.get(window.get("id"))
         try:
-            self.checkers[pid] = subprocess.Popen(command + (["--place", place] if place else [])
+            self.checkers[key] = subprocess.Popen(command + (["--place", place] if place else [])
                                                   + (["--pin", pin] if pin else []),
                                                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
         except OSError:
@@ -433,19 +454,25 @@ class Controller:
             apps = {w.get("id"): w.get("app_id") or "" for w in result.get("all_windows") or [] if isinstance(w, dict)}
             pins = [p for p in (result.get("pins") or []) + (result.get("other_pins") or []) if isinstance(p, dict)]
             self.window_pins = {i: p.get("id") for p in pins for i in p.get("window_ids") or []}
-            self.app_places = {apps[i]: (place, self.window_pins.get(i)) for i, place in places.items() if apps.get(i)}
-            present = {p.get("id"): {apps.get(i) for i in p.get("window_ids") or []} for p in pins}
-            missing = set()
-            for pin, app in sorted(self.pins_missing or ()):
+            pids = {i: w.get("pid") for i, w in self.niri.windows.items() if w.get("pid")}
+            self.pid_units = {pid: self.pid_units[pid] if pid in self.pid_units else unit_of(pid)
+                              for pid in pids.values()}
+            self.unit_places = {}
+            for i, place in places.items():
+                unit, where = self.pid_units.get(pids.get(i)), (place, self.window_pins.get(i))
+                if unit and where not in self.unit_places.setdefault(unit, []):
+                    self.unit_places[unit].append(where)
+            present = {p.get("id"): [i for i in p.get("window_ids") or [] if i in apps] for p in pins}
+            missing = {}
+            for (pin, app), had in sorted(self.pins_missing.items()):
                 if pin not in present:
                     continue  # unpinned meanwhile
-                if (present[pin] and app == "*") or app in present[pin]:
-                    window = next(i for i in self.window_pins if self.window_pins[i] == pin
-                                  and (app == "*" or apps.get(i) == app))
-                    trial_log.record("place-back", pin=pin, app=app, place=places.get(window))
+                windows = [i for i in present[pin] if apps[i] == app]
+                if len(windows) >= had:
+                    trial_log.record("place-back", pin=pin, app=app, place=places.get(windows[0]))
                 else:
-                    missing.add((pin, app))
-            self.pins_missing = missing | {(pin, "*") for pin, here in present.items() if not here}
+                    missing[(pin, app)] = had
+            self.pins_missing = missing
         except Exception:  # noqa: BLE001 — the log must never stop the loop
             self.fail("Reading the places for the daily log")
 
@@ -600,9 +627,10 @@ class Controller:
                 self.oom_notices.append([time.time(), notice])
                 self.broadcast({"oom_killed": notice})
                 if self.trial:
-                    place, pin = self.app_places.get(notice.get("app_id")) or (None, None)
-                    trial_log.record("app-crash", app=notice.get("app_id") or notice.get("unit"), signal="systemd-oomd",
-                                     place=place, pin=pin)
+                    killed_at = time.time()  # one kill: an event for each place its app had windows in, at one time
+                    for place, pin in self.unit_places.get(notice.get("unit")) or [(None, None)]:
+                        trial_log.record("app-crash", t=killed_at, app=notice.get("app_id") or notice.get("unit"),
+                                         signal="systemd-oomd", place=place, pin=pin)
 
     # Touchpad swipes (ADR-0021) ------------------------------------------------------------------------------
 
@@ -1035,7 +1063,7 @@ class Controller:
         if self.lander is not None and self.lander[0].poll() is not None:
             self.landed(now)
         if self.checkers:
-            self.checkers = {pid: checker for pid, checker in self.checkers.items() if checker.poll() is None}
+            self.checkers = {key: checker for key, checker in self.checkers.items() if checker.poll() is None}
         if self.trial:
             self.trial_due(now)
         due = self.coalescer.due()

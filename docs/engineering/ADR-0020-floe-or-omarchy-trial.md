@@ -192,13 +192,15 @@ No window title, message, document or account name.
   when that is why.
 - **Crashes:** the Niri session ending with a failure, or a session that never ended (power lost, a freeze, a forced
   power-off, seen at the next login); the shell (`flow-shell`) failing, and how long until its unit had it back; the
-  controller exiting with an error inside the shell; and an app whose window closed when its process dumped core
-  (the user's journal, `coredumpctl`), or that systemd-oomd stopped, with whether its place had a window again by the
-  end of the next day (an app back in its pinned place, or a window in a place left with none). A process that
-  closes several windows as it crashes is one crash. A shell that fails as its session ends is the session's crash,
-  not two. An app crash that dumps no core leaves no trace and isn't counted: one killed by SIGKILL, and one an app's
-  own crash handler catches and ends without a core. Whether Firefox's and Chromium's crashes dump core on Floe is
-  untested, so a browser crash may be missing: add it with `--crashes`.
+  controller exiting with an error inside the shell; and an app whose window closed when its process dumped core (the
+  user's journal, `coredumpctl`), or that systemd-oomd stopped, with each place its process (for systemd-oomd, its unit)
+  had windows in and, for a pinned place, whether it was back by the end of the next day: the place had that app's
+  windows back to as many as when the latest of them closed, that one counted (a window of the app left there, or
+  another app of the place, is not its return). A window in no place names none. A process that closes several windows
+  as it crashes is one crash. A shell that fails as its session ends is the session's crash, not two. An app crash that
+  dumps no core leaves no trace and isn't counted: one killed by SIGKILL, and one an app's own crash handler catches and
+  ends without a core. Whether Firefox's and Chromium's crashes dump core on Floe is untested, so a browser crash may be
+  missing: add it with `--crashes`.
 
 ### 4. Decision rules
 
