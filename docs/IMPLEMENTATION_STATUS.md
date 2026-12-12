@@ -2950,8 +2950,10 @@ one; one that Niri focuses more than a second after it opened; and one whose ear
 Should Chromium give the bar an app ID one day, the hand-back stops and the smoke fails, so it shows.
 
 The smoke's `known` line is now a check: *"the call keeps the keyboard focus while Chromium's sharing bar shows, and
-a word typed reaches the call"*. After the bar opens, Niri's focused window must be the call's, and `wtype floe` must
-reach the page, which shows and reports what it gets (`Typed: floe`).
+a word typed reaches the call"*. After the bar opens, Niri's focused window must be the call's, and a word of eight
+random letters typed with wtype must reach the page, which shows and reports what it gets (`Typed: …`). The word is new
+each run, after a lone Shift: Niri doesn't resend a virtual keymap equal to the last one, and a run that typed the
+same word as the run before got `1234` in the page, with the call focused.
 
 **What still needs the Air** (ADR-0020's check 6): a real Teams sign-in and call, with Teams' own permission prompts
 and share UI; the FaceTime HD camera through facetimehd; the real microphone and speakers; a Bluetooth headset's

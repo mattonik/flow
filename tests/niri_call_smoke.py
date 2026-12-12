@@ -30,7 +30,7 @@ Checks, in order:
   received frame shows what grim shows, and the Group keeps its windows, widths and pin. The page stops its track:
   the cast ends, Chromium's sharing bar goes, Niri's PipeWire stream goes. While the share runs, the call keeps the
   keyboard focus, which Chromium's sharing bar takes as it opens and Floe's controller hands back
-  (flow_controller.focus_back_to): a word typed (wtype) reaches the page.
+  (flow_controller.focus_back_to): a word typed (wtype, random letters) reaches the page.
 - ``window``: the same through *Window*: the portal's window list, a row whose window is one of the other web apps,
   Niri casting that window, and a frame of that app's colour at about its size. Chromium's own *Stop sharing* bar
   ends it: the page's track ends and the cast with it.
@@ -97,7 +97,9 @@ DIALOG_FIRST_ROW, DIALOG_ROW_STEP = (330, 147), 55
 # Chromium's "… is sharing …" bar: Stop sharing, from its right edge.
 BAR_STOP = (-125, 33)
 # Typed in the call while it shares the screen: letters only (Space or Enter in the bar would press Stop sharing).
-FOCUS_WORD = "floe"
+# A word of its own each run, after a lone Shift: Niri does not resend a virtual keymap equal to the last one, and a
+# client then reads wtype's keycodes with an older keymap ("floe" arrived as "1234" once).
+FOCUS_LETTERS, FOCUS_LENGTH = "abcdefghijklmnopqrstuvwxyz", 8
 
 
 class Failed(AssertionError):
@@ -761,19 +763,20 @@ class Smoke:
             pass  # the check below says which window has it
         now = focused()
         self.pages.drain()
-        run("wtype", FOCUS_WORD)
+        word = "".join(random.choice(FOCUS_LETTERS) for _ in range(FOCUS_LENGTH))
+        run("wtype", "-k", "Shift_L", word)
         typed, end = "", time.monotonic() + 5
-        while not typed.endswith(FOCUS_WORD) and time.monotonic() < end:
+        while not typed.endswith(word) and time.monotonic() < end:
             try:
                 typed = self.pages.wait(["typed"], timeout=max(0.1, end - time.monotonic()))["text"]
             except Failed:
                 break
         self.shot("typed-while-sharing")
         check("screen: the call keeps the keyboard focus while Chromium's sharing bar shows, and a word typed reaches "
-              "the call", now.get("id") == call["id"] and typed.endswith(FOCUS_WORD), json.dumps({
+              "the call", now.get("id") == call["id"] and typed.endswith(word), json.dumps({
                   "focused": {k: now.get(k) for k in ("id", "app_id", "title", "is_floating", "pid")},
                   "call": {k: call.get(k) for k in ("id", "pid")}, "bar": {k: bar.get(k) for k in ("id", "pid")},
-                  "typed": typed}))
+                  "word": word, "typed": typed}))
 
     def frame(self, name):
         """The page's received screen video, saved as frame-NAME.png; its report."""
