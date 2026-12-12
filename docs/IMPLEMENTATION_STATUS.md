@@ -2896,13 +2896,12 @@ the guest from `/proc/PID/environ` and `systemctl --user show-environment`), and
 exploratory runs did that, from ssh.
 
 **Findings from the guest.**
-- **The sharing bar takes focus.** Chromium's *"… is sharing your screen."* bar is a floating window of its own, with
-  no app ID, in the middle of the screen. Floe treats it as a Layer: it isn't a space and is never saved, and the
-  Group keeps its layout. It does take the keyboard focus from the call as the share starts, and the Island then
-  names it (*LAYER http://… is sharing…*, with *Close*). Someone typing in Teams' chat after starting a share would
-  type into the bar until they click back. A Niri window rule (`open-focused false` for that title) would stop it,
-  but it matches on Chromium's own text, which changes with its language, so it isn't built (follow-up below). The
-  smoke reports it as a known fault (`"known": … "still": true`), so a fix shows.
+- **The sharing bar took focus (fixed since, below).** Chromium's *"… is sharing your screen."* bar is a floating
+  window of its own, with an empty app ID, in the middle of the screen. Floe treats it as a Layer: it isn't a space
+  and is never saved, and the Group keeps its layout. It took the keyboard focus from the call as the share started,
+  and the Island then named it (*LAYER http://… is sharing…*, with *Close*). Someone typing in Teams' chat after
+  starting a share would have typed into the bar until they clicked back, and Space or Enter there presses *Stop
+  sharing*. See *Chromium's sharing bar: the call keeps the focus*.
 - **GStreamer's PipeWire sink stopped the guest's PipeWire.** `pipewiresink` (GStreamer 1.28, PipeWire 1.6.11) left
   every node suspended, until the user's PipeWire restarted. A PipeWire restart then cut xdg-desktop-portal's
   connection ("Failed connect to PipeWire: No node factory discovered"), and the portal had to restart too. The smoke
@@ -2927,10 +2926,32 @@ Chromium's sharing bar, while the screen is shared. It isn't a small change, so 
   only shows when the Island is opened isn't one, so an in-use dot that rests on screen would be an exception to
   ADR-0014, for the user to decide.
 
-**Chromium's sharing bar takes the focus (follow-up).** Keep the call's window focused when the bar opens: a Niri
-window rule on the bar (no app ID, floating, *is sharing* in its title, in each language Chromium is set to), or Floe
-handing the focus back when a floating window with no app ID opens over a Group. The smoke's `known` line turns
-`"still": false` once it works.
+**Chromium's sharing bar: the call keeps the focus (2026-12-12).** The resident controller hands the focus back
+(`session/flow_controller.py`, `focus_back_to`). When Niri tells of a new window that is floating, has no app ID
+(none, or empty) and belongs to the same process as the window focused just before it opened, the controller notes
+that window. If Niri focuses the new window within a second of its opening, the controller focuses the earlier window
+again, once, with one `FocusWindow` action on Niri's socket. A Chromium browser process owns every window of its
+profile, so the bar and the call share a process ID: 111669 for both in the guest. The focus then stays where it was,
+and a click on the bar later is the user's own.
+
+Why this and not a Niri window rule:
+- **A rule on the title is localised.** The bar's only text of its own is *"… is sharing your screen."*, in
+  Chromium's language, and it has no app ID to match.
+- **A rule on the missing app ID is too wide.** A rule can single out windows without an app ID (`exclude
+  app-id="."`, with `open-focused false`; not tried), but its `is-floating` matcher doesn't apply when a window opens, and nothing in a rule can
+  say "the same process as the focused window". Every window without an app ID would then open unfocused, tiled ones
+  too, such as an X11 app without a class. The controller's test is narrow: floating, no app ID, the focused
+  window's own process.
+- **The cost** is a moment in which the bar has the focus: from Niri's event to the controller's action, one round
+  trip over Niri's socket (not measured). The user has just clicked *Share* and isn't typing then.
+
+Not handed back: a floating window of no app ID from another process, or opened while nothing was focused; a tiled
+one; one that Niri focuses more than a second after it opened; and one whose earlier window has closed meanwhile.
+Should Chromium give the bar an app ID one day, the hand-back stops and the smoke fails, so it shows.
+
+The smoke's `known` line is now a check: *"the call keeps the keyboard focus while Chromium's sharing bar shows, and
+a word typed reaches the call"*. After the bar opens, Niri's focused window must be the call's, and `wtype floe` must
+reach the page, which shows and reports what it gets (`Typed: floe`).
 
 **What still needs the Air** (ADR-0020's check 6): a real Teams sign-in and call, with Teams' own permission prompts
 and share UI; the FaceTime HD camera through facetimehd; the real microphone and speakers; a Bluetooth headset's
