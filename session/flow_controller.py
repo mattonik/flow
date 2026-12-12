@@ -253,7 +253,8 @@ class Controller:
         # ADR-0020's daily log (session/trial_log.py), while ``trial`` (main() gives it when FLOW_TRIAL_LOG=1).
         self.trial = trial
         self.rearrangements = trial_log.Rearrangements()
-        self.pins_closed = None  # the pinned places the last state showed without a window
+        self.pins_closed = None  # the pinned places the last state showed without a window, or whose windows closed since
+        self.pin_windows = {}  # each pinned place's windows in the last state, less those closed since
         self.app_places = {}  # app ID: the place a window of it is in, from the last state
         self.checkers = []  # the ``trial_log app-closed`` processes still looking for a core dump
 
@@ -384,6 +385,12 @@ class Controller:
             self.trial_changes(changes, now)
         elif name == "WindowClosed":
             self.rearrangements.opened_or_closed(now)
+            # A place whose last window closes is closed now, even if it opens again before the next refresh.
+            for pin, ids in self.pin_windows.items():
+                if data.get("id") in ids:
+                    ids.discard(data.get("id"))
+                    if not ids and self.pins_closed is not None:
+                        self.pins_closed.add(pin)
             window = self.niri.windows.get(data.get("id"))
             if window and window.get("pid"):
                 self.check_closed(window)
@@ -426,6 +433,7 @@ class Controller:
                 for pin in self.pins_closed & set(open_):
                     trial_log.record("place-back", place=places.get(open_[pin]))
             self.pins_closed = {p.get("id") for p in pins} - set(open_)
+            self.pin_windows = {p.get("id"): set(p["window_ids"]) for p in pins if p.get("window_ids")}
         except Exception:  # noqa: BLE001 — the log must never stop the loop
             self.fail("Reading the places for the daily log")
 

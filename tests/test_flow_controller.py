@@ -1055,6 +1055,16 @@ class TrialLogTest(ClockedCase):
         self.wait_until(lambda seen: any(m.get("refreshed") == 1 for m in seen))
         self.assertEqual([e["place"] for e in self.recorded("place-back")], ["Foot + Foot"])
 
+    def test_a_place_closed_and_open_again_between_two_refreshes_is_back(self):
+        self.state = self.group_state(pin_open=True)
+        self.watching()
+        for ident in (7, 8):
+            self.niri.send({"WindowClosed": {"id": ident}})
+        self.messages(0.1)
+        self.ask({"refresh": 1})  # the place's apps opened again meanwhile: this state shows it open
+        self.wait_until(lambda seen: any(m.get("refreshed") == 1 for m in seen))
+        self.assertEqual([e["place"] for e in self.recorded("place-back")], ["Foot + Foot"])
+
     def test_nothing_is_recorded_without_the_trial(self):
         self.controller.trial = False
         self.watching()

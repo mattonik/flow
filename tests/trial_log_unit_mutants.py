@@ -94,6 +94,8 @@ M = [
                                           "lambda: self.flow_busy())")]),
     (C, "controller-ignores-flows-lock", [("lambda: self.flow_busy() or trial_log.flow_acted_recently())",
                                           "lambda: trial_log.flow_acted_recently())")]),
+    (C, "closed-between-refreshes-unseen", [("                    if not ids and self.pins_closed is not None:\n"
+                                             "                        self.pins_closed.add(pin)\n", "")]),
     (C, "controller-no-core-check", [("                self.check_closed(window)\n", "                pass\n")]),
     (C, "controller-no-place-back", [('                    trial_log.record("place-back", place=places.get(open_[pin]))\n',
                                       "                    pass\n")]),
