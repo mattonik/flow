@@ -28,8 +28,8 @@ for byte (the real ``session.json.current`` removed, as any pause does, since th
 ``--neutralise NAME`` first copies the installed session Python (the store path every Flow wrapper puts on
 PYTHONPATH) into RUN, changes one thing in its trial_log.py, removes its ``__pycache__``, checks the change took, and
 bind-mounts the copy over the store path for the run (``sudo -n mount --bind``; unmounted before the shell starts
-again at put-back). NAME is one of ``rearrangements``, ``flow-made``, ``shell-crash``, ``app-crash`` and ``lost``:
-each must make the run fail at its own step.
+again at put-back). NAME is one of ``rearrangements``, ``flow-made``, ``shell-crash``, ``app-crash``, ``back`` (a
+crash's place never judged back) and ``lost``: each must make the run fail at its own step.
 
 ``put-back RUN`` puts back a run that stopped before its own put-back. ``tests/run_trial_log_smoke.sh`` runs this from
 the host. The guest must have Flow installed with ``services.flow.trialLog.enable``, one display, no window open,
@@ -78,6 +78,11 @@ NEUTRALISE = {
                   "        if str(entry.get(\"COREDUMP_PID\")) == str(pid) and False:\n",
                   "print('intact' if trial_log.find_core_dump(7, 0, lambda: '{\"COREDUMP_PID\": \"7\", "
                   "\"COREDUMP_SIGNAL_NAME\": \"SIGSEGV\"}') else 'neutralised')"),
+    "back": ("e.get(\"app\") == event.get(\"app\")\n",
+             "e.get(\"app\") == \"neutralised\"\n",
+             "c = trial_log.crashes([{'t': 1, 'kind': 'app-crash', 'app': 'a', 'pid': 7, 'place': 'P', 'pin': 'p'},\n"
+             "                       {'t': 2, 'kind': 'place-back', 'pin': 'p', 'app': 'a'}], name=lambda a: a)\n"
+             "print('intact' if c == ['a (crashed; place P back)'] else 'neutralised')"),
     "lost": ("lost=[p[\"name\"] for p in expected if not p[\"open\"]]",
              "lost=[p[\"name\"] for p in expected if not p[\"open\"] and False]",
              "import pathlib, sys\n"

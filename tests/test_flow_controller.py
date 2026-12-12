@@ -976,6 +976,10 @@ class TrialLogTest(ClockedCase):
         patcher = patch.object(spaces, "app_name", side_effect=lambda app: {"foot": "Foot"}.get(app))
         patcher.start()
         self.addCleanup(patcher.stop)
+        self.units = {107: "app-foot-a.scope", 108: "app-foot-b.scope"}  # each window's process, launched apart
+        patcher = patch.object(fc, "unit_of", side_effect=lambda pid: self.units.get(pid))
+        patcher.start()
+        self.addCleanup(patcher.stop)
         self.started, self.processes = [], []
 
         def popen(args, stdin=None, stdout=None):
@@ -1065,10 +1069,17 @@ class TrialLogTest(ClockedCase):
         self.messages(0.1)
         self.assertEqual(self.controller.checkers, {})
 
-    def test_each_app_is_known_by_its_place_and_pin(self):
-        """For a crash the controller sees itself (systemd-oomd's)."""
+    def test_each_apps_unit_is_known_by_its_places_and_pins(self):
+        """For a crash the controller sees itself: systemd-oomd names the unit it stopped."""
         self.watching()
-        self.assertEqual(self.controller.app_places, {"foot": ("Foot + Foot", "p")})
+        self.assertEqual(self.controller.unit_places, {"app-foot-a.scope": [("Foot + Foot", "p")],
+                                                       "app-foot-b.scope": [("Foot + Foot", "p")]})
+
+    def test_a_unit_whose_windows_are_in_no_place_has_none(self):
+        """Though another launch of its app has a window in a pinned place."""
+        self.state = {**self.group_state(pin_open=True), "pins": [{"id": "p", "window_ids": [7]}], "spaces": []}
+        self.watching()
+        self.assertEqual(self.controller.unit_places, {"app-foot-a.scope": [("Foot", "p")]})
 
     def test_the_loop_wakes_when_a_change_is_due_to_be_judged(self):
         self.watching()
@@ -1084,15 +1095,107 @@ class TrialLogTest(ClockedCase):
         args = next(a for a in self.started if "app-closed" in a)
         self.assertNotIn("--place", args)
         self.assertNotIn("--pin", args)
-    def test_a_pinned_place_that_has_windows_again_is_back(self):
+
+    @staticmethod
+    def two_places_state():
+        """Windows 7 and 8, of one process, each in a pinned place of its own."""
+        return {"pins": [{"id": "p", "window_ids": [7]}, {"id": "q", "window_ids": [8]}], "windows": [],
+                "action": "refresh", "spaces": [],
+                "all_windows": [{"id": 7, "app_id": "foot", "title": "one"}, {"id": 8, "app_id": "foot", "title": "two"}]}
+
+    def test_a_process_with_windows_in_two_places_is_looked_at_with_each(self):
+        self.state = self.two_places_state()
+        self.watching()
+        self.controller.niri.windows[8]["pid"] = 107  # one process's windows, so one unit
+        self.refresh_with(self.two_places_state(), 1)
+        self.assertEqual(self.controller.unit_places, {"app-foot-a.scope": [("Foot", "p"), ("Foot", "q")]})
+        for ident in (7, 8):
+            self.niri.send({"WindowClosed": {"id": ident}})
+        self.messages(0.5)
+        self.assertEqual([(a[a.index("--pid") + 1], a[a.index("--pin") + 1], a[a.index("--place") + 1])
+                          for a in self.started if "app-closed" in a], [("107", "p", "Foot"), ("107", "q", "Foot")])
+
+    def test_a_process_with_windows_in_two_groups_is_looked_at_with_each(self):
+        """Places with no pin, named by their apps."""
+        groups = [{"id": 7, "group_id": "g", "group_layout": "side-by-side", "members": [{"id": 7}, {"id": 10}]},
+                  {"id": 8, "group_id": "h", "group_layout": "side-by-side", "members": [{"id": 8}, {"id": 11}]}]
+        self.state = {**self.group_state(pin_open=False), "pins": [], "spaces": groups}
+        self.state["all_windows"] += [{"id": 10, "app_id": "figma", "title": "three"},
+                                      {"id": 11, "app_id": "kate", "title": "four"}]
+        self.watching()
+        self.controller.niri.windows[8]["pid"] = 107
+        for ident in (7, 8):
+            self.niri.send({"WindowClosed": {"id": ident}})
+        self.messages(0.5)
+        self.assertEqual([(a[a.index("--pid") + 1], a[a.index("--place") + 1], "--pin" in a)
+                          for a in self.started if "app-closed" in a],
+                         [("107", "Foot + figma", False), ("107", "Foot + kate", False)])
+
+    def test_a_pin_listing_a_window_the_state_does_not_show_is_still_judged(self):
+        self.watching()
+        self.niri.send({"WindowClosed": {"id": 7}})
+        self.messages(0.1)
+        both = {**self.group_state(pin_open=True), "pins": [{"id": "p", "window_ids": [8, 9, 99]}], "spaces": [],
+                "all_windows": [{"id": 8, "app_id": "foot", "title": "two"}, {"id": 9, "app_id": "foot", "title": "3"}]}
+        self.refresh_with(both, 1)
+        self.assertEqual(([(e["pin"], e["app"]) for e in self.recorded("place-back")], self.controller.stats["failures"]),
+                         ([("p", "foot")], 0))
+
+    def refresh_with(self, state, number):
+        self.state = state
+        self.ask({"refresh": number})
+        self.wait_until(lambda seen: any(m.get("refreshed") == number for m in seen))
+
+    def test_a_window_of_the_app_left_in_its_place_is_not_its_return(self):
+        self.watching()
+        self.niri.send({"WindowClosed": {"id": 7}})
+        self.messages(0.1)
+        self.assertEqual(self.controller.pins_missing, {("p", "foot"): 2})  # the place had two Foot windows
+        self.refresh_with({**self.group_state(pin_open=True), "pins": [{"id": "p", "window_ids": [8]}], "spaces": []}, 1)
+        self.assertEqual(self.recorded("place-back"), [])
+        both = {**self.group_state(pin_open=True), "pins": [{"id": "p", "window_ids": [8, 9]}], "spaces": [],
+                "all_windows": [{"id": 8, "app_id": "foot", "title": "two"}, {"id": 9, "app_id": "foot", "title": "3"}]}
+        self.refresh_with(both, 2)
+        self.assertEqual([(e["pin"], e["app"], e["place"]) for e in self.recorded("place-back")],
+                         [("p", "foot", "Foot + Foot")])
+
+    def test_a_place_waits_for_as_many_of_the_apps_windows_as_it_had_there(self):
+        """Not those of another app in it, nor the app's in another place."""
+        self.state = {**self.two_places_state(), "pins": [{"id": "p", "window_ids": [7, 10]},
+                                                          {"id": "q", "window_ids": [8]}]}
+        self.state["all_windows"].append({"id": 10, "app_id": "figma", "title": "three"})
+        self.watching()
+        self.controller.niri.windows[10] = {**window(10, "three", 3), "app_id": "figma"}
+        self.niri.send({"WindowClosed": {"id": 7}})
+        self.messages(0.1)
+        self.assertEqual(self.controller.pins_missing, {("p", "foot"): 1})
+
+    def test_a_window_niri_never_told_of_closing_waits_for_nothing(self):
+        self.state = {**self.group_state(pin_open=True), "pins": [{"id": "p", "window_ids": [7, 8, 99]}]}
+        self.watching()
+        self.niri.send({"WindowClosed": {"id": 99}})
+        self.messages(0.1)
+        self.refresh_with(self.group_state(pin_open=True), 1)
+        self.assertEqual((self.controller.pins_missing, self.recorded("place-back"), self.controller.stats["failures"]),
+                         ({}, [], 0))
+
+    def test_a_pinned_place_that_opens_with_no_window_closed_before_is_not_back(self):
         self.state = self.group_state(pin_open=False)
         self.watching()
+        self.refresh_with(self.group_state(pin_open=True), 1)
         self.assertEqual(self.recorded("place-back"), [])
-        self.state = self.group_state(pin_open=True)
-        self.ask({"refresh": 1})
-        self.wait_until(lambda seen: any(m.get("refreshed") == 1 for m in seen))
-        self.assertEqual([(e["pin"], e["app"], e["place"]) for e in self.recorded("place-back")],
-                         [("p", "*", "Foot + Foot")])
+
+    def test_an_empty_place_waits_for_its_app(self):
+        self.watching()
+        for ident in (7, 8):
+            self.niri.send({"WindowClosed": {"id": ident}})
+        self.messages(0.1)
+        self.refresh_with(self.group_state(pin_open=False), 1)  # the pin, with no window
+        self.assertEqual((self.recorded("place-back"), self.controller.pins_missing, self.controller.stats["failures"]),
+                         ([], {("p", "foot"): 1}, 0))
+        one = {**self.group_state(pin_open=True), "pins": [{"id": "p", "window_ids": [7]}], "spaces": []}
+        self.refresh_with(one, 2)
+        self.assertEqual([(e["pin"], e["app"], e["place"]) for e in self.recorded("place-back")], [("p", "foot", "Foot")])
 
     def test_a_group_app_whose_window_closed_and_opened_again_is_back(self):
         self.state = self.group_state(pin_open=True)
@@ -1104,14 +1207,12 @@ class TrialLogTest(ClockedCase):
         self.assertEqual([(e["pin"], e["app"]) for e in self.recorded("place-back")], [("p", "foot")])
 
     def test_a_place_unpinned_meanwhile_is_not_back(self):
-        self.state = self.group_state(pin_open=False)
         self.watching()
-        self.state = {**self.group_state(pin_open=True), "pins": []}
-        self.ask({"refresh": 1})
-        self.wait_until(lambda seen: any(m.get("refreshed") == 1 for m in seen))
-        self.state = self.group_state(pin_open=True)  # pinned again, a new place to the log: no "back" from before
-        self.ask({"refresh": 2})
-        self.wait_until(lambda seen: any(m.get("refreshed") == 2 for m in seen))
+        self.niri.send({"WindowClosed": {"id": 7}})
+        self.messages(0.1)
+        self.refresh_with({**self.group_state(pin_open=True), "pins": []}, 1)
+        self.assertEqual(self.controller.pins_missing, {})
+        self.refresh_with(self.group_state(pin_open=True), 2)  # pinned again, a new place: no "back" from before
         self.assertEqual(self.recorded("place-back"), [])
 
     def test_a_window_opened_or_changed(self):
@@ -1145,6 +1246,15 @@ class TrialLogTest(ClockedCase):
         self.niri.send({"WindowClosed": {"id": 8}})
         self.messages(2.0)
         self.assertEqual((self.recorded("rearranged"), [a for a in self.started if "app-closed" in a]), ([], []))
+
+
+class UnitOfTest(unittest.TestCase):
+    def test_a_process_unit_is_the_deepest_scope_or_service_of_its_cgroup(self):
+        cgroup = "0::/user.slice/user-1000.slice/user@1000.service/app.slice/app-flow-hog-0badcafe.scope\n"
+        with patch.object(fc.Path, "read_text", return_value=cgroup):
+            self.assertEqual(fc.unit_of(5), "app-flow-hog-0badcafe.scope")
+        with patch.object(fc.Path, "read_text", side_effect=FileNotFoundError):
+            self.assertIsNone(fc.unit_of(5))  # the process is gone
 
 
 class AutoSaveTest(ClockedCase):
