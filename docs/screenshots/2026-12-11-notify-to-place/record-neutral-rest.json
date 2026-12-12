@@ -1,0 +1,123 @@
+{
+ "neutralise": "rest",
+ "measure": false,
+ "result": "fail",
+ "failure": "going to ChatGPT through the Group's ends left Teams' and Messages' dots: focused 447, dots {}",
+ "steps": [
+  "ok: the pages may notify ({'teams': 'granted', 'chat': 'granted', 'messages': 'granted', 'firefox': 'granted'})",
+  "ok: Chromium's three web apps are one process with an app ID each ({\"teams\": \"chrome-127.0.0.2__teams_-Default\", \"chat\": \"chrome-127.0.0.3__chat_-Default\", \"messages\": \"chrome-127.0.0.4__messages_-Default\", \"firefox\": \"flow-notify-firefox-f71a3c\"})",
+  "ok: prepare: Figma's place, the browser's, then the web apps' side-by-side Group, pinned",
+  "ok: the banner shows ChatGPT's notification (Chat one)",
+  "ok: a dot on the Group's space, on ChatGPT in it, and on the Group's pin ({\"447\": 1}, space 1, pin {'label': 'Teams + ChatGPT + Messages', 'unread': 1})",
+  "ok: the space's name says it (Return to Teams + ChatGPT + Messages, ChatGPT 1 unread)",
+  "ok: the click reached ChatGPT's page (its default action)",
+  "ok: the click focused ChatGPT (focused 447, ChatGPT 447)",
+  "ok: the whole Group is on screen ({\"teams\": 0.321, \"chat\": 0.321, \"messages\": 0.312, \"firefox\": 0.002})",
+  "ok: ChatGPT's dot went (the click dismissed it) ({})",
+  "ok: and the space's name no longer says it (Return to Teams + ChatGPT + Messages)",
+  "ok: the click reached the browser's page",
+  "ok: the click focused the browser place (focused 445, browser 445)",
+  "ok: the browser fills the screen ({\"teams\": 0.0, \"chat\": 0.0, \"messages\": 0.0, \"firefox\": 1.0})",
+  "ok: Messages' dot went when it took the focus, the notification still waiting ({})",
+  "ok: dismissed, Teams' dot went ({})",
+  "ok: dismissing moved nothing",
+  "ok: one arriving while its app is focused shows no dot ({})",
+  "ok: its click leaves ChatGPT focused and the Group in view ({\"teams\": 0.321, \"chat\": 0.321, \"messages\": 0.312, \"firefox\": 0.002})",
+  "FAIL: going to ChatGPT through the Group's ends left Teams' and Messages' dots (focused 447, dots {})"
+ ],
+ "findings": {
+  "permission": {
+   "teams": "granted",
+   "chat": "granted",
+   "messages": "granted",
+   "firefox": "granted"
+  },
+  "app_ids": {
+   "teams": "chrome-127.0.0.2__teams_-Default",
+   "chat": "chrome-127.0.0.3__chat_-Default",
+   "messages": "chrome-127.0.0.4__messages_-Default",
+   "firefox": "flow-notify-firefox-f71a3c"
+  },
+  "pids": {
+   "teams": 263884,
+   "chat": 263884,
+   "messages": 263884,
+   "firefox": 263633
+  },
+  "chromium_sender": {
+   "app_name": "",
+   "desktop_entry": "",
+   "pid": null,
+   "body": "127.0.0.3:37799\n\n"
+  },
+  "chromium_details": {
+   "summary": "Chat one",
+   "actions": [
+    [
+     "default",
+     ""
+    ],
+    [
+     "settings",
+     "Settings"
+    ]
+   ],
+   "hints": [
+    "desktop-entry",
+    "urgency"
+   ],
+   "resident": false
+  },
+  "chat_click": {
+   "page_handled": true,
+   "focused": 447,
+   "on_screen": {
+    "teams": 0.321,
+    "chat": 0.321,
+    "messages": 0.312,
+    "firefox": 0.002
+   }
+  },
+  "firefox_sender": {
+   "app_name": "Firefox",
+   "desktop_entry": "firefox",
+   "pid": 263633,
+   "body": ""
+  },
+  "firefox_details": {
+   "summary": "Browser one",
+   "actions": [
+    [
+     "default",
+     "Activate"
+    ]
+   ],
+   "hints": [
+    "desktop-entry",
+    "sender-pid",
+    "suppress-sound"
+   ],
+   "resident": false
+  },
+  "firefox_click": {
+   "page_handled": true,
+   "focused": 445,
+   "on_screen": {
+    "teams": 0.0,
+    "chat": 0.0,
+    "messages": 0.0,
+    "firefox": 1.0
+   }
+  },
+  "focused_click": {
+   "page_handled": true,
+   "focused": 447,
+   "on_screen": {
+    "teams": 0.321,
+    "chat": 0.321,
+    "messages": 0.312,
+    "firefox": 0.002
+   }
+  }
+ }
+}

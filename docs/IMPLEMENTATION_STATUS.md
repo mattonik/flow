@@ -867,26 +867,34 @@ with its own `--name`, as Figma's), with the Figma place (a Foot stand-in) focus
   Messages, ChatGPT 1 unread", "Focus ChatGPT in group, 1 unread", "Focus Chat, pinned space 3, 2 unread".
 
 **Tests:**
-- `tests/test_notify_sender.py` (25): the mapping (a web app by its origin, two Firefox profiles by their process, any
+- `tests/test_notify_sender.py` (30): the mapping (a web app by its origin, two Firefox profiles by their process, any
   app by its entry or name, duplicate windows to the one focused last, ambiguous evidence and no window moving nothing),
   the unread state (new, seen on focus or on arrival, dismissed, replaced, bounded), the controller's pushes, `flow-spaces
   focus-sender` (to another workspace with the Group's ends focused before the app, on the same workspace, a single
   app, nothing to find, an unreadable sender, the focus taken elsewhere on the way; the smoke checks the view), the
   focus resting (a sweep across the Group's apps clears only the last one's dot; none while an action holds the lock),
   and the shell's part from its source, its body filter run in Node against the Python reader.
-- `tests/notify_unit_mutants.py`: 29 neutralisations, each with every name kept (a tier dropped or reordered, the choice
+- `tests/notify_unit_mutants.py`: 36 neutralisations, each with every name kept (a tier dropped or reordered, the choice
   among one app's windows, ambiguity guessed, a new notification never unread, a replacement not renewed, focus never
-  clearing, the controller not pushing on focus or on watch, the Group's ends not focused first, no workspace switch, the
+  clearing, seen on a passing focus or while an action runs, the controller not pushing on focus, on a window opening
+  or closing or on watch, focus taken elsewhere ignored, the whole body sent, the Group's ends not focused first, no workspace switch, the
   click not routed, no default action, the dot ignoring Reduce motion, Overview's dot or the pin's words gone): all fail
   a test. Two first passed, and showed a tier (the entry's windows of the sender's process) and a pid range check that
   changed nothing: both are gone. A third passed because the start of every action already remembers the Group's
   focused app when Niri's active window is already the target; a case from another member of the Group now covers it.
 - `tests/niri_notify_to_place_smoke.py`, run by `tests/run_notify_to_place_smoke.sh` in the guest (a development shell on
   a private bus with the branch's `flow-spaces` and controller, the installed shell stopped and started again, the real
-  state checksummed): 18 checks passed (`record-fixed.json`). Neutralised in its own copy, each failed: `route` at "the
-  click focused ChatGPT", `in-view` at "the whole Group is on screen" (Teams, ChatGPT and the browser), `unread` waiting
-  for the dot, `seen` at "Messages' dot went when it took the focus". `seen` first passed that step's earlier form: a
-  click dismisses the notification, which took the dot with it, so the smoke now also focuses an app another way.
+  state and the session's `at-spi` folder checked, everything under the private bus in a runtime folder of its own): 20
+  checks passed (`record-fixed.json`, main's build, 12 Dec). Neutralised in its own copy, each failed: `rest` at "going
+  to ChatGPT through the Group's ends left Teams' and Messages' dots" (none left), and, on 11 Dec before the review's
+  changes, `route` at "the click focused ChatGPT", `in-view` at "the whole Group is on screen" (Teams, ChatGPT and the
+  browser), `unread` waiting for the dot, `seen` at "Messages' dot went when it took the focus". `seen` first passed
+  that step's earlier form: a click dismisses the notification, which took the dot with it, so the smoke now also
+  focuses an app another way.
+- The smoke's first runner put the private bus on the session's own runtime folder: an app asking that bus for the
+  accessibility bus started a second `at-spi-bus-launcher`, which took the session's `at-spi/bus_0` and deleted it as it
+  ended, so no AT-SPI client could connect to the guest's session afterwards. The runner now gives the private bus a
+  folder of its own and fails if the session's `at-spi` folder changed.
 
 Screenshots: [2026-12-11-notify-to-place](screenshots/2026-12-11-notify-to-place).
 
