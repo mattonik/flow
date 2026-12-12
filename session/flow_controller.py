@@ -38,9 +38,9 @@ Watching clients also get ``{"resize_refused": "..."}`` when such a resize was p
 app of this user's (session/oom_notice.py; ADR-0019), for the shell to say so. The installed controller watches
 oomd's signal through ``gdbus monitor``, started again if it ends.
 
-When an app opens a floating window of no app ID while a window of the same process has the focus (Chromium's "… is
-sharing your screen" bar, when a web app such as Teams starts a screen share), the controller hands the focus back to
-that window once Niri has given it to the new one (``focus_back_to``; IMPLEMENTATION_STATUS, ADR-0020's check 6).
+When a Chromium web app's process opens a floating window of no app ID while that web app has the focus (Chromium's
+"… is sharing your screen" bar, when Teams starts a screen share), the controller hands the focus back to the web app
+once Niri has given it to the new one (``focus_back_to``; IMPLEMENTATION_STATUS, ADR-0020's check 6).
 
 A state that cannot be read is ``{"state": {"error": "..."}}``, as ``flow-spaces`` prints it.
 
@@ -115,6 +115,7 @@ SEEN_REST = 0.5
 # A window an app opens unasked, that the focus is handed back from (focus_back_to), takes the focus only within this
 # long of opening: Niri focuses a window as it opens, and a click on it later is the user's.
 UNASKED_FOCUS = 1.0
+FOCUS_ACTION_TIMEOUT = 0.25  # s for each step of that one request to Niri (connect, send, reply): Niri answers at once
 INBOX_LIMIT = 1 << 20  # no request is this long
 OUTBOX_LIMIT = 16 << 20  # a client this far behind has stopped reading
 # The events the shell reacts to itself: the app menu follows focus, and Niri's own overview hides the shell.
@@ -188,14 +189,20 @@ def focus_back_to(window, focused):
 
     Chromium's "… is sharing your screen" bar (Stop sharing, Hide) opens as a floating window of no app ID when a web
     app starts a screen share, and Niri focuses it, as it does every new window: typing in the call (Teams' chat) then
-    goes to the bar. Its title is localised, so it is told by what it is: a floating window of no app ID that the same
-    process as the focused window opened. The window it took the focus from gets it back. A window of no app ID of
-    another process, a tiled one, or one opened with nothing focused keeps the focus Niri gave it."""
+    goes to the bar. Its title is localised, so it is told by what it is: a floating window of no app ID that the
+    process of the focused Chromium web app (``chrome-…``, ADR-0022) opened. That web app gets the focus back.
+
+    Only a web app hands it back: every X11 window has xwayland-satellite's process ID, so "the same process" alone
+    would take the focus from an X11 app's dialog. A window with an app ID, a tiled one, one of another process, or
+    one opened over anything but a web app keeps the focus Niri gave it."""
     if not isinstance(window, dict) or not isinstance(focused, dict):
         return None
     if window.get("app_id") or not window.get("is_floating") or not window.get("pid"):
         return None
     if focused.get("id") == window.get("id") or focused.get("pid") != window["pid"]:
+        return None
+    app = focused.get("app_id") or ""
+    if not any(app.startswith(prefix + "-") for prefix in notify_sender.WEB_APP_PREFIXES):
         return None
     return focused.get("id")
 
@@ -204,7 +211,7 @@ def niri_action(path, action):
     """Send ``{"Action": action}`` to Niri over its socket; Niri's reply. An action that moves the focus is answered
     at once, so the loop does not wait on an app."""
     with unix_socket.socket(unix_socket.AF_UNIX, unix_socket.SOCK_STREAM) as connection:
-        connection.settimeout(1)
+        connection.settimeout(FOCUS_ACTION_TIMEOUT)
         connection.connect(path)
         connection.sendall(json.dumps({"Action": action}).encode() + b"\n")
         with connection.makefile("rb") as stream:
@@ -372,7 +379,7 @@ class Controller:
             # Niri sends a window's layout here, not in WindowLayoutsChanged, when its title or workspace changed too.
             self.drags([(window.get("id"), window.get("layout"))], now)
             only_title = title_only(self.niri.windows.get(window.get("id")), window)
-            if self.niri.ready and window.get("id") not in self.niri.windows:
+            if window.get("id") not in self.niri.windows:
                 back = focus_back_to(window, self.niri.windows.get(self.niri.focused_window_id))
                 if back is not None:
                     self.focus_back[window["id"]] = (back, now + UNASKED_FOCUS)
