@@ -1,0 +1,4 @@
+installed system: /nix/store/vbc23sr2sp7qiqyn46sfcv83qiw2ksa9-nixos-system-floe-test-26.11.20261107.f4a03c0
+ok   the installed shell stopped (systemctl --user stop flow-shell): all 3 processes below the shell ended within 10 s, the displays monitor, the controller among them
+ok   the installed shell killed (SIGKILL, the unit started another): all 3 processes below the shell ended within 10 s, the displays monitor, the controller among them
+PASS

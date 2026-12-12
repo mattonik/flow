@@ -1,0 +1,22 @@
+2026-12-12T06:40:46Z system at start: /nix/store/lqmhv3apqghzl50j4izisc942nwsdsm6-nixos-system-floe-test-26.11.20261107.f4a03c0
+2026-12-12T06:40:46Z monitors at start (other shells' leftovers): 246524 249086 253862 258691 259035 260014 260360 261220 261515 263095 263526 264276 264674 265198 
+2026-12-12T06:41:14Z installed smoke on main: exit 1
+installed system: /nix/store/lqmhv3apqghzl50j4izisc942nwsdsm6-nixos-system-floe-test-26.11.20261107.f4a03c0
+FAIL the installed shell stopped (systemctl --user stop flow-shell): 1 of the shell's 3 processes outlived it by 10 s and were killed: 265198 (/run/current-system/sw/bin/udevadm monitor --udev --subsystem-match=usb/usb_device --subsystem-match=drm)
+FAIL the installed shell killed (SIGKILL, the unit started another): 1 of the shell's 3 processes outlived it by 10 s and were killed: 269446 (/run/current-system/sw/bin/udevadm monitor --udev --subsystem-match=usb/usb_device --subsystem-match=drm)
+2026-12-12T06:41:15Z switched to neutral (/nix/store/zxxxycfqldpzkh24bin675s4l6dv0lak-nixos-system-floe-test-26.11.20261107.f4a03c0) rc 0
+2026-12-12T06:41:18Z the stopped shell left its monitor 269515: killed
+2026-12-12T06:41:46Z installed smoke on neutral: exit 1
+installed system: /nix/store/zxxxycfqldpzkh24bin675s4l6dv0lak-nixos-system-floe-test-26.11.20261107.f4a03c0
+FAIL the installed shell stopped (systemctl --user stop flow-shell): 1 of the shell's 3 processes outlived it by 10 s and were killed: 269831 (udevadm monitor --udev --subsystem-match=usb/usb_device --subsystem-match=drm)
+FAIL the installed shell killed (SIGKILL, the unit started another): 1 of the shell's 3 processes outlived it by 10 s and were killed: 269919 (udevadm monitor --udev --subsystem-match=usb/usb_device --subsystem-match=drm)
+2026-12-12T06:41:47Z switched to branch (/nix/store/vbc23sr2sp7qiqyn46sfcv83qiw2ksa9-nixos-system-floe-test-26.11.20261107.f4a03c0) rc 0
+2026-12-12T06:41:50Z the stopped shell left its monitor 269997: killed
+2026-12-12T06:41:58Z installed smoke on branch: exit 0
+installed system: /nix/store/vbc23sr2sp7qiqyn46sfcv83qiw2ksa9-nixos-system-floe-test-26.11.20261107.f4a03c0
+ok   the installed shell stopped (systemctl --user stop flow-shell): all 3 processes below the shell ended within 10 s, the displays monitor, the controller among them
+ok   the installed shell killed (SIGKILL, the unit started another): all 3 processes below the shell ended within 10 s, the displays monitor, the controller among them
+PASS
+2026-12-12T06:42:00Z switched to main (/nix/store/lqmhv3apqghzl50j4izisc942nwsdsm6-nixos-system-floe-test-26.11.20261107.f4a03c0) rc 0
+2026-12-12T06:42:03Z the stopped shell's monitor (270477) ended with it
+2026-12-12T06:42:03Z system at end: /nix/store/lqmhv3apqghzl50j4izisc942nwsdsm6-nixos-system-floe-test-26.11.20261107.f4a03c0
