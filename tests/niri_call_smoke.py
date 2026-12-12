@@ -275,7 +275,8 @@ class Devices:
         loopback = os.environ.get("FLOW_V4L2LOOPBACK")
         if not loopback:
             raise Failed("FLOW_V4L2LOOPBACK names no v4l2loopback module (tests/run_call_smoke.sh builds it)")
-        module = next(Path(loopback).rglob("v4l2loopback.ko*"), None)
+        module = next((m for m in Path(loopback).rglob("v4l2loopback.ko*")
+                       if re.fullmatch(r"v4l2loopback\.ko(\.(xz|zst|gz))?", m.name)), None)
         if module is None:
             raise Failed(f"No v4l2loopback module under {loopback}")
         if Path("/sys/module/v4l2loopback").exists():
@@ -337,15 +338,19 @@ class Devices:
     def mute(self, on):
         run("pactl", "set-source-mute", SOURCE, "1" if on else "0")
 
-    def holders(self):
-        """The processes that have the camera's device open."""
+    def holders(self, feeders=False):
+        """The processes that have the camera's device open, as "PID NAME": without the test pattern's feeder (a
+        process group of the run's own) unless ``feeders``."""
+        ours = {p.pid for p in self.processes}
         found = []
         for proc in Path("/proc").iterdir():
             if not proc.name.isdigit():
                 continue
             try:
+                if not feeders and os.getpgid(int(proc.name)) in ours:
+                    continue
                 if any(os.readlink(fd) == self.video for fd in (proc / "fd").iterdir()):
-                    found.append(int(proc.name))
+                    found.append(f"{proc.name} {(proc / 'comm').read_text().strip()}")
             except OSError:
                 pass
         return found
@@ -363,7 +368,8 @@ class Devices:
         for module in reversed(self.modules):
             run("pactl", "unload-module", module, check_rc=False)
         if self.video:
-            wait_for(lambda: not self.holders(), f"{self.video} to be closed", timeout=15)
+            wait_for(lambda: not self.holders(feeders=True), lambda: f"{self.video} to be closed: "
+                     f"{self.holders(feeders=True)}", timeout=15)
             run("sudo", "-n", "rmmod", "v4l2loopback")
 
 
@@ -461,7 +467,7 @@ class Smoke:
         for other in sorted(self.ids, key=lambda n: self.window(n)["layout"]["pos_in_scrolling_layout"][0]):
             if other == name:
                 return x, 0
-            x += self.window(other)["layout"]["tile_size"][0]
+            x += round(self.window(other)["layout"]["tile_size"][0])
         raise Failed(f"{name} is not in the Group")
 
     def at(self, name, offset):
@@ -478,7 +484,7 @@ class Smoke:
                       if w["app_id"] in APPS.values() and not w["is_floating"])
 
     def widths(self):
-        return {name: self.window(name)["layout"]["tile_size"][0] for name in APPS}
+        return {name: round(self.window(name)["layout"]["tile_size"][0]) for name in APPS}
 
     def casts(self):
         return [c for c in read("casts") if c.get("kind") == "PipeWire"]
@@ -600,8 +606,9 @@ class Smoke:
             self.devices.mute(False)
         time.sleep(1.5)
         again = self.levels()
-        check("microphone: the received audio has a level, nothing with the source muted, and a level again",
-              max(on) >= 0.02 and max(off) < 0.002 and max(again) >= 0.02,
+        # Muted, WebRTC's audio processing still sends a little (comfort noise, its gain raised in the silence).
+        check("microphone: the received audio has a level, next to nothing with the source muted, and a level again",
+              max(on) >= 0.02 and max(off) < min(0.02, max(on) / 5) and max(again) >= 0.02,
               f"max level {max(on):.3f}, muted {max(off):.4f}, unmuted {max(again):.3f}")
         check("sound: the call's audio plays out on the speakers, at 440 Hz and not at 1 kHz, and stops when muted",
               tone >= 300 and other < tone / 10 and quiet < tone / 10,
@@ -739,7 +746,8 @@ class Smoke:
     def check_hang_up(self):
         self.pages.commands.put("hangup")
         hung = self.pages.wait(["hung-up"])
-        wait_for(lambda: not self.devices.holders(), f"nothing to hold {self.devices.video}", timeout=10)
+        wait_for(lambda: not self.devices.holders(), lambda: f"nothing but the test pattern to hold "
+                 f"{self.devices.video}: {self.devices.holders()}", timeout=10)
         wait_for(lambda: not [o for o in streams(pipewire(), "Stream/Input/Audio")
                               if ((o.get("info") or {}).get("props") or {}).get("application.process.binary") == "chromium"],
                  "Chromium's capture stream to go", timeout=10)
@@ -805,8 +813,8 @@ def main():
             smoke.check_window()
             smoke.check_stop_cast()
             smoke.check_hang_up()
-        except Failed as exc:
-            failed = str(exc)
+        except Exception as exc:  # noqa: BLE001  a smoke's own error fails it too, with the clean-up done
+            failed = str(exc) if isinstance(exc, Failed) else f"{type(exc).__name__}: {exc}"
             try:
                 smoke.shot("failed")
             except Exception:  # noqa: BLE001
