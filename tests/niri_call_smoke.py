@@ -165,6 +165,11 @@ def matching_blocks(a, b, tolerance=24):
     return sum(all(abs(p - q) <= tolerance for p, q in zip(x, y)) for x, y in zip(a, b))
 
 
+def energy_rms(before, after, seconds):
+    """The RMS audio level between two readings of WebRTC's totalAudioEnergy (the sum of level² × duration)."""
+    return math.sqrt(max(after - before, 0.0) / seconds) if seconds > 0 else 0.0
+
+
 def call_exec(teams_exec, url, profile):
     """The test page's Exec, from the installed Teams entry's: its Chromium and flags, a profile of the run's own (a
     plain-text password store, as the guest's automatic login unlocks no keyring), and the page instead of Teams."""
@@ -584,32 +589,32 @@ class Smoke:
               f"{frames} frames in 2 s, {camera.get('frameWidth')}×{camera.get('frameHeight')}, bars {later['cameraBars']}")
         self.shot("in-call")
 
-    def levels(self, seconds=2):
-        """The page's received audio levels over ``seconds``."""
-        found, end, at = [], time.monotonic() + seconds, None
-        while time.monotonic() < end:
-            stats = self.pages.stats(at)
-            at = stats["at"]
-            found.append((stats["inbound"].get("microphone") or {}).get("audioLevel") or 0)
-        return found
+    def level(self, seconds=2):
+        """The received audio's RMS level over ``seconds``, from the inbound stream's total audio energy (the sum of
+        level² × duration): steadier than its momentary audioLevel, which swings tenfold within a second."""
+        first = self.pages.stats()
+        time.sleep(seconds)
+        last = self.pages.stats(first["at"])
+        energy = [(s["inbound"].get("microphone") or {}).get("totalAudioEnergy") or 0 for s in (first, last)]
+        return energy_rms(energy[0], energy[1], (last["at"] - first["at"]) / 1000)
 
     def check_microphone_and_sound(self):
-        on = self.levels()
+        on = self.level()
         heard = self.devices.record(f"{SINK}.monitor", 1)
         tone, other = tone_amplitude(heard, TONE_HZ), tone_amplitude(heard, 1000)
         self.devices.mute(True)
         try:
             time.sleep(1.5)
-            off = self.levels()
+            off = self.level()
             quiet = tone_amplitude(self.devices.record(f"{SINK}.monitor", 1), TONE_HZ)
         finally:
             self.devices.mute(False)
         time.sleep(1.5)
-        again = self.levels()
+        again = self.level()
         # Muted, WebRTC's audio processing still sends a little (comfort noise, its gain raised in the silence).
         check("microphone: the received audio has a level, next to nothing with the source muted, and a level again",
-              max(on) >= 0.02 and max(off) < min(0.02, max(on) / 5) and max(again) >= 0.02,
-              f"max level {max(on):.3f}, muted {max(off):.4f}, unmuted {max(again):.3f}")
+              on >= 0.02 and off < min(0.02, on / 5) and again >= 0.02,
+              f"RMS level {on:.3f}, muted {off:.4f}, unmuted {again:.3f}")
         check("sound: the call's audio plays out on the speakers, at 440 Hz and not at 1 kHz, and stops when muted",
               tone >= 300 and other < tone / 10 and quiet < tone / 10,
               f"{tone:.0f} at {TONE_HZ} Hz, {other:.0f} at 1 kHz; muted {quiet:.0f} at {TONE_HZ} Hz")

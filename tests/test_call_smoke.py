@@ -28,6 +28,17 @@ class ToneTest(unittest.TestCase):
         self.assertEqual(smoke.tone_amplitude([], 440), 0)
 
 
+class EnergyTest(unittest.TestCase):
+    def test_a_steady_level_from_two_readings(self):
+        # A level of 0.1 for 2 s adds 0.1² × 2 to the total.
+        self.assertAlmostEqual(smoke.energy_rms(0.5, 0.5 + 0.02, 2), 0.1)
+
+    def test_no_time_or_no_energy(self):
+        self.assertEqual(smoke.energy_rms(0.5, 0.5, 2), 0)
+        self.assertEqual(smoke.energy_rms(0.5, 0.6, 0), 0)
+        self.assertEqual(smoke.energy_rms(0.6, 0.5, 2), 0)  # a reset stream counts as silence, not an error
+
+
 class BarsTest(unittest.TestCase):
     def test_the_pattern_as_a_codec_moves_it(self):
         measured = [[255, 255, 255], [255, 254, 4], [1, 255, 253], [4, 254, 2], [255, 0, 249], [254, 0, 4], [0, 1, 249]]
