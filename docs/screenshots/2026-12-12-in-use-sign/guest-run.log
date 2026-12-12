@@ -1,17 +1,47 @@
-# /etc/floe-test/installs.log, this branch's lines (the first install failed in the run script itself: its log file's name held a '/'; nothing was switched, and main's build was put back regardless)
-2026-12-12T17:45:06Z in-use sign: claude/in-use-sign@74ec87a installed /nix/store/fmss1mgivf1rpsapx9l4g3yb1c7d6hdp-nixos-system-floe-test-26.11.20261107.f4a03c0 (switch-to-configuration test rc 1, no generation)
-2026-12-12T17:45:46Z in-use sign: main@09e5960 put back /nix/store/sfjvajprfbd7p2km1nyy18blr4l0rgll-nixos-system-floe-test-26.11.20261107.f4a03c0 (switch-to-configuration test rc 0, no generation)
-2026-12-12T17:48:41Z in-use sign: claude/in-use-sign@4669399 installed /nix/store/nzxhvzymcym8chfk688ddgrfwm4wyrm6-nixos-system-floe-test-26.11.20261107.f4a03c0 (switch-to-configuration test rc 0, no generation)
-2026-12-12T17:51:13Z in-use sign: main@09e5960 put back /nix/store/sfjvajprfbd7p2km1nyy18blr4l0rgll-nixos-system-floe-test-26.11.20261107.f4a03c0 (switch-to-configuration test rc 0, no generation)
-2026-12-12T17:51:56Z in-use sign: claude/in-use-sign@d9240e9 installed /nix/store/nzxhvzymcym8chfk688ddgrfwm4wyrm6-nixos-system-floe-test-26.11.20261107.f4a03c0 (switch-to-configuration test rc 0, no generation)
-2026-12-12T17:53:42Z in-use sign: main@09e5960 put back /nix/store/sfjvajprfbd7p2km1nyy18blr4l0rgll-nixos-system-floe-test-26.11.20261107.f4a03c0 (switch-to-configuration test rc 0, no generation)
+# The guest run behind this folder, on the branch's code at 51acf9d (the commits after it change only docs).
+# 57e0639 differs from 51acf9d only in how tests/niri_call_smoke.py reads Chromium's --enable-features for the camera
+# check's detail; both build the same system (zp0qs6ic…). Started from main 09e5960's build; current main e6a7ff2's
+# build (50aq331c…) is installed after each run and stays installed.
+#
+# /etc/floe-test/installs.log, this run's lines:
+2026-12-12T18:19:52Z in-use sign: claude/in-use-sign@57e0639 installed /nix/store/zp0qs6icn7vs850a8dfib5qqkw4c036c-nixos-system-floe-test-26.11.20261107.f4a03c0 (switch-to-configuration test rc 0, no generation)
+2026-12-12T18:25:21Z in-use sign: main@e6a7ff2 installed /nix/store/50aq331cl2mgmam24v3wcgk2ds0ixygy-nixos-system-floe-test-26.11.20261107.f4a03c0 (switch-to-configuration test rc 0, no generation)
+2026-12-12T18:25:33Z in-use sign: claude/in-use-sign@57e0639 installed /nix/store/zp0qs6icn7vs850a8dfib5qqkw4c036c-nixos-system-floe-test-26.11.20261107.f4a03c0 (switch-to-configuration test rc 0, no generation)
+2026-12-12T18:26:06Z in-use sign: main@e6a7ff2 installed /nix/store/50aq331cl2mgmam24v3wcgk2ds0ixygy-nixos-system-floe-test-26.11.20261107.f4a03c0 (switch-to-configuration test rc 0, no generation)
+2026-12-12T18:26:25Z in-use sign: claude/in-use-sign@51acf9d installed /nix/store/zp0qs6icn7vs850a8dfib5qqkw4c036c-nixos-system-floe-test-26.11.20261107.f4a03c0 (switch-to-configuration test rc 0, no generation)
+2026-12-12T18:27:53Z in-use sign: main@e6a7ff2 installed /nix/store/50aq331cl2mgmam24v3wcgk2ds0ixygy-nixos-system-floe-test-26.11.20261107.f4a03c0 (switch-to-configuration test rc 0, no generation)
 
-# The first full run on 4669399 (merge of main): positive 48 checks, then island and message neutralised, each failing at its own check; mask failed at set-up (pins []), so it was run again.
-# The last run on d9240e9 (STEPS='inuse mask'):
-held 2026-12-12T17:51:55Z; current /nix/store/sfjvajprfbd7p2km1nyy18blr4l0rgll-nixos-system-floe-test-26.11.20261107.f4a03c0
-2026-12-12T17:51:56Z in-use sign: claude/in-use-sign@d9240e9 installed /nix/store/nzxhvzymcym8chfk688ddgrfwm4wyrm6-nixos-system-floe-test-26.11.20261107.f4a03c0 (switch-to-configuration test rc 0, no generation)
-=== inuse status 0 51 ok; {"result": "pass"}
-=== neut-mask status 1 13 ok; {"check": "in-use: a click on the capsule is the app's below it (it focuses that window), and opens nothing", "ok": false, "detail": "clicked 640,12: focused 439, notes is 441; island False"}
-{"result": "fail", "failed": "in-use: a click on the capsule is the app's below it (it focuses that window), and opens nothing: clicked 640,12: focused 439, notes is 441; island False"}
-done 2026-12-12T17:53:41Z
-2026-12-12T17:53:42Z in-use sign: main@09e5960 put back /nix/store/sfjvajprfbd7p2km1nyy18blr4l0rgll-nixos-system-floe-test-26.11.20261107.f4a03c0 (switch-to-configuration test rc 0, no generation)
+# guest-run.sh on 57e0639: the smoke (58 checks pass), then six neutralised copies of the shell, each failing at its own check.
+# The island copy first failed at the permission prompt, before its check (an unrelated flake), so it was run again alone.
+held 2026-12-12T18:19:51Z; current /nix/store/sfjvajprfbd7p2km1nyy18blr4l0rgll-nixos-system-floe-test-26.11.20261107.f4a03c0
+2026-12-12T18:19:52Z in-use sign: claude/in-use-sign@57e0639 installed /nix/store/zp0qs6icn7vs850a8dfib5qqkw4c036c-nixos-system-floe-test-26.11.20261107.f4a03c0 (switch-to-configuration test rc 0, no generation)
+=== inuse status 0 58 ok; {"result": "pass"}
+=== neut-mask status 1 14 ok; {"check": "in-use: a click on the capsule is the app's below it (it focuses that window), and opens nothing", "ok": false, "detail": "clicked 640,12: focused 456, notes is 458; island False"}
+{"result": "fail", "failed": "in-use: a click on the capsule is the app's below it (it focuses that window), and opens nothing: clicked 640,12: focused 456, notes is 458; island False"}
+=== neut-island status 1 9 ok; {"check": "prompt: the page has no camera or microphone before the answer", "ok": false, "detail": "/home/floe/work-inuse-20261212/run-neut-island/02-permission-prompt.png"}
+{"result": "fail", "failed": "prompt: the page has no camera or microphone before the answer: /home/floe/work-inuse-20261212/run-neut-island/02-permission-prompt.png"}
+=== neut-message status 1 12 ok; {"check": "in-use, in the call: the camera and the microphone, in a capsule at the top", "ok": false, "detail": "2.1 s; kinds [], text [], capsules []"}
+{"result": "fail", "failed": "in-use, in the call: the camera and the microphone, in a capsule at the top: 2.1 s; kinds [], text [], capsules []"}
+=== neut-pill status 1 46 ok; {"check": "in-use: the switcher open hides the pill, and the capsule shows instead", "ok": false, "detail": "0.1 s; kinds ['camera', 'microphone'], text ['Camera in use by chrome-127.0.0.1__call_-Default \u00b7 chrome-127.0.0.1__notes_-Default \u00b7 chrome-127.0.0.1__chat_-Default', 'Microphone in use by chrome-127.0.0.1__call_-Default \u00b7 chrome-127.0.0.1__notes_-Default \u00b7 chrome-127.0.0.1__chat_-Default'], capsules []"}
+{"result": "fail", "failed": "in-use: the switcher open hides the pill, and the capsule shows instead: 0.1 s; kinds ['camera', 'microphone'], text ['Camera in use by chrome-127.0.0.1__call_-Default \u00b7 chrome-127.0.0.1__notes_-Default \u00b7 chrome-127.0.0.1__chat_-Default', 'Microphone in use by chrome-127.0.0.1__call_-Default \u00b7 chrome-127.0.0.1__notes_-Default \u00b7 chrome-127.0.0.1__chat_-Default'], capsules []"}
+=== neut-desk status 1 17 ok; {"check": "in-use: Desk shows the glyphs in its top row, and no capsule", "ok": false, "detail": "{\"capsules\": [{\"screen\": \"Virtual-1\", \"width\": 48, \"height\": 18, \"top\": 3}], \"desk_glyphs\": true}"}
+{"result": "fail", "failed": "in-use: Desk shows the glyphs in its top row, and no capsule: {\"capsules\": [{\"screen\": \"Virtual-1\", \"width\": 48, \"height\": 18, \"top\": 3}], \"desk_glyphs\": true}"}
+=== neut-band status 1 48 ok; {"check": "in-use: a notched screen's band shows the glyphs, and no capsule", "ok": false, "detail": "{\"band_glyphs\": [\"Virtual-1\"], \"capsules\": [{\"screen\": \"Virtual-1\", \"width\": 48, \"height\": 18, \"top\": 3}]}"}
+{"result": "fail", "failed": "in-use: a notched screen's band shows the glyphs, and no capsule: {\"band_glyphs\": [\"Virtual-1\"], \"capsules\": [{\"screen\": \"Virtual-1\", \"width\": 48, \"height\": 18, \"top\": 3}]}"}
+done 2026-12-12T18:25:20Z
+2026-12-12T18:25:21Z in-use sign: main@e6a7ff2 installed /nix/store/50aq331cl2mgmam24v3wcgk2ds0ixygy-nixos-system-floe-test-26.11.20261107.f4a03c0 (switch-to-configuration test rc 0, no generation)
+
+# STEPS=island, again:
+held 2026-12-12T18:25:32Z; current /nix/store/50aq331cl2mgmam24v3wcgk2ds0ixygy-nixos-system-floe-test-26.11.20261107.f4a03c0
+2026-12-12T18:25:33Z in-use sign: claude/in-use-sign@57e0639 installed /nix/store/zp0qs6icn7vs850a8dfib5qqkw4c036c-nixos-system-floe-test-26.11.20261107.f4a03c0 (switch-to-configuration test rc 0, no generation)
+=== neut-island status 1 15 ok; {"check": "in-use: the Island open on the screen shows the glyphs and hides the capsule", "ok": false, "detail": "{\"capsules\": [{\"screen\": \"Virtual-1\", \"width\": 48, \"height\": 18, \"top\": 3}], \"island_glyphs\": true}"}
+{"result": "fail", "failed": "in-use: the Island open on the screen shows the glyphs and hides the capsule: {\"capsules\": [{\"screen\": \"Virtual-1\", \"width\": 48, \"height\": 18, \"top\": 3}], \"island_glyphs\": true}"}
+done 2026-12-12T18:26:05Z
+2026-12-12T18:26:06Z in-use sign: main@e6a7ff2 installed /nix/store/50aq331cl2mgmam24v3wcgk2ds0ixygy-nixos-system-floe-test-26.11.20261107.f4a03c0 (switch-to-configuration test rc 0, no generation)
+
+# STEPS=inuse on 51acf9d, the run whose shots and smoke.log are in this folder:
+held 2026-12-12T18:26:23Z; current /nix/store/50aq331cl2mgmam24v3wcgk2ds0ixygy-nixos-system-floe-test-26.11.20261107.f4a03c0
+2026-12-12T18:26:25Z in-use sign: claude/in-use-sign@51acf9d installed /nix/store/zp0qs6icn7vs850a8dfib5qqkw4c036c-nixos-system-floe-test-26.11.20261107.f4a03c0 (switch-to-configuration test rc 0, no generation)
+=== inuse status 0 58 ok; {"result": "pass"}
+done 2026-12-12T18:27:52Z
+2026-12-12T18:27:53Z in-use sign: main@e6a7ff2 installed /nix/store/50aq331cl2mgmam24v3wcgk2ds0ixygy-nixos-system-floe-test-26.11.20261107.f4a03c0 (switch-to-configuration test rc 0, no generation)

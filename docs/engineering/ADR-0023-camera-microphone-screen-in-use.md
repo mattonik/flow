@@ -420,30 +420,35 @@ the trial's entries installed, it reads *Teams · ChatGPT · Messages*.
   (`commandLineArgs`), so every launch has it. Chromium runs one process per profile, and the first launch's flags
   hold for all its windows: a flag on the web apps' entries alone would be lost whenever the browser's own entry
   started Chromium first. It names the wrapper's own feature too, since it comes after the wrapper's
-  `--enable-features` (with `NIXOS_OZONE_WL`), and whether Chromium merges repeated ones isn't checked. The first
-  call after this change asks the camera portal once.
+  `--enable-features` (with `NIXOS_OZONE_WL`). In the guest the browser's command line carries both, and the camera
+  arrives through PipeWire, so the later one holds; whether Chromium merges them or keeps the last isn't known, and
+  naming both makes it not matter. The first call after this change asks the camera portal once.
 
-**The smoke's checks**, all passing (`smoke.log` there): nothing in use before the apps start; the camera and the
+**The smoke's checks**, all 58 passing (`smoke.log` there): the installed Chromium's wrapper has the flag and the
+browser's own entry runs that wrapper; nothing in use before the apps start; the camera and the
 microphone after *Allow*, both Chromium's with the call's window among theirs, in one capsule 3 px from the top; a
 click at the capsule's centre focuses the window below it and opens nothing; the Island open on the screen shows the
 glyphs and hides the capsule, which comes back when it closes; Desk's and Overview's top rows show the glyphs, with no
 capsule; the clock pill set on carries them and the capsule goes, and with the switcher open (the pill hidden) the
-capsule shows; a simulated notched screen's band carries them, with no capsule; a notification's banner hangs 27 px
-from the top, below the capsule; the
-screen's glyph while the screen or a window is shared, gone when each of the three ways stops it; with the camera
+capsule shows; a simulated notched screen's band carries them, with no capsule; a notification's banner hangs 27 px from the top, below the capsule; the screen's glyph while the screen or a window is shared, gone when each of the three ways stops it; with the camera
 turned off by the page, the microphone alone, and with the screen shared again, the screen and not the camera; nothing
 after hang-up. Each state was there at the smoke's first look, within the 2 s it allows. So the delay from a stream
 to the capsule wasn't measured more finely than that: the steps before each look took longer.
 
-**Measured:** from *Allow* to hang-up (48.8 s), the smoke's controller used 0.13 s of CPU and `pw-dump --monitor` 0.03 s.
+**Measured:** from *Allow* to hang-up (54.8 s), the smoke's controller used 0.15 s of CPU and `pw-dump --monitor` 0.04 s.
 That is the guest's, not the Air's, but it leaves no case for moving the reader into the shell.
 
 **Neutralised**, in the guest on a copy of the installed shell, each failing at its own check: the capsule given an
-input region (*a click on the capsule*), not hidden while the Island is open (*the Island open*), and the shell
-ignoring `{"in_use": …}` (*in the call*). In the unit tests, 22 changes to `in_use.py` and the controller each fail a
-test (`unit-mutants.log`): among them the source-link rule, the binary filter, the client's process, `is_active`, one
-row per target, a removed object, a character split across reads, naming by ancestry, every push and its dedupe, the
-reset when `pw-dump` or Niri's stream ends, and `pw-dump`'s restart.
+input region (*a click on the capsule*), not hidden while the Island is open (*the Island open*), the shell
+ignoring `{"in_use": …}` (*in the call*), hidden whenever the clock pill is on rather than while it shows (*the
+switcher open*), not hidden under Desk and Overview (*Desk*), and not hidden on a notched screen (*the band*).
+
+In the unit tests, 35 changes to `in_use.py` and the controller each fail a test (`unit-mutants.py` makes them,
+`unit-mutants.log` shows the tests that failed): among them the source-link rule, source subclasses and duplex
+interfaces, the binary filter, the client's process, `is_active`, one row per target, a removed object, a character
+split across reads, a cut or endless array and an endless line, the dropped count, naming by ancestry, every push and
+its dedupe, the reset when `pw-dump` or Niri's stream ends, the log when `pw-dump` ends, its restart and the backoff's
+reset.
 
 **Known gaps:**
 - **A notched screen in fullscreen shows no sign.** The band is on Niri's top layer, which a fullscreen window covers

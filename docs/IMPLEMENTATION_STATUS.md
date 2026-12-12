@@ -2937,7 +2937,8 @@ the top centre of each plain screen, 3 px below the edge, over apps, and takes n
 screen hides it and shows the glyphs in its top row, as Desk, Overview, the clock pill and a notched screen's band do.
 A notched screen in fullscreen shows no sign (the band is under a fullscreen window).
 - **Detection:** the resident controller reads PipeWire's graph from `pw-dump --monitor` (`session/in_use.py`) and
-  Niri's cast events. The microphone is an app's `Stream/Input/Audio` linked from an `Audio/Source`, the camera an
+  Niri's cast events. The microphone is an app's `Stream/Input/Audio` linked from an `Audio/Source` (or a subclass of
+  it, such as a noise filter's) or an `Audio/Duplex` interface, the camera an
   app's `Stream/Input/Video` linked from a `Video/Source`, and the screen an active cast. PipeWire's and WirePlumber's
   own streams (a headset's loopback) don't count. The process is read from the stream's client.
 - **The camera through PipeWire:** the trial's Chromium has `WebRtcPipeWireCamera` in its wrapper, so every launch
@@ -2947,9 +2948,10 @@ A notched screen in fullscreen shows no sign (the band is under a fullscreen win
   one Chromium process, so the sign names all three.
 - **In the guest** (`tests/run_call_smoke.sh` on the branch's installed build, `docs/screenshots/2026-12-12-in-use-sign`):
   the call smoke's in-use checks pass, from before the apps start to hang-up, through three ways of stopping a share
-  and the camera turned off. Three neutralised shells each fail their own check, and 22 changes to the reader and the
-  controller each fail a unit test (`tests/test_in_use.py`, on `pw-dump` output saved in the guest). From *Allow* to
-  hang-up the controller used 0.13 s of CPU and `pw-dump` 0.03 s.
+  and the camera turned off, with the clock pill, a notched screen's band and a notification banner. Six neutralised
+  shells each fail their own check, and 35 changes to the reader and the controller each fail a unit test
+  (`tests/test_in_use.py`, on `pw-dump` output saved in the guest). From *Allow* to hang-up the controller used 0.15 s
+  of CPU and `pw-dump` 0.04 s.
 - **Not yet:** the Island's panel naming each app, with Stop sharing; the FaceTime HD camera through the portal and
   PipeWire, a real headset and a real Teams call, on the Air.
 
