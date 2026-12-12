@@ -11,8 +11,9 @@ object per line, in ``$XDG_STATE_HOME/flow/trial/<YYYY-MM-DD>.jsonl`` (the local
 - ``unit-failed`` and ``unit-start`` for flow-shell (its ExecStopPost, only when systemd says it failed, and its
   ExecStartPost); ``controller-exit`` (the shell, when its controller ends with an error) and ``controller-start``.
 - ``app-crash``: an app whose window closed and whose process dumped core (the user's journal, as coredumpctl reads
-  it), or that systemd-oomd closed (the controller sees both), by its desktop ID, with its place's name if it had one;
-  ``place-back`` when a place that had no window has one again (the controller).
+  it), or that systemd-oomd closed (the controller sees both), by its desktop ID and process ID, with its place's
+  name and its pinned place's ID if it had them. ``place-back`` (the controller): a pinned place has a window of an
+  app whose window closed again, or (app ``*``) a pinned place that had no window has one.
 - ``places``: after an unlock (``unlock``, or ``resume`` when the machine slept while locked) and at the first shell
   start after a login (``restart`` or ``log out``), the places expected back and those that did not come back.
 - ``rearranged``: a hand move or resize of a place's window (the controller, from Niri's events; ``Rearrangements``
@@ -31,7 +32,8 @@ window's title. Nothing else is recorded: no titles, message content, documents 
 the rows of other systems already in DIR/log.md kept as they are. The other commands are what Floe's parts run.
 
 Recording is on only where ``FLOW_TRIAL_LOG=1`` (Flow's installed wrappers and units, ``services.flow.trialLog``), so a
-test or a development copy never writes to a real state folder.
+test never writes to a real state folder. A development copy of the shell run on an installed Floe still does: it
+calls the installed ``flow-trial-log``.
 """
 import datetime
 import json
@@ -74,12 +76,13 @@ def day_of(t):
     return datetime.date.fromtimestamp(t).isoformat()
 
 
-def record(kind, t=None, **fields):
+def record(kind, t=None, force=False, **fields):
     """Append one event to its day's file, and return it. One write of a short line with O_APPEND: lines from several
-    processes never interleave. A failure is told on stderr and never raised: the log must not break what records."""
+    processes never interleave. A failure is told on stderr and never raised: the log must not break what records.
+    Only while recording is on (``enabled``), unless ``force``d: the user's own ``add``."""
     t = time.time() if t is None else t
     event = {"t": round(t, 3), "kind": kind, **{k: v for k, v in fields.items() if v is not None}}
-    if not enabled():
+    if not (force or enabled()):
         return event
     try:
         folder = log_dir()
@@ -188,15 +191,15 @@ def pin_label(pin, name=None):
 
 
 def pinned_place(app, state=None, name=None):
-    """The pinned place ``app`` belongs to, from the pins Flow keeps: for a crash the controller could not place (one
-    just after the controller started, before its first look at the places)."""
+    """(pin id, name) of the pinned place ``app`` belongs to, from the pins Flow keeps, or (None, None): for a crash the
+    controller could not place (one just after the controller started, before its first look at the places)."""
     import pin_store
     try:
         pins = pin_store.read((state or state_dir()) / "spaces.json")[0]
     except (OSError, ValueError, KeyError, TypeError):
-        return None
-    return next((pin_label(p, name) for p in pins if isinstance(p, dict)
-                 and app in (p.get("members") or [p.get("app_id")])), None)
+        return None, None
+    return next(((p.get("id"), pin_label(p, name)) for p in pins if isinstance(p, dict)
+                 and app in (p.get("members") or [p.get("app_id")])), (None, None))
 
 
 def places_now(state, name=None, observe=None):
@@ -235,21 +238,25 @@ def runtime_file(name):
 
 def asleep():
     """Seconds this boot has spent suspended: the boot clock runs on in suspend, the monotonic clock does not."""
+    if not hasattr(time, "CLOCK_BOOTTIME"):  # not Linux
+        return 0.0
     return time.clock_gettime(time.CLOCK_BOOTTIME) - time.clock_gettime(time.CLOCK_MONOTONIC)
 
 
-def lock_snapshot(state=None, places=None):
-    """At lock: which places are open, kept in the runtime folder for the unlock."""
+def lock_snapshot(state=None, places=None, slept=None):
+    """At lock: which places are open, kept in the runtime folder for the unlock. ``slept``: the time asleep as the
+    lock started (``asleep``), when the lock read it."""
     path = runtime_file("flow-trial-lock.json")
     if path is None:
         return
     try:
         places = places_now(state or state_dir()) if places is None else places
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
         print(f"flow-trial-log: places at lock not read: {exc}", file=sys.stderr)
         path.unlink(missing_ok=True)
         return
-    path.write_text(json.dumps({"open": [i for i, p in places.items() if p["open"]], "asleep": asleep()}))
+    path.write_text(json.dumps({"open": [i for i, p in places.items() if p["open"]],
+                                "asleep": asleep() if slept is None else slept}))
 
 
 def unlock_check(state=None, places=None):
@@ -265,7 +272,7 @@ def unlock_check(state=None, places=None):
         return None
     try:
         places = places_now(state or state_dir()) if places is None else places
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
         return record("places", moment="unlock", expected=len(before["open"]), error=str(exc)[:200])
     slept = asleep() - float(before.get("asleep") or 0) > 2.0
     expected = [i for i in before["open"] if i in places]  # a place unpinned meanwhile is no longer expected
@@ -313,7 +320,7 @@ def login_check(state, saved, answer, recovery_on, places=None, boot=None):
         note = "session set aside"
     try:
         places = places_now(state) if places is None else places
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
         return record("places", moment=moment, error=str(exc)[:200], note=note)
     expected = [p for p in places.values() if p["apps"] and set(p["apps"]) <= saved]
     return record("places", moment=moment, expected=len(expected), lost=[p["name"] for p in expected if not p["open"]],
@@ -366,7 +373,8 @@ class Rearrangements:
     place's window is recorded by flow-spaces, and merged with these the same way when the day is counted.
 
     Not seen: a window floated, fullscreened or maximized by its app counts if its size changes as a hand resize would;
-    a change within FLOW_GRACE of a Flow action is Flow's even if the user made it."""
+    so does a display's change on a workspace with one column, as nothing tells it from a hand resize; a change within
+    FLOW_GRACE of a Flow action is Flow's even if the user made it."""
 
     def __init__(self):
         self.places = {}
@@ -474,7 +482,14 @@ def session_start(state=None):
     except (OSError, ValueError):
         open_ = None
     if isinstance(open_, dict):
-        record("session-lost", since=open_.get("t"))
+        # The lost session's crash goes on the day it was last seen: its last event, as late as anything shows.
+        since = open_.get("t")
+        last = since if isinstance(since, (int, float)) else None
+        if last is not None:
+            for day in days():
+                if day >= day_of(since):
+                    last = max([last] + [e["t"] for e in read_day(day)])
+        record("session-lost", t=last, since=since)
     event = record("session-start", **build())
     if enabled():
         try:
@@ -510,20 +525,24 @@ def find_core_dump(pid, since, journal=None):
     return None
 
 
-def app_closed(pid, app, place, closed, wait=CORE_WAIT, journal=None, sleep=time.sleep, clock=time.time):
+def app_closed(pid, app, place, closed, pin=None, wait=CORE_WAIT, journal=None, sleep=time.sleep, clock=time.time):
     """A window of ``app`` (its process ``pid``) closed at ``closed``: if the process dumped core, it crashed. The
-    journal is asked again for up to ``wait`` s: systemd-coredump writes its entry once the core is written."""
-    deadline = clock() + wait
+    journal is asked again, less and less often, for up to ``wait`` s: systemd-coredump writes its entry once the core
+    is written, which for a large process takes seconds. ``pin``: the pinned place's id, when the window was in one."""
+    deadline, pause = clock() + wait, 0.5
     while True:
         try:
             signal_ = find_core_dump(pid, closed - 60, journal)
         except (OSError, subprocess.SubprocessError):
             signal_ = None
         if signal_:
-            return record("app-crash", t=closed, app=app, signal=signal_, place=place or pinned_place(app))
+            if not place:
+                pin, place = pinned_place(app)
+            return record("app-crash", t=closed, app=app, pid=pid, signal=signal_, place=place, pin=pin)
         if clock() >= deadline:
             return None
-        sleep(1.0)
+        pause = min(pause * 2, 8.0, max(deadline - clock(), 0.1))
+        sleep(pause)
 
 
 # The day's line ----------------------------------------------------------------------------------------------------
@@ -532,10 +551,10 @@ def _text(value):
     return str(value).replace("|", "\\|").replace("\n", " ").strip()
 
 
-def crashes(events, following=()):
+def crashes(events, following=(), name=None):
     """The crashes of a day's events, each in a few words, in order. ``following``: the events after the day's (the
     next day's), where a crash's place or shell may come back after midnight."""
-    out = []
+    out, seen = [], set()
     events, following = list(events), list(following)
     # A shell that failed as its session ended, not started again between the two, went with it (it loses its
     # compositor first): the session's crash, if the session's end failed, and no crash if it ended cleanly.
@@ -552,23 +571,31 @@ def crashes(events, following=()):
                     unit == event.get("unit") and min(t, event["t"]) < at < max(t, event["t"]) for at, unit in starts)
                    for t in session_ends):
                 continue  # the shell ended with the session
-            name = "shell" if event.get("unit") == "flow-shell" else event.get("unit") or "a unit"
+            unit = "shell" if event.get("unit") == "flow-shell" else event.get("unit") or "a unit"
             back = next((e["t"] for e in later if e["kind"] == "unit-start" and e.get("unit") == event.get("unit")
                          and 0 <= e["t"] - event["t"] <= SHELL_BACK), None)
             how = how_unit_ended(event.get("result"), event.get("code"), event.get("status"))
-            out.append(f"{name} ({how}; " + (f"back in {round(back - event['t'])} s)" if back is not None else "not back)"))
+            out.append(f"{unit} ({how}; " + (f"back in {round(back - event['t'])} s)" if back is not None else "not back)"))
         elif kind == "controller-exit":
             back = next((e["t"] for e in later if e["kind"] == "controller-start"
                          and 0 <= e["t"] - event["t"] <= SHELL_BACK), None)
             out.append(f"controller ({event.get('how') or 'failed'}; "
                        + (f"back in {round(back - event['t'])} s)" if back is not None else "not back)"))
         elif kind == "app-crash":
-            place = event.get("place")
-            where = ""
-            if place:
-                back = any(e["kind"] == "place-back" and e.get("place") == place and e["t"] >= event["t"] for e in later)
-                where = f"; place {place} {'back' if back else 'not back'}"
-            out.append(f"{event.get('app') or 'an app'} ({event.get('signal') or 'crashed'}{where})")
+            if event.get("pid") is not None:
+                # One crashed process closes all its windows: each window's checker may have recorded it.
+                if (event["pid"], event.get("signal")) in seen:
+                    continue
+                seen.add((event["pid"], event.get("signal")))
+            place, pin = event.get("place"), event.get("pin")
+            where = f"; place {place}" if place else ""
+            if place and pin:
+                # Back: the pinned place had this app's window again (or, when it had none left, any window).
+                back = any(e["kind"] == "place-back" and e.get("pin") == pin and e.get("app") in (event.get("app"), "*")
+                           and e["t"] >= event["t"] for e in later)
+                where += " back" if back else " not back"
+            out.append(f"{app_label(event['app'], name) if event.get('app') else 'an app'} "
+                       f"({event.get('signal') or 'crashed'}{where})")
     return out
 
 
@@ -631,21 +658,22 @@ def day_line(day, folder=None, current_build=None):
 
 
 def export(target, folder=None, current_build=None, today=None):
-    """Write ``target``/log.md: the header, then a row per day the log has, with the other systems' rows already in
-    the file kept. The path written."""
+    """Write ``target``/log.md: the header, then a row per day the log has, with the rows already in the file kept:
+    the other systems', and Floe's for days this log doesn't have (written on another machine, or deleted here). The
+    path written."""
     target = Path(target)
     target.mkdir(parents=True, exist_ok=True)
     path = target / "log.md"
-    kept = []
+    kept, recorded = [], set(days(folder))
     try:
         for line in path.read_text().splitlines():
             cells = [c.strip() for c in line.strip().strip("|").split("|")]
             if line.startswith("| ") and len(cells) >= 2 and re.fullmatch(r"\d{4}-\d\d-\d\d", cells[0]) \
-                    and cells[1] != SYSTEM:
+                    and (cells[1] != SYSTEM or cells[0] not in recorded):
                 kept.append((cells[0], cells[1], line))
     except OSError:
         pass
-    rows = [(d, SYSTEM, day_line(d, folder, current_build if d == today else None)) for d in days(folder)]
+    rows = [(d, SYSTEM, day_line(d, folder, current_build if d == today else None)) for d in sorted(recorded)]
     body = "".join(line + "\n" for _, _, line in sorted(kept + rows))
     path.write_text("# The daily log\n\nADR-0020, *3. The daily log*: one line per day per system. Floe's counts are "
                     "recorded by Floe (`flow-trial-log`); Missed and Comfort are the user's.\n\n" + HEADER + body)
@@ -654,23 +682,34 @@ def export(target, folder=None, current_build=None, today=None):
 
 # Command line ------------------------------------------------------------------------------------------------------
 
+def _date(text):
+    try:
+        return datetime.date.fromisoformat(text).isoformat()
+    except ValueError:
+        import argparse
+        raise argparse.ArgumentTypeError("is YYYY-MM-DD") from None
+
+
 def main(argv=None):
     import argparse  # here, not at the top: flow-spaces imports this module on every run
     parser = argparse.ArgumentParser(prog="flow-trial-log", description="ADR-0020's daily log, as Floe records it.")
     commands = parser.add_subparsers(dest="command", required=True)
     today = commands.add_parser("today", help="print the day's line")
-    today.add_argument("--date")
+    today.add_argument("--date", type=_date)
     add = commands.add_parser("add", help="fill in Missed and Comfort, or correct a count")
-    add.add_argument("--date")
+    add.add_argument("--date", type=_date)
     add.add_argument("--missed")
     add.add_argument("--comfort", type=int, choices=range(1, 6))
-    for name in ("rearrangements", "lost", "crashes"):
-        add.add_argument(f"--{name}", type=int)
+    for name, what in (("rearrangements", "the rearrangements"), ("lost", "the lost places"),
+                       ("crashes", "the crashes (Floe sees no crash that left no core dump, as a browser's own crash "
+                                   "reporter may)")):
+        add.add_argument(f"--{name}", type=int, metavar="N", help=f"{what}, if the count is wrong")
     out = commands.add_parser("export", help="write DIR/log.md")
     out.add_argument("directory")
     # What Floe's parts run.
-    for name in ("session-start", "session-end", "lock", "unlock", "controller-start"):
+    for name in ("session-start", "session-end", "unlock", "controller-start"):
         commands.add_parser(name)
+    commands.add_parser("lock").add_argument("--asleep", type=float)
     for name in ("unit-start", "unit-stop"):
         commands.add_parser(name).add_argument("unit")
     exited = commands.add_parser("controller-exit")
@@ -680,6 +719,7 @@ def main(argv=None):
     closed.add_argument("--pid", type=int, required=True)
     closed.add_argument("--app", required=True)
     closed.add_argument("--place")
+    closed.add_argument("--pin")
     closed.add_argument("--at", type=float, required=True)
     args = parser.parse_args(argv)
     now_day = datetime.date.today().isoformat()
@@ -693,12 +733,8 @@ def main(argv=None):
         if all(v is None for v in fields.values()):
             parser.error("give --missed, --comfort or a corrected count")
         day = args.date or now_day
-        try:
-            t = datetime.datetime.fromisoformat(day + "T12:00").timestamp()
-        except ValueError:
-            parser.error("--date is YYYY-MM-DD")
-        os.environ["FLOW_TRIAL_LOG"] = "1"  # the user's own word, always kept
-        record("edit", t=t, **{k: (v.strip() if isinstance(v, str) else v) for k, v in fields.items()})
+        t = datetime.datetime.fromisoformat(day + "T12:00").timestamp()
+        record("edit", t=t, force=True, **{k: (v.strip() if isinstance(v, str) else v) for k, v in fields.items()})
         print(day_line(day, current_build=build() if day == now_day else None))
     elif args.command == "export":
         print(export(args.directory, current_build=build(), today=now_day))
@@ -716,11 +752,11 @@ def main(argv=None):
         how = f"exit status {args.code}" if args.status in ("0", "") else "crashed"
         record("controller-exit", how=how)
     elif args.command == "lock":
-        lock_snapshot()
+        lock_snapshot(slept=args.asleep)
     elif args.command == "unlock":
         unlock_check()
     elif args.command == "app-closed":
-        app_closed(args.pid, args.app, args.place, args.at)
+        app_closed(args.pid, args.app, args.place, args.at, args.pin)
     return 0
 
 

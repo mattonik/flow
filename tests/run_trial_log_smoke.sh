@@ -6,7 +6,7 @@
 #   FLOW_GUEST="ssh -i KEY -p 41222 floe@127.0.0.1" tests/run_trial_log_smoke.sh [OUT_DIR [NEUTRALISE]]
 #
 # FLOW_GUEST reaches the guest as the user of its Niri session. FLOW_GUEST_DIR is the guest folder the test files go
-# to (default ~/flow-trial-log); its run folder is removed once put back. NEUTRALISE is one of rearrangements,
+# to (default ~/flow-trial-log); its run folder is removed once put back. NEUTRALISE is one of rearrangements, flow-made,
 # shell-crash, app-crash and lost (see the test): the run must then fail at that step. The exported log.md and the
 # test's own trial log are copied to OUT_DIR when given. The guest's screen lock (/tmp/floe-screen.lock) is held for
 # the whole run.

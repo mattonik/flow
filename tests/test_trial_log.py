@@ -3,6 +3,7 @@ import datetime
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -38,6 +39,9 @@ class LogCase(unittest.TestCase):
                                           "XDG_RUNTIME_DIR": str(self.tmp / "runtime")})
         patcher.start()
         self.addCleanup(patcher.stop)
+        names = patch("spaces.app_name", name)  # the apps' names, not this machine's desktop entries
+        names.start()
+        self.addCleanup(names.stop)
 
     def events(self, day=DAY):
         return tl.read_day(day)
@@ -80,23 +84,37 @@ class DayLineTest(LogCase):
         self.start()
         tl.record("unit-failed", t=at(60), unit="flow-shell", result="signal", code="killed", status="KILL")
         tl.record("unit-start", t=at(60) + 3, unit="flow-shell")
-        tl.record("app-crash", t=at(120), app="flow-figma", signal="SIGSEGV", place="Figma")
-        tl.record("place-back", t=at(122), place="Figma")
+        tl.record("app-crash", t=at(120), app="flow-figma", pid=40, signal="SIGSEGV", place="Figma", pin="fig")
+        tl.record("place-back", t=at(122), pin="fig", app="*", place="Figma")
         self.assertEqual(self.line(), f"| {DAY} | Floe | generation 225 (Floe 52ee96b) | 0 | 0 | "
-                         "2: shell (killed by SIGKILL; back in 3 s), flow-figma (SIGSEGV; place Figma back) |  |  |")
+                         "2: shell (killed by SIGKILL; back in 3 s), Figma (SIGSEGV; place Figma back) |  |  |")
 
     def test_a_crash_whose_place_did_not_come_back(self):
         self.start()
-        tl.record("app-crash", t=at(120), app="chromium-teams", signal="SIGABRT", place="Teams + ChatGPT + Messages")
-        tl.record("place-back", t=at(100), place="Teams + ChatGPT + Messages")  # before the crash: not its recovery
+        tl.record("app-crash", t=at(120), app="chromium-teams", signal="SIGABRT", place="Teams + ChatGPT + Messages",
+                  pin="grp")
+        tl.record("place-back", t=at(100), pin="grp", app="chromium-teams")  # before the crash: not its recovery
+        tl.record("place-back", t=at(130), pin="grp", app="chromium-chatgpt")  # another app of the place
+        tl.record("place-back", t=at(130), pin="fig", app="chromium-teams")  # another place
         tl.record("unit-failed", t=at(200), unit="flow-shell", result="core-dump", code="dumped", status="SEGV")
-        self.assertIn("2: chromium-teams (SIGABRT; place Teams + ChatGPT + Messages not back), "
+        self.assertIn("2: Teams (SIGABRT; place Teams + ChatGPT + Messages not back), "
                       "shell (SIGSEGV, core dumped; not back)", self.line())
 
     def test_a_place_that_comes_back_after_midnight_still_counts_as_back(self):
-        tl.record("app-crash", t=at(14 * 60 + 50), app="flow-figma", signal="SIGSEGV", place="Figma")
-        tl.record("place-back", t=at(15 * 60 + 10), place="Figma")  # 00:10 the next day
-        self.assertIn("flow-figma (SIGSEGV; place Figma back)", self.line())
+        tl.record("app-crash", t=at(14 * 60 + 50), app="flow-figma", signal="SIGSEGV", place="Figma", pin="fig")
+        tl.record("place-back", t=at(15 * 60 + 10), pin="fig", app="flow-figma")  # 00:10 the next day
+        self.assertIn("Figma (SIGSEGV; place Figma back)", self.line())
+
+    def test_a_group_app_back_in_its_place_is_back(self):
+        tl.record("app-crash", t=at(120), app="chromium-chatgpt", signal="SIGSEGV", place="Teams + ChatGPT", pin="grp")
+        tl.record("place-back", t=at(121), pin="grp", app="chromium-chatgpt")
+        self.assertIn("1: ChatGPT (SIGSEGV; place Teams + ChatGPT back)", self.line())
+
+    def test_a_process_whose_windows_all_closed_crashed_once(self):
+        for place in ("Firefox", "Firefox", None):  # three windows, one process
+            tl.record("app-crash", t=at(120), app="firefox", pid=77, signal="SIGSEGV", place=place)
+        tl.record("app-crash", t=at(300), app="firefox", pid=78, signal="SIGSEGV")
+        self.assertIn("| 2: Firefox (SIGSEGV; place Firefox), Firefox (SIGSEGV) |", self.line())
 
     def test_a_lost_place(self):
         self.start()
@@ -151,6 +169,14 @@ class DayLineTest(LogCase):
         self.start(at(1))
         self.assertIn("| 1: session (ended without stopping: power lost, a freeze or a forced power-off) |", self.line())
 
+    def test_a_session_lost_is_on_the_day_it_was_last_seen(self):
+        tl.record("session-start", t=at(-60))
+        tl.record("lock", t=at(30))
+        (tl.state_dir() / "trial" / "session-open").write_text(json.dumps({"t": at(-60)}))
+        tl.session_start()  # days later
+        self.assertEqual([(e["t"], e["since"]) for e in self.events() if e["kind"] == "session-lost"],
+                         [(round(at(30), 3), at(-60))])
+
     def test_a_clean_session_end_is_no_crash(self):
         self.start()
         tl.record("session-end", t=at(30), result="success", code="exited", status="0")
@@ -182,26 +208,31 @@ class DayLineTest(LogCase):
 
     def test_add_from_the_command_line(self):
         self.start()
-        with patch("sys.stdout"):
+        with patch("sys.stdout"), patch.dict(os.environ, {"FLOW_TRIAL_LOG": ""}):  # the user's word, kept regardless
             tl.main(["add", "--date", DAY, "--missed", "no", "--comfort", "5"])
             with self.assertRaises(SystemExit), patch("sys.stderr"):
                 tl.main(["add", "--date", DAY, "--missed", "maybe"])
             with self.assertRaises(SystemExit), patch("sys.stderr"):
                 tl.main(["add", "--date", DAY, "--comfort", "6"])
+            for command in ("add", "today"):
+                with self.assertRaises(SystemExit), patch("sys.stderr"):
+                    tl.main([command, "--date", "14 December", "--comfort", "3"][:5 if command == "add" else 3])
         self.assertTrue(self.line().endswith("| no | 5 |"))
+        self.assertEqual(os.environ["FLOW_TRIAL_LOG"], "1")  # not left changed
 
 
 class ExportTest(LogCase):
-    def test_export_writes_every_day_and_keeps_the_other_systems_rows(self):
+    def test_export_writes_every_day_and_keeps_the_rows_it_has_no_log_for(self):
         tl.record("rearranged", t=at(0), place="Figma")
         tl.record("rearranged", t=at(24 * 60), place="Figma")
         target = self.tmp / "out"
         target.mkdir()
         omarchy = f"| {DAY} | Omarchy | 3.1.0 | 0 | 0 | 0 | yes: groups | 4 |"
-        (target / "log.md").write_text(tl.HEADER + omarchy + "\n| 2026-12-13 | Floe | old | 9 | 9 | 9 |  |  |\n")
+        earlier = "| 2026-12-13 | Floe | old | 9 | 9 | 9 | no | 3 |"  # a day logged elsewhere
+        (target / "log.md").write_text(tl.HEADER + omarchy + "\n" + earlier + f"\n| {DAY} | Floe | stale | 5 | 5 | 5 |  |  |\n")
         tl.export(target)
         rows = [line for line in (target / "log.md").read_text().splitlines() if line.startswith("| 2026")]
-        self.assertEqual(rows, [f"| {DAY} | Floe |  | 1: Figma | 0 | 0 |  |  |", omarchy,
+        self.assertEqual(rows, [earlier, f"| {DAY} | Floe |  | 1: Figma | 0 | 0 |  |  |", omarchy,
                                 "| 2026-12-15 | Floe |  | 1: Figma | 0 | 0 |  |  |"])
 
 
@@ -321,18 +352,20 @@ class CrashSourcesTest(LogCase):
     def test_a_closed_window_whose_process_dumped_core_is_a_crash(self):
         journal = lambda: "\n".join([json.dumps({"COREDUMP_PID": "41", "COREDUMP_SIGNAL_NAME": "SIGSEGV"}),
                                      json.dumps({"COREDUMP_PID": "4242", "COREDUMP_SIGNAL_NAME": "SIGBUS"})])
-        event = tl.app_closed(4242, "flow-figma", "Figma", at(5), journal=journal, sleep=lambda _: None)
-        self.assertEqual((event["app"], event["signal"], event["place"], event["t"]),
-                         ("flow-figma", "SIGBUS", "Figma", round(at(5), 3)))
+        event = tl.app_closed(4242, "flow-figma", "Figma", at(5), pin="fig", journal=journal, sleep=lambda _: None)
+        self.assertEqual((event["app"], event["pid"], event["signal"], event["place"], event["pin"], event["t"]),
+                         ("flow-figma", 4242, "SIGBUS", "Figma", "fig", round(at(5), 3)))
 
     def test_a_window_closed_without_a_core_dump_is_no_crash(self):
         clock = [0.0]
 
         def sleep(seconds):
             clock[0] += seconds
-        self.assertIsNone(tl.app_closed(4242, "foot", None, at(5), wait=5, journal=lambda: "", sleep=sleep,
-                                        clock=lambda: clock[0]))
-        self.assertEqual(clock[0], 5.0)  # it asked again until the wait was over
+        asked = []
+        self.assertIsNone(tl.app_closed(4242, "foot", None, at(5), wait=30, journal=lambda: asked.append(clock[0]) or "",
+                                        sleep=sleep, clock=lambda: clock[0]))
+        # It asked again until the wait was over, less and less often.
+        self.assertEqual(asked, [0.0, 1.0, 3.0, 7.0, 15.0, 23.0, 30.0])
         self.assertEqual(self.events(), [])
 
     def test_systemd_results_in_a_few_words(self):
@@ -370,13 +403,15 @@ class PlacesTest(LogCase):
 
     def test_the_pinned_place_of_an_app(self):
         self.assertEqual([tl.pinned_place(a, self.state, name) for a in ("firefox", "chromium-chatgpt", "kate")],
-                         ["Firefox", "Teams + ChatGPT + Messages", None])
+                         [("web", "Firefox"), ("grp", "Teams + ChatGPT + Messages"), (None, None)])
 
     def test_a_crash_the_controller_could_not_place_is_placed_by_its_pin(self):
         journal = lambda: json.dumps({"COREDUMP_PID": "7", "COREDUMP_SIGNAL_NAME": "SIGSEGV"})  # noqa: E731
         with patch.object(tl, "app_label", side_effect=lambda app, n=None: name(app) or app):
-            self.assertEqual(tl.app_closed(7, "firefox", None, at(5), journal=journal)["place"], "Firefox")
-            self.assertEqual(tl.app_closed(7, "firefox", "Web", at(5), journal=journal)["place"], "Web")
+            self.assertEqual([tl.app_closed(7, "firefox", None, at(5), journal=journal)[k] for k in ("place", "pin")],
+                             ["Firefox", "web"])
+            self.assertEqual([tl.app_closed(7, "firefox", "Web", at(5), "g", journal=journal)[k] for k in ("place", "pin")],
+                             ["Web", "g"])
 
     def test_places_on_connected_displays_by_their_apps_names(self):
         places = tl.places_now(self.state, name, observe=observed({"fig"}, other=("web",)))
@@ -397,6 +432,36 @@ class PlacesTest(LogCase):
         with patch.object(tl, "asleep", return_value=3700.0):
             event = tl.unlock_check(self.state, tl.places_now(self.state, name, observe=observed({"fig"})))
         self.assertEqual((event["moment"], event["lost"]), ("resume", []))
+
+    def test_the_time_asleep_the_lock_read_is_kept(self):
+        """The lock reads the time asleep as it starts; the places may be noted after the machine slept."""
+        with patch.object(tl, "asleep", return_value=3700.0):
+            tl.lock_snapshot(self.state, tl.places_now(self.state, name, observe=observed({"fig"})), slept=100.0)
+            event = tl.unlock_check(self.state, tl.places_now(self.state, name, observe=observed({"fig"})))
+        self.assertEqual(event["moment"], "resume")
+
+    def test_the_lock_reads_the_time_asleep_as_it_starts(self):
+        import flow_lock
+        clocks = {"boot": 200.0, "monotonic": 150.0}
+        with patch.object(flow_lock.subprocess, "Popen") as popen, \
+                patch.object(flow_lock.time, "CLOCK_BOOTTIME", "boot", create=True), \
+                patch.object(flow_lock.time, "CLOCK_MONOTONIC", "monotonic"), \
+                patch.object(flow_lock.time, "clock_gettime", side_effect=clocks.get):
+            flow_lock.trial_log({"FLOW_TRIAL_LOG": "1"}, "lock")
+        self.assertEqual(popen.call_args.args[0][-4:], ["trial_log", "lock", "--asleep", "50.000"])
+        with patch("sys.stdout"), patch.object(tl, "lock_snapshot") as snapshot:
+            tl.main(["lock", "--asleep", "50.000"])
+        self.assertEqual(snapshot.call_args.kwargs, {"slept": 50.0})
+
+    def test_places_niri_does_not_answer_for_are_told_not_raised(self):
+        with patch.object(tl, "places_now", side_effect=subprocess.CalledProcessError(1, ["niri"])), \
+                patch("sys.stderr"):
+            tl.lock_snapshot(self.state)
+            self.assertFalse((self.tmp / "runtime" / "flow-trial-lock.json").exists())
+            (self.tmp / "runtime" / "flow-trial-lock.json").write_text(json.dumps({"open": ["fig"], "asleep": 0}))
+            unlock = tl.unlock_check(self.state)
+            login = tl.login_check(self.state, {"flow-figma"}, {}, True, boot="b")
+        self.assertEqual([(e["moment"], "niri" in e["error"]) for e in (unlock, login)], [("unlock", True), ("login", True)])
 
     def test_an_unlock_with_no_lock_noted_records_nothing(self):
         self.assertIsNone(tl.unlock_check(self.state, {}))
@@ -441,9 +506,6 @@ class BuildTest(unittest.TestCase):
             (root / "etc/flow-revision").unlink()
             self.assertEqual(tl.build(root, profiles)["floe"], "unknown")
 
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 class HooksTest(LogCase):
@@ -517,3 +579,25 @@ class HooksTest(LogCase):
                 restore.main()
         self.assertEqual(checks, [("auto-start", "a", {"flow-figma"}, True), ("auto-seen", "b", {"flow-figma"}, False),
                                   ("auto-start", "c", {"flow-figma"}, True)])
+
+    def test_a_shell_start_beside_another_leaves_the_check_to_it_and_recovery_answers_either_way(self):
+        import restore
+        marker, checks, said = self.tmp / "runtime" / "flow-recovery-d", [], []
+
+        def recovering(op, path):  # another shell start claims the check while this one's recovery runs
+            (self.tmp / "runtime" / "flow-trial-login-d").touch()
+            return {"message": "ready"}
+        for found in (lambda: marker, lambda: (_ for _ in ()).throw(KeyError("XDG_RUNTIME_DIR"))):
+            with patch.object(sys, "argv", ["flow-recovery", "auto-start"]), \
+                    patch.object(restore, "recovery_marker", side_effect=found), \
+                    patch.object(restore, "automatic", side_effect=recovering), \
+                    patch.object(restore, "aside_answer", return_value={}), \
+                    patch("builtins.print", side_effect=lambda text, **_: said.append(text)), \
+                    patch.object(tl, "login_check", side_effect=lambda *a: checks.append(a)):
+                restore.main()
+        self.assertEqual(checks, [])
+        self.assertEqual([t for t in said if t.startswith("{")], ['{"message": "ready"}'] * 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

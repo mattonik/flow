@@ -1543,10 +1543,15 @@ def main():
         # shell's unit restarts it twice at a login, leaves it to the next): after recovery, ADR-0020's daily log
         # notes the places that didn't come back (session/trial_log.py). What the saved session held is read first:
         # recovery may set it aside.
-        checked = trial_log.runtime_file("flow-trial-login-" + recovery_marker().name.removeprefix("flow-recovery-")) \
-            if op in ("auto-start", "auto-seen") and trial_log.enabled() else None
-        login = checked is not None and not checked.exists()
-        saved = trial_log.saved_apps(path) if login else set()
+        checked, saved = None, set()
+        if op in ("auto-start", "auto-seen") and trial_log.enabled():
+            try:
+                checked = trial_log.runtime_file("flow-trial-login-"
+                                                 + recovery_marker().name.removeprefix("flow-recovery-"))
+                saved = trial_log.saved_apps(path) if checked is not None and not checked.exists() else set()
+            except Exception as exc:  # noqa: BLE001 — the daily log never fails recovery
+                checked = None
+                print(f"flow-recovery: the daily log's places not checked: {exc}", file=sys.stderr)
         try:
             answer = automatic(op, path)
         except (ValueError, KeyError, OSError, json.JSONDecodeError, subprocess.SubprocessError):
@@ -1555,10 +1560,12 @@ def main():
             raise
         if op in ("auto-start", "auto-seen"):  # a shell's start, a restart too: the set-aside session it shows
             answer.update(aside_answer(path, answer.get("set_aside", "")))
-        if login:
+        if checked is not None:
             try:
-                checked.touch()
+                os.close(os.open(checked, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))  # one shell start checks
                 trial_log.login_check(path.parent, saved, answer, op == "auto-start")
+            except FileExistsError:
+                pass  # checked already, by an earlier start or one beside this
             except Exception as exc:  # noqa: BLE001 — the daily log never fails recovery's answer
                 print(f"flow-recovery: the daily log's places not checked: {exc}", file=sys.stderr)
         print(json.dumps(answer))

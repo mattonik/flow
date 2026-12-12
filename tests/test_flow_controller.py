@@ -983,7 +983,7 @@ class TrialLogTest(ClockedCase):
             if stdout is not None and hasattr(stdout, "write"):
                 stdout.write(b"{}")
             process = unittest.mock.Mock()
-            process.poll.return_value = 0
+            process.poll.return_value = None if "app-closed" in args else 0  # a checker is still looking
             return process
         patcher = patch.object(fc.subprocess, "Popen", side_effect=popen)
         patcher.start()
@@ -1045,7 +1045,24 @@ class TrialLogTest(ClockedCase):
         self.assertEqual(args[args.index("--pid") + 1:args.index("--pid") + 2], ["107"])
         self.assertEqual(args[args.index("--place") + 1], "Foot + Foot")
         self.assertEqual(args[args.index("--app") + 1], "foot")
+        self.assertEqual(args[args.index("--pin") + 1], "p")
 
+    def test_a_process_whose_windows_close_together_is_looked_at_once(self):
+        self.watching()
+        self.controller.niri.windows[8]["pid"] = 107  # both windows are one process's
+        for ident in (7, 8):
+            self.niri.send({"WindowClosed": {"id": ident}})
+        self.messages(0.5)
+        self.assertEqual([a[a.index("--pid") + 1] for a in self.started if "app-closed" in a], ["107"])
+
+    def test_a_window_of_no_place_is_looked_at_without_one(self):
+        self.state = {**self.group_state(pin_open=True), "pins": [], "spaces": []}
+        self.watching()
+        self.niri.send({"WindowClosed": {"id": 8}})
+        self.wait_until(lambda _: any("app-closed" in a for a in self.started))
+        args = next(a for a in self.started if "app-closed" in a)
+        self.assertNotIn("--place", args)
+        self.assertNotIn("--pin", args)
     def test_a_pinned_place_that_has_windows_again_is_back(self):
         self.state = self.group_state(pin_open=False)
         self.watching()
@@ -1053,7 +1070,42 @@ class TrialLogTest(ClockedCase):
         self.state = self.group_state(pin_open=True)
         self.ask({"refresh": 1})
         self.wait_until(lambda seen: any(m.get("refreshed") == 1 for m in seen))
-        self.assertEqual([e["place"] for e in self.recorded("place-back")], ["Foot + Foot"])
+        self.assertEqual([(e["pin"], e["app"], e["place"]) for e in self.recorded("place-back")],
+                         [("p", "*", "Foot + Foot")])
+
+    def test_a_group_app_whose_window_closed_and_opened_again_is_back(self):
+        self.state = self.group_state(pin_open=True)
+        self.watching()
+        self.niri.send({"WindowClosed": {"id": 7}})  # the place keeps its other window
+        self.messages(0.1)
+        self.ask({"refresh": 1})  # the app opened again meanwhile
+        self.wait_until(lambda seen: any(m.get("refreshed") == 1 for m in seen))
+        self.assertEqual([(e["pin"], e["app"]) for e in self.recorded("place-back")], [("p", "foot")])
+
+    def test_a_place_unpinned_meanwhile_is_not_back(self):
+        self.state = self.group_state(pin_open=False)
+        self.watching()
+        self.state = {**self.group_state(pin_open=True), "pins": []}
+        self.ask({"refresh": 1})
+        self.wait_until(lambda seen: any(m.get("refreshed") == 1 for m in seen))
+        self.state = self.group_state(pin_open=True)  # pinned again, a new place to the log: no "back" from before
+        self.ask({"refresh": 2})
+        self.wait_until(lambda seen: any(m.get("refreshed") == 2 for m in seen))
+        self.assertEqual(self.recorded("place-back"), [])
+
+    def test_a_window_opened_or_changed(self):
+        """A window Niri tells of for the first time opened: a change waiting to be judged is its reflow. One it knew
+        changed: a hand change, if its size did."""
+        self.watching()
+        changed = {**self.controller.niri.windows[7], "layout": {"pos_in_scrolling_layout": [1, 1],
+                                                                  "tile_size": [650.0, 800.0]}}
+        self.niri.send({"WindowOpenedOrChanged": {"window": changed}})
+        self.messages(2.0)
+        self.assertEqual(len(self.recorded("rearranged")), 1)
+        self.width(8, 640)
+        self.niri.send({"WindowOpenedOrChanged": {"window": window(9, "new", 3)}})
+        self.messages(2.0)
+        self.assertEqual(len(self.recorded("rearranged")), 1)
 
     def test_a_place_closed_and_open_again_between_two_refreshes_is_back(self):
         self.state = self.group_state(pin_open=True)
@@ -1063,7 +1115,7 @@ class TrialLogTest(ClockedCase):
         self.messages(0.1)
         self.ask({"refresh": 1})  # the place's apps opened again meanwhile: this state shows it open
         self.wait_until(lambda seen: any(m.get("refreshed") == 1 for m in seen))
-        self.assertEqual([e["place"] for e in self.recorded("place-back")], ["Foot + Foot"])
+        self.assertEqual([(e["pin"], e["app"]) for e in self.recorded("place-back")], [("p", "foot")])
 
     def test_nothing_is_recorded_without_the_trial(self):
         self.controller.trial = False
@@ -1307,6 +1359,31 @@ class MainTest(unittest.TestCase):
         self.assertEqual(before_listening, [""])
         self.assertEqual(said, ["listening\n"])
 
+
+    def test_it_records_its_start_and_counts_only_when_the_trial_is_on(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        tmp = Path(folder.name)
+        (tmp / "runtime").mkdir()
+        made = []
+
+        class Counting:
+            def __init__(self, *args, trial=False, **kwargs):
+                made.append(trial)
+
+            def serve(self):
+                pass
+
+        import trial_log
+        for on in ("1", ""):
+            with patch.dict(os.environ, {"NIRI_SOCKET": str(tmp / "niri.sock"), "XDG_RUNTIME_DIR": str(tmp / "runtime"),
+                                         "XDG_STATE_HOME": str(tmp / "state-home"), "FLOW_TRIAL_LOG": on}), \
+                    patch.object(fc, "Controller", Counting), patch.object(fc.signal, "signal"), \
+                    patch("sys.stdout", new_callable=io.StringIO):
+                self.assertEqual(fc.main(), 0)
+                starts = [e for d in trial_log.days() for e in trial_log.read_day(d) if e["kind"] == "controller-start"]
+            self.assertEqual(len(starts), 1)  # the first start only: the second had the trial off
+        self.assertEqual(made, [True, False])
 
     def test_on_sigterm_it_closes_its_socket_and_removes_its_name_before_it_releases_its_lock(self):
         """A controller waiting on the lock must find nothing listening once it has it."""

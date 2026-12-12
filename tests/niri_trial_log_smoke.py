@@ -8,11 +8,12 @@ after each step:
 
 1. a hand resize: Super held and the right button dragged from Draw's right third, 120 px left, through a real keyboard
    (uinput) and Niri's virtual pointer. Rearrangements: ``1: Draw``. Super+2 and Super+1 then focus the places,
-   which scrolls the row: Flow's own layout, still 1.
+   which scrolls the row, and Flow moves Draw's place after Notes and back (``flow-spaces right`` and ``left``):
+   Flow's own layout, still 1.
 2. a shell crash: the shell's main process killed by SIGKILL (``systemctl --user kill --kill-whom=main``); its unit
    restarts it. Crashes: ``1: shell (killed by SIGKILL; back in N s)``.
 3. an app crash: Draw's process killed by SIGSEGV, which dumps core; Super+1 opens Draw again in its place. Crashes:
-   ``2: …, flow-trial-draw (SIGSEGV; place Draw back)``.
+   ``2: …, Draw (SIGSEGV; place Draw back)`` (the app by its entry's name).
 4. a log out with a place removed: Notes' desktop entry is taken away, Niri quits and the display manager logs in
    again; automatic recovery cannot open Notes. Lost places: ``flow-trial-notes (after log out, …)``, named by its
    desktop ID as its entry is gone (the places with no window, as Niri shows them, must be what the log names).
@@ -27,8 +28,8 @@ for byte (the real ``session.json.current`` removed, as any pause does, since th
 ``--neutralise NAME`` first copies the installed session Python (the store path every Flow wrapper puts on
 PYTHONPATH) into RUN, changes one thing in its trial_log.py, removes its ``__pycache__``, checks the change took, and
 bind-mounts the copy over the store path for the run (``sudo -n mount --bind``; unmounted before the shell starts
-again at put-back). NAME is one of ``rearrangements``, ``shell-crash``, ``app-crash`` and ``lost``: each must make
-the run fail at its own step.
+again at put-back). NAME is one of ``rearrangements``, ``flow-made``, ``shell-crash``, ``app-crash`` and ``lost``:
+each must make the run fail at its own step.
 
 ``put-back RUN`` puts back a run that stopped before its own put-back. ``tests/run_trial_log_smoke.sh`` runs this from
 the host. The guest must have Flow installed with ``services.flow.trialLog.enable``, one display, no window open,
@@ -64,6 +65,12 @@ NEUTRALISE = {
                        "w = lambda s: {'id': 1, 'workspace_id': 1, 'layout': {'tile_size': s, 'pos_in_scrolling_layout': [1, 1]}}\n"
                        "r.changes([(w([1, 1]), w([2, 1]))], 100.0, lambda: False)\n"
                        "print('intact' if r.due(200.0) else 'neutralised')"),
+    "flow-made": (" or now - self.opened < SETTLE or flow_made():",
+                  " or now - self.opened < SETTLE:",
+                  "r = trial_log.Rearrangements(); r.places = {1: 'A'}\n"
+                  "w = lambda s: {'id': 1, 'workspace_id': 1, 'layout': {'tile_size': s, 'pos_in_scrolling_layout': [1, 1]}}\n"
+                  "r.changes([(w([1, 1]), w([2, 1]))], 100.0, lambda: True)\n"
+                  "print('neutralised' if r.due(200.0) else 'intact')"),
     "shell-crash": ("    if result in (\"\", \"success\"):\n",
                     "    if result in (\"\", \"success\") or True:\n",
                     "print('intact' if trial_log.unit_stopped('x', {'SERVICE_RESULT': 'signal'}) else 'neutralised')"),
@@ -245,11 +252,22 @@ def drag_draw(run):
 
 
 def flow_moves():
-    """Flow's own layout: Super+2 and Super+1 focus the places, and the row scrolls to each."""
+    """Flow's own layout: Super+2 and Super+1 focus the places, and the row scrolls to each; then Flow moves Draw's
+    place after Notes and back (``flow-spaces right`` and ``left``, as the switcher's arrows do), each a move of the
+    focused window to another column, which would count were it the user's."""
     base.key(2)
     wait_for(lambda: focused_name() == "notes", "Super+2 to focus Notes")
     base.key(1)
     wait_for(lambda: focused_name() == "draw", "Super+1 to focus Draw")
+    pin = next(p["id"] for p in base.load("spaces.json")["pins"] if p.get("app_id") == APPS["draw"])
+    columns = lambda: tuple(window(n)["layout"]["pos_in_scrolling_layout"][0] for n in ("draw", "notes"))  # noqa: E731
+    before = columns()
+    for move, label in (("right", "after Notes"), ("left", "back before Notes")):
+        time.sleep(4)  # past the GAP that would merge it with the change before
+        base.spaces(move, pin)
+        wait_for(lambda: (columns()[0] > columns()[1]) == (move == "right"), f"Flow to move Draw's place {label}")
+    check("Flow's moves: Super+2, Super+1, and Draw's place moved after Notes and back by Flow", columns() == before,
+          f"columns {before}, then {columns()}")
 
 
 def shell_pid():
@@ -338,7 +356,7 @@ def run_test(run):
     drag_draw(run)
     settles("rearrangements", lambda v: v == "1: Draw", "drag: Rearrangements 1: Draw")
     flow_moves()
-    time.sleep(4)  # past the GAP that would merge a change with the drag
+    time.sleep(2)  # past SETTLE, when a change is judged
     settles("rearrangements", lambda v: v == "1: Draw", "Flow's own moves: Rearrangements still 1")
 
     kill_shell()
@@ -347,8 +365,8 @@ def run_test(run):
 
     crash_draw()
     settles("crashes", lambda v: re.fullmatch(r"2: shell \(killed by SIGKILL; back in \d+ s\), "
-                                              r"flow-trial-draw \(SIGSEGV; place Draw back\)", v) is not None,
-            "app crash: Crashes 2: …, flow-trial-draw (SIGSEGV; place Draw back)", timeout=60)
+                                              r"Draw \(SIGSEGV; place Draw back\)", v) is not None,
+            "app crash: Crashes 2: …, Draw (SIGSEGV; place Draw back)", timeout=60)
 
     logout(run, record)
     # The log checks the places once recovery has answered (the shell's recovery state says paused from the moment a

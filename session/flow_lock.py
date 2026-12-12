@@ -239,12 +239,16 @@ class Supervisor:
 def trial_log(env, what):
     """ADR-0020's daily log (session/trial_log.py): ``lock`` notes the places open as the lock goes on, ``unlock`` the
     ones without a window once it is off. In a process of its own, never waited for: the lock never waits on Flow's
-    state. Only where the installed wrapper says so (FLOW_TRIAL_LOG=1)."""
+    state. Only where the installed wrapper says so (FLOW_TRIAL_LOG=1). The time slept so far is read here, as the lock
+    starts: before a suspend the lock is on before the machine sleeps, and the process noting places may run after."""
     if env.get("FLOW_TRIAL_LOG") != "1":
         return None
+    extra = []
+    if what == "lock" and hasattr(time, "CLOCK_BOOTTIME"):
+        extra = ["--asleep", f"{time.clock_gettime(time.CLOCK_BOOTTIME) - time.clock_gettime(time.CLOCK_MONOTONIC):.3f}"]
     try:
-        return subprocess.Popen([sys.executable, "-S", "-P", "-m", "trial_log", what], env=env, stdin=subprocess.DEVNULL,
-                                stdout=subprocess.DEVNULL, start_new_session=True)
+        return subprocess.Popen([sys.executable, "-S", "-P", "-m", "trial_log", what, *extra], env=env,
+                                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, start_new_session=True)
     except OSError as exc:
         log(f"the daily log's {what} did not start: {exc}")
         return None
