@@ -344,7 +344,8 @@ class Rearrangements:
     - it is a new size (``tile_size``), a move to another workspace, or a move to another column of the window that
       has focus (Niri moves the focused column; the neighbour it swaps with is not counted on its own);
     - in one event, sizes changed in one column only (a display's mode, scale or connection resizes every column);
-    - no window opened or closed in the SETTLE s before it (Niri's reflow then);
+    - no window opened or closed in the SETTLE s before or after it (Niri's reflow then: Niri may tell the windows that
+      moved before the window that closed), so a change is judged only SETTLE s after it (``due``);
     - Flow did not make it: no Flow action, settle, landing or recovery held Flow's locks, and Flow sent Niri no action
       in the FLOW_GRACE s before it.
 
@@ -359,16 +360,18 @@ class Rearrangements:
         self.places = {}
         self.last = float("-inf")  # the last change that counted
         self.opened = float("-inf")  # the last window opened or closed
+        self.pending = []  # (time, place names) of changes that count unless a window opens or closes soon after
 
     def state(self, state, name=None):
         self.places = place_windows(state, name)
 
     def opened_or_closed(self, now):
         self.opened = now
+        self.pending = [(t, names) for t, names in self.pending if now - t >= SETTLE]
 
     def changes(self, changes, now, flow_made):
         """``changes``: (before, after) Niri window records of one event. ``flow_made()``: whether Flow made it (asked
-        only when a change would count). The places' names when a rearrangement begins with it, else None."""
+        only when a change would count). A change that counts waits SETTLE s in ``pending``."""
         hand = []
         sized_columns = set()
         for before, after in changes:
@@ -386,12 +389,22 @@ class Rearrangements:
             if after.get("id") in self.places:
                 hand.append((after["id"], kind))
         if not hand or len(sized_columns) > 1 or now - self.opened < SETTLE or flow_made():
-            return None
-        started = now - self.last > GAP
-        self.last = now
-        if not started:
-            return None
-        return sorted({self.places[i] for i, _ in hand})
+            return
+        self.pending.append((now, sorted({self.places[i] for i, _ in hand})))
+
+    def next_due(self):
+        return self.pending[0][0] + SETTLE if self.pending else None
+
+    def due(self, now):
+        """The changes SETTLE s old with no window opened or closed since: for each that begins a rearrangement (more
+        than GAP s after the last that counted), its places' names."""
+        begun = []
+        while self.pending and now - self.pending[0][0] >= SETTLE:
+            t, names = self.pending.pop(0)
+            if t - self.last > GAP:
+                begun.append(names)
+            self.last = t
+        return begun
 
 
 def rearranged_places(events):
@@ -512,8 +525,9 @@ def crashes(events, following=()):
     next day's), where a crash's place or shell may come back after midnight."""
     out = []
     events, following = list(events), list(following)
-    session_ends = [e["t"] for e in events + following
-                    if e["kind"] == "session-end" and e.get("result") not in (None, "success")]
+    # A shell that failed as its session ended went with it (it loses its compositor first): the session's crash, if
+    # the session's end failed, and no crash if it ended cleanly.
+    session_ends = [e["t"] for e in events + following if e["kind"] == "session-end"]
     for i, event in enumerate(events):
         kind, later = event["kind"], events[i + 1:] + following
         if kind == "session-end" and event.get("result") not in (None, "success"):

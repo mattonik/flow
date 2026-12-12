@@ -390,12 +390,13 @@ class Controller:
 
     def trial_changes(self, changes, now):
         try:
-            places = self.rearrangements.changes(changes, now,
-                                                 lambda: self.flow_busy() or trial_log.flow_acted_recently())
+            self.rearrangements.changes(changes, now, lambda: self.flow_busy() or trial_log.flow_acted_recently())
         except Exception:  # noqa: BLE001 — the log must never stop the loop
             self.fail("Counting a rearrangement")
-            return
-        if places:
+
+    def trial_due(self, now):
+        """Record the rearrangements whose changes have settled (Rearrangements.due)."""
+        for places in self.rearrangements.due(now):
             trial_log.record("rearranged", place=" & ".join(places), how="by hand")
 
     def check_closed(self, window):
@@ -988,7 +989,8 @@ class Controller:
         deadlines = [] if swiping else [self.last_refresh + (SAFETY if self.stream else STREAM_DOWN)]
         if swiping:
             deadlines.append(self.swipe_since + SWIPE_HOLD)
-        for due in (None if swiping else self.coalescer.due(), self.save_due(), self.settle_due(), self.seen_due):
+        for due in (None if swiping else self.coalescer.due(), self.save_due(), self.settle_due(), self.seen_due,
+                    self.rearrangements.next_due() if self.trial else None):
             if due is not None:
                 deadlines.append(due)
         if self.stream is None:
@@ -1013,6 +1015,8 @@ class Controller:
             self.landed(now)
         if self.checkers:
             self.checkers = [checker for checker in self.checkers if checker.poll() is None]
+        if self.trial:
+            self.trial_due(now)
         due = self.coalescer.due()
         safety = self.last_refresh + (SAFETY if self.stream else STREAM_DOWN)
         busy = False

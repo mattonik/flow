@@ -14,9 +14,10 @@ after each step:
 3. an app crash: Draw's process killed by SIGSEGV, which dumps core; Super+1 opens Draw again in its place. Crashes:
    ``2: …, flow-trial-draw (SIGSEGV; place Draw back)``.
 4. a log out with a place removed: Notes' desktop entry is taken away, Niri quits and the display manager logs in
-   again; automatic recovery cannot open Notes. Lost places: ``1: Notes (after log out, …)`` (the places with no
-   window, as Niri shows them, must be what the log names). Crashes stay 2 (the session ended cleanly) and Rearrangements 1 (recovery
-   moved the places: Flow's).
+   again; automatic recovery cannot open Notes. Lost places: ``flow-trial-notes (after log out, …)``, named by its
+   desktop ID as its entry is gone (the places with no window, as Niri shows them, must be what the log names).
+   Crashes stay 2 (the session ended cleanly, though the shell exits 255 when Niri goes) and Rearrangements 1
+   (recovery's moves are Flow's).
 5. ``add --missed no --comfort 4`` and ``export``: the line and RUN/log.md carry them. A screenshot of Foot printing
    the line is RUN/trial-log.png.
 
@@ -279,10 +280,23 @@ def crash_draw():
 
 
 def missing_places():
-    """The pinned places with no window, as Niri shows them: what the log must name as lost."""
+    """The pinned places with no window, as Niri shows them: what the log must name as lost, by the app's name, or its
+    desktop ID when its entry is gone."""
     apps = {w.get("app_id") for w in read("windows")}
-    names = {APPS[n]: TITLES[n] for n in APPS}
+    names = {APPS[n]: TITLES[n] if (base.applications() / f"{APPS[n]}.desktop").exists() else APPS[n] for n in APPS}
     return sorted(names[p["app_id"]] for p in base.load("spaces.json")["pins"] if p.get("app_id") not in apps)
+
+
+def keep_evidence(run):
+    """The test's own trial log and Niri's windows (app IDs and places only), kept in the run folder."""
+    try:
+        for path in sorted((base.state_folder() / "trial").glob("*.jsonl")):
+            shutil.copy2(path, run / f"trial-{path.name}")
+        (run / "windows.json").write_text(json.dumps(
+            [{k: w.get(k) for k in ("id", "app_id", "workspace_id", "is_focused", "layout")} for w in read("windows")],
+            indent=1))
+    except (OSError, subprocess.SubprocessError, ValueError) as exc:
+        print(json.dumps({"note": f"evidence not kept: {exc}"}), flush=True)
 
 
 def logout(run, record):
@@ -510,6 +524,8 @@ def main():
             result = run_test(run)
         finally:
             if (run / "record.json").exists():
+                if base.read_record(run)["phase"] not in ("backing up", "put back"):
+                    keep_evidence(run)
                 put_back(run, store)
             elif store is not None:
                 unmount(store)

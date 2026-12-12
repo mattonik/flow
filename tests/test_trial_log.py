@@ -112,8 +112,9 @@ class DayLineTest(LogCase):
         watch.state(GROUP_STATE, name)
         before = window(7, "chromium-teams", 1, 600)
         for step in range(5):
-            self.assertIsNone(watch.changes([(before, window(7, "chromium-teams", 1, 620 + step))], at(step),
-                                            lambda: True))
+            watch.changes([(before, window(7, "chromium-teams", 1, 620 + step))], at(step), lambda: True)
+        for places in watch.due(at(10)):  # as the controller records them
+            tl.record("rearranged", t=at(10), place=" & ".join(places), how="by hand")
         self.start()
         self.assertIn(" | 0 | 0 | 0 |", self.line())
 
@@ -129,6 +130,14 @@ class DayLineTest(LogCase):
         tl.record("unit-failed", t=at(30), unit="flow-shell", result="exit-code", code="exited", status="1")
         tl.record("session-end", t=at(30) + 1, result="core-dump", code="dumped", status="SEGV")
         self.assertIn("| 1: session (Niri SIGSEGV, core dumped) |", self.line())
+
+    def test_a_shell_that_fails_as_the_session_ends_cleanly_is_no_crash(self):
+        """At a log out Niri goes first, and the shell, its compositor gone, exits 255 before systemd stops it."""
+        self.start()
+        tl.record("unit-failed", t=at(30), unit="flow-shell", result="exit-code", code="exited", status="255")
+        tl.record("session-end", t=at(30) + 1, result="success", code="exited", status="0")
+        tl.record("unit-failed", t=at(40), unit="flow-shell", result="exit-code", code="exited", status="255")
+        self.assertIn("| 1: shell (exit status 255; not back) |", self.line())
 
     def test_a_session_that_never_stopped(self):
         tl.record("session-lost", t=at(1), since=at(-600))
@@ -211,7 +220,10 @@ class RearrangementsTest(unittest.TestCase):
         self.watch.state(GROUP_STATE, name)
 
     def change(self, before, after, now, flow=False):
-        return self.watch.changes([(before, after)], now, lambda: flow)
+        """The places of the rearrangement the change begins, once it has settled; else None."""
+        self.watch.changes([(before, after)], now, lambda: flow)
+        begun = self.watch.due(now + tl.SETTLE)
+        return begun[0] if begun else None
 
     def test_places_are_named_by_their_apps_never_their_titles(self):
         self.assertEqual(self.watch.places, {7: "Teams + ChatGPT", 8: "Teams + ChatGPT", 10: "Figma", 11: "Firefox"})
@@ -247,7 +259,19 @@ class RearrangementsTest(unittest.TestCase):
     def test_every_column_resized_at_once_is_a_display_change(self):
         changes = [(window(10, "flow-figma", 1, 600), window(10, "flow-figma", 1, 480)),
                    (window(11, "firefox", 2, 600), window(11, "firefox", 2, 480))]
-        self.assertIsNone(self.watch.changes(changes, 100.0, lambda: False))
+        self.watch.changes(changes, 100.0, lambda: False)
+        self.assertEqual(self.watch.due(200.0), [])
+
+    def test_a_change_just_before_a_window_closes_is_its_reflow(self):
+        """Niri may tell the windows a close moved before the close itself."""
+        self.watch.changes([(window(10, "flow-figma", 2, 600), window(10, "flow-figma", 1, 600, focused=True))], 100.0,
+                           lambda: False)
+        self.assertEqual(self.watch.next_due(), 100.0 + tl.SETTLE)
+        self.assertEqual(self.watch.due(100.0 + tl.SETTLE - 0.1), [])
+        self.watch.opened_or_closed(100.0 + tl.SETTLE - 0.1)
+        self.assertEqual((self.watch.due(200.0), self.watch.next_due()), ([], None))
+        self.assertEqual(self.change(window(10, "flow-figma", 1, 600), window(10, "flow-figma", 1, 640), 300.0),
+                         ["Figma"])
 
     def test_flow_made_changes_do_not_count_nor_extend_a_rearrangement(self):
         self.assertIsNone(self.change(window(10, "flow-figma", 1, 600), window(10, "flow-figma", 1, 640), 100.0,

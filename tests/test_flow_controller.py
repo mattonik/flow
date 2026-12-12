@@ -1018,7 +1018,7 @@ class TrialLogTest(ClockedCase):
         import trial_log
         trial_log.flow_acted()  # as spaces.command does for each Niri action
         self.width(7, 650)
-        self.messages(1.0)
+        self.messages(2.0)  # past SETTLE, when a change is judged
         self.assertEqual(self.recorded("rearranged"), [])
 
     def test_a_resize_while_an_action_holds_flows_lock_is_flows(self):
@@ -1027,7 +1027,14 @@ class TrialLogTest(ClockedCase):
         with (self.tmp / "state" / "session.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             self.width(7, 650)
-            self.messages(1.0)
+            self.messages(2.0)
+        self.assertEqual(self.recorded("rearranged"), [])
+
+    def test_a_change_niri_tells_before_the_close_that_made_it_is_no_rearrangement(self):
+        self.watching()
+        self.width(7, 650)
+        self.niri.send({"WindowClosed": {"id": 8}})
+        self.messages(2.0)
         self.assertEqual(self.recorded("rearranged"), [])
 
     def test_a_closed_window_is_looked_at_for_a_core_dump_with_its_place(self):
@@ -1053,7 +1060,7 @@ class TrialLogTest(ClockedCase):
         self.watching()
         self.width(7, 650)
         self.niri.send({"WindowClosed": {"id": 8}})
-        self.messages(1.0)
+        self.messages(2.0)
         self.assertEqual((self.recorded("rearranged"), [a for a in self.started if "app-closed" in a]), ([], []))
 
 
