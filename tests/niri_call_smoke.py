@@ -957,11 +957,11 @@ class Smoke:
         # the device and feeds a stream of Chromium's.
         through_pipewire = bool(chromium_cameras(pipewire()))
         browser = self.window("call").get("pid")
-        try:
-            argv = Path(f"/proc/{browser}/cmdline").read_bytes().decode(errors="replace").split("\0")
+        try:  # Chromium sets its process title, so its arguments may be one string with spaces rather than NULs
+            argv = Path(f"/proc/{browser}/cmdline").read_bytes().decode(errors="replace").replace("\0", " ")
         except OSError:
-            argv = []
-        features = [a.split("=", 1)[1] for a in argv if a.startswith("--enable-features=")]
+            argv = ""
+        features = re.findall(r"--enable-features=(\S+)", argv)
         held = all(("pipewire" if through_pipewire else "chromium") in h for h in holders) \
             and through_pipewire == self.pipewire_camera
         self.dump("in-call")
