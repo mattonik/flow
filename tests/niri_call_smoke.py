@@ -285,7 +285,7 @@ class Devices:
 
     def __init__(self, run_dir):
         self.dir, self.modules, self.processes, self.video, self.logs = run_dir, [], [], None, []
-        # What a run killed outright leaves, for tests/run_call_smoke.sh to remove: "window ID", "profile PATH",
+        # What a run killed outright leaves, for tests/run_call_smoke.sh to remove: "window ID", "folder PATH",
         # "pgid N" and "module N" lines, cleared once the clean-up has removed them.
         self.leftovers = Path(os.environ["FLOW_CALL_LEFTOVERS"]) if os.environ.get("FLOW_CALL_LEFTOVERS") else None
 
@@ -466,7 +466,8 @@ class Smoke:
         self.workspace = None
         # Not in the state folder: Chromium's crash handler can outlive its windows.
         self.profile = Path(tempfile.mkdtemp(prefix="flow-call-chromium-"))
-        self.devices.note(f"profile {self.profile}")
+        self.devices.note(f"folder {self.tmp}")  # the state folder, which IsolatedState removes on a normal exit
+        self.devices.note(f"folder {self.profile}")
         self.colours = {}
         self.shots = 0
 

@@ -2855,12 +2855,12 @@ run's own and `--password-store=basic` (the guest's automatic login unlocks no k
   stops after the run.
 
 The smoke removes them however it ends: on SIGTERM and SIGHUP (an ssh drop) too, through its clean-up, and the runner
-removes what a smoke killed outright leaves (the feeders, the PulseAudio modules, v4l2loopback).
+removes what a smoke killed outright leaves (its windows, folders, feeders, PulseAudio modules and v4l2loopback).
 
 **Results.** On main's build (`msifr9zq…`), all 27 checks passed, 3 times in a row, each time with the user's Flow
 state and WirePlumber's default devices the same afterwards (the rest of WirePlumber's state, where it remembers the
 volume of every node it has seen, is put back as it was). Ended mid-call by SIGTERM to the runner, the smoke cleaned up
-itself; killed outright, the runner closed its windows and removed its feeders, PulseAudio modules and camera. The shots and logs are in
+itself; killed outright, the runner closed its windows and removed its feeders, PulseAudio modules, folders and camera. The shots and logs are in
 `docs/screenshots/2026-12-12-check-6-call`.
 - **The prompt.** Chromium asks for the camera and the microphone inside the call's window: no window of its own, a
   live preview of the bars and a microphone meter. The page has nothing until *Allow this time*.

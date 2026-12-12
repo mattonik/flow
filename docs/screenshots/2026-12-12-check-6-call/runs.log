@@ -44,7 +44,12 @@ n4    fail    11      --neutralise session-type: "Timed out waiting for the port
 t3    rc 143          TERM to the runner mid-call: the smoke cleaned up itself; nothing left (no v4l2loopback,
                       modules, feeders, windows or profile), flow-shell active
 t4    rc 137          SIGKILL to the smoke mid-call: the runner closed its 3 windows, stopped its 2 feeders,
-                      unloaded its 3 modules and removed v4l2loopback; nothing left
+                      unloaded its 3 modules and removed v4l2loopback, but the smoke's state folder stayed in /tmp:
+                      the smoke now notes it, and the runner removes it with Chromium's profile
 r21   pass    27      microphone RMS 0.062, muted 0.0049, unmuted 0.532
 r22   pass    27      microphone RMS 0.086, muted 0.0036, unmuted 0.397
 r23   pass    27      microphone RMS 0.061, muted 0.0071, unmuted 0.556 (smoke.log and the shots)
+t5    rc 137          SIGKILL to the smoke mid-call: the runner closed its 3 windows, stopped its 2 feeders,
+                      unloaded its 3 modules, removed its state folder, Chromium's profile and v4l2loopback;
+                      nothing left
+r24   pass    27

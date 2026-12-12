@@ -76,7 +76,7 @@ trap 'kill -TERM $pid 2>/dev/null' TERM INT HUP
 wait $pid; status=$?
 while kill -0 $pid 2>/dev/null; do wait $pid; status=$?; done
 trap - TERM INT HUP
-# A smoke killed outright leaves its windows (whose Chromium holds the camera), its profile, its feeders, its modules
+# A smoke killed outright leaves its windows (whose Chromium holds the camera), its folders, its feeders, its modules
 # and the camera: what it noted and didn't remove.
 leftover() { sed -n "s/^$1 //p" "$FLOW_CALL_LEFTOVERS"; }
 for id in $(leftover window); do
@@ -89,8 +89,8 @@ for id in $(leftover module); do
     pactl unload-module "$id" 2>/dev/null && echo "unloaded the PulseAudio module the smoke left ($id)"
 done
 if [ -n "$(leftover window)$(leftover pgid)" ]; then sleep 5; fi
-for path in $(leftover profile); do
-    case "$path" in /tmp/flow-call-chromium-*) rm -rf "$path" ;; esac
+for path in $(leftover folder); do  # the state folder and Chromium's profile
+    case "$path" in /tmp/flow-call-*) rm -rf "$path" && echo "removed the folder the smoke left ($path)" ;; esac
 done
 rm -f "$FLOW_CALL_LEFTOVERS"
 if [ -z "$loopback_before" ] && [ -e /sys/module/v4l2loopback ]; then
