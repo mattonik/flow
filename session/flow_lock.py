@@ -66,18 +66,30 @@ def appearance(env):
     return "lightMode=true" in lines, "reduceMotion=true" in lines
 
 
-def session_locked(env):
-    """logind's LockedHint for this session (Niri sets it once every output shows a lock, and clears it on unlock): True,
-    False, or None when it can't be read (no XDG_SESSION_ID, no loginctl)."""
-    session = env.get("XDG_SESSION_ID")
-    if not session:
-        return None
+def loginctl(env, *args):
+    """loginctl's answer, or None when it fails or can't be run."""
     try:
-        done = subprocess.run(["loginctl", "show-session", session, "-p", "LockedHint", "--value"], env=env,
-                              stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=2)
+        done = subprocess.run(["loginctl", *args], env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                              timeout=2)
     except (OSError, subprocess.TimeoutExpired):
         return None
-    return {"yes": True, "no": False}.get(done.stdout.strip()) if done.returncode == 0 else None
+    return done.stdout.strip() if done.returncode == 0 else None
+
+
+def graphical_session(env):
+    """The user's graphical session, as logind names it (the user's Display), or None. Niri sets LockedHint on the session it
+    was started in, the display manager's login. Not XDG_SESSION_ID: Search's Lock runs flow-lock from the shell, a user
+    service, which has whatever was last imported into the user manager when it started (an ssh session's, in the test guest)."""
+    return loginctl(env, "show-user", str(os.getuid()), "-p", "Display", "--value") or None
+
+
+def session_locked(env):
+    """logind's LockedHint for the user's graphical session (Niri sets it once every output shows a lock, and clears it on
+    unlock): True, False, or None when it can't be read (no graphical session, no loginctl)."""
+    session = graphical_session(env)
+    if session is None:
+        return None
+    return {"yes": True, "no": False}.get(loginctl(env, "show-session", session, "-p", "LockedHint", "--value"))
 
 
 def pam_service(env):

@@ -24,6 +24,7 @@ M = [
  ("swaylock-death-counts", "                remove(self.marker)\n                time.sleep(SWAYLOCK_PAUSE)\n                continue", "                failures += 1\n                time.sleep(SWAYLOCK_PAUSE)\n                continue"),
  ("no-kill-on-timeout", "                lock.kill()\n", "                pass\n"),
  ("cores-on", "    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))\n", "    pass\n"),
+ ("session-from-environment", 'return loginctl(env, "show-user", str(os.getuid()), "-p", "Display", "--value") or None', 'return env.get("XDG_SESSION_ID") or None'),
  ("lock-test-rule-wider", 'TEST_SERVICE = re.compile(r"flow-lock-test[a-z0-9-]*")', 'TEST_SERVICE = re.compile(r".+")'),
 ]
 only = sys.argv[1].split(",") if len(sys.argv) > 1 else None

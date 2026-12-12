@@ -338,10 +338,9 @@ typed=$({tools['head']} -c 512 | {tools['tr']} -d '\\000\\n')
         config = self.work / ("config-light" if light else "config-dark")
         config.mkdir(exist_ok=True)
         (config / "floe-appearance.ini").write_text(f"[General]\nlightMode={'true' if light else 'false'}\nreduceMotion=false\n")
-        # XDG_SESSION_ID: the graphical session's (the test runs over ssh, in a session of its own), whose LockedHint flow-lock
-        # reads to confirm an unlock, as it does under Niri.
-        env = dict(os.environ, XDG_CONFIG_HOME=str(config), FLOW_LOCK_TEST_PAM_SERVICE=test_service, FLOW_LOCK_TEST_RUN=self.nonce,
-                   XDG_SESSION_ID=self.session)
+        # XDG_SESSION_ID stays the ssh session's (the test runs in a session of its own): flow-lock finds the graphical session,
+        # whose LockedHint Niri sets, from logind, as it must when Search's Lock runs it from a shell with a stale id.
+        env = dict(os.environ, XDG_CONFIG_HOME=str(config), FLOW_LOCK_TEST_PAM_SERVICE=test_service, FLOW_LOCK_TEST_RUN=self.nonce)
         if system_bus:
             env["DBUS_SYSTEM_BUS_ADDRESS"] = system_bus
         if pin_service:
@@ -1422,7 +1421,11 @@ exec {python} -S -P -m lock_pin --socket {self.pin_store.socket} check
         for config in (Path.home() / ".swaylock" / "config",):
             if config.exists():
                 raise Failed(f"{config} exists: flow-lock would run swaylock with it")
-        self.step("preflight", f"system {os.readlink('/run/current-system')}; lock {self.lock} (qml {self.qml}); session {self.session}")
+        ssh = os.environ.get("XDG_SESSION_ID", "")
+        if not ssh or ssh == self.session:
+            raise Failed(f"XDG_SESSION_ID is {ssh or 'unset'}, not an ssh session apart from the graphical session {self.session}")
+        self.step("preflight", f"system {os.readlink('/run/current-system')}; lock {self.lock} (qml {self.qml}); session {self.session}; "
+                               f"the locks' XDG_SESSION_ID {ssh} (ssh)")
 
     def run(self, groups):
         self.work.mkdir(parents=True, exist_ok=True)

@@ -7,8 +7,10 @@ Each stand-in reads its next step from a plan file, one line per start, and reco
   without ever locking), ``hang`` (never locks), ``ready-wait`` (locked, then waits for a file to exist and exits 0).
 - swaylock: ``ready0`` (writes to --ready-fd, exits 0), ``fail2`` (exits 2 before locking), ``readykill``, ``exit0`` (exits 0
   without locking), ``hang`` (never locks, ignores SIGTERM).
-- loginctl: prints the contents of ``lockedhint`` (yes or no) for ``show-session``, as logind's LockedHint; with no such file,
-  fails. Only used when the environment has XDG_SESSION_ID.
+- loginctl: ``show-user UID -p Display`` prints the contents of ``display`` (the user's graphical session), and fails without it;
+  ``show-session`` of that session prints the contents of ``lockedhint`` (yes or no), as logind's LockedHint, and fails without
+  it; ``show-session`` of any other session prints ``no``, as logind does for a live ssh session. Every stage's environment has
+  ``XDG_SESSION_ID=607``, an ssh session's, as the shell's had in the test guest: flow-lock must not go by it.
 """
 import os
 from pathlib import Path
@@ -46,9 +48,19 @@ esac
 LOGINCTL = r"""#!/bin/sh
 dir=$(dirname "$0")
 echo "$*" >> "$dir/loginctl.calls"
-[ -f "$dir/lockedhint" ] && exec cat "$dir/lockedhint"
-exit 1
+case $1 in
+    show-user) [ -f "$dir/display" ] && exec cat "$dir/display"; exit 1 ;;
+    show-session)
+        if [ -f "$dir/display" ] && [ "$2" = "$(cat "$dir/display")" ]; then
+            [ -f "$dir/lockedhint" ] && exec cat "$dir/lockedhint"
+            exit 1
+        fi
+        echo no ;;
+    *) exit 1 ;;
+esac
 """
+
+SSH_SESSION = "607"  # XDG_SESSION_ID in every stage: an ssh session's, live and unlocked
 
 BUSCTL = r"""#!/bin/sh
 dir=$(dirname "$0")
@@ -93,7 +105,8 @@ class Stage:
         (self.home / ".config").mkdir(parents=True)
         self.themes = self.dir / "themes"
         self.themes.mkdir()
-        self.env = {"HOME": str(self.home), "XDG_RUNTIME_DIR": str(self.runtime), "PATH": f"{self.dir}:{os.environ['PATH']}"}
+        self.env = {"HOME": str(self.home), "XDG_RUNTIME_DIR": str(self.runtime), "PATH": f"{self.dir}:{os.environ['PATH']}",
+                    "XDG_SESSION_ID": SSH_SESSION}
         self.programs = {"quickshell": str(self.dir / "quickshell"), "qml": "/store/lock.qml",
                          "swaylock": str(self.dir / "swaylock"), "themes": str(self.themes)}
 
@@ -101,8 +114,8 @@ class Stage:
         return [arg for name, value in self.programs.items() for arg in (f"--{name}", value)] + ["--", *user]
 
     def hint(self, value):
-        """logind's LockedHint as the stand-in loginctl reports it, for session 7."""
-        self.env["XDG_SESSION_ID"] = "7"
+        """logind's LockedHint as the stand-in loginctl reports it, for session 7, the user's graphical session."""
+        (self.dir / "display").write_text("7\n")
         (self.dir / "lockedhint").write_text(f"{value}\n")
 
     def script(self, *settings):
@@ -254,9 +267,50 @@ class SupervisorTest(unittest.TestCase):
 
     def test_an_unreadable_locked_hint_trusts_exit_zero(self):
         stage = self.stage(quickshell=["ready0"])
-        stage.env["XDG_SESSION_ID"] = "7"  # and no lockedhint file: the stand-in loginctl fails
+        (stage.dir / "display").write_text("7\n")  # and no lockedhint file: the stand-in loginctl fails
         self.assertEqual(self.run_main(stage), 0)
         self.assertEqual(len(stage.calls("quickshell")), 1)
+
+    def test_no_graphical_session_trusts_exit_zero(self):
+        stage = self.stage(quickshell=["ready0"])  # no display file: logind names no Display
+        self.assertEqual(self.run_main(stage), 0)
+        self.assertEqual(len(stage.calls("quickshell")), 1)
+        self.assertFalse([call for call in stage.calls("loginctl") if call.startswith("show-session")])
+
+    def test_the_locked_hint_is_the_graphical_sessions_whatever_XDG_SESSION_ID_says(self):
+        # Search's Lock runs flow-lock from the shell, a user service, with the user manager's XDG_SESSION_ID: an ssh
+        # session's. Niri sets LockedHint on its own session, the user's Display.
+        stage = self.stage()
+        stage.hint("yes")
+        self.assertIs(flow_lock.session_locked(stage.env), True)
+        self.assertEqual(stage.calls("loginctl"), [f"show-user {os.getuid()} -p Display --value",
+                                                   "show-session 7 -p LockedHint --value"])
+
+    def test_a_second_daemonize_with_an_ssh_sessions_id_returns_at_once_while_locked(self):
+        # swayidle's before-sleep while Search's lock is up: logind's word, not a 15 s wait that ends in failure.
+        stage = self.stage(quickshell=["ready-wait"])
+        stage.hint("yes")
+        first = subprocess.Popen([sys.executable, "-c", stage.script(), *stage.argv()],
+                                 env=dict(stage.env, PYTHONPATH=str(Path(flow_lock.__file__).parent)))
+        try:
+            self.assertTrue(flow_lock.wait_for(lambda: (stage.runtime / "flow-lock.locked").exists(), 10))
+            with patch.object(flow_lock, "DAEMON_TIMEOUT", 1.0):
+                started = time.monotonic()
+                self.assertEqual(self.run_main(stage, "-f"), 0)
+                self.assertLess(time.monotonic() - started, 0.9)
+            self.assertEqual(len(stage.calls("quickshell")), 1)
+        finally:
+            stage.hint("no")
+            (stage.dir / "go").touch()
+            first.wait(10)
+
+    def test_a_dead_lock_holding_the_graphical_session_is_never_given_up(self):
+        # Nothing could lock, and this supervisor never locked, but the graphical session is locked (a dead lock holds it):
+        # try again, never exit 1 and leave the screen locked with no lock to unlock it.
+        stage = self.stage(quickshell=["exit255"], swaylock=["fail2"])
+        stage.hint("yes")
+        with patch.object(flow_lock, "SWAYLOCK_TRIES", 1):
+            self.assertIsNone(flow_lock.Supervisor(stage.programs, stage.env, str(stage.runtime)).attempt())
 
     def test_a_missing_pam_service_falls_back_to_swaylock_at_once(self):
         stage = self.stage(quickshell=["ready0"], swaylock=["ready0"])
