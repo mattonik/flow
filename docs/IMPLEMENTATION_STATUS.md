@@ -2927,7 +2927,9 @@ Chromium's sharing bar, while the screen is shared. It isn't a small change, so 
   only shows when the Island is opened isn't one, so an in-use dot that rests on screen would be an exception to
   ADR-0014, for the user to decide.
 - **Proposed in [ADR-0023](engineering/ADR-0023-camera-microphone-screen-in-use.md)** (12 December 2026, not decided):
-  the options for where the sign shows and how the camera is found, and a first step for the guest.
+  the options for where the sign shows and how the camera is found, and a first step for the guest. For the screen,
+  Niri 26.04's event stream is simpler than the PipeWire node: it reports casts (`CastsChanged`,
+  `CastStartedOrChanged`, `CastStopped`), with their target and whether they are streaming (`is_active`).
 
 **Chromium's sharing bar takes the focus (follow-up).** Keep the call's window focused when the bar opens: a Niri
 window rule on the bar (no app ID, floating, *is sharing* in its title, in each language Chromium is set to), or Floe
