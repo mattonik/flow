@@ -163,7 +163,7 @@ name (`spaces.desktop_file`). Teams, ChatGPT and Google Messages have no Linux a
   answered. The trial machine logs in with a password.
 - Memory: the three web apps were 1.0 to 1.5 GB resident in the guest, besides two Firefox processes. The Air has 2 to
   8 GB; on the smaller ones that is most of it. The daily log's crashes would show it.
-- Teams calls, screen sharing and Figma's fonts and shaders stay checks 6 and 7, on the trial machine.
+- Teams calls, screen sharing and Figma's fonts and shaders stay checks 6 and 7, on the trial machine. In the guest, a call through these apps' Chromium and flags passed on 12 December 2026, with fake devices and a page that calls itself (ADR-0020's check 6 row). Chromium shares the screen through the portal only when the session's `XDG_SESSION_TYPE` is `wayland`, as Niri, the installed shell and the user manager have it in the guest, so the apps Floe launches have it too. Started without it (from an ssh login, for example), Chromium shares an empty X11 screen through XWayland.
 - Search's Log out and Niri's Super+Shift+E close the apps first. Only when the shell doesn't answer does the chord fall
   back to Niri's own quit, which leaves the apps running, and Firefox's crash reporters can then open at the next
   login beside the places. An app D-Bus starts (Files) isn't in a scope `flow-logout` stops, and still ends with Niri.

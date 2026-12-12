@@ -1,0 +1,55 @@
+Every run of tests/run_call_smoke.sh in the guest on 2026-12-12, on main's build
+(/nix/store/msifr9zq…-nixos-system-floe-test-26.11.20261107.f4a03c0), in order. Each run left the user's
+Flow state, settings, appearance, recovery markers and Niri links unchanged, and WirePlumber's state as before
+once put back (from t1 on, its default-nodes compared before that).
+Checks passed are out of 27.
+
+run   result  checks  what it showed, and the change that followed
+run1  fail     1      insmod picked v4l2loopback.ko.cer: the module is now found by its exact name
+run2  fail     9      microphone muted 0.0059 against 0.099: WebRTC still sends a little, so muted is now
+                      measured against the level, not against zero
+run3  fail    16      a TypeError on a fractional window size from Niri: sizes are rounded to pixels
+run4  fail    26      "nothing holds /dev/video9" counted the camera's own GStreamer feeder: feeders are left out
+run5  pass    27
+r6    pass    27
+r7    pass    27
+run8  pass    27
+run9  fail    25      IndexError at stop-cast: Chromium's Share starts a new portal session, so the smoke waits for
+                      a single active cast before reading it
+run10 fail    21      the window frame was taken before the window's first frame (1280 wide): the smoke waits for
+                      the received width to be the window's
+run11 pass    27
+run12 pass    27
+run13 pass    27
+run14 pass    27
+n1    fail    11      --neutralise session-type: "Timed out waiting for the portal's Share Screen dialog"
+n2    fail     9      --neutralise session-type, failed early at the microphone (level 0.025, muted 0.0083):
+                      the level is now the RMS from WebRTC's totalAudioEnergy over two seconds
+n3    fail    11      --neutralise session-type: "Timed out waiting for the portal's Share Screen dialog"
+r15   pass    27      microphone RMS 0.077, muted 0.0038, unmuted 0.479
+r16   pass    27      microphone RMS 0.065, muted 0.0038, unmuted 0.602
+r17   pass    27      microphone RMS 0.067, muted 0.0000, unmuted 0.406
+
+After the review: the clean-up survives signals and failures (a runner trap, SIGTERM and SIGHUP handlers, leftovers
+noted for the runner), presence checks for Chromium's camera holder and capture stream, named frames, the RMS over
+totalSamplesDuration, and default-nodes compared.
+t1    pass    27      meant as a TERM to the runner, but the 85 s timeout came after the run ended
+t2    pass    27      meant as a SIGKILL to the smoke, but the script found no python3 child to kill
+r18   fail     1      read the default source (flow-call-out.monitor) before WirePlumber, restarted by t2's runner
+                      a moment before, had made the run's microphone the default: the smoke now waits up to 10 s
+r19   pass    27      microphone RMS 0.108, muted 0.0013, unmuted 0.373
+r20   pass    27      microphone RMS 0.079, muted 0.0084, unmuted 0.592
+n4    fail    11      --neutralise session-type: "Timed out waiting for the portal's Share Screen dialog"
+                      (neutralised/smoke.log, neutralised/03-failed.png)
+t3    rc 143          TERM to the runner mid-call: the smoke cleaned up itself; nothing left (no v4l2loopback,
+                      modules, feeders, windows or profile), flow-shell active
+t4    rc 137          SIGKILL to the smoke mid-call: the runner closed its 3 windows, stopped its 2 feeders,
+                      unloaded its 3 modules and removed v4l2loopback, but the smoke's state folder stayed in /tmp:
+                      the smoke now notes it, and the runner removes it with Chromium's profile
+r21   pass    27      microphone RMS 0.062, muted 0.0049, unmuted 0.532
+r22   pass    27      microphone RMS 0.086, muted 0.0036, unmuted 0.397
+r23   pass    27      microphone RMS 0.061, muted 0.0071, unmuted 0.556 (smoke.log and the shots)
+t5    rc 137          SIGKILL to the smoke mid-call: the runner closed its 3 windows, stopped its 2 feeders,
+                      unloaded its 3 modules, removed its state folder, Chromium's profile and v4l2loopback;
+                      nothing left
+r24   pass    27
