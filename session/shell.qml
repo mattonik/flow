@@ -1026,7 +1026,12 @@ ShellRoot {
     Timer { id: displaysSettle; interval: 1200; onTriggered: root.readDisplays() }
     Process {
         id: displaysMonitor
-        command: ["udevadm", "monitor", "--udev", "--subsystem-match=usb/usb_device", "--subsystem-match=drm"]
+        // The kernel stops the monitor when the shell dies, as it does the controller. Quickshell ends its processes only
+        // when it quits by itself: SIGTERM (a stop) or SIGKILL leaves them, the unit's KillMode=process keeps them, and
+        // udevadm, which writes only when a device comes or goes, would never notice. (A crash is different: Quickshell's
+        // handler execs a new shell in the same process, so nothing dies and this does not fire.)
+        command: ["sh", "-c", 'command -v setpriv >/dev/null && exec setpriv --pdeathsig TERM "$@"; exec "$@"', "sh",
+                  "udevadm", "monitor", "--udev", "--subsystem-match=usb/usb_device", "--subsystem-match=drm"]
         running: true
         onStarted: root.readDisplays()
         stdout: SplitParser { onRead: line => { if (line.startsWith("UDEV  [")) displaysSettle.restart() } }
