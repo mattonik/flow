@@ -4,7 +4,8 @@ name: Intel Mac system
 # trial machine), built on an x86_64 runner: Flow's own pieces for x86_64, which no other job builds, Broadcom's wl
 # driver and the camera's facetimehd driver for the default kernel, and the camera's firmware, which nixpkgs fetches
 # from Apple. The rest comes from cache.nixos.org. Flow's code and the lock trigger it, as the Air is the only x86_64
-# system Flow is built for; floe-tests.yml evaluates the system and its check's assertions on every PR.
+# system Flow is built for; floe-tests.yml evaluates the system and its check's assertions on every PR. The Air's installer ISO
+# is intel-mac-iso.yml's.
 on:
   pull_request:
     paths: [flake.nix, flake.lock, modules/**, session/**, packages/**, patches/**, tests/intel-mac-configuration.nix, .github/workflows/intel-mac.yml]
@@ -35,3 +36,4 @@ jobs:
           find -L system/kernel-modules -name 'wl.ko*'
           nix path-info -S ./system | awk '{ printf "closure: %.1f GiB\n", $2 / 2^30 }'
           df -h /
+

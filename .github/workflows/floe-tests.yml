@@ -77,5 +77,11 @@ jobs:
         run: |
           nix eval .#nixosConfigurations.intel-mac-check.config.system.build.toplevel.drvPath
           nix eval .#checks.x86_64-linux.intel-mac.drvPath
+      # Its installer ISO (nixosConfigurations.intel-mac-installer), with Broadcom's wl for the ISO's own kernel: evaluated
+      # with its check's assertions; intel-mac.yml builds and uploads the ISO.
+      - name: Evaluate the Intel Mac installer ISO and its check
+        run: |
+          nix eval .#packages.x86_64-linux.intel-mac-iso.drvPath
+          nix eval .#checks.x86_64-linux.intel-mac-installer.drvPath
       - name: Build Flow's wrappers and validate the rendered Niri config
         run: nix build -L --no-link .#checks.aarch64-linux.module .#checks.aarch64-linux.displaylink .#checks.aarch64-linux.macbook .#packages.aarch64-linux.flow-pointer
