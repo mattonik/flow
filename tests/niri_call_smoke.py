@@ -768,6 +768,7 @@ class Smoke:
                 typed = self.pages.wait(["typed"], timeout=max(0.1, end - time.monotonic()))["text"]
             except Failed:
                 break
+        self.shot("typed-while-sharing")
         check("screen: the call keeps the keyboard focus while Chromium's sharing bar shows, and a word typed reaches "
               "the call", now.get("id") == call["id"] and typed.endswith(FOCUS_WORD), json.dumps({
                   "focused": {k: now.get(k) for k in ("id", "app_id", "title", "is_floating", "pid")},

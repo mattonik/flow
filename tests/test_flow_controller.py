@@ -93,6 +93,7 @@ class FakeNiri:
 
     def __init__(self, path):
         self.windows = [window(7, "one", 1), window(8, "two", 2)]
+        self.actions = []  # the actions asked for, in order
         self.streams = []
         self.lock = threading.Lock()  # the streams are shared by each connection's thread and the test's
         self.server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -122,6 +123,11 @@ class FakeNiri:
                     self.send({"WorkspacesChanged": {"workspaces": [WORKSPACE]}})
                     self.send({"WindowsChanged": {"windows": self.windows}})
                     return
+                if isinstance(request, dict) and "Action" in request:
+                    self.actions.append(request["Action"])
+                    stream.write(b'{"Ok":"Handled"}\n')
+                    stream.flush()
+                    continue
                 answer = {"Workspaces": [WORKSPACE], "Windows": self.windows, "Outputs": OUTPUTS}[request]
                 stream.write(json.dumps({"Ok": {request: answer}}).encode() + b"\n")
                 stream.flush()
@@ -1553,6 +1559,100 @@ class MainTest(unittest.TestCase):
                 signal.alarm(0)  # the handler's deadline, in this test's own process
                 signal.signal(signal.SIGTERM, previous)
         self.assertEqual(seen, [(-1, False)])
+
+
+def bar(ident=9, pid=107, **changes):
+    """Chromium's "… is sharing your screen" bar, as Niri tells it: floating, of no app ID, of the call's process."""
+    return {"id": ident, "title": "127.0.0.1 is sharing your screen.", "app_id": "", "pid": pid, "workspace_id": 1,
+            "is_focused": True, "is_floating": True, "is_urgent": False,
+            "layout": {"pos_in_scrolling_layout": None, "tile_size": [480.0, 66.0]}, **changes}
+
+
+class FocusBackToTest(unittest.TestCase):
+    """Which window an app's window opened unasked hands the focus back to."""
+
+    def test_a_floating_window_of_no_app_id_of_the_focused_windows_process_hands_it_back(self):
+        self.assertEqual(fc.focus_back_to(bar(), window(7, "call", 1)), 7)
+        self.assertEqual(fc.focus_back_to(bar(app_id=None), window(7, "call", 1)), 7)
+
+    def test_a_window_with_an_app_id_keeps_the_focus(self):
+        self.assertIsNone(fc.focus_back_to(bar(app_id="chrome-x-Default"), window(7, "call", 1)))
+
+    def test_a_tiled_window_keeps_the_focus(self):
+        self.assertIsNone(fc.focus_back_to(bar(is_floating=False), window(7, "call", 1)))
+
+    def test_another_processs_window_keeps_the_focus(self):
+        self.assertIsNone(fc.focus_back_to(bar(pid=999), window(7, "call", 1)))
+        self.assertIsNone(fc.focus_back_to(bar(pid=None), {**window(7, "call", 1), "pid": None}))
+
+    def test_a_window_opened_with_nothing_focused_keeps_the_focus(self):
+        self.assertIsNone(fc.focus_back_to(bar(), None))
+
+    def test_the_focused_window_itself_hands_nothing_back(self):
+        self.assertIsNone(fc.focus_back_to(bar(ident=7), window(7, "call", 1)))
+
+
+class FocusBackTest(ClockedCase):
+    """The controller hands the focus back from Chromium's sharing bar (focus_back_to) to the call it opened over."""
+
+    def opened(self, window, focused=True):
+        self.niri.send({"WindowOpenedOrChanged": {"window": window}})
+        if focused:
+            self.niri.send({"WindowFocusChanged": {"id": window["id"]}})
+
+    def handed_back(self, actions):
+        self.wait_until(lambda seen: self.niri.actions == actions)
+        self.messages(0.3)  # and nothing more
+        self.assertEqual(self.niri.actions, actions)
+
+    def test_the_bar_niri_focuses_as_it_opens_hands_the_focus_back_once(self):
+        self.watching()
+        self.opened(bar())
+        self.handed_back([{"FocusWindow": {"id": 7}}])
+        self.assertEqual(self.controller.stats["focus_handed_back"], 1)
+        self.niri.send({"WindowFocusChanged": {"id": 7}})
+        self.niri.send({"WindowFocusChanged": {"id": 9}})  # the user clicks the bar: it keeps the focus
+        self.messages(0.3)
+        self.assertEqual(self.niri.actions, [{"FocusWindow": {"id": 7}}])
+
+    def test_a_bar_focused_only_after_it_opened_hands_it_back_too(self):
+        self.watching()
+        self.opened(bar(is_focused=False), focused=False)
+        self.messages(0.2)
+        self.assertEqual(self.niri.actions, [])
+        self.niri.send({"WindowFocusChanged": {"id": 9}})
+        self.handed_back([{"FocusWindow": {"id": 7}}])
+
+    def test_a_bar_focused_later_than_unasked_focus_after_it_opened_keeps_it(self):
+        self.watching()
+        self.opened(bar(is_focused=False), focused=False)
+        self.messages(fc.UNASKED_FOCUS + 0.1)
+        self.niri.send({"WindowFocusChanged": {"id": 9}})
+        self.messages(0.3)
+        self.assertEqual(self.niri.actions, [])
+
+    def test_a_window_of_another_process_or_with_an_app_id_keeps_the_focus(self):
+        self.watching()
+        self.opened(bar(ident=9, pid=999))
+        self.opened(bar(ident=10, app_id="chrome-x-Default"))
+        self.opened(bar(ident=11, is_floating=False))
+        self.messages(0.3)
+        self.assertEqual(self.niri.actions, [])
+
+    def test_the_window_it_came_from_closed_meanwhile_is_not_asked_for(self):
+        self.watching()
+        self.opened(bar(is_focused=False), focused=False)
+        self.niri.send({"WindowClosed": {"id": 7}})
+        self.niri.send({"WindowFocusChanged": {"id": 9}})
+        self.messages(0.3)
+        self.assertEqual(self.niri.actions, [])
+
+    def test_a_change_to_a_known_window_is_no_opening(self):
+        self.watching()
+        self.niri.send({"WindowOpenedOrChanged": {"window": {**window(8, "two", 2), "app_id": "", "pid": 107,
+                                                             "is_floating": True, "is_focused": True}}})
+        self.messages(0.3)
+        self.assertEqual(self.niri.actions, [])
 
 
 class NiriStateFocusTimestampTest(unittest.TestCase):

@@ -29,6 +29,7 @@
     <button id="share">Share screen</button>
     <button id="stop">Stop sharing</button>
     <span id="state">Starting…</span>
+    <span id="typed"></span>
   </header>
   <figure><video id="localCam" autoplay muted playsinline></video><figcaption>Camera, sent</figcaption></figure>
   <figure><video id="remoteCam" autoplay muted playsinline></video><figcaption>Camera, received</figcaption>
@@ -184,6 +185,7 @@ let typed = "";
 document.addEventListener("keydown", event => {
   if (event.key.length !== 1) return;
   typed += event.key;
+  $("typed").textContent = "Typed: " + typed;
   report("typed", {text: typed});
 });
 
