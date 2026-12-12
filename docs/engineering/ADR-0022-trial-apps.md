@@ -192,3 +192,10 @@ name (`spaces.desktop_file`). Teams, ChatGPT and Google Messages have no Linux a
   to whichever has the keyboard.
 - A stacked Group of these apps wasn't run: recovery still waits about 1.1 s for a stack's heights
   (`spaces.restore_heights`), and a cold boot's first Chromium window may be later than that.
+- Notifications (measured 2026-12-11, *Notifications to their place* in IMPLEMENTATION_STATUS): the web apps need no
+  flag of their own. Chromium's notifications name no app and carry an empty `desktop-entry` hint and no `sender-pid`;
+  only the page's origin, as the body's first line, tells the web apps apart, so Flow maps a notification to its window
+  by that origin and the window's app ID. That works while each web app is on a host of its own, as Teams, ChatGPT and
+  Messages are; two web apps on one host get no dot and their notifications move nothing. A notification's own default
+  action doesn't move Niri's focus, for Chromium or Figma's Firefox, so a click in the panel goes through `flow-spaces
+  focus-sender`, which shows the whole Group.

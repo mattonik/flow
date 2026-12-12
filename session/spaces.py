@@ -11,6 +11,7 @@ import sys
 import time
 import uuid
 import groups as group_store
+import notify_sender
 import pin_store
 import orphan_io
 from launching import app_command
@@ -48,6 +49,32 @@ def query(*names):
                     raise ValueError(f"Niri did not answer {name}: {reply.get('Err') if isinstance(reply, dict) else reply}")
                 answers.append(reply["Ok"][name])
     return answers
+
+
+def focus_space(space, member):
+    """Focus ``member`` of a space from ``display_spaces``, with the whole space in view.
+
+    Niri scrolls the view only as far as the focused column needs, so focusing a side-by-side Group's middle app
+    from a view that shows part of the Group would leave it cut. Its first and last apps are focused first: the
+    Group fills the display, so once both edges have been brought in, all of it is in view, whichever came first.
+    The member is focused last, and only once."""
+    ends = []
+    if space.get("group_layout") == "side-by-side" and len(space["members"]) > 1:
+        ends = [m["id"] for m in (space["members"][0], space["members"][-1]) if m["id"] != member["id"]]
+    for ident in [*ends, member["id"]]:
+        command("action", "focus-window", "--id", ident)
+
+
+def sender_window(arg, windows):
+    """The window that sent a notification (``arg``: the sender as JSON, session/notify_sender.py), or None when no
+    window matches or the evidence names more than one app."""
+    try:
+        sender = json.loads(arg or "")
+    except ValueError:
+        raise ValueError("This notification's sender could not be read") from None
+    if not isinstance(sender, dict):
+        raise ValueError("This notification's sender could not be read")
+    return notify_sender.resolve(sender, windows, app_name)[0]
 
 
 def focused(workspaces):
@@ -1620,10 +1647,25 @@ def run(pins, op, arg, workspace, windows, socket, groups=(), display=None):
         if space:
             member = next(w for w in space["members"] if w["id"] == window["id"])
             remember_focus(space, member)
+    elif op == "focus-in-view":
+        # A notification's window (focus-sender, in _run_locked), with its whole space in view: the Group's ends
+        # first, then the window (focus_space).
+        window = next((w for w in windows if str(w["id"]) == arg and w["workspace_id"] == workspace["id"]), None)
+        if not window:
+            raise ValueError("This window is no longer available")
+        space = next((s for s in display_spaces(workspace, windows, groups, pins)
+                      if any(w["id"] == window["id"] for w in s["members"])), None)
+        if space:
+            member = next(w for w in space["members"] if w["id"] == window["id"])
+            focus_space(space, member)
+            remember_focus(space, member)
+        else:
+            command("action", "focus-window", "--id", window["id"])  # a Layer
+        command("action", "close-overview")
     elif op not in ("refresh", "observe"):
         raise ValueError("Unknown action")
     here = local_pins(pins, display)
-    if op not in ("focus", "focus-window", "focus-member", "navigate", "stack", "unstack", "group-view", "create-group",
+    if op not in ("focus", "focus-window", "focus-in-view", "focus-member", "navigate", "stack", "unstack", "group-view", "create-group",
                   "dissolve-group", "open-group-member", "rejoin-group", "add-to-group", "remove-from-group",
                   "member-left", "member-right", "adopt-group-order", "member-wider", "member-narrower",
                   "member-taller", "member-shorter", "resize", "settle-resize", "make-layer", "open-layer", "layer-to-space",
@@ -2392,6 +2434,21 @@ def _run_locked(state, op, arg, reshape=True):
         elif op == "make-main":
             pin_store.make_main(displays, arg)
             op, arg = "refresh", None
+        elif op == "focus-sender":
+            # A click on a notification: the window that sent it, on whichever display and workspace it is. Niri's
+            # focus-window goes to its workspace (and display); the in-view focus then shows its whole space. No window,
+            # or windows of several apps that nothing tells apart: nothing moves (the app's own default action ran).
+            window = sender_window(arg, windows)
+            if window is None:
+                op, arg = "refresh", None
+            else:
+                if window.get("workspace_id") != workspace["id"]:
+                    command("action", "focus-window", "--id", window["id"])
+                    workspace, windows = snapshot()
+                    if workspace["id"] != window.get("workspace_id"):
+                        raise ValueError("Focus changed; the notification's app was not shown")
+                    display = here(workspace)
+                op, arg = "focus-in-view", str(window["id"])
         if op == "focus":
             pin = next((p for p in pins if p["id"] == arg), None)
             owner = pin and pin.get("display")

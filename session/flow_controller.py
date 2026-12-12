@@ -21,6 +21,11 @@ Protocol, one JSON object per line on ``socket_path()``:
   client says it has not, no resize is settled: Niri as released says nothing when a drag ends. Flow's Niri
   (patches/niri-resize-edges.patch) does, in each window's ``interactive_resize_edges``: with it, a resize is
   settled once the drag has ended and sizes have been still, whatever the input, and the settle knows the edge held.
+- ``{"notifications": [...], "renewed": [ids]}``: from the shell, every notification it tracks, each
+  ``{"id", "app_name", "desktop_entry", "pid", "body"}``, whenever that list changes; ``renewed`` names those replaced
+  with new text. Watching clients get ``{"unread": {window id: count}}`` whenever the notifications not yet seen
+  change, by the window each came from (session/notify_sender.py), and the current one when they start watching.
+  A notification is seen once the focus has rested on its app for ``SEEN_REST`` with no Flow action running.
 
 Watching clients also get ``{"resize_refused": "..."}`` when such a resize was put back (spaces.settle_resize), and
 ``{"oom_killed": {"app", "app_id", "unit", "reason"}}`` each time systemd-oomd closes an
@@ -46,6 +51,7 @@ import time
 import traceback
 
 from niri_state import NiriState
+import notify_sender
 import oom_notice
 import spaces
 
@@ -73,6 +79,9 @@ BUSY_RETRY = 0.1  # An action holding Flow's locks is waited for by trying again
 # layout, patches/niri-resize-edges.patch): with it no resize is settled while a drag goes on, and the input is not
 # waited for.
 RESIZE_QUIET = 0.3
+# A notification's app is seen once the focus has rested on it this long, and no Flow action holds the locks: a Flow
+# action focuses a Group's ends before its app, and Super+Left/Right held passes over apps the user doesn't stop at.
+SEEN_REST = 0.5
 INBOX_LIMIT = 1 << 20  # no request is this long
 OUTBOX_LIMIT = 16 << 20  # a client this far behind has stopped reading
 # The events the shell reacts to itself: the app menu follows focus, and Niri's own overview hides the shell.
@@ -199,6 +208,10 @@ class Controller:
         self.oom_started = 0.0
         self.oom_ends = 0  # in a row, each within OOM_HEALTHY of its start
         self.oom_notices = collections.deque(maxlen=100)  # [wall clock, notice] sent, for the smoke
+        # The shell's notifications not yet seen, and the last {"unread": ...} line pushed.
+        self.unread = notify_sender.Unread()
+        self.unread_line = json.dumps({"unread": {}}).encode() + b"\n"
+        self.seen_due = None  # when to look at which app the focus rested on
 
     # Niri's event stream -------------------------------------------------------------------------------------
 
@@ -295,8 +308,24 @@ class Controller:
                 self.drags([(w.get("id"), w.get("layout")) for w in windows if isinstance(w, dict)], now)
             self.niri.apply(event)
             self.coalescer.event(now)
+        if name in ("WindowOpenedOrChanged", "WindowsChanged", "WindowClosed", "WindowFocusChanged") \
+                and self.unread.senders:
+            # A window opened or closed may change where one goes; the focus, once it rests, says which app was seen.
+            self.push_unread()
+            if name == "WindowFocusChanged" or self.seen_due is None:  # a title changing doesn't put it off
+                self.seen_due = now + SEEN_REST
         if name in FORWARDED:
             self.broadcast({"event": event})
+
+    # Notifications not yet seen -------------------------------------------------------------------------------
+
+    def push_unread(self):
+        line = json.dumps({"unread": self.unread.counts(self.niri.windows.values(), spaces.app_name)}).encode() + b"\n"
+        if line != self.unread_line:
+            self.unread_line = line
+            for client in list(self.clients):
+                if client.watching:
+                    self.send(client, line)
 
     # Resizes Flow did not make ------------------------------------------------------------------------------
 
@@ -621,6 +650,7 @@ class Controller:
                     self.stats["first_watcher_ms"] = round((time.monotonic() - self.started) * 1000)
                 if self.state_line:
                     self.send(client, self.state_line)
+                self.send(client, self.unread_line)
             if request.get("refresh"):
                 client.asked = request["refresh"]
                 client.waiting.append([client.asked, time.monotonic()])
@@ -632,6 +662,10 @@ class Controller:
                 client.auto_save = bool(request["auto_save"])
             if "input_idle" in request:
                 client.input_busy = not request["input_idle"]
+            if isinstance(request.get("notifications"), list):
+                renewed = request.get("renewed") if isinstance(request.get("renewed"), list) else []
+                self.unread.sync(request["notifications"], renewed, self.niri.windows.values(), spaces.app_name)
+                self.push_unread()
             if request.get("get") == "observe":
                 self.observers.append(client)
             elif request.get("get") == "stats":
@@ -676,7 +710,7 @@ class Controller:
 
     def next_deadline(self):
         deadlines = [self.last_refresh + (SAFETY if self.stream else STREAM_DOWN)]
-        for due in (self.coalescer.due(), self.save_due(), self.settle_due()):
+        for due in (self.coalescer.due(), self.save_due(), self.settle_due(), self.seen_due):
             if due is not None:
                 deadlines.append(due)
         if self.stream is None:
@@ -711,6 +745,13 @@ class Controller:
         # Once the refresh the resize asked for has run, so the last state knows the Group it touched.
         if not busy and settling is not None and now >= settling and self.coalescer.due() is None:
             self.settle(now)
+        if self.seen_due is not None and now >= self.seen_due:
+            if self.flow_busy():
+                self.seen_due = now + SEEN_REST  # the action's last focus is the one that counts
+            else:
+                self.seen_due = None
+                self.unread.seen(self.niri.windows.values(), spaces.app_name)
+                self.push_unread()
         saving = self.save_due()
         if not busy and saving is not None and now >= saving:  # while busy, saving would only meet the same lock
             self.auto_save(now)
