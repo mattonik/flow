@@ -360,6 +360,9 @@ def run_test(run):
             "app crash: Crashes 2: …, flow-trial-draw (SIGSEGV; place Draw back)", timeout=60)
 
     logout(run, record)
+    # The log checks the places once recovery has answered (the shell's recovery state says paused from the moment a
+    # restore starts, so it can't tell): its check, then what Niri shows, which must be what it names.
+    settles("lost", lambda v: "(after log out" in v, "log out: the log checked the places after the log out")
     lost = missing_places()
     check("log out: Notes has no window after recovery", APPS["notes"] in lost, json.dumps(lost))
     named = f"{len(lost)}: " + ", ".join(re.escape(n) + r" \(after log out(, [a-z ]+)?\)" for n in lost)

@@ -525,9 +525,10 @@ def crashes(events, following=()):
     next day's), where a crash's place or shell may come back after midnight."""
     out = []
     events, following = list(events), list(following)
-    # A shell that failed as its session ended went with it (it loses its compositor first): the session's crash, if
-    # the session's end failed, and no crash if it ended cleanly.
+    # A shell that failed as its session ended, not started again between the two, went with it (it loses its
+    # compositor first): the session's crash, if the session's end failed, and no crash if it ended cleanly.
     session_ends = [e["t"] for e in events + following if e["kind"] == "session-end"]
+    starts = [(e["t"], e.get("unit")) for e in events + following if e["kind"] == "unit-start"]
     for i, event in enumerate(events):
         kind, later = event["kind"], events[i + 1:] + following
         if kind == "session-end" and event.get("result") not in (None, "success"):
@@ -535,7 +536,9 @@ def crashes(events, following=()):
         elif kind == "session-lost":
             out.append("session (ended without stopping: power lost, a freeze or a forced power-off)")
         elif kind == "unit-failed":
-            if any(abs(event["t"] - t) <= SAME_CRASH for t in session_ends):
+            if any(abs(event["t"] - t) <= SAME_CRASH and not any(
+                    unit == event.get("unit") and min(t, event["t"]) < at < max(t, event["t"]) for at, unit in starts)
+                   for t in session_ends):
                 continue  # the shell ended with the session
             name = "shell" if event.get("unit") == "flow-shell" else event.get("unit") or "a unit"
             back = next((e["t"] for e in later if e["kind"] == "unit-start" and e.get("unit") == event.get("unit")

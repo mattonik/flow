@@ -139,6 +139,13 @@ class DayLineTest(LogCase):
         tl.record("unit-failed", t=at(40), unit="flow-shell", result="exit-code", code="exited", status="255")
         self.assertIn("| 1: shell (exit status 255; not back) |", self.line())
 
+    def test_a_shell_crash_it_came_back_from_just_before_a_log_out_counts(self):
+        self.start()
+        tl.record("unit-failed", t=at(30), unit="flow-shell", result="signal", code="killed", status="KILL")
+        tl.record("unit-start", t=at(30) + 2, unit="flow-shell")
+        tl.record("session-end", t=at(30) + 8, result="success", code="exited", status="0")
+        self.assertIn("| 1: shell (killed by SIGKILL; back in 2 s) |", self.line())
+
     def test_a_session_that_never_stopped(self):
         tl.record("session-lost", t=at(1), since=at(-600))
         self.start(at(1))

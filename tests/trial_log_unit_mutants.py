@@ -31,6 +31,7 @@ M = [
                             "        while self.pending:")]),
     (T, "never-due", [("        return self.pending[0][0] + SETTLE if self.pending else None", "        return None")]),
     (C, "controller-never-records-due", [("        if self.trial:\n            self.trial_due(now)\n", "")]),
+    (T, "shell-back-before-the-end-folded", [("min(t, event[\"t\"]) < at < max(t, event[\"t\"])", "False")]),
     (T, "shell-at-a-clean-log-out-counts", [('    session_ends = [e["t"] for e in events + following if e["kind"] == "session-end"]',
                                              '    session_ends = [e["t"] for e in events + following if e["kind"] == "session-end"'
                                              ' and e.get("result") not in (None, "success")]')]),
