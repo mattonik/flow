@@ -7,6 +7,7 @@ One line per item, PASS, FAIL or MANUAL, for what the trial's bar can read from 
     check 5        Broadcom's wl driver, NetworkManager's Wi-Fi device and connection, UPower's battery, and the
                    thresholds Floe's running shell warns at beside UPower's own
     check 6        the FaceTime HD camera, and a microphone in PipeWire
+    check 7        Figma's font helper (flow-figma-agent) answering with every font file fontconfig lists
     check 8        Niri's outputs: MANUAL, with what to do, until a second monitor is plugged in
     check 4        what logind does when the lid closes, whether it may suspend, and that swayidle holds the suspend
                    until Floe's lock is up
@@ -19,11 +20,12 @@ readable only by root, so the fallback loader is then judged by what systemd-boo
     flow-air-check [-o FILE]
 
 Exit status: 0 with no FAIL, 1 with one or more. nixosModules.intel-mac installs it, and sets what it compares with:
-FLOW_AIR_BROADCOM_WIFI and FLOW_AIR_CAMERA (the module's two options, 1 or 0) and FLOW_AIR_ESP (the EFI partition's
-mount point).
+FLOW_AIR_BROADCOM_WIFI and FLOW_AIR_CAMERA (the module's two options, 1 or 0), FLOW_AIR_FIGMA_FONTS
+(services.flow.figmaFonts.enable, 1 or 0) and FLOW_AIR_ESP (the EFI partition's mount point).
 """
 
 import argparse
+import http.client
 from datetime import datetime, timezone
 import json
 import os
@@ -31,6 +33,8 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import urllib.error
+import urllib.request
 
 PASS, FAIL, MANUAL = "PASS", "FAIL", "MANUAL"
 
@@ -41,6 +45,8 @@ BCM4360 = "14e4:43a0"
 # What Floe's lock needs before a suspend (modules/flow.nix sets logind's InhibitDelayMaxSec to 20).
 LOCK_DELAY_USEC = 20_000_000
 SUSPENDING = ("suspend", "suspend-then-hibernate", "hybrid-sleep")
+# Where figma.com asks for the machine's fonts (modules/flow.nix, services.flow.figmaFonts.enable).
+FIGMA_AGENT = "http://127.0.0.1:44950"
 
 
 def run_command(argv, timeout=10):
@@ -54,13 +60,27 @@ def run_command(argv, timeout=10):
     return done.returncode, done.stdout
 
 
-class Machine:
-    """The files and commands the report reads. Tests give it a folder of recorded files and recorded command output."""
+def http_get(url, timeout=5):
+    """(status, body) of a GET on this machine, never through a proxy; status 0 when nothing answers in HTTP."""
+    try:
+        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(url, timeout=timeout) as response:
+            return response.status, response.read().decode("utf-8", errors="replace")
+    except urllib.error.HTTPError as error:
+        error.close()
+        return error.code, ""
+    except (OSError, http.client.HTTPException):
+        return 0, ""
 
-    def __init__(self, root="/", run=run_command, env=None):
+
+class Machine:
+    """The files, commands and local URLs the report reads. Tests give it a folder of recorded files and recorded command
+    output and answers."""
+
+    def __init__(self, root="/", run=run_command, env=None, get=http_get):
         self.root = Path(root)
         self.run = run
         self.env = os.environ if env is None else env
+        self.get = get
 
     def path(self, name):
         return self.root / name.lstrip("/")
@@ -409,6 +429,61 @@ def check_call(machine):
     return lines
 
 
+# Check 7: Figma's fonts.
+
+def plural(n, word):
+    return f"{n} {word}{'' if n == 1 else 's'}"
+
+
+FONT_EXTENSIONS = (".ttf", ".ttc", ".otf", ".otc")
+
+
+def check_figma(machine):
+    lines = []
+    helper = FIGMA_AGENT.split("//")[1]
+    if not flag(machine, "FLOW_AIR_FIGMA_FONTS"):
+        lines.append(line(MANUAL, "check 7", "font helper",
+                          "services.flow.figmaFonts.enable is off: turn it on for this machine's fonts in Figma"))
+    else:
+        status, body = machine.get(f"{FIGMA_AGENT}/figma/font-files")
+        try:
+            files = json.loads(body).get("fontFiles") if status == 200 else None
+        except (json.JSONDecodeError, AttributeError):
+            files = None
+        if isinstance(files, dict):
+            fonts = sum(len(fonts) for fonts in files.values() if isinstance(fonts, list))
+            rc, out = machine.run(["fc-list", "--format", "%{file}\n"])
+            wanted = {f for f in out.splitlines() if f.lower().endswith(FONT_EXTENSIONS)} if rc == 0 else set()
+            missing = sorted(wanted - set(files))
+            if not fonts:
+                lines.append(line(FAIL, "check 7", "font helper", "flow-figma-agent answers with no fonts"))
+            elif rc != 0:
+                lines.append(line(FAIL, "check 7", "font helper", f"fontconfig's own list couldn't be read ({rc})"))
+            elif missing:
+                lines.append(line(FAIL, "check 7", "font helper",
+                                  f"flow-figma-agent doesn't list {len(missing)} of fontconfig's {len(wanted)} font "
+                                  f"files, {missing[0]} among them: log out and in again, as it finds its font folders "
+                                  "when it starts"))
+            else:
+                lines.append(line(PASS, "check 7", "font helper",
+                                  f"flow-figma-agent answers on {helper}: {plural(fonts, 'font')} in "
+                                  f"{plural(len(files), 'file')}, every font file fontconfig lists"))
+        else:
+            rc, out = machine.run(["systemctl", "--user", "show", "flow-figma-agent.service", "-p", "ActiveState",
+                                   "--value"])
+            state = out.strip() if rc == 0 and out.strip() else "unknown"
+            lines.append(line(FAIL, "check 7", "font helper",
+                              (f"its answer wasn't a font list ({status})" if status else f"nothing answers on {helper}")
+                              + f"; flow-figma-agent is {state}: run this in Floe's session, "
+                              "and see systemctl --user status flow-figma-agent"))
+    lines.append(line(MANUAL, "check 7", "a real file",
+                      "sign in to Figma in its place, open a real file, and under the Figma menu's Preferences, "
+                      "Permissions and helpers, Apps on device, choose Connect until it says Connected; then a font "
+                      "installed on this machine is in Figma's font list, its text shows at a normal zoom and pan, and "
+                      "the file is usable"))
+    return lines
+
+
 # Check 8: a second monitor.
 
 def check_outputs(machine):
@@ -502,7 +577,7 @@ def check_lid(machine):
 
 def report(machine):
     return (record_machine(machine) + check_boot(machine) + check_wifi(machine) + check_battery(machine)
-            + check_call(machine) + check_outputs(machine) + check_lid(machine))
+            + check_call(machine) + check_figma(machine) + check_outputs(machine) + check_lid(machine))
 
 
 def render(lines, when):
