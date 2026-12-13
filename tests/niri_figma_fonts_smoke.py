@@ -150,9 +150,9 @@ def check_answer():
     headers = get("/figma/version", origin=FIGMA)[1]
     check("agent: CORS allows https://www.figma.com", headers.get("access-control-allow-origin") == FIGMA,
           str(headers.get("access-control-allow-origin")))
-    other = get("/figma/version", origin="https://example.com")[1]
-    check("agent: CORS allows no other origin", "access-control-allow-origin" not in {k.lower() for k in other},
-          str(other.get("access-control-allow-origin")))
+    # It names https://www.figma.com whatever the origin, which a browser on any other origin refuses.
+    other = get("/figma/version", origin="https://example.com")[1].get("access-control-allow-origin")
+    check("agent: CORS allows no other origin", other not in ("https://example.com", "*"), str(other))
     status, headers, _ = get("/figma/font-files", origin=FIGMA, method="OPTIONS", headers={
         "Access-Control-Request-Method": "GET", "Access-Control-Request-Private-Network": "true"})
     check("agent: a private network preflight from figma.com is allowed",
