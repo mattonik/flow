@@ -842,6 +842,21 @@ def lid_ignored(on):
     wait_for(lambda: logind("HandleLidSwitch") == want, f"logind's HandleLidSwitch {want}", timeout=10)
 
 
+def logind_config():
+    """logind's configuration as systemd reads it, each file's name included (systemd-analyze cat-config)."""
+    return subprocess.run(["systemd-analyze", "cat-config", "systemd/logind.conf"], text=True, stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT, timeout=30).stdout
+
+
+def suspend_put_back():
+    """logind's lid setting and the kernel's suspend test back as they were, and whether they are: no drop-in in
+    logind's configuration, and the test at none."""
+    lid_ignored(False)
+    if pm_test_level() not in (None, "none"):
+        set_pm_test("none")
+    return LOGIND_DROPIN.name not in logind_config() and pm_test_level() in (None, "none")
+
+
 def lock_wrapper_without_log(run):
     """``trial-log-off``: a copy of the installed flow-lock whose supervisor doesn't record (no FLOW_TRIAL_LOG=1)."""
     wrapper = Path(shutil.which("flow-lock")).resolve()
@@ -934,6 +949,11 @@ def suspend(run, how):
             finally:
                 devices.close()
 
+    # A hang-up (ssh lost) or a stop ends the phase through the finally below, which puts the suspend test and
+    # logind's lid setting back.
+    def stop(number, _):
+        raise Failed(f"suspend: stopped by signal {number}")
+    handlers = {s: signal.signal(s, stop) for s in (signal.SIGHUP, signal.SIGTERM, signal.SIGINT)}
     if what == "lid-ignore":
         lid_ignored(True)
     try:
@@ -941,9 +961,11 @@ def suspend(run, how):
                                           installed=True))
         smoke.run(["suspend"])
     finally:
-        lid_ignored(False)
-        if pm_test_level() not in (None, "none"):
-            set_pm_test("none")
+        restored = suspend_put_back()
+        for number, handler in handlers.items():
+            signal.signal(number, handler)
+    check("suspend: logind's configuration has no test drop-in (systemd-analyze cat-config), and the kernel's "
+          "suspend test is back at none", restored, f"pm_test {pm_test_level()}")
     entries = found["entries"]
     closed = journal_line(entries, "systemd-logind", r"^Lid closed\.")
     asked = journal_line(entries, "systemd-logind", r"^Suspending\.\.\.$")
@@ -1399,11 +1421,8 @@ def put_back(run):
     remove_dropin(record)
     check("put-back: no neutralising drop-in left for the shell", not DROPIN.exists(), str(DROPIN))
     # A suspend phase that stopped half way: logind's lid setting and the kernel's suspend test back.
-    lid_ignored(False)
-    if pm_test_level() not in (None, "none"):
-        set_pm_test("none")
-    check("put-back: logind's lid drop-in gone, and the kernel's suspend test at none",
-          not LOGIND_DROPIN.exists() and pm_test_level() in (None, "none"), str(pm_test_level()))
+    check("put-back: logind's configuration has no test drop-in (systemd-analyze cat-config), and the kernel's "
+          "suspend test at none", suspend_put_back(), f"pm_test {pm_test_level()}")
     # The reboot smoke's put-back closes its own test windows (none here), then puts back the state and settings,
     # removes the entries, and the markers; it restarts the shell, now the installed one.
     base.test_windows = lambda run: []
