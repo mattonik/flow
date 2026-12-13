@@ -945,6 +945,7 @@ def suspend(run, how):
                 subprocess.run(["grim", str(run / "7-resumed-locked.png")], check=False, timeout=30)
                 self.unlock(None, supervisor, "suspend.unlock")
                 self.step("suspend.unlocked", "the right token unlocked it")
+                found["opened"] = journal_line(journal_since(cursor), "systemd-logind", r"^Lid opened\.")
                 devices.lid("unplugged")
             finally:
                 devices.close()
@@ -972,7 +973,7 @@ def suspend(run, how):
     performed = journal_line(entries, "systemd-sleep", r"^Performing sleep operation")
     entry = journal_line(entries, "kernel", r"^PM: suspend entry \((s2idle|deep|shallow)\)")
     left = journal_line(entries, "kernel", r"^PM: suspend exit")
-    opened = journal_line(entries, "systemd-logind", r"^Lid opened\.")
+    opened = found["opened"]  # after the sleep's entries were read
     check("suspend: logind saw the lid close (journal)", closed is not None, str(closed))
     check("suspend: logind suspended for it, and the kernel went in and came out of its suspend (journal)",
           None not in (closed, asked, performed, entry, left) and closed[0] <= asked[0] <= performed[0] <= entry[0] <= left[0],
