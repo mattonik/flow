@@ -9,7 +9,8 @@ Run inside the Niri session under the screen lock, from the checkout's root, wit
 - ``click``: opens Desk's settings and clicks a swatch and the Light choice with the pointer, then Quick settings'
   Dark mode switch, checking each one reached the shell, the file, Niri's link and the portal.
 - ``shots OUT_DIR``: every accent in Dark and Light on the Island, Quick settings, Desk, its settings, the Overview,
-  Search and the in-use capsule (a recording from the guest's flow-test-mic), at 1440x900, the MacBook Air's size.
+  Search and the in-use capsule (a recording from a virtual source of its own, pw-loopback's), at 1440x900, the
+  MacBook Air's size.
 
 ``click`` and ``shots`` put back the user's appearance and accent, and ``shots`` the output's mode, however they end.
 """
@@ -21,7 +22,7 @@ import sys
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from pointer import Pointer, center  # noqa: E402
+from pointer import Pointer  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 SHELL = "/etc/flow/shell.qml"
@@ -30,7 +31,7 @@ ACCENTS = [line.split("\t")[0] for line in (ROOT / "design/generated/accents.tsv
 GNOME = dict(line.split("\t") for line in (ROOT / "design/generated/accents.tsv").read_text().splitlines())
 SETTINGS = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "floe-appearance.ini"
 LINK = Path.home() / ".config/flow/niri-appearance.kdl"
-MIC = "flow-test-mic"
+MIC = "flow-accent-mic"
 TOKENS = json.loads((ROOT / "design/tokens/floe.tokens.json").read_text())
 
 
@@ -124,26 +125,42 @@ def click():
         ipc("settings")
         time.sleep(1)
         for name in ("accent_swatch:aurora", "appearance:light"):
-            target = json.loads(ipc("pointer_target", name) or "null")
-            if not target:
-                failures.append(f"{name} is not on screen")
+            try:
+                at = pointer.hover(lambda: json.loads(ipc("pointer_target", name) or "null"), name)
+            except RuntimeError as error:
+                failures.append(str(error))
                 continue
-            pointer.click(center(target))
+            pointer.click(at)
             time.sleep(0.5)
         failures += [f"after the clicks in Settings: {w}" for w in settle(True, "aurora")]
         ipc("leave")
         ipc("quick_open")
         time.sleep(1)
-        target = json.loads(ipc("pointer_target", "quick_dark") or "null")
-        if target:
-            pointer.click(center(target))
+        try:
+            pointer.click(pointer.hover(lambda: json.loads(ipc("pointer_target", "quick_dark") or "null"), "quick_dark"))
             failures += [f"after Quick settings' switch: {w}" for w in settle(False, "aurora")]
-        else:
-            failures.append("Quick settings' Dark mode switch is not on screen")
+        except RuntimeError as error:
+            failures.append(str(error))
         ipc("quick")
         pointer.park()
     print(json.dumps({"click": "passed" if not failures else "failed", "failures": failures}, indent=1))
     return 1 if failures else 0
+
+
+def in_use():
+    try:
+        return json.loads(ipc("in_use"))
+    except ValueError:
+        return {}
+
+
+def wait_for(test, timeout=8):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        if test():
+            return True
+        time.sleep(0.2)
+    return False
 
 
 def niri(*args):
@@ -158,6 +175,10 @@ def shots(out):
     failures = []
     shot = lambda name: subprocess.run(["grim", "-o", OUTPUT, str(out / f"{name}.png")], check=True, timeout=30)  # noqa: E731
     key = lambda *keys: subprocess.run(["wtype", *[p for k in keys for p in ("-k", k)]], check=True, timeout=10)  # noqa: E731
+    # A microphone of the run's own: the capsule shows while something records from it.
+    source = subprocess.Popen(["pw-loopback", "--capture-props", f"media.class=Audio/Sink node.name={MIC}-in",
+                               "--playback-props", f"media.class=Audio/Source node.name={MIC}"],
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         niri("output", OUTPUT, "custom-mode", "1440x900@60")
         time.sleep(1.5)
@@ -190,14 +211,18 @@ def shots(out):
                     record = subprocess.Popen(["pw-record", "--target", MIC, "/dev/null"], stdout=subprocess.DEVNULL,
                                               stderr=subprocess.DEVNULL)
                     try:
-                        time.sleep(2)
+                        if not wait_for(lambda: in_use().get("capsules")):
+                            failures.append(f"{name}: no capsule while recording ({in_use()})")
+                        time.sleep(0.5)
                         shot(f"{name}-capsule")
                     finally:
                         record.terminate()
                         record.wait(timeout=5)
-                    time.sleep(1.5)
+                    wait_for(lambda: not in_use().get("kinds"))
     finally:
         niri("output", OUTPUT, "mode", mode0)
+        source.terminate()
+        source.wait(timeout=5)
     print(json.dumps({"shots": len(list(out.glob("*.png"))), "failures": failures}, indent=1))
     return 1 if failures else 0
 

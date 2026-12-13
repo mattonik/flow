@@ -101,7 +101,7 @@ class FloeThemeTest(unittest.TestCase):
     def test_shell_integrates_theme(self):
         self.assertIn("FloeTheme { id: floeTheme;",SHELL)
         self.assertIn('"/floe-appearance.ini"',SHELL)
-        self.assertIn("appearancePreferences.sync()",SHELL)
+        self.assertIn('root.saveAppearance(appearancePreferences, "lightMode", on)',SHELL)
         self.assertIn("FloeTheme.qml",NIX)
         self.assertNotRegex(SHELL,r"#[0-9a-fA-F]{6}")
         self.assertIn("floeTheme.canvas",SHELL)
@@ -148,7 +148,7 @@ class FloeThemeTest(unittest.TestCase):
         self.assertIn("FloeTheme { id: floeTheme; light: appearancePreferences.lightMode; accentName: accentPreferences.accent }", SHELL)
         self.assertRegex(SHELL, r'Core\.Settings \{\s*id: accentPreferences\s*location: root\.appearanceFile\s*property string accent: "sea-glass"\s*\}')
         self.assertIn('accentName: Quickshell.env("FLOW_LOCK_ACCENT")', LOCK)
-        self.assertIn("accentPreferences.sync(); root.syncCompositorAppearance()", SHELL)
+        self.assertIn('root.saveAppearance(accentPreferences, "accent", name)', SHELL)
 
     def test_no_surface_hard_codes_a_colour(self):
         # Every colour comes from FloeTheme's roles, so a mode or an accent reaches it. A literal, a computed colour,

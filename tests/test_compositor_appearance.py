@@ -175,7 +175,7 @@ class NiriConfigTest(unittest.TestCase):
         self.assertEqual(re.sub(r"//.*", "", (ROOT / "session/niri-moving.kdl").read_text()).strip(), "")
         for name in ("still", "moving"):
             self.assertIn(f'{{ name = "niri-{name}.kdl"; path = ../session/niri-{name}.kdl; }}', NIX)
-        self.assertIn("motionPreferences.sync(); root.syncCompositorAppearance()", SHELL)
+        self.assertIn('onToggled: root.saveAppearance(motionPreferences, "reduceMotion", checked)', SHELL)
 
     def test_the_installed_shell_syncs_at_startup_and_on_the_switch(self):
         self.assertIn('if (Quickshell.shellDir === "/etc/flow") Quickshell.execDetached(["flow-niri-appearance"])', SHELL)
@@ -183,7 +183,12 @@ class NiriConfigTest(unittest.TestCase):
         self.assertIn("root.syncCompositorAppearance()", startup)
         self.assertLess(startup.index('if (Quickshell.shellDir !== "/etc/flow") return'),
                         startup.index("root.syncCompositorAppearance()"))
-        self.assertIn("appearancePreferences.sync(); root.syncCompositorAppearance()", SHELL)
+        self.assertIn('root.saveAppearance(appearancePreferences, "lightMode", on)', SHELL)
+        # The value is in the file before the script that reads it starts (Qt's Settings delays a property's write).
+        save = SHELL[SHELL.index("    function saveAppearance(settings, key, value) {"):]
+        save = save[:save.index("\n    }\n")]
+        self.assertLess(save.index("settings.setValue(key, value)"), save.index("settings.sync()"))
+        self.assertLess(save.index("settings.sync()"), save.index("root.syncCompositorAppearance()"))
         self.assertIn("niriAppearanceSync", NIX.split("environment.systemPackages")[1].split("]")[0])
 
     def test_locking_goes_through_the_themed_wrapper_without_colour_arguments(self):

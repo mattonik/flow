@@ -2359,15 +2359,21 @@ ShellRoot {
         location: root.appearanceFile
         property string accent: "sea-glass"
     }
-    // Every change of appearance or accent is saved at once, and Niri, the lock and apps follow it
-    // (session/flow-niri-appearance.sh).
+    // A change of appearance, accent or Reduce motion is written to the file at once, then Niri and apps follow it
+    // (session/flow-niri-appearance.sh reads the file). Qt's Settings writes a changed property about half a second
+    // later, and its sync() doesn't write that pending value: in the guest, Niri's colours and the portal were one
+    // change behind. setValue() puts the value in the file before the script starts.
+    function saveAppearance(settings, key, value) {
+        settings[key] = value
+        settings.setValue(key, value)
+        settings.sync()
+        root.syncCompositorAppearance()
+    }
     function setLightMode(on) {
-        if (appearancePreferences.lightMode === on) return
-        appearancePreferences.lightMode = on; appearancePreferences.sync(); root.syncCompositorAppearance()
+        if (appearancePreferences.lightMode !== on) root.saveAppearance(appearancePreferences, "lightMode", on)
     }
     function setAccent(name) {
-        if (!floeTheme.accentNames.includes(name) || accentPreferences.accent === name) return
-        accentPreferences.accent = name; accentPreferences.sync(); root.syncCompositorAppearance()
+        if (floeTheme.accentNames.indexOf(name) >= 0 && accentPreferences.accent !== name) root.saveAppearance(accentPreferences, "accent", name)
     }
     // Motion follows the brand's quick token (120 ms). Linux offers Quickshell no reduced-motion signal,
     // so it is a per-user preference in Desk settings; with it on, every change is instant.
@@ -4290,7 +4296,7 @@ ShellRoot {
                             text: "Reduce motion"
                             checked: motionPreferences.reduceMotion
                             Accessible.name: "Reduce motion: buttons and progress change instantly"
-                            onToggled: { motionPreferences.reduceMotion = checked; motionPreferences.sync(); root.syncCompositorAppearance() }
+                            onToggled: root.saveAppearance(motionPreferences, "reduceMotion", checked)
                         }
                         // The clock pill (ADR-0014): plain screens show nothing at rest unless it is on.
                         Text {
