@@ -792,6 +792,82 @@ class ResizeSettleTest(ClockedCase):
         self.messages(fc.RESIZE_QUIET + 0.5)
         self.assertEqual(self.started, [])
 
+    # Whose resize: a hand's moves the input around it; any other is the app's own.
+
+    def own(self):
+        """Whether each settle started says the app changed its own size."""
+        return [json.loads(args[2]).get("own", False) for args in self.started]
+
+    def test_a_size_an_app_changes_with_no_input_moving_puts_back_the_saved_sizes(self):
+        """Chromium commits a height it was asked for after the action that asked let go of the locks: with the shell
+        saying the input is still, that is the app's own change, and the settle puts the saved sizes back."""
+        self.watching()
+        self.ask({"input_idle": True})  # as the shell says on connecting: nothing of when input last moved
+        self.messages(0.02)
+        self.width(7, 650)
+        self.wait_until(lambda _: self.started)
+        self.assertEqual(self.settled(), [("7", {"7": [600.0, 800.0], "8": [600.0, 800.0]})])
+        self.assertEqual(self.own(), [True])
+        self.assertEqual(self.controller.stats["own_put_backs"], 1)
+
+    def test_a_size_changed_while_the_input_moves_is_a_hands(self):
+        self.watching()
+        for name, before, during in (("busy while it changed", [False], []),
+                                     ("busy just before it changed", [False, True], []),
+                                     ("busy again before it was settled", [], [False, True])):
+            with self.subTest(name):
+                self.started.clear()
+                self.wait_until(lambda _: self.controller.settler is None)
+                self.ask({"input_idle": True})
+                self.messages(fc.HAND_LEAD + 0.1)  # the last input long gone
+                for idle in before:
+                    self.ask({"input_idle": idle})
+                    self.messages(0.02)
+                self.width(7, 650 + len(name))
+                self.messages(0.05)
+                for idle in during:
+                    self.ask({"input_idle": idle})
+                    self.messages(0.02)
+                self.ask({"input_idle": True})
+                self.wait_until(lambda _: self.started)
+                self.assertEqual(self.own(), [False])
+
+    def test_input_that_moved_long_before_does_not_make_a_size_a_hands(self):
+        self.watching()
+        self.ask({"input_idle": False})
+        self.messages(0.1)
+        self.ask({"input_idle": True})
+        self.messages(fc.HAND_LEAD + 0.1)
+        self.width(7, 650)
+        self.wait_until(lambda _: self.started)
+        self.assertEqual(self.own(), [True])
+
+    def test_with_no_word_on_the_input_every_size_is_a_hands(self):
+        """No shell (or one from before the input monitor): nothing says when the input moved, so a resize is settled
+        as a drag, as before."""
+        self.watching()
+        self.drag(7, (650,), 0.02)
+        self.wait_until(lambda _: self.started)
+        self.assertEqual(self.own(), [False])
+
+    def test_an_app_that_keeps_changing_its_own_size_is_not_fought(self):
+        self.watching()
+        self.ask({"input_idle": True})
+        self.messages(fc.HAND_LEAD + 0.1)
+        first = self.clock.now
+        for px in range(fc.OWN_PUT_BACKS + 1):
+            self.wait_until(lambda _: self.controller.settler is None)
+            self.width(7, 650 + px)
+            self.messages(fc.RESIZE_QUIET + 0.5)
+        self.assertEqual(self.own(), [True] * fc.OWN_PUT_BACKS)
+        self.assertEqual(self.controller.stats["own_resizes_kept"], 1)
+        self.assertLess(self.clock.now - first, fc.OWN_WINDOW)
+        # Once OWN_WINDOW has gone by since the first, its sizes are put back again.
+        self.messages(fc.OWN_WINDOW - (self.clock.now - first) + 0.1)
+        self.width(7, 700)
+        self.wait_until(lambda _: len(self.started) > fc.OWN_PUT_BACKS)
+        self.assertEqual(self.own(), [True] * (fc.OWN_PUT_BACKS + 1))
+
     # Flow's Niri (patches/niri-resize-edges.patch) reports the edges a drag holds, from its start to its end.
 
     LEFT = {"top": False, "bottom": False, "left": True, "right": False}
