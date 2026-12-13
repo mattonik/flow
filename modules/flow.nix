@@ -564,7 +564,7 @@ in {
     description = ''
       Whether Figma in a browser can use the fonts installed on this machine (ADR-0020's check 7; ADR-0022, *Figma's
       fonts*). figma.com finds them through a font helper on 127.0.0.1:44950; this runs nixpkgs' figma-agent
-      (figma-agent-linux, MIT), a user service started with the graphical session. It lists the fonts in fontconfig's
+      (figma-agent-linux, MIT), a user service started with Niri's session. It lists the fonts in fontconfig's
       folders, ~/.local/share/fonts included, and reads them again at each request, so a font added there shows without
       a restart; it answers only https://www.figma.com's pages (CORS), and serves only font files it found. Figma's own
       place (`flow-figma`, with services.flow.trialApps.enable) then says it is Firefox on Windows, as figma.com asks
@@ -803,13 +803,15 @@ in {
         Slice = "session.slice";
       };
     };
-    # Figma's font helper (services.flow.figmaFonts.enable): started with the graphical session, stopped with it. In app.slice,
-    # systemd's default for a user service: it serves an app, it isn't the desktop (ADR-0019).
+    # Figma's font helper (services.flow.figmaFonts.enable): started with Niri's session and stopped with it, as the shell
+    # is. Not graphical-session.target, which a user manager that outlives a log out (another login of the user's, an
+    # ssh one in the guest) keeps active, so the next login wouldn't start it. In app.slice, systemd's default for a user
+    # service: it serves an app, it isn't the desktop (ADR-0019). A switch doesn't start it; the next login does.
     systemd.user.services.flow-figma-agent = lib.mkIf cfg.figmaFonts.enable {
       description = "Figma's font helper, for this machine's fonts in Figma";
-      wantedBy = [ "graphical-session.target" ];
-      partOf = [ "graphical-session.target" ];
-      after = [ "graphical-session.target" ];
+      wantedBy = [ "niri.service" ];
+      partOf = [ "niri.service" ];
+      after = [ "niri.service" ];
       serviceConfig = {
         # It reads its font folders once, at its start, and leaves out any that doesn't exist yet: ~/.local/share/fonts
         # (fontconfig's folder for the user's own fonts) must, or a font installed there later never shows.

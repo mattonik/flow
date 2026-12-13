@@ -5,11 +5,11 @@ added under ~/.local/share/fonts included, and Figma's Firefox profile lets www.
 
 Phases, each run as the user of the guest's Niri session:
 
-- ``relogin RUN``: logs the session out and SDDM in again (restarting the display manager), so the helper is started by
-  a login and not by an earlier switch. If ~/.local/share/fonts is missing or empty, it is removed first, so the login
+- ``relogin RUN``: logs out with Flow's Log out and SDDM in again (restarting the display manager), so the helper is
+  started by a login and not by an earlier switch. If ~/.local/share/fonts is missing or empty, it is removed first, so the login
   has to make it.
 - ``check RUN [--trust PEM --certutil PATH]``: the unit (active, started after this session's Niri, wanted by
-  graphical-session.target, in app.slice); its answer (``/figma/version``; CORS for https://www.figma.com and no
+  niri.service, in app.slice); its answer (``/figma/version``; CORS for https://www.figma.com and no
   other origin; every font file fontconfig lists); a font added under ~/.local/share/fonts listed and served, and gone
   once removed; then Figma's launcher (`flow-figma`, as installed) makes a profile of its own in the run folder and runs
   Firefox headless with Marionette: its user.js says Windows and skips the local network access check for
@@ -107,6 +107,9 @@ def relogin(run, neutralise):
         check(f"relogin: neutralised (fonts-folder): {DROP_IN} empties ExecStartPre", True)
     base.session_environment()
     before = base.niri_session()
+    # Flow's own Log out ends Niri; SDDM's restart alone would leave it running, paused, and start no session.
+    subprocess.run(["flow-search", "--open", "command", "logout"], check=True, timeout=30, stdout=subprocess.DEVNULL)
+    wait_for(lambda: systemctl("is-active", "--quiet", "niri").returncode != 0, "the Niri session to end", timeout=60)
     subprocess.run(["sudo", "-n", "systemctl", "restart", "display-manager"], check=True, timeout=60)
 
     def new_session():
@@ -130,8 +133,7 @@ def check_unit():
           f"{props.get('ActiveState')}/{props.get('SubState')}")
     check("unit: started by this login (after this session's Niri)", started >= niri_started > 0,
           f"started at {started}, Niri at {niri_started} (monotonic µs)")
-    check("unit: wanted by graphical-session.target", "graphical-session.target" in props.get("WantedBy", "").split(),
-          props.get("WantedBy", ""))
+    check("unit: wanted by niri.service", "niri.service" in props.get("WantedBy", "").split(), props.get("WantedBy", ""))
     check("unit: in app.slice, not the desktop's", props.get("Slice") == "app.slice", props.get("Slice", ""))
     check("unit: runs nixpkgs' figma-agent", "-figma-agent-" in props.get("ExecStart", ""), props.get("ExecStart", ""))
 
