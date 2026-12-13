@@ -119,9 +119,11 @@ RESIZE_QUIET = 0.3
 # says a drag made it: Chromium commits a height it was asked for about half a second after the request, after the
 # action may have let go, and Niri shares the difference among the column's other apps. Such a change is not saved:
 # the Group's saved sizes are put back, at most OWN_PUT_BACKS times in OWN_WINDOW per Group, so an app that keeps
-# changing its own size isn't fought for ever. The user's input says nothing here: a key may have started the action,
-# and the user may touch the pointer while recovery runs. A drag that ends this soon after a Flow action changed sizes
-# is put back too, with Niri as released; Flow's Niri says it is a drag. Each gap is in the counters (``own_gaps_ms``).
+# changing its own size isn't fought for ever. After an action or recovery the user's input says nothing: a key may
+# have started the action, and the user may move the pointer while recovery runs. After a settle it does: a settle
+# follows a drag, and a change with the input busy (the shell's word, RESIZE_QUIET) is the next drag, not the
+# settle's late end. So on Niri as released a drag that ends this soon after an action or recovery is put back.
+# Each gap is in the counters (``own_gaps_ms``).
 AFTERGLOW = 1.0
 OWN_PUT_BACKS = 2
 OWN_WINDOW = 10.0
@@ -275,6 +277,8 @@ class Controller:
         self.held = None  # (window, edges): the edges of the drag that made the resizes waiting to be settled
         self.flow_seen = None  # when a Flow action last changed a Group's sizes with the locks held, or a settle ended
         self.own = None  # the last resize waiting to be settled came this long after flow_seen (AFTERGLOW): an app's own
+        self.touched = False  # the shell said the input was busy at a change of the resize waiting to be settled
+        self.after_settle = False  # flow_seen is a settle's end, which a hand's drag led to
         self.put_backs = {}  # Group ID: when its saved sizes were put back after an app's own change, the latest last
         self.own_gaps = collections.deque(maxlen=50)  # those gaps, in ms, for the counters
         self.settler = None  # the flow-spaces settle-resize and the file it prints to, while it runs
@@ -445,7 +449,7 @@ class Controller:
             if changed and self.flow_busy():
                 # A Flow action changing sizes supersedes a resize waiting to be settled: it saves what it makes.
                 self.resized, self.resize_origin, self.held, self.own = set(), {}, None, None
-                self.flow_seen = now
+                self.flow_seen, self.after_settle = now, False
             elif changed:
                 for ident, before, _ in sizes:
                     if ident in changed:
@@ -454,9 +458,12 @@ class Controller:
                 if drag and drag[0] in changed and (drag[2] is None or now - drag[2] <= RESIZE_QUIET):
                     # A size the drag made, while it went on or the app's last commits after it ended.
                     self.held = drag[:2]
-                # Each change decides anew: a resize that goes on past AFTERGLOW (a drag) is a hand's.
+                # Each change decides anew (a resize that goes on past AFTERGLOW is a hand's); after a settle, one with
+                # the input busy makes the whole resize a hand's.
+                self.touched = (self.touched if self.resized else False) or any(c.input_busy for c in self.clients)
                 gap = now - self.flow_seen if self.flow_seen is not None else None
-                self.own = gap if gap is not None and gap <= AFTERGLOW else None
+                self.own = (gap if gap is not None and gap <= AFTERGLOW and not (self.after_settle and self.touched)
+                            else None)
                 self.resized.update(changed)
                 self.resized_at = now
         elif name in ("WorkspacesChanged", "WorkspaceActivated", "WorkspaceActiveWindowChanged", "WindowsChanged",
@@ -694,7 +701,8 @@ class Controller:
         """The settle has finished: say a refusal to the clients, and refresh."""
         process, output = self.settler
         self.settler = None
-        self.flow_seen = time.monotonic()  # its apps' late commits are its own, as an action's are
+        # Its apps' late commits are its own, as an action's are, unless the input is busy: the next drag.
+        self.flow_seen, self.after_settle = time.monotonic(), True
         output.seek(0)
         try:
             result = json.loads(output.read() or b"{}")

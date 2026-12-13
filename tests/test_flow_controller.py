@@ -887,6 +887,26 @@ class ResizeSettleTest(ClockedCase):
         self.wait_until(lambda _: len(self.started) == 2)
         self.assertEqual(self.own(), [False, True])
 
+    def test_a_drag_just_after_a_settle_is_a_hands(self):
+        """A settle follows a drag, and the next drag may start at once: a change with the input busy after a settle
+        is that drag, even when its last size comes once the input is still."""
+        self.watching()
+        self.drag(7, (650,), 0.02)
+        self.wait_until(lambda _: self.started)
+        self.wait_until(lambda _: self.controller.settler is None)
+        self.ask({"input_idle": False})
+        self.drag(8, (640,), 0.02)
+        self.ask({"input_idle": True})
+        self.messages(0.05)
+        self.drag(8, (660,), 0.02)  # within AFTERGLOW of the settle, the input still
+        self.wait_until(lambda _: len(self.started) == 2)
+        self.assertEqual(self.own(), [False, False])
+        # The next resize waiting to be settled starts untouched: the second settle's late commit is its own.
+        self.wait_until(lambda _: self.controller.settler is None)
+        self.width(7, 610)
+        self.wait_until(lambda _: len(self.started) == 3)
+        self.assertEqual(self.own(), [False, False, True])
+
     def test_an_app_that_keeps_changing_its_own_size_is_not_fought(self):
         self.watching()
         self.flow_action(7, 610)
