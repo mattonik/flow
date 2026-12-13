@@ -785,30 +785,11 @@ typed=$({tools['head']} -c 512 | {tools['tr']} -d '\\000\\n')
         """swayidle runs flow-lock -f on logind's Lock. The running one was started by Niri at login with the flow-lock of that
         time, so it is swapped, through Niri, for this system's swayidle command (from /etc/niri/config.kdl) running the
         flow-lock under test, with the test's PAM variable; the original command is started again through Niri afterwards."""
-        idle = self.swayidle()
-        if not idle:
-            raise Failed("lock-session: the session runs no swayidle, or more than one")
-        original_pid, original = idle
-        line = next((l for l in Path("/etc/niri/config.kdl").read_text().splitlines() if "swayidle" in l and "spawn-at-startup" in l),
-                    None)
-        if line is None:
-            raise Failed("lock-session: no spawn-at-startup swayidle line in /etc/niri/config.kdl")
-        # swayidle's commands are shell strings ("<store>/bin/flow-lock -f"): the flow-lock in them becomes the one under test.
-        command = [re.sub(r"\S*/bin/flow-lock\b", self.lock, arg) for arg in re.findall(r'"([^"]*)"', line)]
-        if not any(arg.startswith(self.lock + " ") for arg in command):
-            raise Failed(f"lock-session: no flow-lock in Niri's swayidle command: {command}")
-        self.restore_idle = original  # set first: once the SIGTERM is sent, cleanup must start the original again
-        kill(original_pid, signal.SIGTERM)
-        wait_for(lambda: "swayidle" not in cmdline(original_pid), "the session's swayidle to stop")
-        run("niri", "msg", "action", "spawn", "--", "env", f"FLOW_LOCK_TEST_PAM_SERVICE={SERVICE}",
-            f"FLOW_LOCK_TEST_RUN={self.nonce}", *command)
-        test_pid = wait_for(lambda: (idle := self.swayidle()) and idle[0], "the test's swayidle")
-        self.step("lock-session.swayidle", f"swayidle {original_pid} swapped through Niri for {test_pid}: {' '.join(command)}")
+        self.swap_idle("lock-session")
         # swayidle's process exists before it has subscribed to logind's Lock signal, and a Lock sent in between is lost
-        # (seen: no flow-lock at all within 15 s). So the test waits for swayidle on the system bus, then sends Lock, and
-        # sends it again only if no flow-lock of this run started within 2 s; the step names the attempt that started one.
-        wait_for(lambda: str(test_pid) in run("busctl", "--system", "list", "--no-legend", check=False).stdout.split(),
-                 "the test's swayidle on the system bus")
+        # (seen: no flow-lock at all within 15 s). So swap_idle waits for swayidle on the system bus, then the test sends
+        # Lock, and sends it again only if no flow-lock of this run started within 2 s; the step names the attempt that
+        # started one.
         started = None
         for attempt in range(1, 6):
             sent = time.monotonic()
@@ -831,6 +812,40 @@ typed=$({tools['head']} -c 512 | {tools['tr']} -d '\\000\\n')
         self.unlock(None, supervisor, "lock-session.unlock")
         self.step("lock-session.unlock", "unlocked with the token")
         self.put_back_idle()
+
+    def swap_idle(self, label, lock=None, drop=(), env=()):
+        """The session's swayidle swapped, through Niri, for this system's swayidle command (from /etc/niri/config.kdl)
+        with ``lock`` (default: the flow-lock under test) in place of its flow-lock, without the events in ``drop``
+        (e.g. ``before-sleep``), and with the test's PAM variable and ``env``; returns once it is on the system bus.
+        put_back_idle starts the original again."""
+        idle = self.swayidle()
+        if not idle:
+            raise Failed(f"{label}: the session runs no swayidle, or more than one")
+        original_pid, original = idle
+        line = next((l for l in Path("/etc/niri/config.kdl").read_text().splitlines() if "swayidle" in l and "spawn-at-startup" in l),
+                    None)
+        if line is None:
+            raise Failed(f"{label}: no spawn-at-startup swayidle line in /etc/niri/config.kdl")
+        # swayidle's commands are shell strings ("<store>/bin/flow-lock -f"): the flow-lock in them becomes the one under test.
+        lock = lock or self.lock
+        command = [re.sub(r"\S*/bin/flow-lock\b", lock, arg) for arg in re.findall(r'"([^"]*)"', line)]
+        if not any(arg.startswith(lock + " ") for arg in command):
+            raise Failed(f"{label}: no flow-lock in Niri's swayidle command: {command}")
+        for event in drop:  # an event and its command
+            if event not in command:
+                raise Failed(f"{label}: no {event} in Niri's swayidle command: {command}")
+            at = command.index(event)
+            del command[at:at + 2]
+        self.restore_idle = original  # set first: once the SIGTERM is sent, cleanup must start the original again
+        kill(original_pid, signal.SIGTERM)
+        wait_for(lambda: "swayidle" not in cmdline(original_pid), "the session's swayidle to stop")
+        run("niri", "msg", "action", "spawn", "--", "env", f"FLOW_LOCK_TEST_PAM_SERVICE={SERVICE}",
+            f"FLOW_LOCK_TEST_RUN={self.nonce}", *env, *command)
+        test_pid = wait_for(lambda: (idle := self.swayidle()) and idle[0], "the test's swayidle")
+        self.step(f"{label}.swayidle", f"swayidle {original_pid} swapped through Niri for {test_pid}: {' '.join(command)}")
+        wait_for(lambda: str(test_pid) in run("busctl", "--system", "list", "--no-legend", check=False).stdout.split(),
+                 "the test's swayidle on the system bus")
+        return test_pid
 
     def put_back_idle(self):
         original, self.restore_idle = self.restore_idle, None

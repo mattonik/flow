@@ -1,5 +1,6 @@
 """Real input devices for the guest tests: a keyboard and a touchpad made with the kernel's uinput, and on request
-a touchscreen (only its presence is used: the shell shows the home line when one is plugged in, ADR-0014).
+a touchscreen (only its presence is used: the shell shows the home line when one is plugged in, ADR-0014) and a lid
+switch (``EV_SW``/``SW_LID``, which udev tags ``power-switch`` so that logind's HandleLidSwitch acts on it).
 
 Niri reads them through libinput as it reads a laptop's own, so a key press reaches Niri's bindings (keys sent
 through Niri's virtual keyboard, as ``wtype`` sends them, never do) and a four-finger swipe goes through
@@ -22,8 +23,10 @@ import time
 
 # linux/uinput.h and linux/input-event-codes.h
 UI_SET_EVBIT, UI_SET_KEYBIT, UI_SET_ABSBIT, UI_SET_PROPBIT = 0x40045564, 0x40045565, 0x40045567, 0x4004556E
+UI_SET_SWBIT = 0x4004556D
 UI_DEV_SETUP, UI_ABS_SETUP, UI_DEV_CREATE, UI_DEV_DESTROY = 0x405C5503, 0x401C5504, 0x5501, 0x5502
-EV_SYN, EV_KEY, EV_ABS = 0, 1, 3
+EV_SYN, EV_KEY, EV_ABS, EV_SW = 0, 1, 3, 5
+SW_LID = 0x00
 ABS_X, ABS_Y, ABS_MT_SLOT, ABS_MT_POSITION_X, ABS_MT_POSITION_Y, ABS_MT_TRACKING_ID = 0x00, 0x01, 0x2F, 0x35, 0x36, 0x39
 BTN_LEFT, BTN_TOOL_FINGER, BTN_TOUCH = 0x110, 0x145, 0x14A
 BTN_TOOL_DOUBLETAP, BTN_TOOL_TRIPLETAP, BTN_TOOL_QUADTAP, BTN_TOOL_QUINTTAP = 0x14D, 0x14E, 0x14F, 0x148
@@ -44,9 +47,13 @@ SCREEN_W, SCREEN_H, SCREEN_RES = 2900, 1810, 10
 
 
 class Device:
-    def __init__(self, name, keys=(), absolute=(), props=()):
+    def __init__(self, name, keys=(), absolute=(), props=(), switches=()):
         self.fd = os.open("/dev/uinput", os.O_WRONLY | os.O_NONBLOCK)
         fcntl.ioctl(self.fd, UI_SET_EVBIT, EV_SYN)
+        if switches:
+            fcntl.ioctl(self.fd, UI_SET_EVBIT, EV_SW)
+            for switch in switches:
+                fcntl.ioctl(self.fd, UI_SET_SWBIT, switch)
         if keys:
             fcntl.ioctl(self.fd, UI_SET_EVBIT, EV_KEY)
             for key in keys:
@@ -85,6 +92,7 @@ class Server:
         self.held = []
         self.tracking = 0
         self.touchscreen = None
+        self.lid = None
 
     def set_touchscreen(self, on):
         """Plug a touchscreen in (a direct multitouch device), or take it out."""
@@ -100,6 +108,19 @@ class Server:
             self.touchscreen.close()
             self.touchscreen = None
             time.sleep(0.5)
+
+    def set_lid(self, state):
+        """``plugged``: a lid switch, open; ``closed`` or ``open``: the lid shut or lifted; ``unplugged``: no switch."""
+        if state == "plugged" and not self.lid:
+            self.lid = Device("Flow test lid switch", switches=[SW_LID])
+            self.lid.emit((EV_SW, SW_LID, 0))
+        elif state in ("closed", "open") and self.lid:
+            self.lid.emit((EV_SW, SW_LID, 1 if state == "closed" else 0))
+        elif state == "unplugged" and self.lid:
+            self.lid.close()
+            self.lid = None
+        else:
+            raise ValueError(f"lid {state!r}: {'no' if not self.lid else 'a'} lid switch")
 
     def keys(self, names, hold_ms=40):
         """Press the keys in order and release them in reverse, as a chord."""
@@ -159,6 +180,8 @@ class Server:
             self.pad.close()
             if self.touchscreen:
                 self.touchscreen.close()
+            if self.lid:
+                self.lid.close()
 
 
 def serve(touchscreen=False):
@@ -179,6 +202,8 @@ def serve(touchscreen=False):
                 server.swipe(**request["swipe"])
             elif "touchscreen" in request:
                 server.set_touchscreen(request["touchscreen"])
+            elif "lid" in request:
+                server.set_lid(request["lid"])
             print("ok", flush=True)
     finally:
         server.close()
@@ -217,6 +242,10 @@ class Devices:
     def touchscreen(self, on):
         """Plug the touchscreen in, or take it out."""
         self.ask({"touchscreen": bool(on)})
+
+    def lid(self, state):
+        """``lid("plugged")`` adds a lid switch, open; then ``lid("closed")``, ``lid("open")``; ``lid("unplugged")``."""
+        self.ask({"lid": state})
 
     def swipe(self, fingers, dx, dy, steps=24, pause_ms=10):
         self.ask({"swipe": {"fingers": fingers, "dx": dx, "dy": dy, "steps": steps, "pause_ms": pause_ms}})

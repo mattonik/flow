@@ -274,15 +274,20 @@ class DirectResizeTest(unittest.TestCase):
         self.assertEqual(self.widths(niri), [50.0, 25.0, 25.0])
 
     def test_the_settle_argument(self):
-        self.assertEqual(spaces.settle_arg("7"), ("7", None, None))
+        self.assertEqual(spaces.settle_arg("7"), ("7", None, None, False))
         self.assertEqual(spaces.settle_arg('{"window": 7, "before": {"7": [600.0, 800], "8": [10, 20]}}'),
-                         ("7", {"7": [600.0, 800], "8": [10, 20]}, None))
+                         ("7", {"7": [600.0, 800], "8": [10, 20]}, None, False))
         for bad in ('{"7": [600, 0]}', '{"7": [600]}', '{"7": "600x800"}', '{"7": [true, 800]}', '[]'):
-            self.assertEqual(spaces.settle_arg(f'{{"window": 7, "before": {bad}}}'), ("7", None, None), bad)
+            self.assertEqual(spaces.settle_arg(f'{{"window": 7, "before": {bad}}}'), ("7", None, None, False), bad)
         left = {"top": False, "bottom": False, "left": True, "right": False}
-        self.assertEqual(spaces.settle_arg(json.dumps({"window": 7, "edges": {"8": left}})), ("7", None, {"8": left}))
+        self.assertEqual(spaces.settle_arg(json.dumps({"window": 7, "edges": {"8": left}})),
+                         ("7", None, {"8": left}, False))
         for bad in ({"8": {**left, "top": 1}}, {"8": {"left": True}}, {"8": True}, ["left"]):
-            self.assertEqual(spaces.settle_arg(json.dumps({"window": 7, "edges": bad})), ("7", None, None), bad)
+            self.assertEqual(spaces.settle_arg(json.dumps({"window": 7, "edges": bad})), ("7", None, None, False), bad)
+        # Only true says the app changed its own size.
+        self.assertEqual(spaces.settle_arg('{"window": 7, "own": true}'), ("7", None, None, True))
+        for bad in ("1", '"true"', "null"):
+            self.assertEqual(spaces.settle_arg(f'{{"window": 7, "own": {bad}}}'), ("7", None, None, False), bad)
         # A size for only some apps stands for none of them: the saved shares do.
         niri = self.stack_niri()
         registry = [stack(stack_ratios={"a": 0.5, "b": 0.25, "c": 0.25})]
@@ -290,6 +295,89 @@ class DirectResizeTest(unittest.TestCase):
         self.drag_height(niri, 1, 60)
         self.must(self.settle, niri, registry, partial)
         self.assertEqual(self.shares(niri), [60, 15, 25])
+
+    # An app's own change, the late end of an action or recovery (the controller tells)
+
+    def own(self, niri, registry, before=None, ident=1):
+        settle = {"window": ident, "before": before or self.tiles(niri), "own": True}
+        return self.must(self.run_op, niri, "settle-resize", json.dumps(settle), registry)
+
+    def test_an_apps_own_height_brings_back_the_saved_heights_and_saves_nothing(self):
+        """Chromium commits a height it was asked for after the action let go: Niri shares out the difference, and
+        a settle would take it for a drag and save it. The saved heights come back instead."""
+        niri, registry = self.stack_niri(), [stack(stack_ratios={"a": 0.5, "b": 0.25, "c": 0.25})]
+        before = self.tiles(niri)
+        self.drag_height(niri, 2, 15)
+        self.assertNotEqual(self.shares(niri), [50, 25, 25])
+        self.own(niri, registry, before, ident=2)
+        self.assertEqual(self.shares(niri), [50, 25, 25])
+        self.assertEqual(group_store.stack_ratios(registry[0]), {"a": 0.5, "b": 0.25, "c": 0.25})
+
+    def test_an_apps_own_width_brings_back_the_saved_widths_and_saves_nothing(self):
+        niri, registry = self.side_niri(), [side()]
+        before = self.tiles(niri)
+        niri.widths[2] = 35.0
+        self.own(niri, registry, before, ident=2)
+        self.assertEqual(self.widths(niri), [50.0, 25.0, 25.0])
+        self.assertEqual(group_store.ratios(registry[0]), [0.5, 0.25, 0.25])
+
+    def test_an_apps_own_change_it_will_not_give_back_is_kept_with_no_word(self):
+        niri, registry = self.stack_niri(), [stack(stack_ratios={"a": 0.5, "b": 0.25, "c": 0.25})]
+        self.drag_height(niri, 1, 60)
+        niri.min_height[1] = 0.6 * HEIGHT
+        self.own(niri, registry)
+        self.assertEqual(group_store.stack_ratios(registry[0]), {"a": 0.5, "b": 0.25, "c": 0.25})
+
+    def test_an_own_change_outside_a_whole_group_says_nothing(self):
+        """The window left the Group, or the Group is not whole here, by the time the put-back runs: no word, as the
+        user did nothing."""
+        niri, registry = self.side_niri(), [side()]
+        self.own(niri, registry, ident=9)
+        niri.columns.pop()  # the last app gone: the Group is not whole here
+        niri.widths[2] = 35.0
+        self.own(niri, registry, ident=1)
+        self.assertEqual(self.sets(niri), [])
+
+    def test_an_app_full_width_is_not_given_back_its_width(self):
+        """Fullscreen or maximized: the app's own choice, and its row comes back when it leaves it."""
+        niri, registry = self.side_niri(), [side()]
+        niri.widths[2] = 100.0
+        self.own(niri, registry, ident=2)
+        self.assertEqual(self.sets(niri), [])
+
+    def test_saved_widths_for_other_members_are_not_put_back(self):
+        niri, registry = self.side_niri(), [side()]
+        niri.widths[2] = 35.0
+        with patch.object(group_store, "ratios", return_value=[0.5, 0.5]):  # saved for two, three on screen
+            self.own(niri, registry, ident=2)
+        self.assertEqual(self.sets(niri), [])
+
+    def test_a_row_put_back_waits_for_the_apps_to_take_their_widths(self):
+        niri, registry = self.side_niri(), [side()]
+        niri.widths[2] = 35.0
+        with patch.object(spaces, "settled_ratios", wraps=spaces.settled_ratios) as waited:
+            self.own(niri, registry, ident=2)
+        self.assertEqual([c.args[:2] for c in waited.call_args_list], [([1, 2, 3], [0.5, 0.25, 0.25])])
+
+    def test_a_stack_gets_its_heights_by_app_whatever_its_order_on_screen(self):
+        """The column top to bottom is b, a, c: each app gets its own saved share."""
+        niri = self.niri([[9], [2, 1, 3]], widths={9: 100.0, 1: 100.0, 2: 100.0, 3: 100.0})
+        self.assertTrue(spaces.apply_heights([2, 1, 3], [0.25, 0.5, 0.25], HEIGHT))
+        registry = [stack(stack_ratios={"a": 0.5, "b": 0.25, "c": 0.25})]
+        before = self.tiles(niri)
+        self.drag_height(niri, 1, 30)
+        self.own(niri, registry, before)
+        self.assertEqual(self.shares(niri), [50, 25, 25])  # a, b, c
+
+    def test_a_stack_with_its_saved_heights_is_not_asked_again(self):
+        niri, registry = self.stack_niri(), [stack(stack_ratios={"a": 0.5, "b": 0.25, "c": 0.25})]
+        self.own(niri, registry)
+        self.assertEqual(self.sets(niri), [])
+
+    def test_a_row_with_its_saved_widths_is_not_asked_again(self):
+        niri, registry = self.side_niri(), [side()]
+        self.own(niri, registry)
+        self.assertEqual(self.sets(niri), [])
 
     # The edge a drag held, as Flow's Niri reports it
 

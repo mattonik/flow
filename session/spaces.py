@@ -583,17 +583,17 @@ EDGES = ("top", "bottom", "left", "right")
 
 def settle_arg(arg):
     """``settle-resize``'s argument: a window ID, or ``{"window": ID, "before": {ID: [width, height], ...}, "edges":
-    {ID: {"top": bool, "bottom": bool, "left": bool, "right": bool}}}`` with the tile sizes the Group's apps had before
-    the resize began, as the controller saw them, and the edges a drag held, as Flow's Niri reports them
-    (``interactive_resize_edges``, patches/niri-resize-edges.patch). Returns (ID, before or None, edges or None);
-    sizes that are not two positive numbers are dropped, and then all of them; so are edges that are not four
-    booleans."""
+    {ID: {"top": bool, "bottom": bool, "left": bool, "right": bool}}, "own": bool}`` with the tile sizes the Group's
+    apps had before the resize began, as the controller saw them, the edges a drag held, as Flow's Niri reports them
+    (``interactive_resize_edges``, patches/niri-resize-edges.patch), and whether the app changed its own size, the
+    late end of an action or recovery (the controller tells). Returns (ID, before or None, edges or None, own); sizes that are not two positive numbers
+    are dropped, and then all of them; so are edges that are not four booleans."""
     try:
         value = json.loads(arg or "")
     except ValueError:
-        return arg, None, None
+        return arg, None, None, False
     if not isinstance(value, dict):
-        return str(value), None, None
+        return str(value), None, None, False
     before = value.get("before")
     sizes = {str(k): v for k, v in before.items()} if isinstance(before, dict) else {}
     if not all(isinstance(v, list) and len(v) == 2 and all(isinstance(x, (int, float)) and not isinstance(x, bool)
@@ -603,7 +603,7 @@ def settle_arg(arg):
     edges = {str(k): v for k, v in edges.items()} if isinstance(edges, dict) else {}
     if not all(isinstance(v, dict) and all(isinstance(v.get(e), bool) for e in EDGES) for v in edges.values()):
         edges = {}
-    return str(value.get("window")), sizes or None, edges or None
+    return str(value.get("window")), sizes or None, edges or None, value.get("own") is True
 
 
 def held_edge(found, edges, across):
@@ -734,6 +734,29 @@ def settle_resize(window_id, workspace, windows, groups, socket, before=None, ed
         raise ValueError("An app's size limits prevent that height; the Group keeps its heights")
     group_store.set_stack_ratios(group, {w["app_id"]: v for w, v in zip(found, values)})
     return True
+
+
+def put_back_sizes(window_id, workspace, windows, groups, socket):
+    """Give the Group of ``window_id`` its saved sizes again after an app changed its own, the late end of an action
+    or recovery (session/flow_controller.py tells): Chromium commits a size it was asked for late, at times after the
+    action that asked let go, and Niri shares what it gave or took among the column's other apps. Nothing is saved,
+    and an app that will not take its size keeps what it has, with no word: the user did nothing. Returns True when
+    it asked for sizes."""
+    try:
+        group, found, _ = group_of_window(groups, window_id, workspace, windows, socket)
+        if group.get("layout", "stack") == "side-by-side":
+            measured, ratios = measured_ratios(found), group_store.ratios(group)
+            display = display_width(workspace)
+            if (not measured or len(ratios) != len(found) or widths_settled(measured, ratios, display)
+                    or any(w >= display - WIDTH_SNAP for w in measured)):
+                return False  # a row that has them, or an app full width (fullscreen, or maximized)
+            for member, ratio in zip(found, ratios):
+                command("action", "set-window-width", "--id", member["id"], f"{round(ratio * 100, 2)}%")
+            settled_ratios([w["id"] for w in found], ratios, workspace, display)
+            return True
+        return restore_heights(group, found) is not None  # each app's saved share, whatever its place in the column
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return False  # it left the Group, or the Group is not whole here, or changed meanwhile, or Niri failed
 
 
 def display_width(workspace):
@@ -1391,8 +1414,11 @@ def run(pins, op, arg, workspace, windows, socket, groups=(), display=None, swip
         if step:
             return run(pins, *step, workspace, windows, socket, groups, display)
     elif op == "settle-resize":
-        ident, before, edges = settle_arg(arg)
-        settle_resize(ident, workspace, windows, groups, socket, before, edges)
+        ident, before, edges, own = settle_arg(arg)
+        if own:
+            put_back_sizes(ident, workspace, windows, groups, socket)
+        else:
+            settle_resize(ident, workspace, windows, groups, socket, before, edges)
     elif op in ("member-wider", "member-narrower"):
         group, found, index = group_of_window(groups, arg, workspace, windows, socket)
         if group.get("layout") != "side-by-side":
