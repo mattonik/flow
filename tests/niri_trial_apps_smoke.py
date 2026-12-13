@@ -1023,7 +1023,7 @@ def shares_trace(label):
     except (Failed, OSError, subprocess.SubprocessError, ValueError, StopIteration):
         now = None
     print(json.dumps({"shares": label, "groups.json": shares("groups.json"), "session.json": shares("session.json"),
-                      "heights": now}), flush=True)
+                      "heights": now, "controller": settle_stats()}), flush=True)
 
 
 class LayoutWatch:
@@ -1052,14 +1052,13 @@ class LayoutWatch:
         print(json.dumps({"layout watch": label, "changes": self.seen}), flush=True)
 
 
-def group_diagnosis(how):
-    """Who may have changed the Group's saved shares: the controller's settle counters (a resize it took for a hand's),
-    the heights now, and the shell's journal since Niri started."""
+def settle_stats():
+    """The resident controller's counters of resizes Flow didn't make: settles (a hand's), put-backs (an app's own),
+    refusals. None when it doesn't answer."""
     import hashlib
     import socket
     state_home = os.environ.get("XDG_STATE_HOME") or str(HOME / ".local/state")
     path = Path(os.environ["XDG_RUNTIME_DIR"]) / f"flow-controller-{hashlib.md5(state_home.encode()).hexdigest()[:12]}.sock"
-    stats = None
     try:
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
             connection.settimeout(5)
@@ -1068,7 +1067,14 @@ def group_diagnosis(how):
             with connection.makefile("rb") as answers:
                 stats = next((m["reply"] for m in map(json.loads, answers) if "reply" in m), None)
     except (OSError, ValueError, StopIteration):
-        pass
+        return None
+    return {k: v for k, v in (stats or {}).items() if "settle" in k or k.startswith("own_")}
+
+
+def group_diagnosis(how):
+    """Who may have changed the Group's saved shares: the controller's settle counters (a resize it took for a hand's),
+    the heights now, and the shell's journal since Niri started."""
+    stats = settle_stats()
     up = subprocess.run(["systemctl", "--user", "show", "niri", "-p", "ActiveEnterTimestamp", "--value"], text=True,
                         stdout=subprocess.PIPE).stdout.strip()
     journal = subprocess.run(["journalctl", "--user", "-u", "flow-shell", "--since", up or "-5min", "-o", "short-monotonic",
@@ -1078,7 +1084,7 @@ def group_diagnosis(how):
     except (OSError, ValueError):
         saved = None
     print(json.dumps({"group diagnosis": how, "heights": heights(), "session.json groups": saved,
-                      "settles": {k: v for k, v in (stats or {}).items() if "settle" in k},
+                      "settles": stats,
                       "journal": [line for line in journal if re.search(r"settle|resiz|refus|recover|height", line, re.I)][-30:]}),
           flush=True)
 
