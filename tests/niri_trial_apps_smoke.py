@@ -126,9 +126,9 @@ NEUTRALISE = {
     # gives a stacked Group back its heights (the call to spaces.restore_heights answers None, "nothing to do"), nor
     # does the controller after an app's own resize (PYTHON_FILES): it would put them back after a late commit.
     "stack-heights": ("", "spaces.restore_heights(", "(lambda *_, **__: None)("),
-    # The same way, a controller that takes every Group resize Flow didn't make for a hand's, as before 13 December
-    # 2026: Chromium's late commit of a height recovery asked for is settled as a drag, and its sizes saved.
-    "own-resize": ("", "elif not hand and any(c.input_said for c in self.clients):", "elif False:"),
+    # The same way, a controller that takes every Group resize Flow didn't make for a hand's: Chromium's late commit of
+    # a height recovery asked for is settled as a drag, and its sizes saved.
+    "own-resize": ("", "        elif own is not None:\n", "        elif False:\n"),
     # The suspend phase's: logind told to ignore the lid (a drop-in in /etc/systemd/logind.conf.d), swayidle run without
     # its before-sleep, and the lock run from a copy of flow-lock without FLOW_TRIAL_LOG=1 (no daily log).
     "lid-ignore": ("", "", ""),
@@ -327,10 +327,10 @@ def verify(how, record, session):
             wait_for(lambda: not height_misses(record), "the Group's heights", timeout=15)
         except Failed:
             pass
+        now = heights()
         check(f"{how}: each stacked app's height is its saved share of the column (within {HEIGHT_SLACK} px), "
-              "Teams one step taller", not height_misses(record)
-              and record["heights"]["teams"] - record["heights"]["chatgpt"] > 2 * HEIGHT_SLACK,
-              f"{heights()} (before: {record['heights']}; shares {record['group'].get('stack_ratios')}; "
+              "Teams one step taller", not height_misses(record) and now["teams"] - now["chatgpt"] > 2 * HEIGHT_SLACK,
+              f"{now} (before: {record['heights']}; shares {record['group'].get('stack_ratios')}; "
               f"off: {height_misses(record)})")
     else:
         # Recovery sets the widths and waits for the apps to take them; a pixel either way is Niri's rounding.
@@ -932,15 +932,14 @@ def suspend(run, how):
                     set_pm_test("freezer")
                 else:
                     subprocess.run(["sudo", "-n", "rtcwake", "-m", "no", "-s", "30"], check=True, timeout=30)
-                try:
-                    devices.lid("closed")
-                    found["returned"] = wait_for(
-                        lambda: journal_line(journal_since(cursor), "systemd-sleep",
-                                             r"^System returned from sleep operation"),
-                        "the system to come back from its sleep", timeout=90, step=0.5)
-                finally:
-                    if how == "pm-test":
-                        set_pm_test("none")
+                # The freezer test stays set until the lid is open: logind suspends again for a lid still closed
+                # once HoldoffTimeoutSec has passed since the resume, and that must not be a real sleep. The
+                # finally below and the phase's own put it back however this ends.
+                devices.lid("closed")
+                found["returned"] = wait_for(
+                    lambda: journal_line(journal_since(cursor), "systemd-sleep",
+                                         r"^System returned from sleep operation"),
+                    "the system to come back from its sleep", timeout=90, step=0.5)
                 found["entries"] = journal_since(cursor)
                 found["slept"] = asleep() - slept_before
                 supervisor = self.marker_supervisor()
@@ -951,6 +950,8 @@ def suspend(run, how):
                 self.step("suspend.locked", f"Flow's lock {pid} (supervisor {supervisor}) is secure after the resume")
                 devices.lid("open")
                 wait_for(lambda: logind("LidClosed") == "b false", "logind to read the lid open", timeout=10)
+                if how == "pm-test":
+                    set_pm_test("none")
                 time.sleep(2)
                 subprocess.run(["grim", str(run / "7-resumed-locked.png")], check=False, timeout=30)
                 self.unlock(None, supervisor, "suspend.unlock")
@@ -985,6 +986,13 @@ def suspend(run, how):
     left = journal_line(entries, "kernel", r"^PM: suspend exit")
     opened = found["opened"]  # after the sleep's entries were read
     check("suspend: logind saw the lid close (journal)", closed is not None, str(closed))
+    if how == "pm-test":
+        # The kernel's freezer test: every task frozen, held 5 s, then thawed (kernel/power/suspend.c's lines).
+        froze = journal_line(entries, "kernel", r"^Freezing user space processes completed")
+        held = journal_line(entries, "kernel", r"^PM: suspend debug: Waiting for \d+ second")
+        thawed = journal_line(entries, "kernel", r"^Restarting tasks.*[Dd]one")
+        check("suspend: the kernel froze the tasks, held them and thawed them (its freezer test, journal)",
+              None not in (froze, held, thawed), json.dumps([froze, held, thawed]))
     check("suspend: logind suspended for it, and the kernel went in and came out of its suspend (journal)",
           None not in (closed, asked, performed, entry, left) and closed[0] <= asked[0] <= performed[0] <= entry[0] <= left[0],
           json.dumps([asked, performed, entry, left, journal_line(entries, "kernel", r"^PM: suspend debug")]))
@@ -1462,7 +1470,7 @@ def main():
         if name == "logout":
             phase.add_argument("--by", choices=("search", "chord"), default="search")
         if name == "suspend":
-            phase.add_argument("--how", choices=("pm-test", "rtc"), default="rtc",
+            phase.add_argument("--how", choices=("pm-test", "rtc"), required=True,
                                help="pm-test: the kernel's freezer test (thaws by itself in 5 s; for a machine that "
                                     "can't wake itself); rtc: a real suspend, woken by an RTC alarm 30 s later")
         if name == "check":
