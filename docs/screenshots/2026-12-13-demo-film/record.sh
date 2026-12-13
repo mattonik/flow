@@ -29,7 +29,9 @@ mkdir -p "$takes"
 phase=$1; shift
 case $phase in
     prepare|put-back) locked "python3 film.py $phase $work/run" ;;
-    take) locked "for shot in $*; do python3 film.py take $work/run \$shot || exit 1; done" ;;
+    # FILM_SETTINGS and FILM_LIGHT: where shot 11 clicks (Desk's Settings and the light switch), from a rehearsal's still.
+    take) locked "export FILM_SETTINGS=${FILM_SETTINGS:-} FILM_LIGHT=${FILM_LIGHT:-}; \
+for shot in $*; do python3 film.py take $work/run \$shot || exit 1; done" ;;
     look) locked "python3 film.py look $work/run $1" && guest "cat $work/run/$1.png" > "$takes/$1.png" ;;
     restart)
         before=$(boot)

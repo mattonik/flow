@@ -160,9 +160,11 @@ FIREFOX_PREFS = {"browser.startup.page": 3, "browser.aboutwelcome.enabled": Fals
                  "signon.rememberSignons": False, "extensions.pocket.enabled": False}
 
 
-def user_js(profile):
+def user_js(profile, home=None):
+    """The film's preferences; ``home`` is what a first start opens (Firefox then reopens its tabs at each start)."""
     profile.mkdir(parents=True, exist_ok=True)
-    (profile / "user.js").write_text("".join(f'user_pref("{k}", {json.dumps(v)});\n' for k, v in FIREFOX_PREFS.items()))
+    prefs = dict(FIREFOX_PREFS, **({"browser.startup.homepage": home} if home else {}))
+    (profile / "user.js").write_text("".join(f'user_pref("{k}", {json.dumps(v)});\n' for k, v in prefs.items()))
 
 
 def open_browser():
@@ -261,7 +263,7 @@ def prepare(run):
 
     # The film's apps and pages.
     design_profile = run / "design-firefox"
-    user_js(design_profile)
+    user_js(design_profile, home=url("design"))
     record["entries"] += [
         entry("design", "Design", f"{firefox()} --name {APPS['design']} --profile {design_profile}"),
         *[entry(a, TITLES[a], f"{chromium()} --ozone-platform=wayland --app={url(a)}") for a in GROUP]]
@@ -283,8 +285,6 @@ def prepare(run):
 
     base.launch(base.desktop_file(APPS["design"]))
     wait_for(lambda: any(w["app_id"] == APPS["design"] for w in read("windows")), "the design window", timeout=60)
-    subprocess.run([firefox(), "--name", APPS["design"], "--profile", str(design_profile), url("design")],
-                   timeout=30, check=True)
     wait_for(lambda: trial.window("design")["title"].startswith("Design"), "the design page", timeout=30)
     open_browser()
     for app in GROUP:
@@ -426,8 +426,8 @@ def shot(run, name):
     w, h = logical()
     if name == "02-one-app":
         place(1)
+        moon = find_colour((0xF2, 0xE6, 0xC9))
         with Take(run, name) as t:
-            moon = find_colour((0xF2, 0xE6, 0xC9))
             t.at = (w // 2, h // 2 + 120)
             t.pointer.move(t.at)
             time.sleep(0.8)
