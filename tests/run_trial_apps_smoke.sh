@@ -7,8 +7,9 @@
 #
 # FLOW_GUEST reaches the guest as the user of its Niri session. FLOW_GUEST_DIR is the guest folder the test files go
 # to (default ~/flow-trial-apps); its run folder is removed once put back. NEUTRALISE is one of web, figma-name,
-# figma-page1, logout, logout-shell, logout-browsers, logout-chromium, logout-nowait, restart-browsers and
-# browser-page1 (see the test). The screenshots are copied to SCREENSHOTS_DIR when given.
+# figma-page1, logout, logout-shell, logout-browsers, logout-chromium, logout-nowait, restart-browsers,
+# browser-page1 and stack-heights (see the test). The screenshots are copied to SCREENSHOTS_DIR when given.
+# FLOW_GROUP_LAYOUT=stack makes the Group stacked with unequal heights (default side-by-side, unequal widths).
 #
 # The guest's screen lock (/tmp/floe-screen.lock) is held from prepare through the reboot, and from the first ssh after
 # it to the end. Exit 2 means the guest did not come back after the reboot: nothing was put back, and the run folder
@@ -28,11 +29,12 @@ for file in niri_trial_apps_smoke.py niri_reboot_pins_smoke.py niri_flow_lock_sm
     guest "cat > $dir/$file" < "$here/$file" || exit 1
 done
 neutralise=${2:+--neutralise $2}
+layout="--layout ${FLOW_GROUP_LAYOUT:-side-by-side}"
 
 before=$(boot)
 # Prepare, the lock, then the reboot, in one hold of the lock. ssh's own 255, or 0, means the guest went down under it;
 # anything else (the test's 1, the lock's 9, a crash) that the reboot was not reached, so everything is put back.
-locked "$smoke prepare $run $neutralise && $smoke lock $run && $smoke reboot $run"
+locked "$smoke prepare $run $layout $neutralise && $smoke lock $run && $smoke reboot $run"
 case $? in
     0|255) rc=0 ;;
     *) rc=1 ;;

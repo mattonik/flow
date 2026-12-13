@@ -3,13 +3,16 @@
 real reboot, and a log out and back in.
 
 The places: Figma (``flow-figma``, Firefox in a profile of its own) pinned first, the browser (Firefox) pinned second,
-and Teams, ChatGPT and Google Messages, Chromium web apps from the installed entries, as a pinned side-by-side Group
-with unequal widths (Teams one step wider). Every app opens from the desktop entry the installed system has for it.
+and Teams, ChatGPT and Google Messages, Chromium web apps from the installed entries, as a pinned Group: side by side
+with unequal widths (Teams one step wider), or with ``prepare --layout stack`` stacked in one column, Teams on top,
+with unequal heights (Teams one step taller). Either way ChatGPT has focus. Every app opens from the desktop entry the
+installed system has for it. A stacked Group must come back in its order, each app at its saved share of the column's
+height (within recovery's own slack of 32 px), and with ChatGPT focused.
 
 Phases, one command each, sharing a run folder that outlives the reboot (as ``tests/niri_reboot_pins_smoke.py``, whose
 helpers this uses):
 
-- ``prepare RUN [--neutralise WHAT]``: backs up the real Flow state, settings and recovery markers, and moves aside the
+- ``prepare RUN [--layout side-by-side|stack] [--neutralise WHAT]``: backs up the real Flow state, settings and recovery markers, and moves aside the
   apps' own folders (Firefox's and Chromium's profiles and caches, the Figma profile, the keyrings, Chromium's NSS
   database). Writes a plain-text login keyring: the guest logs in automatically, so nothing unlocks the real one, which a
   password login's PAM does on the trial machine (without it Chromium asks for it, floating over the places, and loads no
@@ -25,7 +28,10 @@ helpers this uses):
   scopes without waiting for the browsers to quit (the last three change its copy of flow-close-browsers).
   ``--neutralise restart-browsers`` makes the reboot phase run a copy of flow-power's steps whose flow-close-browsers
   doesn't close the browsers' windows, so systemd's stop at the restart ends them, and ``--neutralise
-  restart-chromium`` one that closes Firefox's only. ``--neutralise browser-page1`` writes
+  restart-chromium`` one that closes Firefox's only. ``--neutralise stack-heights`` (with ``--layout stack``) runs
+  the shell from a user drop-in, kept until put-back, whose PATH has wrappers of a copy of the installed Flow Python
+  where recovery never asks a stacked Group's apps for their saved heights; it checks that the controller runs the
+  copy. ``--neutralise browser-page1`` writes
   ``browser.startup.page=1`` (Firefox's own default) into the browser's profile once Firefox has made it, as a user's
   own setting overrides Flow's default of 3.
 - ``lock RUN``: locks the session with the installed ``flow-lock`` and unlocks it, through the lock smoke's test PAM
@@ -80,7 +86,12 @@ APPS = {"figma": "flow-figma", "browser": "firefox", "teams": "chrome-teams.micr
         "chatgpt": "chrome-chatgpt.com__-Default", "messages": "chrome-messages.google.com__web_-Default"}
 NAMES = {app: name for name, app in APPS.items()}
 GROUP = ["teams", "chatgpt", "messages"]
-COLUMNS = [["figma"], ["browser"], ["teams"], ["chatgpt"], ["messages"]]
+COLUMNS = [["figma"], ["browser"], ["teams"], ["chatgpt"], ["messages"]]  # side by side
+STACK_COLUMNS = [["figma"], ["browser"], GROUP]  # stacked: one column, Teams on top
+LAYOUTS = ("side-by-side", "stack")
+# How far a stacked app's height may be from its saved share of the column and count as restored, in logical pixels:
+# recovery's own slack (spaces.HEIGHT_SLACK), two lines of text. Teams' extra step is 10% of the column, far more.
+HEIGHT_SLACK = 32
 GROUP_LABEL = "Talk"
 FOCUS = "chatgpt"  # focused when saved; the Group's last focused member, which Super+3 reaches
 HOME = Path.home()
@@ -109,7 +120,12 @@ NEUTRALISE = {
     # Not an entry either: the browser's profile gets browser.startup.page=1 (Firefox's own default) in its user.js
     # once it has made the profile, as a user who chose it in Firefox's settings would have.
     "browser-page1": ("", "", 'user_pref("browser.startup.page", 1);\n'),
+    # Nor this: the shell runs from a drop-in with Flow's Python copied into the run folder, where recovery never
+    # gives a stacked Group back its heights (the call to spaces.restore_heights answers None, "nothing to do").
+    "stack-heights": ("", "spaces.restore_heights(", "(lambda *_, **__: None)("),
 }
+# The user unit drop-in a neutralisation of Flow's Python runs the shell from, removed at put-back.
+DROPIN = HOME / ".config/systemd/user/flow-shell.service.d/zz-flow-trial-neutralised.conf"
 # The tab the browser has open, and its window title: a page Firefox never opens by itself.
 BROWSER_TAB = "about:robots"
 BROWSER_TAB_TITLE = "Gort! Klaatu barada nikto! — Mozilla Firefox"
@@ -162,6 +178,28 @@ def widths():
     return {name: window(name)["layout"]["tile_size"][0] for name in GROUP}
 
 
+def heights():
+    return {name: window(name)["layout"]["tile_size"][1] for name in GROUP}
+
+
+def stacked(record):
+    return record.get("layout") == "stack"
+
+
+def expected_columns(record):
+    return STACK_COLUMNS if stacked(record) else COLUMNS
+
+
+def height_misses(record):
+    """Each stacked member's height against its saved share of the column (the members' heights together), in
+    logical pixels: {name: [height, wanted]} for those more than HEIGHT_SLACK off; {} when all have theirs."""
+    shares = record["group"].get("stack_ratios") or {}
+    have = heights()
+    column = sum(have.values())
+    wanted = {n: round(shares.get(APPS[n], 0) * column) for n in GROUP}
+    return {n: [have[n], wanted[n]] for n in GROUP if abs(have[n] - wanted[n]) > HEIGHT_SLACK}
+
+
 def installed_entry(app):
     """The system's own desktop entry for ``app`` (not a user's copy)."""
     for folder in os.environ.get("XDG_DATA_DIRS", "").split(":"):
@@ -208,15 +246,19 @@ def session_shape(data):
 
 
 def expected_session(record):
-    rows = [(APPS[name], index, name == FOCUS) for index, column in enumerate(COLUMNS, 1) for name in column]
-    return {"windows": rows, "groups": [(record["group"]["id"], GROUP_LABEL, [APPS[n] for n in GROUP], "side-by-side")]}
+    rows = [(APPS[name], index, name == FOCUS) for index, column in enumerate(expected_columns(record), 1)
+            for name in column]
+    return {"windows": rows, "groups": [(record["group"]["id"], GROUP_LABEL, [APPS[n] for n in GROUP],
+                                         record.get("layout", "side-by-side"))]}
 
 
 def verify(how, record, session):
     """The three places, in Niri session ``session``."""
-    wait_for(lambda: columns() == COLUMNS, lambda: f"{how}: columns {COLUMNS}, have {columns()}", timeout=30)
-    check(f"{how}: Figma, the browser, then Teams, ChatGPT and Messages, and no other window",
-          columns() == COLUMNS and not floating(), f"{columns()}; floating: {floating()}")
+    want_columns = expected_columns(record)
+    wait_for(lambda: columns() == want_columns, lambda: f"{how}: columns {want_columns}, have {columns()}", timeout=30)
+    order = "stacked in one column, Teams on top" if stacked(record) else "side by side"
+    check(f"{how}: Figma, the browser, then Teams, ChatGPT and Messages {order}, and no other window",
+          columns() == want_columns and not floating(), f"{columns()}; floating: {floating()}")
     ids = {name: window(name)["id"] for name in APPS}
     check(f"{how}: one window per app, from the installed entries' app IDs", True,
           ", ".join(f"{name} {APPS[name]} {ident}" for name, ident in ids.items()))
@@ -239,11 +281,24 @@ def verify(how, record, session):
         bound = None
     check(f"{how}: the Group is bound to the new windows in this Niri session", bound is not None,
           json.dumps(bound or next((g for g in load("groups.json")["groups"] if g["id"] == group_id), {}).get("bound")))
-    # Recovery sets the widths and waits for the apps to take them; a pixel either way is Niri's rounding.
-    wait_for(lambda: all(abs(widths()[n] - record["widths"][n]) <= 1 for n in GROUP),
-             lambda: f"{how}: the Group's widths {record['widths']}, have {widths()}", timeout=15)
-    check(f"{how}: the Group's widths as before, unequal", len(set(record["widths"].values())) > 1,
-          f"{widths()} (before: {record['widths']})")
+    if stacked(record):
+        # Recovery gives each app its saved share of the column's height, within its own slack, and waits for the
+        # apps to take them.
+        try:
+            wait_for(lambda: not height_misses(record), "the Group's heights", timeout=15)
+        except Failed:
+            pass
+        check(f"{how}: each stacked app's height is its saved share of the column (within {HEIGHT_SLACK} px), "
+              "Teams one step taller", not height_misses(record)
+              and record["heights"]["teams"] - record["heights"]["chatgpt"] > 2 * HEIGHT_SLACK,
+              f"{heights()} (before: {record['heights']}; shares {record['group'].get('stack_ratios')}; "
+              f"off: {height_misses(record)})")
+    else:
+        # Recovery sets the widths and waits for the apps to take them; a pixel either way is Niri's rounding.
+        wait_for(lambda: all(abs(widths()[n] - record["widths"][n]) <= 1 for n in GROUP),
+                 lambda: f"{how}: the Group's widths {record['widths']}, have {widths()}", timeout=15)
+        check(f"{how}: the Group's widths as before, unequal", len(set(record["widths"].values())) > 1,
+              f"{widths()} (before: {record['widths']})")
 
     pins = load("spaces.json")["pins"]
     check(f"{how}: the same three pins, in the same order", [base.pin_identity(p) for p in pins] == record["pins"],
@@ -306,8 +361,88 @@ def verify(how, record, session):
 
 # Phases ----------------------------------------------------------------------------------------------------------
 
+def neutralised_python(record):
+    """``stack-heights``: a copy of the installed Flow Python in the run folder, ``restore.py`` changed, and the shell
+    run from a drop-in (it outlives the reboot and the log out) with that copy's wrappers first on its PATH, so the
+    controller, flow-recovery and flow-spaces all run it."""
+    _, old, new = NEUTRALISE["stack-heights"]
+    run = Path(record["run"])
+    wrappers = {}
+    for path in sorted(Path("/run/current-system/sw/bin").glob("flow-*")):
+        try:
+            text = path.read_text()
+        except (OSError, UnicodeDecodeError):
+            continue
+        found = re.search(r'PYTHONPATH="(/nix/store/[^"]*-flow-session-python)"', text)
+        if found:
+            wrappers[path.name] = (text, found.group(1))
+    stores = {store for _, store in wrappers.values()}
+    if "flow-controller" not in wrappers or len(stores) != 1:
+        raise Failed(f"neutralise stack-heights: wrappers of one Flow Python, the controller's among them: {wrappers}")
+    python = run / "neutralised-python"
+    shutil.copytree(stores.pop(), python, symlinks=False)
+    for folder in [python, *python.rglob("*")]:
+        if folder.is_dir():
+            folder.chmod(0o755)
+    # Nix compiles unchecked-hash bytecode: Python would run the original restore.py from it.
+    for cache in list(python.rglob("__pycache__")):
+        shutil.rmtree(cache)
+    restore = python / "restore.py"
+    restore.chmod(0o644)
+    text = restore.read_text()
+    if text.count(old) != 1:
+        raise Failed(f"neutralise stack-heights: {old!r} not once in {restore}")
+    restore.write_text(text.replace(old, new))
+    bin_dir = run / "neutralised-bin"
+    bin_dir.mkdir()
+    for name, (text, store) in wrappers.items():
+        (bin_dir / name).write_text(text.replace(store, str(python)))
+        (bin_dir / name).chmod(0o755)
+    unit = subprocess.run(["systemctl", "--user", "show", "flow-shell", "-p", "ExecStart", "--value"], text=True,
+                          stdout=subprocess.PIPE, check=True, timeout=30).stdout
+    shell = Path(re.search(r"path=(\S+)", unit).group(1).rstrip(" ;"))
+    script = shell.read_text()
+    line = next(l for l in script.splitlines() if l.startswith("exec ") and "quickshell" in l)
+    copy = run / "flow-shell"
+    copy.write_text(script.replace(line, f'export PATH="{bin_dir}:$PATH"\n{line}', 1))
+    copy.chmod(0o755)
+    DROPIN.parent.mkdir(parents=True, exist_ok=True)
+    DROPIN.write_text(f"[Service]\nExecStart=\nExecStart={copy}\n")
+    record["dropin"] = str(DROPIN)
+    subprocess.run(["systemctl", "--user", "daemon-reload"], check=True, timeout=60)
+    check(f"prepare: neutralised (stack-heights): the shell runs {copy} (drop-in {DROPIN}), its Flow Python "
+          f"{python} without {old!r}", True, ", ".join(sorted(wrappers)))
+
+
+def controller_python():
+    """The PYTHONPATH of this user's running flow_controller, or None."""
+    for proc in Path("/proc").iterdir():
+        try:
+            if proc.name.isdigit() and proc.stat().st_uid == os.getuid() \
+                    and b"flow_controller" in (proc / "cmdline").read_bytes():
+                env = dict(v.split(b"=", 1) for v in (proc / "environ").read_bytes().split(b"\0") if b"=" in v)
+                return env.get(b"PYTHONPATH", b"").decode()
+        except OSError:
+            pass
+    return None
+
+
+def remove_dropin(record):
+    if record.get("dropin") and Path(record["dropin"]).exists():
+        Path(record["dropin"]).unlink()
+        try:
+            Path(record["dropin"]).parent.rmdir()
+        except OSError:
+            pass
+        subprocess.run(["systemctl", "--user", "daemon-reload"], check=False, timeout=60)
+
+
 def neutralise(what, record):
     prefix, old, new = NEUTRALISE[what]
+    if what == "stack-heights":
+        record["entries"] = []
+        neutralised_python(record)
+        return
     if what == "browser-page1":
         record["entries"] = []
         return
@@ -341,7 +476,11 @@ def neutralise(what, record):
     check(f"prepare: neutralised ({what}): {', '.join(record['entries'])}", bool(record["entries"]))
 
 
-def prepare(run, what=None):
+def prepare(run, what=None, layout="side-by-side"):
+    if what == "stack-heights" and layout != "stack":
+        raise Failed("--neutralise stack-heights needs --layout stack")
+    if DROPIN.exists():
+        raise Failed(f"{DROPIN} is left from an earlier run: put that run back first")
     if (run / "record.json").exists():
         raise Failed(f"{run} holds an earlier run: put it back first (put-back {run})")
     if subprocess.run(["systemctl", "--user", "is-active", "--quiet", "flow-shell"]).returncode:
@@ -362,7 +501,7 @@ def prepare(run, what=None):
               "session": base.niri_session(), "state": str(state), "state_existed": state.exists(),
               "settings": str(settings), "settings_existed": settings.exists(), "entries": [],
               "markers": sorted(p.name for p in base.runtime().glob("flow-recovery-*")),
-              "start": [start["output"], start["idx"]], "aside": {}, "neutralised": what}
+              "start": [start["output"], start["idx"]], "aside": {}, "neutralised": what, "layout": layout}
     base.write_record(run, record)
     base.stop_shell()
     backup = run / "backup"
@@ -411,6 +550,10 @@ def prepare(run, what=None):
     wait_for(lambda: (lambda r: r["setting"] and not r["paused"] and not r["working"])(base.recovery()),
              lambda: f"automatic recovery ready: {base.recovery()}", timeout=30)
     check("prepare: the installed shell runs with automatic recovery on, ready", True)
+    if what == "stack-heights":
+        python = wait_for(controller_python, "the controller", timeout=30)
+        check("prepare: neutralised (stack-heights): the controller runs the changed copy",
+              python == str(run / "neutralised-python"), python)
 
     took = {name: round(open_app(name), 1) for name in APPS}
     # A tab Firefox never opens by itself, chosen in the browser, so its title after a restart shows the tabs came back
@@ -453,10 +596,17 @@ def prepare(run, what=None):
     focus("browser")
     base.spaces("pin")
     base.spaces("pin-group", group_id)
-    focus("teams")  # a layout change acts on the Group that has focus
-    base.spaces("group-layout", group_id)
-    wait_for(lambda: columns() == COLUMNS, lambda: f"the Group side by side: {columns()}")
-    base.spaces("member-wider", str(window("teams")["id"]))
+    if layout == "stack":
+        # Teams one step (10% of the column) taller, from ChatGPT below it.
+        base.spaces("member-taller", str(window("teams")["id"]))
+        wait_for(lambda: (lambda g: g.get("stack_ratios"))(next(g for g in load("groups.json")["groups"]
+                                                                if g["id"] == group_id)),
+                 "the Group to save its heights")
+    else:
+        focus("teams")  # a layout change acts on the Group that has focus
+        base.spaces("group-layout", group_id)
+        wait_for(lambda: columns() == COLUMNS, lambda: f"the Group side by side: {columns()}")
+        base.spaces("member-wider", str(window("teams")["id"]))
     focus(FOCUS)
     wait_for(lambda: next(g for g in load("groups.json")["groups"] if g["id"] == group_id).get("last_focused_app")
              == APPS[FOCUS], f"the Group to remember {FOCUS} as focused")
@@ -466,11 +616,21 @@ def prepare(run, what=None):
     record["group"] = base.group_identity(next(g for g in load("groups.json")["groups"] if g["id"] == group_id))
     record["pins"] = [base.pin_identity(p) for p in load("spaces.json")["pins"]]
     record["widths"] = widths()
+    record["heights"] = heights()
     record["figma_title"] = window("figma")["title"]
     record["titles"] = {name: window(name)["title"] for name in APPS}
-    check("prepare: the Group is Teams, ChatGPT and Messages side by side, Teams one step wider",
-          record["group"].get("members") == [APPS[n] for n in GROUP] and record["group"].get("layout") == "side-by-side"
-          and record["widths"]["teams"] > record["widths"]["chatgpt"], json.dumps([record["group"], record["widths"]]))
+    members = record["group"].get("members") == [APPS[n] for n in GROUP]
+    if layout == "stack":
+        shares = record["group"].get("stack_ratios") or {}
+        check("prepare: the Group is Teams, ChatGPT and Messages stacked, Teams on top and one step taller, ChatGPT "
+              "focused", members and record["group"].get("layout", "stack") == "stack" and columns() == STACK_COLUMNS
+              and shares.get(APPS["teams"], 0) > shares.get(APPS["chatgpt"], 1) and not height_misses(record)
+              and record["heights"]["teams"] - record["heights"]["chatgpt"] > 2 * HEIGHT_SLACK
+              and focused_name() == FOCUS, json.dumps([record["group"], record["heights"], focused_name()]))
+    else:
+        check("prepare: the Group is Teams, ChatGPT and Messages side by side, Teams one step wider",
+              members and record["group"].get("layout") == "side-by-side"
+              and record["widths"]["teams"] > record["widths"]["chatgpt"], json.dumps([record["group"], record["widths"]]))
     check("prepare: three pins, Figma, the browser, then the Group",
           [p.get("app_id") for p in record["pins"]] == [APPS["figma"], APPS["browser"], APPS["teams"]]
           and record["pins"][2].get("group_id") == group_id, json.dumps(record["pins"]))
@@ -853,8 +1013,10 @@ def put_back(run):
     check("put-back: the apps' folders and keyring files back (the same ones, by inode), and none the run made",
           back and KEYRINGS.exists() == record.get("keyrings_existed", True),
           json.dumps({p: v[1] for p, v in record["aside"].items()}))
+    remove_dropin(record)
+    check("put-back: no neutralising drop-in left for the shell", not DROPIN.exists(), str(DROPIN))
     # The reboot smoke's put-back closes its own test windows (none here), then puts back the state and settings,
-    # removes the entries, and the markers.
+    # removes the entries, and the markers; it restarts the shell, now the installed one.
     base.test_windows = lambda run: []
     return base.put_back(run)
 
@@ -868,6 +1030,9 @@ def main():
         phase.add_argument("run", type=Path)
         if name == "prepare":
             phase.add_argument("--neutralise", choices=sorted(NEUTRALISE))
+            phase.add_argument("--layout", choices=LAYOUTS, default="side-by-side",
+                               help="the Group's layout: side by side with unequal widths, or stacked with unequal "
+                                    "heights")
         if name == "logout":
             phase.add_argument("--by", choices=("search", "chord"), default="search")
         if name == "check":
@@ -879,7 +1044,7 @@ def main():
     elif args.phase != "watch-exits":  # a system unit's, with no session
         base.session_environment()
     run = args.run.expanduser().resolve()
-    result = {"prepare": lambda: prepare(run, args.neutralise), "lock": lambda: lock(run),
+    result = {"prepare": lambda: prepare(run, args.neutralise, args.layout), "lock": lambda: lock(run),
               "reboot": lambda: reboot(run), "watch-exits": lambda: watch_exits(run),
               "logout": lambda: logout(run, args.by), "check": lambda: check_after(run, args.after),
               "put-back": lambda: put_back(run)}[args.phase]()
