@@ -29,13 +29,16 @@ sight until you reach for it. After a restart your places come back.
 - **The apps are local stand-ins.** Nothing is signed in. In the guest, the real sites' signed-out pages don't load
   cleanly, so they can't be filmed. Each stand-in opens the way the trial's app does (ADR-0022), so Floe treats it the
   same:
-  - **Design:** a canvas page with shapes and a layers list, in the `flow-figma` Firefox profile. This is the Figma
-    place. The page carries no Figma name or logo.
+  - **Design:** a canvas page with a poster, its layers and a shape that can be dragged, in a Firefox profile of its
+    own with an app ID of its own (`floe-film-design`), as `flow-figma` is. This is the Figma place. It is named
+    *Design* in Floe, and carries no Figma name or logo.
   - **Browser:** Firefox's own window, with a local article page.
   - **Chat, Assistant, Messages:** three Chromium `--app` pages with made-up names and conversations. In the trial these
     are Teams, ChatGPT and Google Messages. They sit side by side as one pinned Group.
-  - **Call:** for the in-use shot, the chat stand-in runs the smoke's call page (`tests/call/index.html`), with its
-    test-pattern camera and null-sink microphone.
+  - **Call:** for the in-use shot, the Chat stand-in starts a voice call: it opens the microphone, a virtual
+    PipeWire source made for the film. No camera: the guest has none, and a fake one shows only test bars.
+  - All five come from desktop entries the film writes and removes afterwards, served from loopback addresses by a
+    small page server (`docs/screenshots/2026-12-13-demo-film/`).
 - **No personal data.** No user names, home paths, real notifications, sign-ins or certificate pages. The guest's host
   name and user don't show in any shot.
 - **One disclaimer** on the first card and the last: *Recorded live in a virtual machine. Floe is in development.*
@@ -60,7 +63,7 @@ left corner, added in the edit (see *Recording*). Floe draws none itself, since 
 | 4 | 0:24–0:36 (12 s) | A swipe lands on a place (ADR-0021) | Three-finger swipe from the design place to the browser. Pause. Swipe again to the chat Group. Keycap: a touchpad glyph with three dots. | *Every app has a place. One swipe moves one place.* |
 | 5 | 0:36–0:48 (12 s) | Groups: related apps share one place | Chat, Assistant and Messages side by side, filling the screen. The pointer clicks into Messages. Then a swipe back lands on the browser, and a swipe forward lands on the whole Group again, not on one of its apps. | *Three apps, one place: a Group. It moves as one.* Then, smaller: *In the trial: Teams, ChatGPT and Google Messages.* |
 | 6 | 0:48–0:58 (10 s) | Pinned places keep their number | Keycaps **Super 1**, **Super 3**, **Super 2**: the view jumps to design, chat, browser. | *Pinned places keep their number. Super+1 is always design.* |
-| 7 | 0:58–1:08 (10 s) | Overview: every place in its row | **Super O**. The work shrinks into a row of three cards: *01 Design*, *02 Browser* and *03 Chat + Assistant + Messages*, all pinned, the third marked as a Group. The arrows move the selection; **Enter** returns to the chat Group. | *Overview: every place in its row.* |
+| 7 | 0:58–1:08 (10 s) | Overview: every place in its row | **Super O**. The work shrinks into a row of three cards: *01 Design*, *02 Browser* and *03 Talk*, all pinned, the third marked as a Group of Chat, Assistant and Messages. The arrows move the selection; **Enter** returns to the chat Group. | *Overview: every place in its row.* |
 | 8 | 1:08–1:20 (12 s) | The Desk: work moves aside, untouched | **Super O** twice: the cards move aside and the Desk shows *Everything in its place.*, search, the three pinned places and the tools. Typing *des* in search; **Enter** returns to the design place, the shape where it was. | *The Desk: search, pins and tools. Your work waits behind it.* |
 
 ### Act 3: A working day (1:20–2:00)
@@ -68,7 +71,7 @@ left corner, added in the edit (see *Recording*). Floe draws none itself, since 
 | # | Time | Purpose | On screen | Caption |
 |---|---|---|---|---|
 | 9 | 1:20–1:34 (14 s) | A message takes you to its place | In the design place, a banner from *Messages* passes near the top (it takes no clicks). The pointer opens the Island, then its bell, and clicks the message: the view goes to the chat Group, all three apps in view. | *A message arrives. Its banner passes. One click takes you to its place.* |
-| 10 | 1:34–1:48 (14 s) | The in-use sign (ADR-0023) | In the Chat stand-in, a call starts: the test-pattern camera and the microphone. A small capsule with a camera and a microphone shows at the top centre. The pointer opens the Island: a row each for the camera and the microphone, naming the app. Hang up, and the capsule goes. | *Camera or microphone in use? A small sign stays while they are.* |
+| 10 | 1:34–1:48 (14 s) | The in-use sign (ADR-0023) | In the Chat stand-in, a voice call starts. A small capsule with a microphone shows at the top centre. The pointer opens the Island, which names the app using the microphone. Hang up, and the capsule goes. | *Microphone, camera or screen in use? A small sign stays while they are.* |
 | 11 | 1:48–2:00 (12 s) | What it looks like | **Super H**, *Settings*, then *Arctic Daylight · Light* on: Desk and Island turn light. Back to dark. If accent theming has landed by then, one accent change too. | *Dark by default. Light when you want it.* |
 
 ### Act 4: It comes back (2:00–2:32)
@@ -114,7 +117,7 @@ These are to be measured in the guest before choosing.
   touchpad of the swipe smoke). Each move is eased over 400 to 700 ms, so the pointer reads well. Each shot is its own
   script, so it can be taken again.
 - **Keycaps.** The shot scripts write a timeline of keys and gestures. The edit draws them as keycaps in the bottom
-  left corner with ffmpeg's `drawtext`. Nothing is drawn in the guest.
+  left corner, drawn with Pillow and laid over the takes with ffmpeg. Nothing is drawn in the guest.
 - **Before the first take:** hold `/tmp/floe-screen.lock` for the whole recording; a fresh login; only the stand-ins
   open; no notifications other than the scripted one; the clock pill off.
 
