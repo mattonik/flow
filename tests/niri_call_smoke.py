@@ -105,8 +105,23 @@ PIPEWIRE_CAMERA = "WebRtcPipeWireCamera"
 # screen share run, the starts and stops of a stream timed, and the limits (None until measured).
 COST_SECONDS = 30
 COST_CYCLES = 8
-COST_LIMITS = {"controller_cpu_percent": 2.0, "pw_dump_cpu_percent": 2.0, "arrays_per_second": 30.0,
-               "rss_kib_max": 40 * 1024, "push_ms_median": 250.0, "push_ms_max": 1000.0}
+COST_LIMITS = {"controller_cpu_percent": 1.0, "pw_dump_cpu_percent": 1.0, "arrays_per_second": 10.0,
+               "pipewire_ms_per_second": 5.0, "rss_kib_max": 64 * 1024, "push_ms_median": 100.0, "push_ms_max": 250.0}
+# A pw-dump that stands in for the real one in the run's own PATH. "off": prints nothing. "chatty": a graph that
+# changes 200 times a second, each change an object with 2 KB of properties (the limits must fail for it).
+STAND_INS = {"off": "#!/bin/sh\nexec sleep 100000\n",
+             "chatty": """#!/usr/bin/env python3
+import json, sys, time
+n = 0
+while True:
+    n += 1
+    obj = {"id": 90000 + n % 50, "type": "PipeWire:Interface:Node",
+           "info": {"props": {"media.class": "Audio/Sink", "node.name": f"chatty-{n % 50}", "n": n,
+                              "padding": "x" * 2000}}}
+    sys.stdout.write(json.dumps([obj], indent=2) + "\\n")
+    sys.stdout.flush()
+    time.sleep(0.005)
+"""}
 TEAMS = "chrome-teams.microsoft.com__-Default"
 APPS = {"call": "chrome-127.0.0.1__call_-Default", "notes": "chrome-127.0.0.1__notes_-Default",
         "chat": "chrome-127.0.0.1__chat_-Default"}
@@ -590,19 +605,19 @@ def installed_entry(app):
 
 
 class Smoke:
-    def __init__(self, tmp, out, neutralise=None, pipewire_camera=False, dumps=None, shell=SHELL, reader=True):
+    def __init__(self, tmp, out, neutralise=None, pipewire_camera=False, dumps=None, shell=SHELL, reader="on"):
         self.tmp, self.out, self.neutralise = Path(tmp), Path(out), neutralise
-        self.reader = reader  # False: a pw-dump that prints nothing stands in, so the in-use sign's cost is the difference
+        self.reader = reader  # "off" or "chatty": a pw-dump that prints nothing, or too much, stands in (STAND_INS)
         self.shell_path = shell
         self.pipewire_camera = pipewire_camera  # or the Teams entry's flags ask for it (set_up)
         self.chromium_flags = []
         self.observer = Observer(dumps) if dumps else None
         self.out.mkdir(parents=True, exist_ok=True)
         self.env = dict(os.environ, XDG_STATE_HOME=str(self.tmp))
-        if not reader:
+        if reader != "on":
             silent = self.tmp / "silent-bin"
             silent.mkdir()
-            (silent / "pw-dump").write_text("#!/bin/sh\nexec sleep 100000\n")
+            (silent / "pw-dump").write_text(STAND_INS[reader])
             (silent / "pw-dump").chmod(0o755)
             self.env["PATH"] = f"{silent}:{os.environ['PATH']}"
         self.config = Path(shell_config(tmp))
@@ -965,6 +980,7 @@ class Smoke:
         pushes = call_cost.PushWatch(Path(self.env["XDG_RUNTIME_DIR"]) / (
             f"flow-controller-{hashlib.md5(self.env['XDG_STATE_HOME'].encode()).hexdigest()[:12]}.sock"))
         graph_ms, total_ms = [], []
+        counted = self.controller_stats()
         try:
             time.sleep(1)
             for cycle in range(COST_CYCLES):
@@ -979,7 +995,7 @@ class Smoke:
                         recorder.terminate()
                     seen = wait_for(lambda: graph.first(recorder.pid, starting, began), "the stream in the graph",
                                     timeout=10, step=0.005)
-                    if self.reader:
+                    if self.reader == "on":
                         pushed = wait_for(lambda: pushes.first(recorder.pid, starting, began), "the push",
                                           timeout=10, step=0.005)
                         graph_ms.append(max(0.0, round((pushed - seen) * 1000, 1)))
@@ -990,6 +1006,11 @@ class Smoke:
         finally:
             pushes.close()
             graph.stop()
+        after = self.controller_stats()
+        for key in ("pipewire_arrays", "pipewire_bytes", "in_use_pushes"):
+            measured[f"cycles_{key}"] = after[key] - counted[key]
+        measured["cycles_pipewire_ms"] = round(after["pipewire_ms"] - counted["pipewire_ms"], 1)
+        measured["whole_run_pipewire"] = {k: after[k] for k in ("pipewire_arrays", "pipewire_bytes", "pipewire_ms")}
         measured["push_ms_median"] = call_cost.median(graph_ms)
         measured["push_ms_max"] = max(graph_ms) if graph_ms else None
         measured["push_ms_samples"] = graph_ms
@@ -998,9 +1019,11 @@ class Smoke:
         self.pages.commands.put("stop")
         self.pages.wait(["share-stopped"])
         self.stopped("cost, stopped by the page", node)
-        if self.reader:
-            check("cost: the controller read pw-dump's output through the window", measured["bytes_per_second"] > 0,
-                  json.dumps(measured))
+        if self.reader != "off":
+            if self.reader == "on":  # the reader saw the starts and stops, so a quiet window means a quiet call
+                check("cost: the controller read the graph's changes and pushed each start and stop",
+                      measured["cycles_pipewire_arrays"] >= 2 * COST_CYCLES and measured["cycles_in_use_pushes"]
+                      >= 2 * COST_CYCLES, json.dumps(measured))
             for key, limit in COST_LIMITS.items():
                 if limit is not None and measured.get(key) is not None:
                     check(f"cost: {key} < {limit}", measured[key] < limit, f"{measured[key]} (limit {limit})")
@@ -1418,9 +1441,10 @@ def main():
     parser.add_argument("--neutralise", choices=["session-type"])
     parser.add_argument("--pipewire-camera", action="store_true",
                         help="Chromium reads the camera through the camera portal and PipeWire (WebRtcPipeWireCamera)")
-    parser.add_argument("--reader", choices=["on", "off"], default="on",
+    parser.add_argument("--reader", choices=["on", "off", "chatty"], default="on",
                         help="off: a pw-dump that prints nothing stands in for the controller's, so that the cost phase "
-                             "measures the call alone (implies --cost-only)")
+                             "measures the call alone; chatty: one that prints 200 changes a second, which the limits "
+                             "must refuse (both imply --cost-only)")
     parser.add_argument("--cost-only", action="store_true",
                         help="run the call's set-up, the camera and the cost phase only (no capsule checks)")
     parser.add_argument("--dumps", metavar="DIR", help="save pw-dump at named moments, and Niri's casts as they change")
@@ -1431,14 +1455,14 @@ def main():
         signal.signal(number, lambda *_: sys.exit(143))
     failed = None
     with IsolatedState("flow-call-") as tmp:
-        smoke = Smoke(tmp, args.out, args.neutralise, args.pipewire_camera, args.dumps, args.shell, args.reader == "on")
+        smoke = Smoke(tmp, args.out, args.neutralise, args.pipewire_camera, args.dumps, args.shell, args.reader)
         try:
             smoke.set_up()
             smoke.check_prompt()
             cpu = smoke.cpu_seconds()
             started = time.monotonic()
             smoke.check_camera()
-            if args.cost_only or args.reader == "off":
+            if args.cost_only or args.reader != "on":
                 smoke.check_cost()
             else:
                 smoke.check_in_use_in_call()
