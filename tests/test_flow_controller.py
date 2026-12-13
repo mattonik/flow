@@ -959,6 +959,23 @@ class ResizeSettleTest(ClockedCase):
         self.wait_until(lambda _: len(self.started) == 2)
         self.assertEqual(self.own(), [False, True])
 
+    def test_a_size_while_recovery_runs_just_after_a_settle_is_its_apps_own_whatever_the_input(self):
+        """The input counts only after a settle: recovery that starts just after one is not the next drag."""
+        import restore
+        self.watching()
+        self.drag(7, (650,), 0.02)
+        self.wait_until(lambda _: self.started)
+        self.wait_until(lambda _: self.controller.settler is None)
+        with restore.recovery_marker().with_suffix(".lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            self.ask({"input_idle": False})  # the user moves the pointer while recovery runs
+            self.width(8, 560)
+            self.messages(0.1)
+            self.ask({"input_idle": True})
+            self.messages(0.5)
+        self.wait_until(lambda _: len(self.started) == 2)
+        self.assertEqual(self.own(), [False, True])
+
     def test_a_drag_just_after_a_settle_is_a_hands(self):
         """A settle follows a drag, and the next drag may start at once: a change with the input busy after a settle
         is that drag, even when its last size comes once the input is still."""

@@ -131,8 +131,8 @@ M = [
   "        ended = 0.0", C),
  ("action-keeps-held", F, "                self.resized, self.resize_origin, self.held, self.own = set(), {}, None, None",
   "                self.resized, self.resize_origin, self.own = set(), {}, None", C),
- ("settle-not-counted-busy", F, "        if self.settler is not None:\n            return True\n        with",
-  "        if False:\n            return True\n        with", C),
+ ("settle-not-counted-busy", F, "        return self.settler is not None or self.session_locked()",
+  "        return self.session_locked()", C),
  # An app's own size, the late end of a Flow action: the saved sizes put back
  ("own-never", F, "                self.own = (gap if", "                self.own = None and (gap if", C),
  ("recovery-never-seen-running", F, "                except BlockingIOError:\n                    return True\n        except (KeyError",
