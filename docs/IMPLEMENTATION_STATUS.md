@@ -174,7 +174,7 @@ The tests: `test_direct_resize.py` (now 30 tests: a left-edge and a top-edge dra
 A Group's apps are resized where they are, with the keyboard or the mouse, and the other apps follow so the row or stack still fills the screen. The switcher's −/+ under each app are gone, and so is the share shown between them (the user chose to show nothing there).
 
 - **Keys.** Super+Minus and Super+Equal make the focused app narrower and wider; with Shift, shorter and taller. They go through the running shell (`desk resize`), which drops a press while a step still runs, as it drops the wheel's notches. In a Group a key takes the step above: 10% to or from the next app, never below 15%, both apps put back if one refuses, the sizes saved. Outside a Group, and on a Layer, it takes Niri's own −10% or +10% (`set-column-width`, `set-window-height`). A refusal, such as a height asked of a side-by-side Group, is a toast and nothing more: no line is left in Desk or the switcher for a key pressed by habit.
-- **The mouse.** Niri resizes a window dragged with Super and the right button, or by its edge, without Flow. The resident controller reads each size an app commits from `WindowLayoutsChanged`. A Group app whose size changed while no Flow action held Flow's locks is settled by a `flow-spaces settle-resize` of its own, once no size has changed for 0.3 s and the user's input has been still as long. The dragged app keeps its new size and the next app (the previous one, for the last) takes or gives the difference (with Flow's Niri, since 2026-12-07, the app on the held edge's side: see above), under the 15% minimum, and the sizes are saved, so a later change of layout, move or recovery brings them back. A drag that leaves an app below 15%, or that an app's size limits refuse, is put back, and a toast says so (*An app can't be narrower than 15% of the display; the Group keeps its widths*). Tabs are left alone. A row within a cell of the display per app (Foot commits up to 8 px less than each width) counts as filling it, and a stack where no app moved more than a line is left alone. So is a change no drag makes: a row or column whose total before was not the display's (a display turned, rescaled or rid of its band, whose change Niri's weights and Flow's proportions already follow, or tabs left for a stack), and an app full width (fullscreen or maximized). Since 2026-12-13 a size that changes while the input is still is the app's own (Chromium commits a height late), and the Group's saved sizes are put back instead, nothing saved: see *ADR-0020's check 4 in the guest: the trial's apps stacked, and the lid*.
+- **The mouse.** Niri resizes a window dragged with Super and the right button, or by its edge, without Flow. The resident controller reads each size an app commits from `WindowLayoutsChanged`. A Group app whose size changed while no Flow action held Flow's locks is settled by a `flow-spaces settle-resize` of its own, once no size has changed for 0.3 s and the user's input has been still as long. The dragged app keeps its new size and the next app (the previous one, for the last) takes or gives the difference (with Flow's Niri, since 2026-12-07, the app on the held edge's side: see above), under the 15% minimum, and the sizes are saved, so a later change of layout, move or recovery brings them back. A drag that leaves an app below 15%, or that an app's size limits refuse, is put back, and a toast says so (*An app can't be narrower than 15% of the display; the Group keeps its widths*). Tabs are left alone. A row within a cell of the display per app (Foot commits up to 8 px less than each width) counts as filling it, and a stack where no app moved more than a line is left alone. So is a change no drag makes: a row or column whose total before was not the display's (a display turned, rescaled or rid of its band, whose change Niri's weights and Flow's proportions already follow, or tabs left for a stack), and an app full width (fullscreen or maximized). Since 2026-12-13 a size whose changes stop within a second after a Flow action changed sizes is the app's own (Chromium commits a height late, after the action let go), unless Flow's Niri reports a drag, and the Group's saved sizes are put back instead, nothing saved: see *ADR-0020's check 4 in the guest: the trial's apps stacked, and the lid*.
 
 **Which sizes are Flow's.** Every Flow action holds `session.lock`, and the controller looks at it when it reads a size: a size read while it is held is the action's, and drops a drag waiting to be settled (the action saves what it makes). An app that commits a size after the action has let go of the lock is not told apart that way. The actions that resize wait for the apps to commit before they let go (leaving tabs now too), and a late size that still slips through is caught by the checks above (a row that fills the display, a stack within a line of where it was, a column whose total changed), not by the lock.
 
@@ -3030,18 +3030,28 @@ more than 64 px taller than ChatGPT), and the focused member (Super+3 lands on i
 run's checks.
 
 **The fault it found, fixed here.** On main's build, at the reboot, the Group came back with its heights (347, 187 and
-266 px) and then, less than a second later, at 267, 187 and 346, with the saved shares of Teams and Messages swapped to
-match. A watch of the windows every 50 ms showed the cause. About 0.4 s after recovery's last request, Chromium
-committed a height late (367, 152 and 281). Niri shared the difference among the column, and the controller took that
-for a drag with the mouse. Niri as released says nothing of drags, and the input was still, so the controller settled
-it, measured a drag that never happened, and saved it (`settles: 1` in its counters). Now a Group size that changes
-with no Flow action counts as a hand's only when the input moved around it. That means the shell said the input was
-busy while it changed, within 1 s before its first change, or before it was settled; or Flow's Niri reported a drag.
-A shell saying the input is still as it connects says nothing of when it last moved. Without any client's word on the
-input, every resize is a hand's, as before. Any other is the app's own: `flow-spaces settle-resize` gets
-`"own": true` and puts the Group's saved heights or widths back (`spaces.put_back_sizes`). It saves nothing and shows
-no toast, and an app that won't take its size keeps what it has. At most two such put-backs per Group in 10 s
-(`flow_controller.OWN_PUT_BACKS`, `OWN_WINDOW`), so an app that keeps changing its own size isn't fought.
+266 px), then less than a second later at 267, 187 and 346, with the saved shares of Teams and Messages swapped to
+match (the `own-resize` neutralised run below reproduces it). A watch of the windows every 50 ms showed the cause.
+About 0.4 s after recovery's last request, Chromium committed a height late (367, 152 and 281), after recovery had let
+go of Flow's locks. Niri shared the difference among the column, and the controller took that for a drag with the
+mouse: Niri as released says nothing of drags, so it settled it, measured a drag that never happened, and saved it
+(`settles: 1` in its counters). The pages were the guest's sign-in and certificate-error pages, so the timing is
+Chromium's on those, not measured on the real Teams and ChatGPT pages.
+
+Now a Group size whose changes stop within 1 s (`flow_controller.AFTERGLOW`) after the controller last saw a Flow
+action, recovery or a settle change sizes with the locks held is the app's own, the late end of that action, unless
+Flow's Niri reports a drag. `flow-spaces settle-resize` then gets `"own": true` and puts the Group's saved heights or
+widths back (`spaces.put_back_sizes`): it saves nothing and shows no toast, and an app that won't take its size keeps
+what it has. Each change decides anew, so a drag that goes on past the second is a hand's and is settled as before. At
+most two put-backs per Group in 10 s (`OWN_PUT_BACKS`, `OWN_WINDOW`), so an app that keeps changing its own size isn't
+fought. After an action or recovery the user's input isn't read for this: a key may have started the action (Taller),
+and the user may touch the pointer while recovery runs. A first version took any resize with the input still for the
+app's own; a touch of the keyboard or pointer within a second of the late commit made it a hand's again, so it was
+replaced. After a settle the input counts: a settle follows a drag, and a change made while the shell says the input
+is busy is the next drag, not the settle's late end. The guest's direct-resize smoke found this: a second drag begun
+just after the first one's settle was put back. What this leaves: with Niri as released, a drag that ends within a
+second after a Flow action or recovery changed sizes is put back (Flow's Niri says it is a drag). The controller's
+counters keep each gap (`own_gaps_ms`) and count put-backs apart from settles.
 
 **The lid.** The smoke's `suspend` phase (`FLOW_SUSPEND=pm-test`) runs after the lock. It swaps the session's swayidle
 for one with the lock smoke's test PAM service, as `tests/niri_flow_lock_smoke.py` does (its `swap_idle`, shared now),
@@ -3049,13 +3059,16 @@ and reads swayidle's inhibitor from logind. It plugs in a uinput lid switch (`EV
 switch*, in `tests/uinput.py`), which udev tags `power-switch`. It waits for logind's *Watching system buttons on …
 (Flow test lid switch)*, sets `/sys/power/pm_test` to `freezer`, and closes the lid. Then it waits for systemd-sleep's
 *System returned from sleep operation*, checks Flow's lock is up and secure, opens the lid, unlocks with the test
-token, and unplugs the switch. pm_test goes back to `none` in a `finally`, as does logind's drop-in, on a hang-up or a
-stop too. Each run checks both again with `systemd-analyze cat-config systemd/logind.conf`, at the end of the phase and
+token, and unplugs the switch. pm_test stays at `freezer` until the lid is open: logind suspends again for a lid still
+closed once `HoldoffTimeoutSec` (30 s) has passed since the resume, and on the guest that must not be a real sleep.
+It goes back to `none` then, and in a `finally`, as does logind's drop-in, on a hang-up or a stop too. Each run checks both again with `systemd-analyze cat-config systemd/logind.conf`, at the end of the phase and
 at put-back. The checks:
 - logind's journal has *Lid closed.*, *Suspending...*, then systemd-sleep's *Performing sleep operation 'suspend'...*,
   the kernel's *PM: suspend entry (s2idle)* and *PM: suspend exit*, in that order, and *Lid opened.* after;
+- the kernel's freezer test in the journal: *Freezing user space processes completed*, *PM: suspend debug: Waiting
+  for 5 second(s)* and *Restarting tasks: Done*;
 - swayidle held logind's `sleep` lock in `delay` mode, and its before-sleep started Flow's lock before the kernel's
-  suspend entry (0.2 s before it, on the boot clock);
+  suspend entry (0.2 to 0.35 s before it, on the boot clock), and the lock was secure after the resume;
 - the same windows, by their Niri IDs, with the same places, sizes, focus and pins after the unlock, and no Flow error;
 - the daily log's places line for that unlock: moment *unlock*, three places expected, none lost.
 
