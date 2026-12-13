@@ -277,7 +277,10 @@ class Controller:
                       "reshapes": 0, "failures": 0, "refresh_ms": 0.0, "first_watcher_ms": None,
                       "auto_saves": 0, "auto_save_writes": 0, "auto_save_ms": 0.0, "settles": 0,
                       "settles_refused": 0, "swipes": 0, "swipe_failures": 0,
-                      "swipes_dropped": 0, "focus_handed_back": 0}
+                      "swipes_dropped": 0, "focus_handed_back": 0,
+                      # pw-dump's output the controller has read (ADR-0023): its arrays, their bytes, the time spent
+                      # reading them (parsing, applying, working out what is in use), and the pushes that followed.
+                      "pipewire_arrays": 0, "pipewire_bytes": 0, "pipewire_ms": 0.0, "in_use_pushes": 0}
         # When it began listening: how soon the first watcher came, for the smoke.
         self.started = time.monotonic() if listened is None else listened
         # systemd-oomd's kills (oom_notice.MONITOR's output), while oom_command is given: main() gives it.
@@ -684,6 +687,7 @@ class Controller:
         line = json.dumps({"in_use": found}).encode() + b"\n"
         if line != self.in_use_line:
             self.in_use, self.in_use_line = found, line
+            self.stats["in_use_pushes"] += 1
             for client in list(self.clients):
                 if client.watching:
                     self.send(client, line)
@@ -728,6 +732,8 @@ class Controller:
         if not data:
             self.pipewire_ended(now)
             return
+        started = time.perf_counter()
+        self.stats["pipewire_bytes"] += len(data)
         arrays = self.pipewire_reader.feed(data)
         if self.pipewire_reader.dropped:
             # Each array after the first is a change, so the graph is wrong from a lost one on: start pw-dump again,
@@ -739,8 +745,10 @@ class Controller:
             return
         for objects in arrays:
             self.graph.apply(objects)
+        self.stats["pipewire_arrays"] += len(arrays)
         if arrays:
             self.push_in_use()
+        self.stats["pipewire_ms"] += (time.perf_counter() - started) * 1000
 
     # systemd-oomd's kills -----------------------------------------------------------------------------------
 
