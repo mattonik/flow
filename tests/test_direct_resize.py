@@ -296,7 +296,7 @@ class DirectResizeTest(unittest.TestCase):
         self.must(self.settle, niri, registry, partial)
         self.assertEqual(self.shares(niri), [60, 15, 25])
 
-    # An app's own change, no input moving around it (the controller tells)
+    # An app's own change, the late end of an action or recovery (the controller tells)
 
     def own(self, niri, registry, before=None, ident=1):
         settle = {"window": ident, "before": before or self.tiles(niri), "own": True}

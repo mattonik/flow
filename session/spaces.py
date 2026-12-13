@@ -585,8 +585,8 @@ def settle_arg(arg):
     """``settle-resize``'s argument: a window ID, or ``{"window": ID, "before": {ID: [width, height], ...}, "edges":
     {ID: {"top": bool, "bottom": bool, "left": bool, "right": bool}}, "own": bool}`` with the tile sizes the Group's
     apps had before the resize began, as the controller saw them, the edges a drag held, as Flow's Niri reports them
-    (``interactive_resize_edges``, patches/niri-resize-edges.patch), and whether the app changed its own size, no
-    input moving around it. Returns (ID, before or None, edges or None, own); sizes that are not two positive numbers
+    (``interactive_resize_edges``, patches/niri-resize-edges.patch), and whether the app changed its own size, the
+    late end of an action or recovery (the controller tells). Returns (ID, before or None, edges or None, own); sizes that are not two positive numbers
     are dropped, and then all of them; so are edges that are not four booleans."""
     try:
         value = json.loads(arg or "")
@@ -737,8 +737,8 @@ def settle_resize(window_id, workspace, windows, groups, socket, before=None, ed
 
 
 def put_back_sizes(window_id, workspace, windows, groups, socket):
-    """Give the Group of ``window_id`` its saved sizes again after an app changed its own, no input moving around it
-    (session/flow_controller.py tells): Chromium commits a height it was asked for up to half a second after the
+    """Give the Group of ``window_id`` its saved sizes again after an app changed its own, the late end of an action
+    or recovery (session/flow_controller.py tells): Chromium commits a size it was asked for late, at times after the
     action that asked let go, and Niri shares what it gave or took among the column's other apps. Nothing is saved,
     and an app that will not take its size keeps what it has, with no word: the user did nothing. Returns True when
     it asked for sizes."""

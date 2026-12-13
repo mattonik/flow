@@ -819,7 +819,46 @@ class ResizeSettleTest(ClockedCase):
         self.assertEqual((self.controller.stats["own_put_backs"], self.controller.stats["settles"]), (1, 0))
         gaps = self.controller.stats["own_gaps_ms"]
         self.assertEqual(len(gaps), 1, gaps)
-        self.assertTrue(400 <= gaps[0] <= 400 + 1000 * (0.02 + 2 * self.STEP), gaps)
+        # From the let-go, which the controller sees within BUSY_RETRY of it.
+        self.assertTrue(1000 * (0.4 - fc.BUSY_RETRY) <= gaps[0] <= 1000 * (0.4 + 2 * self.STEP), gaps)
+
+    def test_the_afterglow_counts_from_the_let_go_not_the_last_size(self):
+        """An action may hold the locks for seconds after its last size (Taller waits for the apps), and recovery
+        its own lock: an app's commit soon after either lets go is its own, however long ago the last size was."""
+        import restore
+        self.watching()
+        self.controller.state_dir.mkdir(parents=True, exist_ok=True)
+        for name, paths in (("an action", ["session.lock"]), ("recovery", ["session.lock", "recovery"])):
+            with self.subTest(name):
+                self.started.clear()
+                self.wait_until(lambda _: self.controller.settler is None)
+                locks = [(restore.recovery_marker().with_suffix(".lock") if path == "recovery"
+                          else self.controller.state_dir / path).open("a") for path in paths]
+                for lock in locks:
+                    fcntl.flock(lock, fcntl.LOCK_EX)
+                self.width(7, 600 + 10 * len(paths))
+                self.messages(0.02)
+                early = locks[:-1]  # recovery lets go of Flow's locks after its checks, and holds its own
+                for lock in early:
+                    lock.close()
+                self.messages(2 * fc.AFTERGLOW)  # still holding on, past the afterglow of its last size
+                locks[-1].close()
+                self.messages(0.5)
+                self.width(7, 640 + 10 * len(paths))
+                self.wait_until(lambda _: self.started)
+                self.assertEqual(self.own(), [True])
+                self.messages(fc.OWN_WINDOW)
+
+    def test_a_commit_before_the_controller_looks_again_counts_the_let_go_as_now(self):
+        self.watching()
+        self.controller.state_dir.mkdir(parents=True, exist_ok=True)
+        with (self.controller.state_dir / "session.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            self.width(7, 610)
+            self.messages(2 * fc.AFTERGLOW)
+        self.width(7, 640)  # at once, before the controller looks at the locks again
+        self.wait_until(lambda _: self.started)
+        self.assertEqual(self.own(), [True])
 
     def test_the_input_says_nothing_of_whose_resize_it_is(self):
         """A key may have started the action (Taller), and the user may touch the pointer while recovery runs: the
@@ -957,6 +996,33 @@ class ResizeSettleTest(ClockedCase):
         self.width(7, 700)
         self.wait_until(lambda _: len(self.started) > fc.OWN_PUT_BACKS)
         self.assertEqual(self.own(), [True] * (fc.OWN_PUT_BACKS + 1))
+
+    def test_the_put_back_limit_is_each_groups_own(self):
+        self.watching()
+        self.controller.niri.windows[9] = {"id": 9, "layout": {"tile_size": [500.0, 800.0]}}
+        self.state = {**self.GROUP, "spaces": [*self.GROUP["spaces"], {"id": 9, "group_id": "h",
+                                                                        "group_layout": "stack",
+                                                                        "members": [{"id": 9}]}]}
+        for px in range(fc.OWN_PUT_BACKS):
+            self.wait_until(lambda _: self.controller.settler is None)
+            self.flow_action(7, 610 + px)
+            self.width(7, 650 + px)
+            self.wait_until(lambda _: len(self.started) == px + 1)
+        self.wait_until(lambda _: self.controller.settler is None)
+        self.flow_action(9, 520)  # another Group's app, within OWN_WINDOW of the first Group's put-backs
+        self.width(9, 540)
+        self.wait_until(lambda _: len(self.started) == fc.OWN_PUT_BACKS + 1)
+        self.assertEqual(self.own(), [True] * (fc.OWN_PUT_BACKS + 1))
+        self.assertEqual(json.loads(self.started[-1][2])["window"], 9)
+
+    def test_with_no_runtime_folder_a_resize_is_still_settled(self):
+        """No recovery can run without one (its lock lives there): nothing is held back for it."""
+        self.watching()
+        with patch.dict(os.environ):
+            os.environ.pop("XDG_RUNTIME_DIR")
+            self.drag(7, (650,), 0.02)
+            self.wait_until(lambda _: self.started)
+        self.assertEqual(self.own(), [False])
 
     # Flow's Niri (patches/niri-resize-edges.patch) reports the edges a drag holds, from its start to its end.
 
