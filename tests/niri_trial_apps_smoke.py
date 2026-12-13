@@ -123,6 +123,11 @@ NEUTRALISE = {
     # Nor this: the shell runs from a drop-in with Flow's Python copied into the run folder, where recovery never
     # gives a stacked Group back its heights (the call to spaces.restore_heights answers None, "nothing to do").
     "stack-heights": ("", "spaces.restore_heights(", "(lambda *_, **__: None)("),
+    # The suspend phase's: logind told to ignore the lid (a drop-in in /etc/systemd/logind.conf.d), swayidle run without
+    # its before-sleep, and the lock run from a copy of flow-lock without FLOW_TRIAL_LOG=1 (no daily log).
+    "lid-ignore": ("", "", ""),
+    "before-sleep": ("", "", ""),
+    "trial-log-off": ("", "", ""),
 }
 # The user unit drop-in a neutralisation of Flow's Python runs the shell from, removed at put-back.
 DROPIN = HOME / ".config/systemd/user/flow-shell.service.d/zz-flow-trial-neutralised.conf"
@@ -180,6 +185,28 @@ def widths():
 
 def heights():
     return {name: window(name)["layout"]["tile_size"][1] for name in GROUP}
+
+
+def sizes(label, reads=(0, 1, 2)):
+    """Each Group member's tile and committed window size, a few times a second apart: an app that refuses a size
+    shows a window larger than its tile."""
+    for wait in reads:
+        time.sleep(wait and 1)
+        print(json.dumps({"sizes": label, "read": wait, **{n: [window(n)["layout"]["tile_size"],
+                                                              window(n)["layout"]["window_size"]] for n in GROUP}}),
+              flush=True)
+
+
+def steady_heights(timeout=10):
+    """The Group's heights once two reads half a second apart agree."""
+    previous = [heights()]
+
+    def same():
+        now = heights()
+        steady, previous[0] = now == previous[0], now
+        return steady and now
+    time.sleep(0.5)
+    return wait_for(same, "the stacked apps' heights to settle", timeout=timeout, step=0.5)
 
 
 def stacked(record):
@@ -443,7 +470,7 @@ def neutralise(what, record):
         record["entries"] = []
         neutralised_python(record)
         return
-    if what == "browser-page1":
+    if what in ("browser-page1", "lid-ignore", "before-sleep", "trial-log-off"):
         record["entries"] = []
         return
     if what.startswith(("logout", "restart")):
@@ -597,8 +624,14 @@ def prepare(run, what=None, layout="side-by-side"):
     base.spaces("pin")
     base.spaces("pin-group", group_id)
     if layout == "stack":
-        # Teams one step (10% of the column) taller, from ChatGPT below it.
-        base.spaces("member-taller", str(window("teams")["id"]))
+        # Teams one step (10% of the column) taller, from ChatGPT below it, once the web apps have taken the column's
+        # even heights (Chromium commits a new size about a second late).
+        steady_heights()
+        try:
+            base.spaces("member-taller", str(window("teams")["id"]))
+        except Failed:
+            sizes("member-taller refused")
+            raise
         wait_for(lambda: (lambda g: g.get("stack_ratios"))(next(g for g in load("groups.json")["groups"]
                                                                 if g["id"] == group_id)),
                  "the Group to save its heights")
@@ -688,6 +721,241 @@ def lock(run):
     check("lock: no Flow error in the shell", ipc("spaces_error") == "", ipc("spaces_error"))
     shutil.rmtree(run / "lock", ignore_errors=True)
     return {"result": "pass", "after": "lock"}
+
+
+# Suspend ---------------------------------------------------------------------------------------------------------
+
+PM_TEST = Path("/sys/power/pm_test")
+LOGIND_DROPIN = Path("/etc/systemd/logind.conf.d/zz-flow-trial-lid.conf")
+LOGIND = ["busctl", "--system", "--", "get-property", "org.freedesktop.login1", "/org/freedesktop/login1",
+          "org.freedesktop.login1.Manager"]
+
+
+def logind(prop):
+    """A property of logind's Manager, as busctl prints its value (e.g. ``s "suspend"``, ``b false``)."""
+    return subprocess.run(LOGIND + [prop], text=True, stdout=subprocess.PIPE, timeout=30).stdout.strip()
+
+
+def journal_cursor():
+    out = subprocess.run(["sudo", "-n", "journalctl", "-n", "0", "--show-cursor", "-q"], text=True,
+                         stdout=subprocess.PIPE, check=True, timeout=30).stdout
+    return re.search(r"-- cursor: (\S+)", out).group(1)
+
+
+def journal_since(cursor):
+    """The system journal's entries after ``cursor``: (monotonic µs, identifier, message)."""
+    out = subprocess.run(["sudo", "-n", "journalctl", "--after-cursor", cursor, "-o", "json", "--no-pager", "-q"],
+                         text=True, stdout=subprocess.PIPE, check=True, timeout=60).stdout
+    found = []
+    for line in out.splitlines():
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+        message = entry.get("MESSAGE")
+        if isinstance(message, list):  # journald's bytes, for a message that isn't UTF-8
+            message = bytes(message).decode(errors="replace")
+        found.append((int(entry.get("_SOURCE_MONOTONIC_TIMESTAMP") or entry.get("__MONOTONIC_TIMESTAMP") or 0),
+                      entry.get("SYSLOG_IDENTIFIER") or entry.get("_COMM") or "", message or ""))
+    return found
+
+
+def journal_line(entries, who, pattern):
+    """The first entry of ``who`` whose message matches ``pattern``, or None."""
+    return next((e for e in entries if e[1] == who and re.search(pattern, e[2])), None)
+
+
+def asleep():
+    """Seconds this boot has spent suspended: the boot clock runs on in a suspend, the monotonic clock doesn't."""
+    return time.clock_gettime(time.CLOCK_BOOTTIME) - time.clock_gettime(time.CLOCK_MONOTONIC)
+
+
+def start_boottime(pid):
+    """When process ``pid`` started, in seconds of the boot clock (/proc's start time)."""
+    fields = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
+    return int(fields[19]) / os.sysconf("SC_CLK_TCK")
+
+
+def trial_records(kind, since):
+    """The daily log's events of ``kind`` since ``since`` (time.time()), from the test's state folder."""
+    found = []
+    for path in sorted((base.state_folder() / "trial").glob("*.jsonl")):
+        for line in path.read_text().splitlines():
+            try:
+                event = json.loads(line)
+            except ValueError:
+                continue
+            if event.get("kind") == kind and event.get("t", 0) >= since:
+                found.append(event)
+    return found
+
+
+def set_pm_test(level):
+    subprocess.run(["sudo", "-n", "tee", str(PM_TEST)], input=level + "\n", text=True, stdout=subprocess.DEVNULL,
+                   check=True, timeout=30)
+
+
+def pm_test_level():
+    return re.search(r"\[(\w+)\]", PM_TEST.read_text()).group(1) if PM_TEST.exists() else None
+
+
+def lid_ignored(on):
+    """``lid-ignore``: logind told to ignore the lid (a drop-in, and SIGHUP to reload), or that taken back."""
+    if on:
+        subprocess.run(["sudo", "-n", "mkdir", "-p", str(LOGIND_DROPIN.parent)], check=True, timeout=30)
+        subprocess.run(["sudo", "-n", "tee", str(LOGIND_DROPIN)], input="[Login]\nHandleLidSwitch=ignore\n", text=True,
+                       stdout=subprocess.DEVNULL, check=True, timeout=30)
+    elif LOGIND_DROPIN.exists():
+        subprocess.run(["sudo", "-n", "rm", "-f", str(LOGIND_DROPIN)], check=True, timeout=30)
+    else:
+        return
+    subprocess.run(["sudo", "-n", "systemctl", "kill", "-s", "HUP", "systemd-logind"], check=True, timeout=30)
+    want = 's "ignore"' if on else 's "suspend"'
+    wait_for(lambda: logind("HandleLidSwitch") == want, f"logind's HandleLidSwitch {want}", timeout=10)
+
+
+def lock_wrapper_without_log(run):
+    """``trial-log-off``: a copy of the installed flow-lock whose supervisor doesn't record (no FLOW_TRIAL_LOG=1)."""
+    wrapper = Path(shutil.which("flow-lock")).resolve()
+    text = wrapper.read_text()
+    if "export FLOW_TRIAL_LOG=1\n" not in text:
+        raise Failed(f"neutralise trial-log-off: no FLOW_TRIAL_LOG=1 in {wrapper}")
+    copy = run / "flow-lock"
+    copy.write_text(text.replace("export FLOW_TRIAL_LOG=1\n", ""))
+    copy.chmod(0o755)
+    return str(copy)
+
+
+def suspend(run, how):
+    """The lid closed on a uinput switch: logind suspends (``how`` "pm-test": through the kernel's freezer test, which
+    thaws by itself after 5 s; "rtc": a real suspend, with an RTC alarm armed first to wake it), swayidle's
+    before-sleep locks before the sleep, the lid opens, the lock is still there, the token unlocks it, and the places
+    are as before, with the daily log's places line for that unlock."""
+    import niri_flow_lock_smoke as locking
+    import uinput
+
+    record = base.read_record(run)
+    if record["phase"] != "prepared":
+        raise Failed(f"Not ready for the suspend: {record['phase']}")
+    what = record.get("neutralised") or ""
+    states = Path("/sys/power/state").read_text().split()
+    if "freeze" not in states and "mem" not in states:
+        raise Failed(f"The kernel offers no suspend: /sys/power/state {states}")
+    if how == "pm-test" and not PM_TEST.exists():
+        raise Failed(f"No {PM_TEST}: the kernel has no CONFIG_PM_DEBUG")
+    if pm_test_level() not in (None, "none"):
+        raise Failed(f"{PM_TEST} is at {pm_test_level()}, not none: another test's, or one not put back")
+    if logind("LidClosed") != "b false":
+        raise Failed(f"logind reads the lid as closed already: {logind('LidClosed')}")
+    settings = {p: logind(p) for p in ("HandleLidSwitch", "HandleLidSwitchExternalPower", "HandleLidSwitchDocked",
+                                       "Docked", "InhibitDelayMaxUSec")}
+    check("suspend: logind's lid settings, as flow-air-check reports them", settings["Docked"] == "b false",
+          json.dumps(settings) + f"; mem_sleep {Path('/sys/power/mem_sleep').read_text().strip()}")
+    before, since = places(), time.time()
+    lock = lock_wrapper_without_log(run) if what == "trial-log-off" else None
+    found = {}
+
+    class Places(locking.Smoke):
+        def group_suspend(self):
+            # The session's swayidle, as Niri starts it, with the flow-lock under test (its test PAM service).
+            idle = self.swap_idle("suspend", lock=lock, drop=("before-sleep",) if what == "before-sleep" else ())
+            inhibitors = subprocess.run(["busctl", "--system", "--json=short", "call", "org.freedesktop.login1",
+                                         "/org/freedesktop/login1", "org.freedesktop.login1.Manager", "ListInhibitors"],
+                                        text=True, stdout=subprocess.PIPE, check=True, timeout=30).stdout
+            held = [i for i in json.loads(inhibitors)["data"][0] if i[5] == idle]
+            found["inhibitors"] = held
+            self.step("suspend.inhibitor", f"swayidle {idle} holds {held or 'nothing'} with logind")
+            cursor = journal_cursor()
+            slept_before = asleep()
+            devices = uinput.Devices()
+            try:
+                devices.lid("plugged")
+                watched = wait_for(lambda: journal_line(journal_since(cursor), "systemd-logind",
+                                                        r"^Watching system buttons on /dev/input/event\d+ "
+                                                        r"\(Flow test lid switch\)"),
+                                   "logind to watch the test's lid switch", timeout=15)
+                self.step("suspend.watched", watched[2])
+                if how == "pm-test":
+                    set_pm_test("freezer")
+                else:
+                    subprocess.run(["sudo", "-n", "rtcwake", "-m", "no", "-s", "30"], check=True, timeout=30)
+                try:
+                    devices.lid("closed")
+                    found["returned"] = wait_for(
+                        lambda: journal_line(journal_since(cursor), "systemd-sleep",
+                                             r"^System returned from sleep operation"),
+                        "the system to come back from its sleep", timeout=90, step=0.5)
+                finally:
+                    if how == "pm-test":
+                        set_pm_test("none")
+                found["entries"] = journal_since(cursor)
+                found["slept"] = asleep() - slept_before
+                supervisor = self.marker_supervisor()
+                if supervisor is None:
+                    raise Failed("suspend: no flow-lock supervisor after the resume: the session isn't locked")
+                pid, _ = self.secure_lock(supervisor, "suspend")
+                found["lock_started"] = start_boottime(supervisor)
+                self.step("suspend.locked", f"Flow's lock {pid} (supervisor {supervisor}) is secure after the resume")
+                devices.lid("open")
+                wait_for(lambda: logind("LidClosed") == "b false", "logind to read the lid open", timeout=10)
+                time.sleep(2)
+                subprocess.run(["grim", str(run / "7-resumed-locked.png")], check=False, timeout=30)
+                self.unlock(None, supervisor, "suspend.unlock")
+                self.step("suspend.unlocked", "the right token unlocked it")
+                devices.lid("unplugged")
+            finally:
+                devices.close()
+
+    if what == "lid-ignore":
+        lid_ignored(True)
+    try:
+        smoke = Places(argparse.Namespace(lock="flow-lock", work=str(run / "lock"), shots=None, only=None,
+                                          installed=True))
+        smoke.run(["suspend"])
+    finally:
+        lid_ignored(False)
+        if pm_test_level() not in (None, "none"):
+            set_pm_test("none")
+    entries = found["entries"]
+    closed = journal_line(entries, "systemd-logind", r"^Lid closed\.")
+    asked = journal_line(entries, "systemd-logind", r"^The system will suspend now!")
+    entry = journal_line(entries, "kernel", r"^PM: suspend entry \((s2idle|deep|shallow)\)")
+    left = journal_line(entries, "kernel", r"^PM: suspend exit")
+    opened = journal_line(entries, "systemd-logind", r"^Lid opened\.")
+    check("suspend: logind saw the lid close (journal)", closed is not None, str(closed))
+    check("suspend: logind suspended for it, and the kernel went in and came out of its suspend (journal)",
+          asked is not None and entry is not None and left is not None and closed[0] <= asked[0] <= entry[0] <= left[0],
+          json.dumps([asked, entry, left, journal_line(entries, "kernel", r"^PM: suspend debug")]))
+    sleep_lock = [i for i in found["inhibitors"] if "sleep" in i[0].split(":") and i[3] == "delay"]
+    check("suspend: swayidle held logind's sleep with a delay lock (its before-sleep)", bool(sleep_lock),
+          json.dumps(found["inhibitors"]))
+    # The supervisor's start in the boot clock, the kernel's suspend entry in the monotonic clock plus the time slept
+    # before it (none, under the freezer test).
+    entered = entry[0] / 1e6 + (time.clock_gettime(time.CLOCK_BOOTTIME) - time.clock_gettime(time.CLOCK_MONOTONIC)
+                                 - found["slept"])
+    check("suspend: swayidle's before-sleep started Flow's lock before the kernel's suspend entry",
+          found["lock_started"] < entered, f"lock started at {found['lock_started']:.2f} s, suspend entry at "
+                                           f"{entered:.2f} s (boot clock)")
+    check("suspend: logind saw the lid open again (journal)", opened is not None, str(opened))
+    after = wait_for(lambda: (p := places()) == before and p, lambda: f"suspend: the places as before: {before}, "
+                                                                      f"have {places()}", timeout=10)
+    check("suspend: the same windows (Niri IDs), places, sizes, focus and pins after the resume and unlock", True,
+          json.dumps(after["columns"]))
+    check("suspend: no Flow error in the shell", ipc("spaces_error") == "", ipc("spaces_error"))
+    # The daily log: a places line at that unlock, "resume" when the boot clock ran ahead of the monotonic one
+    # (a real sleep), "unlock" when it didn't (the freezer test thaws without the clocks stopping).
+    moment = "resume" if found["slept"] > 2 else "unlock"
+    try:
+        lines = wait_for(lambda: trial_records("places", since), "the daily log's places line", timeout=10)
+    except Failed:
+        lines = []
+    check(f"suspend: the daily log records the unlock's places, moment {moment!r} (slept {found['slept']:.1f} s), "
+          "three expected, none lost", [(e.get("moment"), e.get("expected"), e.get("lost", [])) for e in lines]
+          == [(moment, 3, [])], json.dumps(lines))
+    screenshot(run, "7-after-suspend.png")
+    screenshot(run, "7-after-suspend-group.png", group=True)
+    shutil.rmtree(run / "lock", ignore_errors=True)
+    return {"result": "pass", "after": "suspend", "slept": round(found["slept"], 1), "how": how}
 
 
 def diagnose(how, record):
@@ -1015,6 +1283,12 @@ def put_back(run):
           json.dumps({p: v[1] for p, v in record["aside"].items()}))
     remove_dropin(record)
     check("put-back: no neutralising drop-in left for the shell", not DROPIN.exists(), str(DROPIN))
+    # A suspend phase that stopped half way: logind's lid setting and the kernel's suspend test back.
+    lid_ignored(False)
+    if pm_test_level() not in (None, "none"):
+        set_pm_test("none")
+    check("put-back: logind's lid drop-in gone, and the kernel's suspend test at none",
+          not LOGIND_DROPIN.exists() and pm_test_level() in (None, "none"), str(pm_test_level()))
     # The reboot smoke's put-back closes its own test windows (none here), then puts back the state and settings,
     # removes the entries, and the markers; it restarts the shell, now the installed one.
     base.test_windows = lambda run: []
@@ -1025,7 +1299,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--screen-lock")
     phases = parser.add_subparsers(dest="phase", required=True)
-    for name in ("prepare", "lock", "reboot", "watch-exits", "logout", "check", "put-back"):
+    for name in ("prepare", "lock", "suspend", "reboot", "watch-exits", "logout", "check", "put-back"):
         phase = phases.add_parser(name)
         phase.add_argument("run", type=Path)
         if name == "prepare":
@@ -1035,6 +1309,10 @@ def main():
                                     "heights")
         if name == "logout":
             phase.add_argument("--by", choices=("search", "chord"), default="search")
+        if name == "suspend":
+            phase.add_argument("--how", choices=("pm-test", "rtc"), default="rtc",
+                               help="pm-test: the kernel's freezer test (thaws by itself in 5 s; for a machine that "
+                                    "can't wake itself); rtc: a real suspend, woken by an RTC alarm 30 s later")
         if name == "check":
             phase.add_argument("--after", required=True, choices=("reboot", "relogin"))
     args = parser.parse_args()
@@ -1044,7 +1322,7 @@ def main():
     elif args.phase != "watch-exits":  # a system unit's, with no session
         base.session_environment()
     run = args.run.expanduser().resolve()
-    result = {"prepare": lambda: prepare(run, args.neutralise, args.layout), "lock": lambda: lock(run),
+    result = {"prepare": lambda: prepare(run, args.neutralise, args.layout), "lock": lambda: lock(run), "suspend": lambda: suspend(run, args.how),
               "reboot": lambda: reboot(run), "watch-exits": lambda: watch_exits(run),
               "logout": lambda: logout(run, args.by), "check": lambda: check_after(run, args.after),
               "put-back": lambda: put_back(run)}[args.phase]()
