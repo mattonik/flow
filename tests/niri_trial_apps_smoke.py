@@ -30,9 +30,9 @@ helpers this uses):
   doesn't close the browsers' windows, so systemd's stop at the restart ends them, and ``--neutralise
   restart-chromium`` one that closes Firefox's only. ``--neutralise stack-heights`` (with ``--layout stack``) runs
   the shell from a user drop-in, kept until put-back, whose PATH has wrappers of a copy of the installed Flow Python
-  where recovery never asks a stacked Group's apps for their saved heights; it checks that the controller runs the
-  copy. ``--neutralise own-resize`` does the same with a controller that takes every Group resize Flow didn't make
-  for a hand's. ``--neutralise browser-page1`` writes
+  where recovery never asks a stacked Group's apps for their saved heights, nor the controller after an app's own
+  resize; it checks that the controller runs the copy. ``--neutralise own-resize`` does the same with a controller
+  that takes every Group resize Flow didn't make for a hand's. ``--neutralise browser-page1`` writes
   ``browser.startup.page=1`` (Firefox's own default) into the browser's profile once Firefox has made it, as a user's
   own setting overrides Flow's default of 3.
 - ``lock RUN``: locks the session with the installed ``flow-lock`` and unlocks it, through the lock smoke's test PAM
@@ -123,7 +123,8 @@ NEUTRALISE = {
     # once it has made the profile, as a user who chose it in Firefox's settings would have.
     "browser-page1": ("", "", 'user_pref("browser.startup.page", 1);\n'),
     # Nor this: the shell runs from a drop-in with Flow's Python copied into the run folder, where recovery never
-    # gives a stacked Group back its heights (the call to spaces.restore_heights answers None, "nothing to do").
+    # gives a stacked Group back its heights (the call to spaces.restore_heights answers None, "nothing to do"), nor
+    # does the controller after an app's own resize (PYTHON_FILES): it would put them back after a late commit.
     "stack-heights": ("", "spaces.restore_heights(", "(lambda *_, **__: None)("),
     # The same way, a controller that takes every Group resize Flow didn't make for a hand's, as before 13 December
     # 2026: Chromium's late commit of a height recovery asked for is settled as a drag, and its sizes saved.
@@ -134,8 +135,10 @@ NEUTRALISE = {
     "before-sleep": ("", "", ""),
     "trial-log-off": ("", "", ""),
 }
-# The neutralisations of Flow's Python, and the file each changes.
-PYTHON_FILES = {"stack-heights": "restore.py", "own-resize": "flow_controller.py"}
+# The neutralisations of Flow's Python: each file changed, and how (what is there, what replaces it).
+PYTHON_FILES = {"stack-heights": [("restore.py", *NEUTRALISE["stack-heights"][1:]),
+                                  ("flow_controller.py", *NEUTRALISE["own-resize"][1:])],
+                "own-resize": [("flow_controller.py", *NEUTRALISE["own-resize"][1:])]}
 # The user unit drop-in a neutralisation of Flow's Python runs the shell from, removed at put-back.
 DROPIN = HOME / ".config/systemd/user/flow-shell.service.d/zz-flow-trial-neutralised.conf"
 # The tab the browser has open, and its window title: a page Firefox never opens by itself.
@@ -401,7 +404,6 @@ def neutralised_python(record, what):
     """``stack-heights`` or ``own-resize``: a copy of the installed Flow Python in the run folder, its file in
     PYTHON_FILES changed, and the shell run from a drop-in (it outlives the reboot and the log out) with that copy's
     wrappers first on its PATH, so the controller, flow-recovery and flow-spaces all run it."""
-    _, old, new = NEUTRALISE[what]
     run = Path(record["run"])
     wrappers = {}
     for path in sorted(Path("/run/current-system/sw/bin").glob("flow-*")):
@@ -423,12 +425,13 @@ def neutralised_python(record, what):
     # Nix compiles unchecked-hash bytecode: Python would run the original restore.py from it.
     for cache in list(python.rglob("__pycache__")):
         shutil.rmtree(cache)
-    changed = python / PYTHON_FILES[what]
-    changed.chmod(0o644)
-    text = changed.read_text()
-    if text.count(old) != 1:
-        raise Failed(f"neutralise {what}: {old!r} not once in {changed}")
-    changed.write_text(text.replace(old, new))
+    for name, old, new in PYTHON_FILES[what]:
+        changed = python / name
+        changed.chmod(0o644)
+        text = changed.read_text()
+        if text.count(old) != 1:
+            raise Failed(f"neutralise {what}: {old!r} not once in {changed}")
+        changed.write_text(text.replace(old, new))
     bin_dir = run / "neutralised-bin"
     bin_dir.mkdir()
     for name, (text, store) in wrappers.items():
@@ -446,8 +449,9 @@ def neutralised_python(record, what):
     DROPIN.write_text(f"[Service]\nExecStart=\nExecStart={copy}\n")
     record["dropin"] = str(DROPIN)
     subprocess.run(["systemctl", "--user", "daemon-reload"], check=True, timeout=60)
-    check(f"prepare: neutralised ({what}): the shell runs {copy} (drop-in {DROPIN}), its Flow Python "
-          f"{python} without {old!r}", True, ", ".join(sorted(wrappers)))
+    without = ", ".join(f"{name} without {old!r}" for name, old, _ in PYTHON_FILES[what])
+    check(f"prepare: neutralised ({what}): the shell runs {copy} (drop-in {DROPIN}), its Flow Python {python}: "
+          f"{without}", True, ", ".join(sorted(wrappers)))
 
 
 def controller_python():
