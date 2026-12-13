@@ -1,6 +1,7 @@
 # ADR-0024: Appearance and accent colour, chosen by the user
 
-**Status:** Proposed, 13 December 2026. The user asked for "support for some basic theming and selecting accent color
+**Status:** Accepted, 13 December 2026: the user chose Light · Dark (no Automatic), the seven swatches (no picker), a
+Dark mode switch in Quick settings, and passing the choice on to apps. The user asked for "support for some basic theming and selecting accent color
 by the user". This is **outside the trial's bar** (ADR-0020 freezes work off the MVP path, and no check of its bar needs
 an accent). It goes ahead because the user asked for it, and it is kept small: one setting more in the appearance file,
 one choice row in Settings, and the generator that already writes Floe's theme.
@@ -31,20 +32,16 @@ ring (`bandFocus`, Sea glass today) is an accent, and it follows. The capsule, t
 surfaces and borders from the same tokens as everything else (ADR-0014), so they follow the mode and accent with no
 work of their own.
 
-## Decision (proposed; the choices below are the user's)
+## Decision
 
-### 1. Appearance: Light, Dark, and (optionally) Automatic
+### 1. Appearance: Light or Dark, and apps follow Floe
 
-A three-way choice replaces the switch: **Light · Dark** and, if chosen, **Automatic**. On Floe "follow the system" has
-nothing to follow, because Floe *is* the system: no other program sets a preference it would read. Two honest meanings:
-- *Floe becomes the system's preference* (recommended): Floe's choice is written where apps read it (§4), so "follow
-  the system" is what apps do, not what Floe does.
-- *Automatic by time of day*: light from 07:00, dark from 19:00, local time, with the switch at the boundary while the
-  shell runs. Sunrise and sunset would need a location, which Floe doesn't have. This adds a timer and a third state
-  to the lock and to Niri's colour link.
-
-`lightMode` stays the key that says which mode is *showing* (the lock, Niri's link and every smoke already read it).
-Automatic, if chosen, is one more key, `appearanceMode=auto`, and the shell writes `lightMode` when the hour crosses.
+A two-way choice, **Dark · Polar Night** and **Light · Arctic Daylight**, replaces the switch. On Floe "follow the
+system" has nothing to follow, because Floe *is* the system: no other program sets a preference it would read. So
+Floe's choice is written where apps read it (§4), and "follow the system" is what apps do.
+- *Not chosen:* Automatic by time of day (light from 07:00, dark from 19:00). It would need a timer and a third state
+  for the lock and Niri's colour link, and sunrise and sunset would need a location Floe doesn't have.
+- `lightMode` stays the key, so the lock, Niri's link and every smoke read it as before.
 
 ### 2. Accent: seven curated swatches, each with a dark and a light variant
 
@@ -73,13 +70,14 @@ Automatic, if chosen, is one more key, `appearanceMode=auto`, and the shell writ
 
 ### 3. Where the choice shows up
 
-- **Desk → Settings**, under APPEARANCE: the mode as a row of three (or two) choices, like the clock pill's, and the
+- **Desk → Settings**, at the top of SETTINGS: the mode as a row of two choices, like the clock pill's, and the
   accent as a row of seven round swatches, 44 px targets, each with its name as its accessible name and "Current" on the
-  chosen one (the same selected look the clock pill's buttons have). Arrow keys move between them.
-- **Quick settings** (optional): a Dark mode tile beside the others. It flips Light and Dark (and leaves Automatic, if
-  it was on). Accents stay in Settings: seven swatches don't fit a tile.
+  chosen one (the same selected look the clock pill's buttons have, and a dot in the swatch). Arrow keys move between
+  them. The swatch's name is written under the row.
+- **Quick settings**: a Dark mode switch among its rows (Quick settings has rows, not tiles). Accents stay in
+  Settings: seven swatches don't fit a row.
 
-### 4. Apps (optional): Floe's choice where GTK, Qt and Chromium read it
+### 4. Apps: Floe's choice where GTK, Qt and Chromium read it
 
 The portal Niri already uses reads `org.gnome.desktop.interface`'s `color-scheme` and `accent-color`, and announces a
 change to running apps. Floe writes both with `dconf write` whenever its choice changes and once at the shell's start:
@@ -95,11 +93,13 @@ change to running apps. Floe writes both with `dconf write` whenever its choice 
 
 Both keys live in `~/.config/floe-appearance.ini`, each in its own `Core.Settings` object (Qt 6.12 writes the defaults
 of a file's missing keys over what it held otherwise, as `shell.qml` explains at `flow-settings.ini`):
-- `lightMode=true|false` (as today), `accent=<swatch id>` (new; missing or unknown is Sea glass), and
-  `appearanceMode=auto` only if Automatic is chosen.
+- `lightMode=true|false` (as today) and `accent=<swatch id>` (new; missing, unknown or not an id is Sea glass).
 - The file is in the user's home, so it outlives a shell restart and a reboot. `flow-niri-appearance` links Niri's
-  colours for the mode and accent (`niri-<mode>-<accent>.kdl`, generated, fourteen small files); `flow_lock.py` passes
-  `FLOW_LOCK_ACCENT` beside `FLOW_LOCK_APPEARANCE`, so the lock's focus ring and keypad show the chosen accent.
+  colours for the mode and accent (`niri-<mode>.kdl` for Sea glass as before, `niri-<mode>-<accent>.kdl` for the six
+  others, generated; the module names them from the tokens, so there is no list to keep). `flow_lock.py` passes
+  `FLOW_LOCK_ACCENT` beside `FLOW_LOCK_APPEARANCE`, so the lock's focus ring and keypad show the chosen accent, and its
+  swaylock fallback takes `swaylock-<mode>-<accent>.conf`. `accents.tsv` (generated: id and GNOME name, the default
+  first) is what the shell script reads.
 
 ### 6. Tests
 
@@ -115,5 +115,6 @@ of a file's missing keys over what it held otherwise, as `shell.qml` explains at
 
 - Seven swatches × two modes are generated, not typed: a new swatch is one entry in the tokens file.
 - The default user sees nothing change: Sea glass is today's accent to the byte.
-- Not done: a free picker, a high-contrast mode, wallpaper-derived colours, exact accent for apps, Niri's own colours
-  beyond its focus ring and backdrop, GTK 3 and Qt 5 themes.
+- Not done: a free picker, Automatic, a high-contrast mode, wallpaper-derived colours, exact accent for apps, Niri's own
+  colours beyond its focus ring and backdrop, GTK 3 and Qt 5 themes, and accent classes in `design/generated/floe.css`
+  (the design preview's stylesheet, not a Floe surface).

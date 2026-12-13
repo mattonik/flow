@@ -86,10 +86,16 @@ let
     { name = "niri-light.kdl"; path = ../design/generated/niri-light.kdl; }
     { name = "niri-still.kdl"; path = ../session/niri-still.kdl; }
     { name = "niri-moving.kdl"; path = ../session/niri-moving.kdl; }
-  ];
+    # The accents (ADR-0024): their ids and GNOME names, and each other swatch's Niri colours, named from the tokens.
+    { name = "accents.tsv"; path = ../design/generated/accents.tsv; }
+  ] ++ lib.concatMap (accent: map (mode: { name = "niri-${mode}-${accent}.kdl"; path = ../design/generated + "/niri-${mode}-${accent}.kdl"; })
+    [ "dark" "light" ]) otherAccents;
+  floeTokens = builtins.fromJSON (builtins.readFile ../design/tokens/floe.tokens.json);
+  otherAccents = builtins.filter (key: !(lib.hasPrefix "$" key) && key != "default" && key != floeTokens.accent.default)
+    (builtins.attrNames floeTokens.accent);
   # Keeps ~/.config/flow/niri-appearance.kdl pointing at the current appearance's Niri colours.
   niriAppearanceSync = pkgs.writeShellScriptBin "flow-niri-appearance" ''
-    export PATH="${lib.makeBinPath [ pkgs.coreutils pkgs.gnugrep pkgs.util-linux ]}:$PATH"
+    export PATH="${lib.makeBinPath [ pkgs.coreutils pkgs.gnugrep pkgs.util-linux pkgs.dconf ]}:$PATH"
     exec ${pkgs.bash}/bin/sh ${../session/flow-niri-appearance.sh} "$@"
   '';
   # Flow's lock screen (docs/engineering/ADR-0015-flow-lock.md): lock.qml, a Quickshell program of its own, beside the

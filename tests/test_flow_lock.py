@@ -32,8 +32,8 @@ import flow_lock  # noqa: E402
 QUICKSHELL = r"""#!/bin/sh
 dir=$(dirname "$0")
 step=$(head -n 1 "$dir/quickshell.plan"); sed -i.bak 1d "$dir/quickshell.plan"
-printf '%s|%s|%s|%s|%s|%s|%s\n' "$*" "$FLOW_LOCK_READY" "$QS_DISABLE_CRASH_HANDLER" "$FLOW_LOCK_APPEARANCE" \
-    "$FLOW_LOCK_REDUCE_MOTION" "$FLOW_LOCK_TEST_PAM_SERVICE" "$(ulimit -c)" >> "$dir/quickshell.calls"
+printf '%s|%s|%s|%s|%s|%s|%s|%s\n' "$*" "$FLOW_LOCK_READY" "$QS_DISABLE_CRASH_HANDLER" "$FLOW_LOCK_APPEARANCE" \
+    "$FLOW_LOCK_REDUCE_MOTION" "$FLOW_LOCK_TEST_PAM_SERVICE" "$(ulimit -c)" "${FLOW_LOCK_ACCENT-unset}" >> "$dir/quickshell.calls"
 case $step in
     ready0) echo $$ > "$FLOW_LOCK_READY"; exit 0 ;;
     ready3) echo $$ > "$FLOW_LOCK_READY"; exit 3 ;;
@@ -202,7 +202,7 @@ class SupervisorTest(unittest.TestCase):
         stage = self.stage(quickshell=["ready0"])
         self.assertEqual(self.run_main(stage), 0)
         [call] = stage.calls("quickshell")
-        argv, ready, no_crash_handler, look, motion, _, _ = call.split("|")
+        argv, ready, no_crash_handler, look, motion, _, _, _ = call.split("|")
         self.assertEqual(argv, "-p /store/lock.qml")
         self.assertEqual(Path(ready).parent, stage.runtime)
         self.assertEqual((no_crash_handler, look, motion), ("1", "dark", "0"))
@@ -402,9 +402,31 @@ class SupervisorTest(unittest.TestCase):
         stage = self.stage(quickshell=["exit255"], swaylock=["ready0"])
         (stage.home / ".config" / "floe-appearance.ini").write_text("[General]\nlightMode=true\nreduceMotion=true\n")
         self.assertEqual(self.run_main(stage), 0)
-        _, _, _, look, motion, _, _ = stage.calls("quickshell")[0].split("|")
-        self.assertEqual((look, motion), ("light", "1"))
+        _, _, _, look, motion, _, _, accent = stage.calls("quickshell")[0].split("|")
+        self.assertEqual((look, motion, accent), ("light", "1", ""))
         self.assertIn("swaylock-light.conf", stage.calls("swaylock")[0])
+
+    def test_the_accent_reaches_both_locks(self):
+        # ADR-0024: lock.qml's theme takes FLOW_LOCK_ACCENT; swaylock its accent's configuration when there is one.
+        stage = self.stage(quickshell=["exit255"], swaylock=["ready0"])
+        (stage.themes / "swaylock-light-fjord.conf").write_text("color=000000\n")
+        (stage.home / ".config" / "floe-appearance.ini").write_text("[General]\nlightMode=true\naccent=fjord\n")
+        self.assertEqual(self.run_main(stage), 0)
+        self.assertEqual(stage.calls("quickshell")[0].split("|")[7], "fjord")
+        self.assertIn(f"--config {stage.themes}/swaylock-light-fjord.conf ", stage.calls("swaylock")[0])
+
+    def test_an_accent_that_is_not_an_id_is_the_default(self):
+        for value in ("../../etc/passwd", "Fjord", "fjord x", "", "a" * 40):
+            with self.subTest(value=value):
+                stage = self.stage(quickshell=["exit255"], swaylock=["ready0"])
+                (stage.home / ".config" / "floe-appearance.ini").write_text(f"[General]\naccent={value}\n")
+                self.assertEqual(self.run_main(stage), 0)
+                self.assertEqual(stage.calls("quickshell")[0].split("|")[7], "")
+                self.assertIn(f"--config {stage.themes}/swaylock-dark.conf ", stage.calls("swaylock")[0])
+
+    def test_an_accent_without_a_swaylock_file_uses_the_modes(self):
+        self.assertEqual(flow_lock.swaylock_config("/t", False, "nonesuch"), "/t/swaylock-dark.conf")
+        self.assertEqual(flow_lock.swaylock_config("/t", True, ""), "/t/swaylock-light.conf")
 
     def test_a_users_own_swaylock_config_wins(self):
         stage = self.stage(swaylock=["ready0"])

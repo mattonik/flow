@@ -2,12 +2,35 @@
 import json
 import importlib.util
 from pathlib import Path
+import re
 import unittest
 ROOT = Path(__file__).resolve().parents[1]
 TOKENS = json.loads((ROOT / "design/tokens/floe.tokens.json").read_text())
 THEME = (ROOT / "session/FloeTheme.qml").read_text()
 SHELL = (ROOT / "session/shell.qml").read_text()
 NIX = (ROOT / "modules/flow.nix").read_text()
+LOCK = (ROOT / "session/lock.qml").read_text()
+# Every QML file that draws: all of session/ but the generated theme.
+SURFACES = {path.name: path.read_text() for path in sorted((ROOT / "session").glob("*.qml")) if path.name != "FloeTheme.qml"}
+_spec = importlib.util.spec_from_file_location("floe_generator_accents", ROOT / "design/scripts/generate_theme.py")
+GENERATOR = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(GENERATOR)
+ACCENTS = GENERATOR.accents(TOKENS)
+# The colour names QML takes for a colour (SVG's, as QColor::fromString reads them), but transparent.
+NAMED_COLOURS = set("""aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue blueviolet brown
+    burlywood cadetblue chartreuse chocolate coral cornflowerblue cornsilk crimson cyan darkblue darkcyan darkgoldenrod
+    darkgray darkgreen darkgrey darkkhaki darkmagenta darkolivegreen darkorange darkorchid darkred darksalmon
+    darkseagreen darkslateblue darkslategray darkslategrey darkturquoise darkviolet deeppink deepskyblue dimgray dimgrey
+    dodgerblue firebrick floralwhite forestgreen fuchsia gainsboro ghostwhite gold goldenrod gray green greenyellow grey
+    honeydew hotpink indianred indigo ivory khaki lavender lavenderblush lawngreen lemonchiffon lightblue lightcoral
+    lightcyan lightgoldenrodyellow lightgray lightgreen lightgrey lightpink lightsalmon lightseagreen lightskyblue
+    lightslategray lightslategrey lightsteelblue lightyellow lime limegreen linen magenta maroon mediumaquamarine
+    mediumblue mediumorchid mediumpurple mediumseagreen mediumslateblue mediumspringgreen mediumturquoise
+    mediumvioletred midnightblue mintcream mistyrose moccasin navajowhite navy oldlace olive olivedrab orange orangered
+    orchid palegoldenrod palegreen paleturquoise palevioletred papayawhip peachpuff peru pink plum powderblue purple red
+    rosybrown royalblue saddlebrown salmon sandybrown seagreen seashell sienna silver skyblue slateblue slategray
+    slategrey snow springgreen steelblue tan teal thistle tomato turquoise violet wheat white whitesmoke yellow
+    yellowgreen""".split())
 
 def luminance(h):
     c = [int(h[i:i+2],16)/255 for i in (1,3,5)]
@@ -83,6 +106,67 @@ class FloeThemeTest(unittest.TestCase):
         self.assertNotRegex(SHELL,r"#[0-9a-fA-F]{6}")
         self.assertIn("floeTheme.canvas",SHELL)
         self.assertIn("floeTheme.textPrimary",SHELL)
+
+    def test_every_accent_swatch_is_as_legible_as_the_default(self):
+        # ADR-0024: a swatch is drawn as text (status lines, the Overview's dot), focus rings, borders and the filled
+        # button under on-accent; its strong tone is the pressed button and the slider's handle.
+        surfaces = ("canvas", "surface", "surface-raised", "surface-selected")
+        for name in ACCENTS:
+            for mode in ("dark", "light"):
+                p = GENERATOR.swatch_palette(TOKENS, mode, name)
+                with self.subTest(accent=name, mode=mode):
+                    for surface in surfaces:
+                        self.assertGreaterEqual(contrast(p[surface], p["accent"]), 4.5, surface)
+                        self.assertGreaterEqual(contrast(p[surface], p["focus"]), 3.0, surface)
+                        self.assertGreaterEqual(contrast(p[surface], p["border-strong"]), 3.0, surface)
+                    self.assertGreaterEqual(contrast(p["accent"], p["on-accent"]), 4.5)
+                    self.assertGreaterEqual(contrast(p["accent-strong"], p["on-accent"]), 4.5)
+                    self.assertGreaterEqual(contrast(p["accent"], p["surface-raised"]), 3.0)  # a switch's handle
+            # The band of a notched MacBook is black in both appearances; its focus ring is the dark accent.
+            with self.subTest(accent=name, band=True):
+                self.assertGreaterEqual(contrast(TOKENS["band"]["fill"]["$value"], ACCENTS[name]["dark"]["accent"]["$value"]), 3.0)
+
+    def test_the_default_accent_is_the_palette(self):
+        # A user who never chose sees the tokens' own palette; the generator refuses tokens where they differ.
+        default = ACCENTS[TOKENS["accent"]["default"]]
+        for mode in ("dark", "light"):
+            for role, source in GENERATOR.ACCENT_ROLES.items():
+                self.assertEqual(TOKENS["semantic"][mode][role]["$value"], default[mode][source]["$value"], role)
+        broken = json.loads(json.dumps(TOKENS))
+        broken["semantic"]["dark"]["focus"]["$value"] = "#FFFFFF"
+        with self.assertRaises(ValueError):
+            GENERATOR.accents(broken)
+
+    def test_the_theme_holds_every_swatch_and_binds_the_accent_roles_to_it(self):
+        for name, swatch in ACCENTS.items():
+            self.assertIn(f'"{name}": {{ label: "{swatch["label"]}", dark: "{swatch["dark"]["accent"]["$value"]}"', THEME)
+        for role in ("accent", "accentStrong", "focus", "borderStrong"):
+            self.assertRegex(THEME, rf"readonly property color {role}: light \? swatch\.light\w* : swatch\.dark\w*\n")
+        self.assertIn("readonly property color bandFocus: swatch.dark\n", THEME)
+
+    def test_the_shell_and_the_lock_pass_the_chosen_accent(self):
+        self.assertIn("FloeTheme { id: floeTheme; light: appearancePreferences.lightMode; accentName: accentPreferences.accent }", SHELL)
+        self.assertRegex(SHELL, r'Core\.Settings \{\s*id: accentPreferences\s*location: root\.appearanceFile\s*property string accent: "sea-glass"\s*\}')
+        self.assertIn('accentName: Quickshell.env("FLOW_LOCK_ACCENT")', LOCK)
+        self.assertIn("accentPreferences.sync(); root.syncCompositorAppearance()", SHELL)
+
+    def test_no_surface_hard_codes_a_colour(self):
+        # Every colour comes from FloeTheme's roles, so a mode or an accent reaches it. A literal, a computed colour,
+        # a colour's name or a swatch read past the roles would keep one look under every choice.
+        for name, text in SURFACES.items():
+            code = re.sub(r"//[^\n]*", "", text)
+            with self.subTest(file=name):
+                self.assertNotRegex(code, r"#[0-9A-Fa-f]{3,8}\b")
+                self.assertNotRegex(code, r"\bQt\.(rgba|hsla|hsva|lighter|darker|tint|color)\s*\(")
+                literals = set(re.findall(r'"([a-z]+)"', code)) & NAMED_COLOURS
+                # Words that are colour names but used as text or ids elsewhere: none may sit in a colour binding.
+                for word in literals:
+                    self.assertNotRegex(code, rf'[cC]olor\s*:[^\n]*"{word}"', word)
+                self.assertNotIn("accentSwatches", code)
+                self.assertNotRegex(code, r"\bswatch\.")
+        # Only the accent choice draws a swatch other than the current one.
+        self.assertEqual(SHELL.count("floeTheme.accentSwatchColor("), 1)
+        self.assertNotIn("accentSwatchColor(", LOCK)
 
 if __name__ == "__main__":
     unittest.main()
