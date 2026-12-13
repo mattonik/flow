@@ -1,0 +1,10 @@
+system: /nix/store/nilc55pwacyhpqp8ry85ys3cv7sj2fsq-nixos-system-floe-test-26.11.20261107.f4a03c0
+2026-12-13T08:52:40Z figma fonts: claude/figma-fonts@540a46f-without-the-option installed /nix/store/499cyh9zr7jxh27ajzi2v0gv3dgq8jbf-nixos-system-floe-test-26.11.20261107.f4a03c0 (switch-to-configuration test rc 0, no generation)
+system now: /nix/store/499cyh9zr7jxh27ajzi2v0gv3dgq8jbf-nixos-system-floe-test-26.11.20261107.f4a03c0
+{"check": "relogin: no ~/.local/share/fonts before the login, or one with fonts in it", "ok": true}
+{"check": "relogin: the log out stopped the agent", "ok": true, "detail": "inactive"}
+{"check": "relogin: logged in again, a new Niri session", "ok": true, "detail": "/nix/store/499cyh9zr7jxh27ajzi2v0gv3dgq8jbf-nixos-system-floe-test-26.11.20261107.f4a03c0"}
+{"check": "unit: flow-figma-agent is installed", "ok": false, "detail": "not-found"}
+{"failed": "unit: flow-figma-agent is installed: not-found"}
+{"check": "put-back: the test font, the run's profile and the neutralisation removed", "ok": true}
+smoke rc 1

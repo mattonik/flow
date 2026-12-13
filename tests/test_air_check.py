@@ -25,7 +25,7 @@ GUID = air_check.LOADER_GUID
 SYSTEM = "/nix/store/0n5w1ilx9d4m1sxqkd2l8jy1vfj6rr2q-nixos-system-air-26.11.20261107.f4a03c0"
 OLDER = "/nix/store/m8a0qbzb4v1fa1cw4v8xg1z1qdxv7wmd-nixos-system-air-26.11.20261107.f4a03c0"
 UPOWER_CONF = "[UPower]\nUsePercentageForPolicy=true\nPercentageLow=20\nPercentageCritical=5\nPercentageAction=2\n"
-ENV = {"FLOW_AIR_BROADCOM_WIFI": "1", "FLOW_AIR_CAMERA": "1", "FLOW_AIR_ESP": "/boot"}
+ENV = {"FLOW_AIR_BROADCOM_WIFI": "1", "FLOW_AIR_CAMERA": "1", "FLOW_AIR_FIGMA_FONTS": "1", "FLOW_AIR_ESP": "/boot"}
 LOGIND = ("busctl", "--system", "get-property", "org.freedesktop.login1", "/org/freedesktop/login1",
           "org.freedesktop.login1.Manager", "HandleLidSwitch", "HandleLidSwitchExternalPower", "HandleLidSwitchDocked",
           "InhibitDelayMaxUSec")
@@ -42,6 +42,18 @@ INHIBITORS_OUT = json.dumps({"type": "a(ssssuu)", "data": [[
     ["sleep", "NetworkManager", "NetworkManager needs to turn off networks", "delay", 0, 689],
     ["sleep", "UPower", "Pause device polling", "delay", 0, 1009],
     ["handle-power-key", "niri", "Power key handling", "block", 1000, 880]]]})
+FONT_FILES = "http://127.0.0.1:44950/figma/font-files"
+AGENT_STATE = ("systemctl", "--user", "show", "flow-figma-agent.service", "-p", "ActiveState", "--value")
+
+
+def font_files(*families):
+    """figma-agent's answer (the guest's, 13 December 2026, cut to these families, one file each)."""
+    return json.dumps({"fontFiles": {f"/nix/store/x-fonts/share/fonts/{f.replace(' ', '')}.ttf": [
+        {"family": f, "style": "Regular", "postscript": f.replace(" ", "") + "-Regular", "weight": 400, "stretch": 5,
+         "italic": False, "modified_at": 1, "user_installed": True}] for f in families},
+        "modified_at": None, "modified_fonts": None, "package": "125.9.10", "version": 23})
+
+
 SHELL_CMDLINE = b"/nix/store/rnp95immrcprpwka9d1hjdw2vjs28nrw-quickshell-0.3.2/bin/quickshell\0-p\0/etc/flow/shell.qml\0"
 
 
@@ -214,8 +226,10 @@ GUEST_COMMANDS = {
 class FakeMachine:
     """A folder of files, and the commands' recorded output (a missing command exits 127, as one not installed does)."""
 
-    def __init__(self, files, links, commands, env=ENV):
+    def __init__(self, files, links, commands, env=ENV, urls=None):
         self.tmp = tempfile.TemporaryDirectory(prefix="air-check-")
+        # Local URLs' recorded answers, (status, body); nothing answers any other.
+        self.urls = {FONT_FILES: (200, font_files("DejaVu Sans", "Noto Serif"))} if urls is None else dict(urls)
         self.root = Path(self.tmp.name)
         for name, content in files.items():
             self.write(name, content)
@@ -247,8 +261,11 @@ class FakeMachine:
         out = self.commands.get(tuple(argv))
         return (127, "") if out is None else (0, out)
 
+    def get(self, url):
+        return self.urls.get(url, (0, ""))
+
     def machine(self):
-        return air_check.Machine(self.root, run=self.run, env=self.env)
+        return air_check.Machine(self.root, run=self.run, env=self.env, get=self.get)
 
     def report(self):
         return {(check, item): (status, detail) for status, check, item, detail in air_check.report(self.machine())}
@@ -294,6 +311,8 @@ class Air2017Test(unittest.TestCase):
             ("check 6", "camera"): "PASS",
             ("check 6", "microphone"): "PASS",
             ("check 6", "call"): "MANUAL",
+            ("check 7", "font helper"): "PASS",
+            ("check 7", "a real file"): "MANUAL",
             ("check 8", "outputs"): "MANUAL",
             ("check 4", "lid and suspend"): "PASS",
             ("check 4", "lock before sleep"): "PASS",
@@ -385,7 +404,7 @@ class WlMissingTest(unittest.TestCase):
         self.assertTrue(lines[0].startswith("flow-air-check, "))
         self.assertIn("FAIL    check 5  wl driver: not loaded: try sudo modprobe -r wl && sudo modprobe wl "
                       "(the install guide's step 10)", lines)
-        self.assertEqual(lines[-1], "15 PASS, 3 FAIL, 4 MANUAL")
+        self.assertEqual(lines[-1], "16 PASS, 3 FAIL, 5 MANUAL")
 
 
 class OtherFailuresTest(unittest.TestCase):
@@ -396,7 +415,7 @@ class OtherFailuresTest(unittest.TestCase):
         with mock.patch.object(air_check, "Machine", lambda: machine), \
                 contextlib.redirect_stdout(io.StringIO()) as out:
             self.assertEqual(air_check.main([]), 0)
-        self.assertEqual(out.getvalue().splitlines()[-1], "18 PASS, 0 FAIL, 4 MANUAL")
+        self.assertEqual(out.getvalue().splitlines()[-1], "19 PASS, 0 FAIL, 5 MANUAL")
 
     @unittest.skipIf(hasattr(os, "geteuid") and os.geteuid() == 0, "root reads a folder of mode 000")
     def test_an_esp_only_root_reads(self):
@@ -531,6 +550,40 @@ class OtherFailuresTest(unittest.TestCase):
         fake.commands[("pw-dump",)] = json.dumps([pw_node(48, "Audio/Sink", "Built-in Audio Analog Stereo")])
         self.assertEqual(fake.report()["check 6", "microphone"], ("FAIL", "PipeWire has no audio source"))
 
+    def test_figma_font_helper(self):
+        fake = air(self)
+        self.assertEqual(fake.report()["check 7", "font helper"],
+                         ("PASS", "flow-figma-agent answers on 127.0.0.1:44950: 2 fonts in 2 files"))
+        # A variable font's named instances are fonts of one file.
+        answer = json.loads(font_files("Inter"))
+        file, = answer["fontFiles"]
+        answer["fontFiles"][file] *= 3
+        fake.urls[FONT_FILES] = (200, json.dumps(answer))
+        self.assertEqual(fake.report()["check 7", "font helper"][1],
+                         "flow-figma-agent answers on 127.0.0.1:44950: 3 fonts in 1 files")
+        fake.urls[FONT_FILES] = (200, font_files())
+        self.assertEqual(fake.report()["check 7", "font helper"], ("FAIL", "flow-figma-agent answers with no fonts"))
+        fake.urls[FONT_FILES] = (200, "<html>")
+        self.assertEqual(fake.report()["check 7", "font helper"],
+                         ("FAIL", "its answer wasn't a font list (200); flow-figma-agent is unknown: run this in "
+                                  "Floe's session, and see systemctl --user status flow-figma-agent"))
+        fake.urls[FONT_FILES] = (404, font_files("DejaVu Sans"))
+        self.assertEqual(fake.report()["check 7", "font helper"][0], "FAIL")
+        del fake.urls[FONT_FILES]
+        fake.commands[AGENT_STATE] = "failed\n"
+        self.assertEqual(fake.report()["check 7", "font helper"],
+                         ("FAIL", "nothing answers on 127.0.0.1:44950; flow-figma-agent is failed: run this in "
+                                  "Floe's session, and see systemctl --user status flow-figma-agent"))
+        self.assertEqual(fake.report()["check 7", "a real file"][0], "MANUAL")
+
+    def test_figma_fonts_off(self):
+        fake = air(self)
+        fake.env["FLOW_AIR_FIGMA_FONTS"] = "0"
+        self.assertEqual(fake.report()["check 7", "font helper"],
+                         ("MANUAL", "services.flow.figmaFonts.enable is off: turn it on for this machine's fonts in Figma"))
+        del fake.env["FLOW_AIR_FIGMA_FONTS"]
+        self.assertEqual(fake.report()["check 7", "font helper"][0], "MANUAL")
+
     def test_lid_settings(self):
         fake = air(self)
         fake.commands[LOGIND] = 's "ignore"\ns ""\ns "ignore"\nt 20000000\n'
@@ -577,6 +630,36 @@ class RunCommandTest(unittest.TestCase):
         self.assertEqual(air_check.run_command([sys.executable, "-c", "import time; time.sleep(5)"], timeout=0.2), (124, ""))
 
 
+class HttpGetTest(unittest.TestCase):
+    """http_get, as the report reads the font helper with it: status 0 when nothing answers."""
+
+    def test_answer_error_and_nothing(self):
+        import http.server
+        import threading
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                body = b'{"fontFiles": {}}' if self.path == "/ok" else b""
+                self.send_response(200 if self.path == "/ok" else 404)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        port = server.server_address[1]
+        self.assertEqual(air_check.http_get(f"http://127.0.0.1:{port}/ok"), (200, '{"fontFiles": {}}'))
+        self.assertEqual(air_check.http_get(f"http://127.0.0.1:{port}/missing"), (404, ""))
+        server.shutdown()
+        server.server_close()
+        self.assertEqual(air_check.http_get(f"http://127.0.0.1:{port}/ok", timeout=1), (0, ""))
+
+
 class GuestTest(unittest.TestCase):
     """The UTM guest's state: FAIL for what a virtual machine lacks, the rest read as it is."""
 
@@ -584,6 +667,7 @@ class GuestTest(unittest.TestCase):
         fake = FakeMachine(GUEST_FILES, GUEST_LINKS, GUEST_COMMANDS)
         self.addCleanup(fake.close)
         report = fake.report()
+        self.assertEqual(report["check 7", "font helper"][0], "PASS")
         self.assertEqual({key for key, status in statuses(report).items() if status == "FAIL"}, {
             ("machine", "model"), ("machine", "chip"), ("machine", "GPU driver"), ("machine", "Wi-Fi chip"),
             ("check 5", "wl driver"), ("check 5", "Wi-Fi device"), ("check 5", "Wi-Fi connection"),

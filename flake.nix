@@ -83,6 +83,15 @@
         services.flow.trialApps.enable = false;
       } ]; }).config;
       withoutTrialApps = map lib.getName withoutTrialAppsConfig.environment.systemPackages;
+      # Figma's fonts (ADR-0022): off by default, no helper and Figma's profile as it was; on, figma-agent as a user
+      # service started and stopped with Niri, its fonts folder made first, and Figma's profile on Windows letting
+      # www.figma.com's pages reach it.
+      figmaFontsConfig = (self.nixosConfigurations.test.extendModules { modules = [ {
+        services.flow.figmaFonts.enable = true;
+      } ]; }).config;
+      figmaAgent = figmaFontsConfig.systemd.user.services.flow-figma-agent;
+      figmaWithFonts = (lib.findFirst (p: lib.getName p == "trial-app-figma") (throw "no trial-app-figma")
+        figmaFontsConfig.environment.systemPackages).text;
     in assert wrappers != [ ];
       assert builtins.all (text: lib.hasInfix "/bin/chromium --ozone-platform=wayland --app=https://" text) webApps;
       assert lib.hasInfix "/bin/firefox --name flow-figma --profile \"$profile\"" (trialApp "figma");
@@ -91,6 +100,14 @@
       assert (builtins.fromJSON config.environment.etc."firefox/policies/policies.json".text).policies.Preferences
         ."browser.startup.page" == { Value = 3; Status = "default"; };
       assert lib.hasInfix "-trial-app-figma/bin/flow-figma %U\n" (trialApp "figma-entry");
+      assert !config.services.flow.figmaFonts.enable && !(config.systemd.user.services ? flow-figma-agent);
+      assert !(lib.hasInfix "general.useragent.override" (trialApp "figma")) && !(lib.hasInfix "network.lna" (trialApp "figma"));
+      assert figmaAgent.wantedBy == [ "niri.service" ] && figmaAgent.bindsTo == [ "niri.service" ]
+        && figmaAgent.after == [ "niri.service" ];
+      assert lib.hasInfix "-figma-agent-" figmaAgent.serviceConfig.ExecStart
+        && lib.hasInfix "/bin/mkdir -p %h/.local/share/fonts" figmaAgent.serviceConfig.ExecStartPre;
+      assert lib.hasInfix "user_pref(\"general.useragent.override\", \"Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:" figmaWithFonts
+        && lib.hasInfix "user_pref(\"network.lna.skip-domains\", \"www.figma.com\");" figmaWithFonts;
       assert !(builtins.any (n: lib.hasPrefix "trial-app-" n || n == "chromium") withoutTrialApps);
       assert !(withoutTrialAppsConfig.environment.etc ? "firefox/policies/policies.json");
       assert config.services.gnome.at-spi2-core.enable;
@@ -385,9 +402,11 @@
       # hardware.firmware merges into one package; its definitions are the packages given to it.
       assert builtins.any (p: lib.getName p == "facetimehd-firmware" && p.drvPath != "")
         (lib.flatten air.options.hardware.firmware.definitions);
-      # flow-air-check is told what the system was built with: the two options and the EFI partition.
+      # The Air turns Figma's fonts on, and flow-air-check is told what the system was built with: the two options, the
+      # fonts and the EFI partition.
+      assert config.services.flow.figmaFonts.enable && config.systemd.user.services ? flow-figma-agent;
       assert builtins.all (line: lib.hasInfix "\n${line}\n" (airCheck full).text) [
-        "export FLOW_AIR_BROADCOM_WIFI=1" "export FLOW_AIR_CAMERA=1" "export FLOW_AIR_ESP=/boot"
+        "export FLOW_AIR_BROADCOM_WIFI=1" "export FLOW_AIR_CAMERA=1" "export FLOW_AIR_FIGMA_FONTS=1" "export FLOW_AIR_ESP=/boot"
       ];
       assert builtins.all (line: lib.hasInfix "\n${line}\n" (airCheck config).text) [
         "export FLOW_AIR_BROADCOM_WIFI=0" "export FLOW_AIR_CAMERA=0"
@@ -404,7 +423,7 @@
         rc=0; ${airCheck full}/bin/flow-air-check > report || rc=$?
         cat report
         [ "$rc" -eq 1 ] || { echo "flow-air-check exited $rc in the build" >&2; exit 1; }
-        [ "$(grep -cE '^(PASS|FAIL|MANUAL) ' report)" -ge 21 ] || { echo "flow-air-check printed too few lines" >&2; exit 1; }
+        [ "$(grep -cE '^(PASS|FAIL|MANUAL) ' report)" -ge 23 ] || { echo "flow-air-check printed too few lines" >&2; exit 1; }
         tail -1 report | grep -qE '^[0-9]+ PASS, [0-9]+ FAIL, [0-9]+ MANUAL$'
         if grep -E "\(127\)|isn't installed" report; then echo "flow-air-check lacks a command on its PATH" >&2; exit 1; fi
         touch $out

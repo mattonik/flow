@@ -1,0 +1,30 @@
+system: /nix/store/nilc55pwacyhpqp8ry85ys3cv7sj2fsq-nixos-system-floe-test-26.11.20261107.f4a03c0
+system now: /nix/store/nilc55pwacyhpqp8ry85ys3cv7sj2fsq-nixos-system-floe-test-26.11.20261107.f4a03c0
+{"check": "relogin: no ~/.local/share/fonts before the login, or one with fonts in it", "ok": true}
+{"check": "relogin: the log out stopped the agent", "ok": true, "detail": "inactive"}
+{"check": "relogin: logged in again, a new Niri session", "ok": true, "detail": "/nix/store/nilc55pwacyhpqp8ry85ys3cv7sj2fsq-nixos-system-floe-test-26.11.20261107.f4a03c0"}
+{"check": "unit: flow-figma-agent is installed", "ok": true, "detail": "loaded"}
+{"check": "unit: running", "ok": true, "detail": "active/running"}
+{"check": "unit: started by this login (after this session's Niri)", "ok": true, "detail": "started at 313269980, Niri at 313249814 (monotonic \u00b5s)"}
+{"check": "unit: wanted by niri.service", "ok": true, "detail": "niri.service"}
+{"check": "unit: in app.slice, not the desktop's", "ok": true, "detail": "app.slice"}
+{"check": "unit: runs nixpkgs' figma-agent", "ok": true, "detail": "{ path=/nix/store/6k8w9lacdkcq00zli9qpgjn4b8sxgcfj-figma-agent-0.4.3/bin/figma-agent ; argv[]=/nix/store/6k8w9lacdkcq00zli9qpgjn4b8sxgcfj-figma-agent-0.4.3/bin/figma-agent ; ignore_errors=no ; start_time=[Sun 2026-12-13 08:56:35 UTC] ; stop_time=[n/a] ; pid=12180 ; code=(null) ; status=0/0 }"}
+{"check": "agent: answers /figma/version", "ok": true, "detail": "{\"package\":\"125.9.10\",\"version\":23}"}
+{"check": "agent: CORS allows https://www.figma.com", "ok": true, "detail": "https://www.figma.com"}
+{"check": "agent: CORS allows no other origin", "ok": true, "detail": "https://www.figma.com"}
+{"check": "agent: a private network preflight from figma.com is allowed", "ok": true, "detail": "{'access-control-allow-private-network': 'true', 'vary': 'origin, access-control-request-method, access-control-request-headers', 'access-control-allow-origin': 'https://www.figma.com', 'allow': 'GET,HEAD', 'connection': 'close', 'content-length': '0', 'date': 'Sun, 13 Dec 2026 08:56:36 GMT'}"}
+{"check": "agent: lists every font file fontconfig lists", "ok": true, "detail": "317 files, 976 fonts; fontconfig 317; missing []"}
+{"check": "font: Twemoji Mozilla isn't installed already", "ok": true}
+{"check": "font: a font added under ~/.local/share/fonts is listed at the next request", "ok": true, "detail": "[{\"family\": \"Twemoji Mozilla\", \"style\": \"Regular\", \"postscript\": \"TwemojiMozilla\", \"weight\": 400, \"stretch\": 5, \"italic\": false, \"modified_at\": 1797152196, \"user_installed\": true}]"}
+{"check": "font: the agent serves its file", "ok": true, "detail": "1474284 bytes"}
+{"check": "font: the others are still listed", "ok": true, "detail": "318 files"}
+{"check": "firefox: the guest's TLS trust imported into the run's profile only", "ok": true, "detail": "174 certificates"}
+{"check": "firefox: the installed launcher sets network.lna.skip-domains", "ok": true}
+{"check": "firefox: the installed launcher sets general.useragent.override", "ok": true}
+{"check": "firefox: neutralised (lna): a copy of the launcher without network.lna.skip-domains", "ok": true}
+{"check": "firefox: figma.com loads in Figma's profile", "ok": true, "detail": "https://www.figma.com/login 'Login | Figma'"}
+{"check": "firefox: figma.com's page sees Windows", "ok": true, "detail": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:159.0) Gecko/20100101 Firefox/159.0"}
+{"check": "firefox: a fetch from https://www.figma.com/login reaches the agent", "ok": false, "detail": "no answer in 20 s"}
+{"failed": "firefox: a fetch from https://www.figma.com/login reaches the agent: no answer in 20 s"}
+{"check": "put-back: the test font, the run's profile and the neutralisation removed", "ok": true}
+smoke rc 1
