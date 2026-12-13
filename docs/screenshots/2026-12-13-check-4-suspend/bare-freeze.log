@@ -1,0 +1,15 @@
+system at hold: /nix/store/nilc55pwacyhpqp8ry85ys3cv7sj2fsq-nixos-system-floe-test-26.11.20261107.f4a03c0
+[none] core processors platform devices freezer
+freeze mem disk
+[s2idle]
+write rc 0, took 5.03742 s
+Dec 13 09:05:49 floe-test kernel: PM: suspend entry (s2idle)
+Dec 13 09:05:54 floe-test kernel: Freezing user space processes
+Dec 13 09:05:54 floe-test kernel: Freezing user space processes completed (elapsed 0.003 seconds)
+Dec 13 09:05:54 floe-test kernel: Freezing remaining freezable tasks
+Dec 13 09:05:54 floe-test kernel: Freezing remaining freezable tasks completed (elapsed 0.001 seconds)
+Dec 13 09:05:54 floe-test kernel: PM: suspend debug: Waiting for 5 second(s).
+Dec 13 09:05:54 floe-test kernel: Restarting tasks: Starting
+Dec 13 09:05:54 floe-test kernel: Restarting tasks: Done
+Dec 13 09:05:54 floe-test kernel: PM: suspend exit
+pm_test after: [none] core processors platform devices freezer

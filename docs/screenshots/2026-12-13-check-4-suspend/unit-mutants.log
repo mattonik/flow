@@ -1,0 +1,59 @@
+# Each behaviour of the change undone in session/ (the tests kept), then the tests run. Every one fails a test.
+
+== controller: never says own (elif not hand and ... -> elif False and ...)
+FAIL: test_a_size_an_app_changes_with_no_input_moving_puts_back_the_saved_sizes (tests.test_flow_controller.ResizeSettleTest.test_a_size_an_app_changes_with_no_input_moving_puts_back_the_saved_sizes)
+FAIL: test_an_app_that_keeps_changing_its_own_size_is_not_fought (tests.test_flow_controller.ResizeSettleTest.test_an_app_that_keeps_changing_its_own_size_is_not_fought)
+FAIL: test_input_that_moved_long_before_does_not_make_a_size_a_hands (tests.test_flow_controller.ResizeSettleTest.test_input_that_moved_long_before_does_not_make_a_size_a_hands)
+Ran 23 tests in 6.880s
+FAILED (failures=3)
+
+== controller: input never counts as moving (input_moved returns False)
+FAIL: test_a_size_changed_while_the_input_moves_is_a_hands (tests.test_flow_controller.ResizeSettleTest.test_a_size_changed_while_the_input_moves_is_a_hands) [busy just before it changed]
+Ran 23 tests in 7.994s
+FAILED (failures=1)
+
+== controller: input while a resize waits doesn't make it a hand's
+FAIL: test_a_size_changed_while_the_input_moves_is_a_hands (tests.test_flow_controller.ResizeSettleTest.test_a_size_changed_while_the_input_moves_is_a_hands) [busy again before it was settled]
+Ran 23 tests in 7.852s
+FAILED (failures=1)
+
+== controller: a shell connecting with the input still counts as input
+FAIL: test_a_size_an_app_changes_with_no_input_moving_puts_back_the_saved_sizes (tests.test_flow_controller.ResizeSettleTest.test_a_size_an_app_changes_with_no_input_moving_puts_back_the_saved_sizes)
+Ran 23 tests in 7.957s
+FAILED (failures=1)
+
+== controller: no limit on put-backs
+FAIL: test_an_app_that_keeps_changing_its_own_size_is_not_fought (tests.test_flow_controller.ResizeSettleTest.test_an_app_that_keeps_changing_its_own_size_is_not_fought)
+Ran 23 tests in 6.916s
+FAILED (failures=1)
+
+== controller: own even with no client's word on the input
+FAIL: test_with_no_word_on_the_input_every_size_is_a_hands (tests.test_flow_controller.ResizeSettleTest.test_with_no_word_on_the_input_every_size_is_a_hands)
+Ran 23 tests in 7.906s
+FAILED (failures=1)
+
+== spaces: own settles as a drag
+FAIL: test_an_apps_own_height_brings_back_the_saved_heights_and_saves_nothing (tests.test_direct_resize.DirectResizeTest.test_an_apps_own_height_brings_back_the_saved_heights_and_saves_nothing)
+FAIL: test_an_apps_own_width_brings_back_the_saved_widths_and_saves_nothing (tests.test_direct_resize.DirectResizeTest.test_an_apps_own_width_brings_back_the_saved_widths_and_saves_nothing)
+Ran 36 tests in 0.411s
+FAILED (failures=2)
+
+== spaces: a stack's put-back does nothing
+FAIL: test_an_apps_own_height_brings_back_the_saved_heights_and_saves_nothing (tests.test_direct_resize.DirectResizeTest.test_an_apps_own_height_brings_back_the_saved_heights_and_saves_nothing)
+Ran 36 tests in 0.106s
+FAILED (failures=1)
+
+== spaces: a row's put-back sets no width
+FAIL: test_an_apps_own_width_brings_back_the_saved_widths_and_saves_nothing (tests.test_direct_resize.DirectResizeTest.test_an_apps_own_width_brings_back_the_saved_widths_and_saves_nothing)
+Ran 36 tests in 0.074s
+FAILED (failures=1)
+
+== spaces: a row with its widths asked again
+FAIL: test_a_row_with_its_saved_widths_is_not_asked_again (tests.test_direct_resize.DirectResizeTest.test_a_row_with_its_saved_widths_is_not_asked_again)
+Ran 36 tests in 0.070s
+FAILED (failures=1)
+
+== spaces: a put-back's errors not swallowed
+FAIL: test_an_own_change_outside_a_whole_group_says_nothing (tests.test_direct_resize.DirectResizeTest.test_an_own_change_outside_a_whole_group_says_nothing)
+Ran 36 tests in 0.070s
+FAILED (failures=1)
