@@ -125,6 +125,14 @@ def click():
         ipc("settings")
         time.sleep(1)
         for name in ("accent_swatch:aurora", "appearance:light"):
+            # Desk opens its settings scrolled to their end on a short screen, where the home area covers the last
+            # rows: a few wheel notches over the middle bring the choice up, as a user would.
+            for _ in range(8):
+                target = json.loads(ipc("pointer_target", name) or "null")
+                if not target or target["rect"][1] + target["rect"][3] < target["screen"][3] - 120:
+                    break
+                pointer.scroll((target["screen"][2] // 2, target["screen"][3] // 2), 2)
+                time.sleep(0.4)
             try:
                 at = pointer.hover(lambda: json.loads(ipc("pointer_target", name) or "null"), name)
             except RuntimeError as error:
