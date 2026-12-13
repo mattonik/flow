@@ -13,9 +13,17 @@ work=${1:?Name the guest work folder}; takes=${2:?Name the host folder for the t
 here=$(cd "$(dirname "$0")" && pwd)
 tests=$here/../../../tests
 guest() { $FLOW_GUEST -o ConnectTimeout=10 "$@"; }
+# film.py's settings, passed on when set here: FILM_APPS=real (the trial's own, signed-in apps), FILM_DESIGN_URL (the
+# Figma file the design place opens on), FILM_WAIT (seconds a take waits for the user's message or call), FILM_OUTPUT,
+# FILM_MODE, FILM_SCALE and FILM_RATE.
+settings=
+for name in FILM_APPS FILM_DESIGN_URL FILM_WAIT FILM_OUTPUT FILM_MODE FILM_SCALE FILM_RATE; do
+    eval "value=\${$name:-}"
+    [ -n "$value" ] && settings="$settings export $name='$value';"
+done
 locked() {
     guest "exec 9>/tmp/floe-screen.lock; flock -w 1800 9 || exit 9; echo \"system: \$(readlink /run/current-system)\"; \
-export PATH=$work/roots/flow-pointer/bin:\$PATH; cd $work && $1"
+export PATH=$work/roots/flow-pointer/bin:\$PATH;$settings cd $work && $1"
 }
 boot() { guest cat /proc/sys/kernel/random/boot_id 2>/dev/null; }
 
@@ -30,6 +38,7 @@ phase=$1; shift
 case $phase in
     prepare|put-back) locked "python3 film.py $phase $work/run" ;;
     # FILM_SETTINGS and FILM_LIGHT: where shot 11 clicks (Desk's Settings and the light switch), from a rehearsal's still.
+    # With FILM_APPS=real, shots 09 and 10 print a CUE line and wait for the user's message, then their call.
     take) locked "export FILM_SETTINGS=${FILM_SETTINGS:-} FILM_LIGHT=${FILM_LIGHT:-}; \
 for shot in $*; do python3 film.py take $work/run \$shot || exit 1; done" ;;
     look) locked "python3 film.py look $work/run $1" && guest "cat $work/run/$1.png" > "$takes/$1.png" ;;

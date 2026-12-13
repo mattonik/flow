@@ -19,6 +19,13 @@ shows only what main does today. Each claim names the record or ADR it rests on.
 - **Generic stand-ins** named Chat, Assistant and Messages, with one caption in shot 5 saying that in the trial they are
   Teams, ChatGPT and Google Messages. No logos.
 
+**Changed the same day: the real apps.** The user wants the trial's own apps on film, so the recording moves to a Floe
+VM whose network shows the real pages, not this guest's. The user signs in there to demo accounts with nothing personal
+on screen; Claude never types a password. The message in shot 9 and the call in shot 10 are the user's, live, on cue:
+a message from their phone, and Teams' *Meet now* with the film's virtual microphone. `film.py` does this with
+`FILM_APPS=real`; the stand-ins stay as the fallback, and the edit drops the "in the trial" small print when the apps
+are real. The article in the browser becomes Wikipedia's *Tiling window manager*.
+
 ## The idea in one line
 
 Apps have places, not windows. One app fills the screen. Related apps share a place as a Group. The shell stays out of

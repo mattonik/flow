@@ -20,6 +20,11 @@ the phases under the screen lock:
 - ``put-back RUN``: the trial smoke's put-back (the real state, settings, folders and keyring back), and the film's
   own: its entries, units, the microphone, the appearance and the output's mode.
 
+With ``FILM_APPS=real`` the places are the trial's own apps (Figma, Firefox, Teams, ChatGPT, Messages), which the
+user has signed in, on a guest whose network shows the real pages: prepare moves nothing aside and writes no entries,
+shots 09 and 10 wait for the user's message and call (a ``CUE`` line on stderr), and put-back closes the apps and
+leaves their folders and the keyring as they are.
+
 wf-recorder runs without damage tracking (``-D``): Niri reports a screencopy with damage as a cast, which Floe's
 in-use sign shows (ADR-0023), and the film would show the sign in every shot. Without it the recorder copies whole
 frames, which Niri does not report (``session/in_use.py`` counts the casts Niri reports).
@@ -53,10 +58,21 @@ TITLES = {"design": "Design", "chat": "Chat", "assistant": "Assistant", "message
 GROUP = ["chat", "assistant", "messages"]
 COLUMNS = [["design"], ["browser"], ["chat"], ["assistant"], ["messages"]]
 GROUP_LABEL = "Talk"
-OUTPUT = "Virtual-1"
+OUTPUT = os.environ.get("FILM_OUTPUT", "Virtual-1")
 MODE = os.environ.get("FILM_MODE", "2560x1440@60")
 SCALE = os.environ.get("FILM_SCALE", "1.5")
 RATE = os.environ.get("FILM_RATE", "60")
+ARTICLE = ("Field notes", None)  # the browser's page: its title's start, and its address (None: the stand-in's)
+
+# FILM_APPS=real: the trial's own apps (ADR-0022), which the user has signed in, on a guest whose network shows the
+# real pages. Nothing is moved aside, nothing stands in; the message and the call are the user's, live, on cue.
+REAL = os.environ.get("FILM_APPS") == "real"
+if REAL:
+    APPS = {"design": "flow-figma", "browser": "firefox", "chat": "chrome-teams.microsoft.com__-Default",
+            "assistant": "chrome-chatgpt.com__-Default", "messages": "chrome-messages.google.com__web_-Default"}
+    ARTICLE = ("Tiling window manager", "https://en.wikipedia.org/wiki/Tiling_window_manager")
+DESIGN_URL = os.environ.get("FILM_DESIGN_URL")  # real: the Figma file the design place opens on
+WAIT = float(os.environ.get("FILM_WAIT", "180"))  # real: how long a take waits for the user's message or call
 UNITS = Path.home() / ".config/systemd/user"
 APPEARANCE = [Path.home() / ".config/floe-appearance.ini"]
 TOOLS = HERE / "roots"
@@ -169,7 +185,14 @@ def user_js(profile, home=None):
 
 def open_browser():
     """Firefox's own entry, as the browser place is (ADR-0022). Its first start makes its default profile with
-    the welcome page; the film's preferences go into that profile, its session is cleared, and it opens the article."""
+    the welcome page; the film's preferences go into that profile, its session is cleared, and it opens the article.
+    With the real apps the profile is the user's: Firefox only opens the article."""
+    title, address = ARTICLE
+    if REAL:
+        launch_with(APPS["browser"], address)
+        wait_for(lambda: (lambda w: len(w) == 1 and w[0]["title"].startswith(title))(
+            [w for w in read("windows") if w["app_id"] == "firefox"]), "the article, alone, in Firefox", timeout=60)
+        return
     base.launch(base.desktop_file("firefox"))
     wait_for(lambda: any(w["app_id"] == "firefox" for w in read("windows")), "Firefox's first window", timeout=60)
     time.sleep(4)
@@ -185,11 +208,18 @@ def open_browser():
     for name in ("sessionstore.jsonlz4", "sessionstore-backups"):
         path = profiles[0] / name
         shutil.rmtree(path) if path.is_dir() else path.unlink(missing_ok=True)
-    subprocess.run(["systemd-run", "--user", "--scope", "--collect", "--quiet", "--", base.gio(), "launch",
-                    str(base.desktop_file("firefox")), url("article")], check=True, timeout=30,
-                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    wait_for(lambda: (lambda w: w and w[0]["title"].startswith("Field notes"))(
+    launch_with("firefox", url("article"))
+    wait_for(lambda: (lambda w: w and w[0]["title"].startswith(title))(
         [w for w in read("windows") if w["app_id"] == "firefox"]), "the article in Firefox", timeout=60)
+
+
+def launch_with(app, address):
+    """An app's desktop entry, opened on ``address`` (gio passes it to the entry's %u), or plainly without one."""
+    if not address:
+        return base.launch(base.desktop_file(app))
+    subprocess.run(["systemd-run", "--user", "--scope", "--collect", "--quiet", "--", base.gio(), "launch",
+                    str(base.desktop_file(app)), address], check=True, timeout=30,
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 def microphone():
@@ -203,8 +233,11 @@ def microphone():
 
 
 def prepare(run):
-    for path in [base.applications() / f"{a}.desktop" for a in APPS.values() if a != "firefox"]:
-        if path.exists():
+    for app in APPS.values():
+        path = base.applications() / f"{app}.desktop"
+        if REAL and app != "firefox" and not trial.installed_entry(app):
+            raise Failed(f"No installed entry for {app}: the trial's apps are off")
+        if not REAL and app != "firefox" and path.exists():
             raise Failed(f"{path} exists already")
     if subprocess.run(["systemctl", "--user", "is-active", "--quiet", "flow-shell"]).returncode:
         raise Failed("The installed shell must be running")
@@ -218,7 +251,7 @@ def prepare(run):
               "session": base.niri_session(), "state": str(state), "state_existed": state.exists(),
               "settings": str(settings), "settings_existed": settings.exists(), "entries": [], "units": [],
               "markers": sorted(p.name for p in base.runtime().glob("flow-recovery-*")),
-              "start": [start["output"], start["idx"]], "aside": {}, "film": True}
+              "start": [start["output"], start["idx"]], "aside": {}, "film": True, "real": REAL}
     base.write_record(run, record)
     base.stop_shell()
     backup = run / "backup"
@@ -236,7 +269,8 @@ def prepare(run):
     aside = run / "aside"
     aside.mkdir()
     record["keyrings_existed"] = trial.KEYRINGS.exists()
-    for index, path in enumerate(trial.APP_DIRS + trial.KEYRING_FILES):
+    # The real apps keep their folders and the keyring: they hold the user's sign-ins.
+    for index, path in enumerate([] if REAL else trial.APP_DIRS + trial.KEYRING_FILES):
         if path.exists():
             target = aside / str(index)
             path.rename(target)
@@ -255,6 +289,10 @@ def prepare(run):
     text = text.replace("[General]\n", lines, 1) if "[General]\n" in text else lines + text
     settings.parent.mkdir(parents=True, exist_ok=True)
     settings.write_text(text)
+    if REAL:
+        record["microphone"] = microphone()  # Teams' call needs a microphone, and the guest has none
+        base.write_record(run, record)
+        return open_places(run, record)
     trial.KEYRINGS.mkdir(mode=0o700, parents=True, exist_ok=True)
     (trial.KEYRINGS / "login.keyring").write_text(trial.KEYRING)
     (trial.KEYRINGS / "login.keyring").chmod(0o600)
@@ -276,24 +314,33 @@ def prepare(run):
     chromium_profile()
     record["microphone"] = microphone()
     base.write_record(run, record)
+    return open_places(run, record)
 
+
+def open_places(run, record):
+    """The output at the film's mode, the shell, the five apps, and the places they make: design and the browser
+    pinned, the three talking apps a pinned side-by-side Group."""
     film_output()
     subprocess.run(["systemctl", "--user", "start", "flow-shell"], check=True, timeout=60)
     base.wait_for_session(timeout=60)
     wait_for(lambda: (lambda r: r["setting"] and not r["paused"] and not r["working"])(base.recovery()),
              lambda: f"automatic recovery ready: {base.recovery()}", timeout=30)
 
-    base.launch(base.desktop_file(APPS["design"]))
+    launch_with(APPS["design"], DESIGN_URL if REAL else None)
     wait_for(lambda: any(w["app_id"] == APPS["design"] for w in read("windows")), "the design window", timeout=60)
-    wait_for(lambda: trial.window("design")["title"].startswith("Design"), "the design page", timeout=30)
+    if not REAL:
+        wait_for(lambda: trial.window("design")["title"].startswith("Design"), "the design page", timeout=30)
     open_browser()
     for app in GROUP:
         base.launch(base.desktop_file(APPS[app]))
         wait_for(lambda: any(w["app_id"] == APPS[app] for w in read("windows")), f"the {app} window", timeout=60)
-    for app in ("chat", "messages"):
-        wait_for(lambda: said(app, "loaded"), f"the {app} page", timeout=30)
-    check("prepare: the messages page may notify", said("messages", "loaded")[-1]["extra"] == "granted",
-          json.dumps(said("messages", "loaded")))
+    if REAL:
+        time.sleep(10)  # the signed-in pages load; a rehearsal's stills show whether they have
+    else:
+        for app in ("chat", "messages"):
+            wait_for(lambda: said(app, "loaded"), f"the {app} page", timeout=30)
+        check("prepare: the messages page may notify", said("messages", "loaded")[-1]["extra"] == "granted",
+              json.dumps(said("messages", "loaded")))
     wait_for(lambda: trial.columns() == [[n] for n in APPS], lambda: f"the five apps in a row, have {trial.columns()}")
     check("prepare: no floating window (no keyring prompt)", not trial.floating(), str(trial.floating()))
 
@@ -329,7 +376,7 @@ class Take:
 
     def __init__(self, run, name):
         self.path = run / "takes" / f"{name}.mkv"
-        self.events, self.process, self.start = [], None, None
+        self.events, self.process, self.start, self.shift = [], None, None, 0.0
         from uinput import Devices
         from pointer import Pointer
         self.devices = Devices()
@@ -350,11 +397,22 @@ class Take:
         self.process.send_signal(signal.SIGINT)
         self.process.wait(timeout=60)
         self.devices.close()
-        self.path.with_suffix(".json").write_text(json.dumps({"events": self.events}, indent=1))
+        self.path.with_suffix(".json").write_text(json.dumps(
+            {"events": self.events, "shift": round(self.shift, 3), "real": REAL}, indent=1))
         return False
 
+    def now(self):
+        return time.monotonic() - self.start
+
     def mark(self, label, length=1.0):
-        self.events.append({"t": round(time.monotonic() - self.start, 3), "label": label, "length": length})
+        self.events.append({"t": round(self.now(), 3), "label": label, "length": length})
+
+    def live(self, what, ready, scripted_at):
+        """Waits for the user's live event (``ready()`` true); the edit's cut moves by how much later it came
+        than the stand-in's scripted one, at ``scripted_at`` seconds into the take."""
+        print(f"CUE: {what} now (waiting up to {WAIT:.0f} s)", file=sys.stderr, flush=True)
+        wait_for(ready, what, timeout=WAIT)
+        self.shift = self.now() - scripted_at
 
     def keys(self, *names, label=None):
         self.mark(label or "+".join(n.title() for n in names))
@@ -424,7 +482,17 @@ def place(digit):
 def shot(run, name):
     """The shots of docs/demo-film-v3.md, each from where the one before it leaves the screen."""
     w, h = logical()
-    if name == "02-one-app":
+    if name == "02-one-app" and REAL:
+        place(1)
+        with Take(run, name) as t:  # the user's Figma file: the pointer looks around it, and touches nothing
+            t.at = (w // 2, h // 2 + 120)
+            t.pointer.move(t.at)
+            time.sleep(0.8)
+            t.glide((w // 3, h // 3), 1200)
+            time.sleep(1.2)
+            t.glide((w // 2 + w // 5, h // 2 + h // 4), 1200)
+            time.sleep(4.0)
+    elif name == "02-one-app":
         place(1)
         moon = find_colour((0xF2, 0xE6, 0xC9))
         with Take(run, name) as t:
@@ -499,11 +567,17 @@ def shot(run, name):
         place(1)
         with Take(run, name) as t:
             time.sleep(1.2)
-            page("messages", "notify", title="Mira", body="Running ten minutes late, save me a seat!")
+            if REAL:  # the user's message, from their phone to the signed-in Messages
+                before = len(json.loads(ipc("inbox")))
+                t.live("Send the message", lambda: len(json.loads(ipc("inbox"))) > before, 2.7)
+                sender = json.loads(ipc("inbox"))[-1]
+            else:
+                page("messages", "notify", title="Mira", body="Running ten minutes late, save me a seat!")
+                sender = "Mira"
             time.sleep(6.0)
             t.keys("super", "n")
             time.sleep(1.2)
-            target = t.pointer.hover(lambda: json.loads(ipc("pointer_target", "notification_row:Mira") or "null"),
+            target = t.pointer.hover(lambda: json.loads(ipc("pointer_target", f"notification_row:{sender}") or "null"),
                                      "the message's row")
             t.at = target
             t.click()
@@ -511,8 +585,12 @@ def shot(run, name):
     elif name == "10-in-use":
         with Take(run, name) as t:
             time.sleep(1.0)
-            page("chat", "call")
-            wait_for(lambda: said("chat", "call"), "the call", timeout=15)
+            in_use = lambda: json.loads(ipc("in_use"))["kinds"]  # noqa: E731
+            if REAL:  # the user's call: Teams' Meet now, with the film's microphone
+                t.live("Start Meet now in Teams, then leave it after about 10 s", lambda: "microphone" in in_use(), 2.5)
+            else:
+                page("chat", "call")
+                wait_for(lambda: said("chat", "call"), "the call", timeout=15)
             time.sleep(3.0)
             t.at = (w // 2 + w // 5, h // 2)
             t.pointer.move(t.at)
@@ -520,7 +598,13 @@ def shot(run, name):
             time.sleep(3.2)
             t.glide((w // 2 + w // 5, h // 2), 800)
             time.sleep(1.6)
-            page("chat", "hang-up")
+            if REAL:
+                try:
+                    wait_for(lambda: not in_use(), "the user to leave the call", timeout=60)
+                except Failed as missed:
+                    print(f"CUE: {missed}; the take ends with the call on", file=sys.stderr, flush=True)
+            else:
+                page("chat", "hang-up")
             time.sleep(2.6)
     elif name == "11-look":
         with Take(run, name) as t:
@@ -628,8 +712,18 @@ def put_back(run):
         if (backup / path.name).exists():
             shutil.copy2(backup / path.name, path)
     usual_output()
-    result = trial.put_back(run)
-    return result
+    if not record.get("real"):
+        return trial.put_back(run)
+    # The real apps: closed, as a user closes them, their folders and keyring untouched. Not the trial smoke's
+    # put-back: it removes every app folder it did not move aside, and here that is the user's sign-ins.
+    for w in trial.ours():
+        niri("action", "close-window", "--id", w["id"])
+    try:
+        wait_for(lambda: not trial.ours(), "the apps to close", timeout=30)
+    except Failed:
+        print("The apps still open after their close; put back without them", file=sys.stderr, flush=True)
+    base.test_windows = lambda run: []
+    return base.put_back(run)
 
 
 def main():

@@ -190,10 +190,16 @@ def segment(shot, takes, fonts, out):
         filters.append(f"[0:v]format=yuv420p,setsar=1,fps={FPS}[base]")
         events = []
     else:
+        take = json.loads((takes / f"{source}.json").read_text())
+        # A live event (the user's message, their call) came ``shift`` seconds after the scripted one would have:
+        # the cut moves with it, so the captions stay on what they describe.
+        start, end = start + take.get("shift", 0), end + take.get("shift", 0)
         inputs += ["-i", takes / f"{source}.mkv"]
         filters.append(f"[0:v]trim=start={start}:end={end},setpts=PTS-STARTPTS,scale={W}:{H}:flags=lanczos,"
                        f"fps={FPS},format=yuv420p,setsar=1[base]")
-        events = json.loads((takes / f"{source}.json").read_text())["events"]
+        events = take["events"]
+        if take.get("real"):
+            small = None  # the trial's own apps: no stand-in to explain
     overlays = []
     for i, (text, a, b) in enumerate(captions):
         png = work / f"{name}-caption-{i}.png"
