@@ -638,9 +638,10 @@ def prepare(run, what=None, layout="side-by-side"):
     base.spaces("pin-group", group_id)
     if layout == "stack":
         # Teams one step (10% of the column) taller, from ChatGPT below it, once the web apps have taken the column's
-        # even heights (Chromium commits a new size about a second late). Set-up, not under test: while their pages
-        # still load after the launch, the web apps have taken over three seconds to commit the step, past Taller's
-        # reads, which refused it. So they get time to load first.
+        # even heights (Chromium commits a new size about a second late). Set-up, not under test: in Chromium's first
+        # start on a new profile, as here, the web apps commit each height a second or two late and Taller can refuse
+        # the step (docs/IMPLEMENTATION_STATUS.md, *Taller and Chromium's first start on a new profile*). The wait
+        # gives them time first; it does not always suffice.
         time.sleep(10)
         steady_heights()
         seen, done = [], []

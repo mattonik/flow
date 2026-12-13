@@ -1,0 +1,73 @@
+diff --git a/session/spaces.py b/session/spaces.py
+index 211143b..684199d 100644
+--- a/session/spaces.py
++++ b/session/spaces.py
+@@ -850,7 +850,7 @@ def tabbed(heights, height):
+     return len(heights) > 1 and sum(heights) > height + len(heights)
+ 
+ 
+-def column_heights(ids, look, pause, expected=None, slack=0, fill=None, asked=None, budget=None):
++def column_heights(ids, look, pause, expected=None, slack=0, fill=None, asked=None, budget=None, before=None):
+     """The committed tile heights of the windows ``ids``, which share one column, once they stop changing.
+ 
+     Niri takes the weights it shares a column by from the heights the apps last committed, so each height
+@@ -866,9 +866,14 @@ def column_heights(ids, look, pause, expected=None, slack=0, fill=None, asked=No
+     ``budget`` (a one-item list) is the reads left to all the waits of one action's changes of heights (a step
+     and its put-back): once it is spent, each wait takes one read, so an app that does not answer holds Flow's
+     lock for about three seconds, not one per wait.
++    ``before`` is the heights before the request: a window that ``expected`` moves by half a line or more and that
++    still shows its height from before has not committed yet, however near its old height is to the new one, and
++    the wait goes on for it, past the second and into the budget when there is one. A web app whose page is still
++    loading (Chromium, in its first minute) commits each height it is given a second or two late, in turn; each
++    height asked after it would otherwise be worked out from its old one.
+     """
+-    last = None
+-    for _ in range(22):
++    last, reads = None, 0
++    while True:
+         if budget is not None:
+             if budget[0] <= 0 and last is not None:
+                 return last
+@@ -885,18 +890,28 @@ def column_heights(ids, look, pause, expected=None, slack=0, fill=None, asked=No
+         if now == last and (expected is None or all(abs(a - b) <= slack for a, b in zip(now, expected))) and (
+                 fill is None or sum(now) <= fill + len(now)) and (
+                 asked is None or abs(asked[2] - asked[1]) < HEIGHT_SLACK / 2
+-                or abs(now[asked[0]] - asked[2]) < abs(now[asked[0]] - asked[1])):
++                or abs(now[asked[0]] - asked[2]) < abs(now[asked[0]] - asked[1])) and not uncommitted(
++                now, before, expected):
+             return now
+-        last = now
+-    return last
++        last, reads = now, reads + 1
++        if reads >= 22 and not (budget is not None and uncommitted(now, before, expected)):
++            return last
++
++
++def uncommitted(now, before, expected):
++    """Whether a window that ``expected`` moves by half a line or more from ``before`` still shows its old height."""
++    return before is not None and expected is not None and any(
++        n == b and e - b >= HEIGHT_SLACK / 2 for n, b, e in zip(now, before, expected))
+ 
+ 
+ # How far an app's height may be from its share and count as taken, in logical pixels: two lines of text. An app
+ # that snaps to whole lines (Foot, 16 px) gives up less than a line of what it is given, and a line more when the
+ # window below it was asked for its height before it snapped. Lines are as tall on any display.
+ HEIGHT_SLACK = 32
+-# The reads (50 ms apart) one change of heights may wait for apps to commit: about three seconds.
+-HEIGHT_READS = 60
++# The reads (50 ms apart, about 57 ms each in the guest) one change of heights may wait for apps to commit: about
++# five seconds. A web app whose page is still loading commits each height a second or two late, and a step asks it
++# twice (ADR-0020's check 4: Teams in Chromium's first minute, in the guest).
++HEIGHT_READS = 100
+ # The passes apply_heights may make while an app commits more than it was asked for (its minimum height). A
+ # column far from its shares, such as one put back after a drag below an app's minimum, can need three; the reads
+ # above still bound the time.
+@@ -953,7 +968,7 @@ def apply_heights(ids, ratios, height, act=None, look=None, pause=None, budget=N
+             x = q * height * heights[k + 1] / (rest + q * heights[k + 1])
+             ask(k, x)
+             expected = [x if i == k else h * (height - x) / rest for i, h in enumerate(heights)]
+-            heights = column_heights(ids, look, pause, expected, slack, asked=(k, heights[k], x))
++            heights = column_heights(ids, look, pause, expected, slack, asked=(k, heights[k], x), before=heights)
+             # Niri rounds to whole pixels; more than that is an app's minimum.
+             clamped = clamped or any(h > e + 1 for h, e in zip(heights, expected))
+         fixed = 0

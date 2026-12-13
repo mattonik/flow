@@ -157,7 +157,7 @@ Heights are saved with the Group as `stack_ratios`, apart from the side-by-side 
 
 The tests are in `test_stack_heights.py` (51 tests, against a fake Niri that models fixed heights, weights, the median, minimum heights, line snapping, tabs as the column's flag, slow apps that commit some reads after they are asked, and the shell's band). `stack_heights_unit_mutants.py` switches off 46 behaviours one at a time, symbols kept: each fails a test (`unit-mutants.log`, at the commit it names). In the guest (Niri 26.04, 1280×800), `niri_group_stack_heights_smoke.py` stacked three Foot windows at 33/33/33 and made the first taller, the last shorter and the first taller again (51/27/19, each step checked against the shares on screen before it, and the saved heights against the screen), saw a step below the minimum refused, showed the Group as tabs (full height, no shares, a step refused) and as a stack again, went side by side and back, added a fourth app (39/21/13/23) and removed it, and turned the display to portrait with automatic layout on (55/27/17 of 1280 px). Each time a stack was made again, every app had to be within two lines of its saved share. With `--band`, a development shell keeping a 13-inch MacBook Air's band (32 px, 20 px in portrait) ran throughout, and the same journey passed as shares of the 768 px column below it (49/28/20, 50/31/17 of 1260 px in portrait). `stack_heights_guest_mutants.py` runs it with each guest-visible behaviour switched off, and all ten failed: no unfix (tabs stayed short), no wait for commits (no pause, the first read), shares asked for directly, tabs not seen, heights not saved, not put back on a layout change, an added app left to Niri's weights (the third step leaves the median app far from a third, so Niri's share for a new app is too), no projection, the band not counted (with `--band`), and the switcher's row shown only side by side. The side-by-side resize, larger Group and move-reflow smokes passed on the branch in the same hold. Main's build lr8kz4q8 was installed throughout; the logs are in `docs/screenshots/2026-12-06-group-stack-heights` (`guest-run.log`, `unit-mutants.log`). With `--shots`, the development shell opened the switcher, its six −/+ were checked against the projection, and grim took `switcher-stack-heights-dark.png` and `-light.png`, and with `--band` `switcher-stack-heights-band-dark.png` and `-light.png`.
 
-Still open: a workspace snapshot (ADR-0012) does not carry stack heights; a tabbed column whose fixed window is short is not seen as tabbed (Niri's IPC does not say a column is tabbed, so Flow infers it from heights that add up to more than the display); no guest app refuses a height or commits slowly, so refusals and slow apps are covered by the unit tests only; and a column taller than the display because its apps' minimum heights do not fit is taken for tabs.
+Still open: a workspace snapshot (ADR-0012) does not carry stack heights; a tabbed column whose fixed window is short is not seen as tabbed (Niri's IPC does not say a column is tabbed, so Flow infers it from heights that add up to more than the display); no guest app refuses a height, so refusals are covered by the unit tests only; Chromium's first start on a new profile, in the guest, commits heights a second or two late and Taller can refuse it (see *Taller and Chromium's first start on a new profile (2026-12-13)*); and a column taller than the display because its apps' minimum heights do not fit is taken for tabs.
 
 ### Resize edges from Flow's Niri patch (2026-12-07)
 
@@ -3111,9 +3111,10 @@ one (`direct-resize-checkout.log`, `direct-resize-installed.log`), without `--ed
 Earlier, on a build that told recovery by Flow's locks alone, two stacked runs in a row failed at the reboot with the
 heights swapped (`run-reboot-recovery-race.log`), which led to the recovery fix above. Since main was merged, some
 runs fail in prepare: Flow's own Taller, which the smoke uses to make Teams taller, refuses its step when the web
-apps commit it slower than its reads (about three seconds; `run-taller-refused.log`, one of six such runs, none
-before the merge). Prepare waits 10 s for the pages to load first, and such a run is run again. That is main's Taller,
-not this change, and is **new work**: whether Taller should wait longer for a slow app. Each run installs this
+apps commit it slower than its reads (about three seconds; `run-taller-refused.log`, one of six such runs). That is
+Chromium's first start on a new profile, not the merge. Prepare waits 10 s before the step, and such a run is run
+again. That is main's Taller,
+not this change; see *Taller and Chromium's first start on a new profile (2026-12-13)*. Each run installs this
 branch's build within its first hold (`FLOW_GUEST_SETUP`, logged in the guest's `installs.log`), and each log's
 `system:` lines name the build each hold ran.
 
@@ -3133,6 +3134,88 @@ Neutralised, each on the same build (the logs are in the screenshots folder). Ea
   at the end of the log.
 
 Screenshots and logs: [2026-12-13-check-4-suspend](screenshots/2026-12-13-check-4-suspend).
+
+## Taller and Chromium's first start on a new profile (2026-12-13)
+
+Since main b51fa7d (PRs 158, Figma's fonts, and 159, theme and accent), check 4's smoke sometimes failed in prepare.
+Flow's Taller (`flow-spaces member-taller`) refused to make Teams one step taller in the stacked Group of Teams,
+ChatGPT and Google Messages (*An app's size limits prevent that height; the Group keeps its heights*). The check-4
+session counted about 6 such runs of about 25 after the merge and none of about 11 before; those counts are its own
+and not in a committed log. The question was whether 158 or 159 slows Chromium's commits (159's
+`flow-niri-appearance` writes GNOME's `color-scheme` and `accent-color`, which the portal passes to Chromium), or
+whether Taller should wait longer for a slow app. Every prepare here is a fresh-profile prepare, as the smoke runs
+it: Chromium's profile moved aside, the five apps opened, and Taller about 20 s later.
+
+**Not PRs 158 or 159.** The control alternated the running system between main@77f644b (before both, generation 232,
+GNOME's keys reset since no build wrote them then) and main@b51fa7d (generation 238), one prepare per switch
+(`switch-to-configuration test`, `control.sh`). Taller refused 3 of 5 on 77f644b and 2 of 5 on b51fa7d. Teams's first
+commit came 0.24 to 1.89 s into the step on 77f644b and 0.24 to 2.18 s on b51fa7d (`control-before-158.log`). 159's dconf keys were also set and reset in turn on b51fa7d, ABBA:
+- Once the apps were idle, each app's height commit took 29 to 55 ms, 18 commits with the keys set and 18 with them
+  reset. `apply_heights` itself (called by `measure.py` with no read limit, not through `flow-spaces`), from thirds to
+  43/23/33 and back, took 8 reads (0.44 to 0.47 s) all 24 times (`idle-commits.log`).
+- A new Teams window in the running Chromium committed its width in about 30 ms over its first 40 s: 323 commits in
+  8 launches, the slowest 85 ms with the keys reset and 60 ms with them set (`warm-launch.log`).
+- In fresh-profile prepares, Teams's first late height showed 0.23 to 1.64 s into the step with the keys reset and
+  0.24 to 2.11 s with them set. Main's Taller refused 2 of 3 with them reset and 1 of 3 with them set; the first
+  variant below, 1 of 3 each (`prepares-scheme.log`).
+
+The earlier 0 of 11 is not explained. On this day main's Taller refused 8 of 18 prepares on b51fa7d and 3 of 5 on
+77f644b, and 0 of 11 against 8 of 18 gives p ≈ 0.01 (Fisher, one-sided, on the check-4 session's approximate
+counts). Those 11 runs differ in more than the build: they ran check-4 builds, whose controller
+puts back an app's own late resizes, the smoke had no 10 s wait before the step yet, and they ran in the morning
+(Teams's servers and the guest's network may differ).
+
+**What is slow: Chromium's first start on a new profile.** In the slow prepares Teams committed its heights late,
+ChatGPT and Messages within half a second. Idle, and in a new window of the running Chromium, Teams committed in tens
+of milliseconds, so a page that is still loading is not what makes it slow. A login with an existing profile was not
+measured. Chromium answers every request in turn, not only the last: Teams commits the first request's 297 px, then
+347 px.
+
+**How Taller refuses.** Taller asks for heights one after another, each worked out from the heights the apps last
+committed. The first request gives ChatGPT 208 px, and Niri shares the rest between Teams (297 px) and Messages
+(295 px). Teams still shows its old 267 px, which is within that wait's slack (5% of the column, 40 px) of 297, so
+the wait takes it as committed. Taller then asks Teams for 347 px. In `run-taller-refused.log` (check 4's folder),
+the wait for that request most likely spends its 22 reads (about 1.3 s, at 57 ms a read in the guest) with Teams still at
+267 px. Teams is then the median app, and the median step asks it for 267 px again; Teams shows 297 px at 1.9 s,
+and the step ends off its shares and is refused. In other refused prepares (`prepares-scheme.log`: keys set run 1,
+reset runs 2 and 3) Teams showed 297 px at 0.94 to 1.41 s, before that wait ran out, and the step was still refused,
+later. The timelines are sampled every 0.2 s and have no request times, so they do not show at which wait. Either
+way a wait ended on a height Teams had yet to replace. Main's Taller also took the step in some slow prepares (keys
+reset run 1: Teams at 297 px at 1.64 s).
+
+**Waiting for the apps fixes it in the guest, at a price.** Two changes to `column_heights` were run in the smoke's
+own prepare (`hold-prepare.sh`; `smoke-copy.diff` is what the guest copy of the smoke changed):
+- Not cutting short the wait for the asked app while it still shows its old height (`wait-asked-uncommitted.diff`):
+  2 of 6 refused. Teams's 297 px from the first request ends that wait. In the fake Niri, the existing test of a
+  hung app's lock time fails with it (72 reads, its bound 70).
+- Waiting, into the budget, for every window that Niri was to move by half a line or more and that still shows its
+  old height, with the budget raised from 60 reads to 100 (`wait-all-spaces.diff`): **8 of 8 took the step**, the
+  slowest in 4.0 s (`prepares-wait-all.log`). All 8 went through it in the same order: 267, 297, 347.
+
+The price is lock time. Heights alone can't tell a slow app from one that can't move: an app at its minimum height
+keeps its height when asked for less, and so does its neighbour asked for more, because Niri gives it no room.
+Reads in the unit tests' fake Niri (`minprobe.py`: each of three apps made taller or shorter, with one app at its
+minimum, four layouts; `trace.py`: one app that never commits), against main's:
+- `wait-all-spaces.diff`: of 15 steps that succeed with an app at its minimum, 3 took 107 to 109 reads instead of 16
+  to 40, the rest as before. The 9 refused took 108 to 121 instead of 61 to 78. An app that never commits held the
+  lock for 109 to 113 reads instead of 47 to 66 when it is one of the two apps the step trades between. When it is the
+  third app, the step took 107 reads instead of 16. With it, the existing test of a hung app's lock time fails (113
+  reads, its bound 110).
+- `wait-growing-spaces.diff` (only a window that grows waited for, 100 reads): successful steps as before, the 9
+  refusals 97 to 121. A hung Teams, ChatGPT or Messages held the step for 113, 103 or 107 reads instead of 47, 66 or
+  16, and the existing test of a hung app's lock time fails (113 reads, its bound 110). A slow app asked for less is
+  not waited for, and the step is refused.
+- `wait-growing-allowance.diff` (the same, with the budget kept at 60 plus 60 reads of its own for an app that grows,
+  and a fake Niri whose slow app commits every request in turn): successful steps as before, 7 of the 9 refusals 129
+  to 141 reads, a hung Teams 133 and a hung Messages 127 instead of 47 and 16. The neighbour of an app at its minimum,
+  blocked from growing, is waited for. The existing test of an app that never answers fails (128 reads, its bound 70).
+
+**Still open, as a decision.** Making every change of stack heights wait for every app, with a larger budget, costs
+about 6 s of Flow's lock, with its keys dropped, in some steps with an app at its minimum and whenever an app answers
+nothing, instead of 1 to 4 s. Its only measured beneficiary is the smoke's first start on a new profile. Making the
+smoke's prepare wait until the web apps commit quickly before its step costs nothing in Flow, and on this evidence it
+is the cheaper choice. Separately, the refusal's message blames size limits when the app only answered late. The logs
+and scripts are in [2026-12-13-taller-slow-apps](screenshots/2026-12-13-taller-slow-apps).
 
 ## What needs bare metal (2026-11-22)
 

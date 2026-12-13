@@ -1,0 +1,205 @@
+diff --git a/session/spaces.py b/session/spaces.py
+index 211143b..501eadd 100644
+--- a/session/spaces.py
++++ b/session/spaces.py
+@@ -850,7 +850,7 @@ def tabbed(heights, height):
+     return len(heights) > 1 and sum(heights) > height + len(heights)
+ 
+ 
+-def column_heights(ids, look, pause, expected=None, slack=0, fill=None, asked=None, budget=None):
++def column_heights(ids, look, pause, expected=None, slack=0, fill=None, asked=None, budget=None, before=None):
+     """The committed tile heights of the windows ``ids``, which share one column, once they stop changing.
+ 
+     Niri takes the weights it shares a column by from the heights the apps last committed, so each height
+@@ -866,9 +866,17 @@ def column_heights(ids, look, pause, expected=None, slack=0, fill=None, asked=No
+     ``budget`` (a one-item list) is the reads left to all the waits of one action's changes of heights (a step
+     and its put-back): once it is spent, each wait takes one read, so an app that does not answer holds Flow's
+     lock for about three seconds, not one per wait.
++    ``before`` is the heights before the request: a window that ``expected`` makes half a line taller or more and
++    that still shows its height from before has not committed yet, however near its old height is to the new one,
++    and the wait goes on for it, past the second, when there is a budget: on reads of its own, ``HEIGHT_SLOW_READS``
++    for all the waits of the action (the budget's second item), then on the budget. A web app whose page is
++    still loading (Chromium, in its first minute) commits each height it is given a second or two late, in turn;
++    each height asked after it would otherwise be worked out from its old one. Only a taller one is waited for: an
++    app takes any height above its minimum (Flow knows no maximum), while one already at its minimum keeps its
++    height when it is asked for less, as a slow app does, and the passes deal with it.
+     """
+-    last = None
+-    for _ in range(22):
++    last, reads = None, 0
++    while True:
+         if budget is not None:
+             if budget[0] <= 0 and last is not None:
+                 return last
+@@ -885,10 +893,24 @@ def column_heights(ids, look, pause, expected=None, slack=0, fill=None, asked=No
+         if now == last and (expected is None or all(abs(a - b) <= slack for a, b in zip(now, expected))) and (
+                 fill is None or sum(now) <= fill + len(now)) and (
+                 asked is None or abs(asked[2] - asked[1]) < HEIGHT_SLACK / 2
+-                or abs(now[asked[0]] - asked[2]) < abs(now[asked[0]] - asked[1])):
++                or abs(now[asked[0]] - asked[2]) < abs(now[asked[0]] - asked[1])) and not uncommitted(
++                now, before, expected):
+             return now
+-        last = now
+-    return last
++        last, reads = now, reads + 1
++        slow = budget is not None and uncommitted(now, before, expected)
++        if slow:
++            if len(budget) == 1:
++                budget.append(HEIGHT_SLOW_READS)
++            if budget[1] > 0:  # the read was the slow app's own
++                budget[0], budget[1] = budget[0] + 1, budget[1] - 1
++        if reads >= 22 and not slow:
++            return last
++
++
++def uncommitted(now, before, expected):
++    """Whether a window that ``expected`` makes half a line taller or more than ``before`` still shows its old height."""
++    return before is not None and expected is not None and any(
++        n == b and e - b >= HEIGHT_SLACK / 2 for n, b, e in zip(now, before, expected))
+ 
+ 
+ # How far an app's height may be from its share and count as taken, in logical pixels: two lines of text. An app
+@@ -897,6 +919,10 @@ def column_heights(ids, look, pause, expected=None, slack=0, fill=None, asked=No
+ HEIGHT_SLACK = 32
+ # The reads (50 ms apart) one change of heights may wait for apps to commit: about three seconds.
+ HEIGHT_READS = 60
++# The reads it may wait besides for an app given more height to commit (column_heights): about three seconds more. A
++# web app whose page is still loading commits each height a second or two late, and a step asks it twice (ADR-0020's
++# check 4: Teams in Chromium's first minute, in the guest). A refusal, which spends the reads above, is no slower.
++HEIGHT_SLOW_READS = 60
+ # The passes apply_heights may make while an app commits more than it was asked for (its minimum height). A
+ # column far from its shares, such as one put back after a drag below an app's minimum, can need three; the reads
+ # above still bound the time.
+@@ -953,7 +979,7 @@ def apply_heights(ids, ratios, height, act=None, look=None, pause=None, budget=N
+             x = q * height * heights[k + 1] / (rest + q * heights[k + 1])
+             ask(k, x)
+             expected = [x if i == k else h * (height - x) / rest for i, h in enumerate(heights)]
+-            heights = column_heights(ids, look, pause, expected, slack, asked=(k, heights[k], x))
++            heights = column_heights(ids, look, pause, expected, slack, asked=(k, heights[k], x), before=heights)
+             # Niri rounds to whole pixels; more than that is an app's minimum.
+             clamped = clamped or any(h > e + 1 for h, e in zip(heights, expected))
+         fixed = 0
+diff --git a/tests/fake_niri.py b/tests/fake_niri.py
+index 2f86b85..dbf79bb 100644
+--- a/tests/fake_niri.py
++++ b/tests/fake_niri.py
+@@ -11,7 +11,9 @@ class Heights:
+     given, at least its ``min_height``, and with ``cell`` set snaps down to whole cells as Foot does
+     (``pad`` + whole ``cell``s). With ``lag`` set, an app commits a new height only ``lag`` reads after Niri asked
+     for it, and until then Niri reports (and takes weights from) the height it committed before, as a slow app's;
+-    a window in ``hung`` never commits a new height.
++    A window in ``slow`` has a lag of its own (one slow app among quick ones) and commits each height it was given in
++    turn, each that many reads after it was given, not only the last: as Chromium, which answers every request while
++    its page loads. A window in ``hung`` never commits a new height.
+     ``band`` is what the shell keeps at the top of the output (an exclusive zone): columns, and the percentages
+     windows are given, are of the height below it.
+     Subclasses say which column a window is in and how tall it is (``column_height``), and count each read of the
+@@ -26,6 +28,7 @@ class Heights:
+         self.lag, self.reads = 0, 0
+         self.band = 0
+         self.hung = set()
++        self.slow, self.queued = {}, {}  # a slow window's own lag, in reads, and the heights it has yet to commit
+         self.shown, self.pending = {}, {}  # with lag: each window's committed height, and the one it was asked for
+ 
+     def commit(self, ident, px):
+@@ -66,7 +69,7 @@ class Heights:
+     def committed(self, column, height):
+         """The heights Niri reports for ``column``: what each app last committed (with ``lag``, maybe an old one)."""
+         target = self.column_heights(column, height)
+-        if not self.lag and not self.hung:
++        if not self.lag and not self.hung and not self.slow:
+             return target
+         out = {}
+         for i, px in target.items():
+@@ -74,6 +77,14 @@ class Heights:
+             if i in self.hung and old is not None:
+                 out[i] = old
+                 continue
++            if i in self.slow and old is not None:
++                queue = self.queued.setdefault(i, [])
++                if px != (queue[-1][0] if queue else old):
++                    queue.append((px, self.reads))
++                while queue and self.reads - queue[0][1] >= self.slow[i]:
++                    self.shown[i] = queue.pop(0)[0]
++                out[i] = self.shown[i]
++                continue
+             if old is None or old == px:
+                 self.shown[i] = out[i] = px
+                 self.pending.pop(i, None)
+@@ -82,7 +93,7 @@ class Heights:
+             if want != px:
+                 self.pending[i] = (px, self.reads)
+                 since = self.reads
+-            if self.reads - since >= self.lag:
++            if self.reads - since >= self.slow.get(i, self.lag):
+                 self.shown[i] = out[i] = px
+                 self.pending.pop(i)
+             else:
+@@ -92,7 +103,7 @@ class Heights:
+     def set_height(self, column, ident, change, height):
+         if self.height_data.get(ident, ("weight", 1.0))[0] == "weight":
+             target = self.column_heights(column, height)
+-            committed = {i: self.shown.get(i, target[i]) if self.lag or self.hung else target[i] for i in column}
++            committed = {i: self.shown.get(i, target[i]) if self.lag or self.hung or self.slow else target[i] for i in column}
+             median = sorted(committed.values())[len(column) // 2]
+             for i in column:
+                 self.height_data[i] = ("weight", committed[i] / median)
+diff --git a/tests/stack_heights_unit_mutants.py b/tests/stack_heights_unit_mutants.py
+index 2a99c9e..da30512 100644
+--- a/tests/stack_heights_unit_mutants.py
++++ b/tests/stack_heights_unit_mutants.py
+@@ -37,6 +37,16 @@ M = [
+   "                True) and (", T),
+  ("no-asked-wait", S, "                asked is None or abs(asked[2] - asked[1]) < HEIGHT_SLACK / 2\n",
+   "                True\n", T),
++ ("slow-app-cut-short", S, "        if reads >= 22 and not (budget is not None and uncommitted(now, before, expected)):\n",
++  "        if reads >= 22:\n", T),
++ ("old-height-taken", S, "and not uncommitted(\n                now, before, expected):\n", ":\n", T),
++ ("first-app-only-waited-for", S, "        n == b and e - b >= HEIGHT_SLACK / 2 for n, b, e in zip(now, before, expected))",
++  "        n == b and e - b >= HEIGHT_SLACK / 2 for n, b, e in list(zip(now, before, expected))[:1])", T),
++ ("shorter-waited-for", S, "        n == b and e - b >= HEIGHT_SLACK / 2 for n, b, e in zip(now, before, expected))",
++  "        n == b and abs(e - b) >= HEIGHT_SLACK / 2 for n, b, e in zip(now, before, expected))", T),
++ ("no-slow-reads", S, "HEIGHT_SLOW_READS = 60\n", "HEIGHT_SLOW_READS = 0\n", T),
++ ("slow-reads-per-wait", S, "            if len(budget) == 1:\n                budget.append(HEIGHT_SLOW_READS)\n",
++  "            budget[1:] = [HEIGHT_SLOW_READS] if len(budget) == 1 or reads == 1 else budget[1:]\n", T),
+  ("no-budget", S, "    budget = budget if budget is not None else [HEIGHT_READS]\n",
+   "    budget = [10 ** 6]\n", T),
+  ("budget-per-change", S, "    budget = budget if budget is not None else [HEIGHT_READS]\n", "    budget = [HEIGHT_READS]\n", T),
+diff --git a/tests/test_stack_heights.py b/tests/test_stack_heights.py
+index 32622f2..5b98c51 100644
+--- a/tests/test_stack_heights.py
++++ b/tests/test_stack_heights.py
+@@ -173,6 +173,23 @@ class StackHeightsTest(unittest.TestCase):
+                     niri.snapshot()
+                 self.assertEqual(self.shares(niri, (1, 2, 3, 4)), [38, 19, 19, 25])
+ 
++    def test_one_app_slower_than_a_wait_takes_its_step(self):
++        """A web app whose page is still loading (Teams in Chromium's first minute, in the guest) commits each
++        height it is given about two seconds late, in turn, the others at once: longer than one wait's second. Its old
++        height is not taken for its answer, even when it is within a wait's slack of the new one (Teams's share of
++        the first request moves it 30 px), as the next height would be worked out from it."""
++        for slow in (1,):
++            with self.subTest(slow=slow):
++                niri, registry = self.niri(), [trio()]
++                niri.snapshot()
++                niri.slow = {slow: 36}  # about two seconds, as Teams in the guest
++                start = niri.reads
++                self.step(niri, "member-taller", "1", registry)
++                self.assertLessEqual(niri.reads - start, spaces.HEIGHT_READS + spaces.HEIGHT_SLOW_READS)
++                for _ in range(37):
++                    niri.snapshot()
++                self.assertEqual(self.shares(niri), [43, 23, 33])
++
+     def test_an_app_that_does_not_answer_is_refused_within_a_few_seconds_and_not_asked_again(self):
+         niri, registry = self.niri(), [trio()]
+         niri.lag = 10 ** 6
+@@ -192,7 +209,8 @@ class StackHeightsTest(unittest.TestCase):
+                 start = niri.reads
+                 with self.assertRaisesRegex(ValueError, "size limits prevent that height"):
+                     self.run_op(niri, "member-taller", "1", registry)
+-                self.assertLessEqual(niri.reads - start, spaces.HEIGHT_READS + 10)
++                # The reads, a slow app's own too (the hung app is given more height), then one for each wait after them.
++                self.assertLessEqual(niri.reads - start, spaces.HEIGHT_READS + spaces.HEIGHT_SLOW_READS + 15)
+ 
+     def test_apps_that_snap_to_lines_do_not_wait_out_a_request_smaller_than_a_line(self):
+         """Foot asked for a few pixels more keeps its height: that is not an app that has yet to commit."""

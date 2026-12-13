@@ -1,0 +1,33 @@
+diff --git a/session/spaces.py b/session/spaces.py
+index 211143b..8cbd60d 100644
+--- a/session/spaces.py
++++ b/session/spaces.py
+@@ -865,10 +865,12 @@ def column_heights(ids, look, pause, expected=None, slack=0, fill=None, asked=No
+     not taken for one already at its heights, and each request after it waits for its own commit.)
+     ``budget`` (a one-item list) is the reads left to all the waits of one action's changes of heights (a step
+     and its put-back): once it is spent, each wait takes one read, so an app that does not answer holds Flow's
+-    lock for about three seconds, not one per wait.
++    lock for about three seconds, not one per wait. With a budget, the wait for an ``asked`` window that has not
++    committed at all (its tile still at its old height) is not cut short after a second: a web app whose page is
++    still loading commits about 1.5 s late, and each height asked after it would be worked out from its old one.
+     """
+-    last = None
+-    for _ in range(22):
++    last, reads = None, 0
++    while True:
+         if budget is not None:
+             if budget[0] <= 0 and last is not None:
+                 return last
+@@ -887,8 +889,10 @@ def column_heights(ids, look, pause, expected=None, slack=0, fill=None, asked=No
+                 asked is None or abs(asked[2] - asked[1]) < HEIGHT_SLACK / 2
+                 or abs(now[asked[0]] - asked[2]) < abs(now[asked[0]] - asked[1])):
+             return now
+-        last = now
+-    return last
++        last, reads = now, reads + 1
++        uncommitted = asked is not None and now[asked[0]] == asked[1] and abs(asked[2] - asked[1]) >= HEIGHT_SLACK / 2
++        if reads >= 22 and not (budget is not None and uncommitted):
++            return last
+ 
+ 
+ # How far an app's height may be from its share and count as taken, in logical pixels: two lines of text. An app

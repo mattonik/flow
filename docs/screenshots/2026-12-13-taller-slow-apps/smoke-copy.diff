@@ -1,0 +1,30 @@
+diff --git a/tests/niri_trial_apps_smoke.py b/tests/niri_trial_apps_smoke.py (the guest copy)
+--- a/tests/niri_trial_apps_smoke.py
++++ b/tests/niri_trial_apps_smoke.py (the guest copy)
+@@ -590,6 +590,10 @@ def prepare(run, what=None, layout="side-by-side"):
+     wait_for(lambda: (lambda r: r["setting"] and not r["paused"] and not r["working"])(base.recovery()),
+              lambda: f"automatic recovery ready: {base.recovery()}", timeout=30)
+     check("prepare: the installed shell runs with automatic recovery on, ready", True)
++    if os.environ.get("TALLER_SCHEME") == "reset":  # work-taller-slow: the apps open without GNOME's scheme
++        for key in ("color-scheme", "accent-color"):
++            subprocess.run(["dconf", "reset", "/org/gnome/desktop/interface/" + key], check=True)
++    print(json.dumps({"scheme before the apps": subprocess.run(["dconf", "read", "/org/gnome/desktop/interface/color-scheme"], text=True, capture_output=True).stdout.strip()}), flush=True)
+     if what in PYTHON_FILES:
+         python = wait_for(controller_python, "the controller", timeout=30)
+         check(f"prepare: neutralised ({what}): the controller runs the changed copy",
+@@ -667,6 +671,7 @@ def prepare(run, what=None, layout="side-by-side"):
+             raise
+         done.append(True)
+         watcher.join()
++        print(json.dumps({"heights during the step": seen}), flush=True)
+         wait_for(lambda: (lambda g: g.get("stack_ratios"))(next(g for g in load("groups.json")["groups"]
+                                                                 if g["id"] == group_id)),
+                  "the Group to save its heights")
+@@ -1092,6 +1097,7 @@ class LayoutWatch:
+ 
+ 
+ def nothing_settled(label):
++    return  # work-taller-slow: the installed b51fa7d controller has no such counters
+     """The run never drags: a resize the controller settled as a hand's, or an app's own size it stopped putting back,
+     is a resize it took for the wrong one's (its counters, for this session's controller)."""
+     stats = settle_stats()
