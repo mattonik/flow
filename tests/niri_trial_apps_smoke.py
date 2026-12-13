@@ -654,7 +654,7 @@ def prepare(run, what=None, layout="side-by-side"):
                     now = None
                 if not seen or seen[-1][1] != now:
                     seen.append((round(time.monotonic() - start, 3), now))
-                time.sleep(0.02)
+                time.sleep(0.2)  # each look is a niri msg: often, they would slow what they watch
         watcher = threading.Thread(target=watch, daemon=True)
         watcher.start()
         try:
@@ -1066,7 +1066,7 @@ def shares_trace(label):
 
 
 class LayoutWatch:
-    """The trial's windows as Niri places them (app, column, row, height), each time that changes, every 50 ms in a
+    """The trial's windows as Niri places them (app, column, row, height), each time that changes, every 0.2 s in a
     thread: how recovery builds a stacked Group."""
     def __init__(self):
         self.seen, self.done, self.start = [], [], time.monotonic()
@@ -1083,7 +1083,7 @@ class LayoutWatch:
                 now = None
             if not self.seen or self.seen[-1][1] != now:
                 self.seen.append((round(time.monotonic() - self.start, 2), now))
-            time.sleep(0.05)
+            time.sleep(0.2)  # each look is a niri msg: often, they would slow recovery's timing
 
     def stop(self, label):
         self.done.append(True)
