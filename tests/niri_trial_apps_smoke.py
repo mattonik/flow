@@ -1003,6 +1003,32 @@ def shares_trace(label):
                       "heights": now}), flush=True)
 
 
+class LayoutWatch:
+    """The trial's windows as Niri places them (app, column, row, height), each time that changes, every 50 ms in a
+    thread: how recovery builds a stacked Group."""
+    def __init__(self):
+        self.seen, self.done, self.start = [], [], time.monotonic()
+        self.thread = threading.Thread(target=self.watch, daemon=True)
+        self.thread.start()
+
+    def watch(self):
+        while not self.done:
+            try:
+                now = sorted((tuple(w["layout"]["pos_in_scrolling_layout"] or ()), NAMES.get(w.get("app_id"), w.get("app_id")),
+                              w["id"], w["layout"]["tile_size"][1]) for w in read("windows")
+                             if w["layout"].get("pos_in_scrolling_layout"))
+            except (Failed, OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
+                now = None
+            if not self.seen or self.seen[-1][1] != now:
+                self.seen.append((round(time.monotonic() - self.start, 2), now))
+            time.sleep(0.05)
+
+    def stop(self, label):
+        self.done.append(True)
+        self.thread.join()
+        print(json.dumps({"layout watch": label, "changes": self.seen}), flush=True)
+
+
 def group_diagnosis(how):
     """Who may have changed the Group's saved shares: the controller's settle counters (a resize it took for a hand's),
     the heights now, and the shell's journal since Niri started."""
@@ -1238,6 +1264,7 @@ def check_after(run, how):
               base.boot_id() == record["checked"]["boot"] and session != record["checked"]["session"], session)
     system = os.readlink("/run/current-system")
     check(f"{how}: the installed system", True, system)
+    watch = LayoutWatch() if stacked(record) else None
     if stacked(record):
         shares_trace(f"{how}: logged in, before recovery finished")
 
@@ -1247,7 +1274,13 @@ def check_after(run, how):
             diagnose(how, record)
             raise Failed(f"{how}: automatic recovery paused: {state['message']}")
         return state["setting"] and not state["paused"] and not state["working"] and state
-    state = wait_for(recovered, lambda: f"{how}: automatic recovery to finish: {base.recovery()}", timeout=180, step=0.5)
+    try:
+        state = wait_for(recovered, lambda: f"{how}: automatic recovery to finish: {base.recovery()}", timeout=180,
+                         step=0.5)
+    finally:
+        if watch:
+            time.sleep(3)  # the Group's heights may settle after recovery says it has finished
+            watch.stop(f"{how}: from the login to 3 s after recovery finished")
     niri_up = subprocess.run(["systemctl", "--user", "show", "niri", "-p", "ActiveEnterTimestampMonotonic", "--value"],
                              text=True, stdout=subprocess.PIPE).stdout.strip()
     since = time.clock_gettime(time.CLOCK_MONOTONIC) - int(niri_up) / 1e6 if niri_up.isdigit() and niri_up != "0" else None
