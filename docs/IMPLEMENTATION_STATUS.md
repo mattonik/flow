@@ -3044,9 +3044,12 @@ mouse: Niri as released says nothing of drags, so it settled it, measured a drag
 (`settles: 1` in its counters). The pages were the guest's sign-in and certificate-error pages, so the timing is
 Chromium's on those, not measured on the real Teams and ChatGPT pages.
 
-Now a Group size whose changes stop within 1 s (`flow_controller.AFTERGLOW`) after the controller last saw a Flow
-action, recovery or a settle change sizes with the locks held is the app's own, the late end of that action, unless
-Flow's Niri reports a drag. `flow-spaces settle-resize` then gets `"own": true` and puts the Group's saved heights or
+Now a Group size whose changes stop within 1 s (`flow_controller.AFTERGLOW`) after a Flow action the controller saw
+changing sizes let go of Flow's locks, or after a settle ended, is the app's own, the late end of that action, unless
+Flow's Niri reports a drag. The second counts from the let-go, not from the last size: an action may hold the locks
+for seconds after it (Taller waits for the apps), so once the controller sees a size change under the locks it looks
+every 0.1 s (`BUSY_RETRY`) until they are free, and a commit that comes before it looks again counts the let-go as
+now. `flow-spaces settle-resize` then gets `"own": true` and puts the Group's saved heights or
 widths back (`spaces.put_back_sizes`): it saves nothing and shows no toast, and an app that won't take its size keeps
 what it has. Each change decides anew, so a drag that goes on past the second is a hand's and is settled as before. At
 most two put-backs per Group in 10 s (`OWN_PUT_BACKS`, `OWN_WINDOW`), so an app that keeps changing its own size isn't
@@ -3065,7 +3068,9 @@ with Flow's locks held counts too, not only a Group app's: an action's new windo
 last state yet, as a refresh waits for the locks. What this leaves: with Niri as released, a drag that ends within a
 second after a Flow action changed sizes, or while recovery runs, is put back (Flow's Niri says it is a drag), and
 any resize waits for recovery to finish before it is settled. The controller's
-counters keep each gap (`own_gaps_ms`) and count put-backs apart from settles.
+counters keep each gap (`own_gaps_ms`) and count put-backs apart from settles. The second is the guest's measure: the
+Air, with the real pages, should size it from those gaps. The smoke checks after each phase that the controller
+settled no resize as a drag and put back each app's own (it never drags), as well as the heights.
 
 **The lid.** The smoke's `suspend` phase (`FLOW_SUSPEND=pm-test`) runs after the lock. It swaps the session's swayidle
 for one with the lock smoke's test PAM service, as `tests/niri_flow_lock_smoke.py` does (its `swap_idle`, shared now),
