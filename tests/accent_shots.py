@@ -31,6 +31,7 @@ GNOME = dict(line.split("\t") for line in (ROOT / "design/generated/accents.tsv"
 SETTINGS = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "floe-appearance.ini"
 LINK = Path.home() / ".config/flow/niri-appearance.kdl"
 MIC = "flow-test-mic"
+TOKENS = json.loads((ROOT / "design/tokens/floe.tokens.json").read_text())
 
 
 def ipc(*args):
@@ -76,6 +77,9 @@ def agrees(found, light, accent):
     mode = "light" if light else "dark"
     if found["shell"].get("light") is not light or found["shell"].get("shown") != accent:
         wrong.append(f"the shell holds {found['shell']}")
+    colour = TOKENS["accent"][accent][mode]["accent"]["$value"].lower()
+    if (found["shell"].get("accent_color"), found["shell"].get("focus")) != (colour, colour):
+        wrong.append(f"the shell draws accent {found['shell'].get('accent_color')} and focus {found['shell'].get('focus')}, not {colour}")
     if found["file"].get("lightMode") != ("true" if light else "false") or found["file"].get("accent", ACCENTS[0]) != accent:
         wrong.append(f"the file says {found['file']}")
     niri = f"/etc/flow/niri-{mode}.kdl" if accent == ACCENTS[0] else f"/etc/flow/niri-{mode}-{accent}.kdl"
