@@ -3528,7 +3528,10 @@ ShellRoot {
                 ? findIn(notificationPanel.contentItem, i => i.objectName === "openNotification:" + name.slice(17))
                 : name.startsWith("notification_dismiss:")
                 ? findIn(notificationPanel.contentItem, i => i.objectName === "dismissNotification:" + name.slice(21)) : null
-            if (quick || power || note) { row = null; entry = null }
+            // The appearance and accent choices in Desk's settings (ADR-0024): accent_swatch:<id>, appearance:light|dark.
+            const choice = name.startsWith("accent_swatch:") ? accentChoices.itemAt(floeTheme.accentNames.indexOf(name.slice(14)))
+                : name === "appearance:dark" ? appearanceChoices.itemAt(0) : name === "appearance:light" ? appearanceChoices.itemAt(1) : null
+            if (quick || power || note || choice) { row = null; entry = null }
             const found = ({
                 home: () => [homeIndicator, workHome, workHome.lit],
                 island: () => [workIsland, islandCard, islandHover.hovered],
@@ -3545,6 +3548,7 @@ ShellRoot {
                 quick_mic_mute: () => [quickSettingsWindow, micMuteButton, micMuteButton.hovered],
                 quick_mic_slider: () => [quickSettingsWindow, micSlider, false],
                 quick_bluetooth_toggle: () => [quickSettingsWindow, bluetoothButton, bluetoothButton.hovered],
+                quick_dark: () => [quickSettingsWindow, quickDarkSwitch, quickDarkSwitch.hovered],
                 displays_refresh: () => [deskWindow, displaysRefresh, displaysRefresh.hovered],
                 lockpin_field: () => [deskWindow, lockPinField, lockPinField.hovered],
                 lockpin_setup: () => [deskWindow, lockPinSetUp, lockPinSetUp.hovered],
@@ -3554,7 +3558,8 @@ ShellRoot {
                 app_button: () => [appMenuTrigger, appMenuButton, appMenuButton.hovered]
             })[name]
             const [window, item, hovered] = found ? found() : row ? [searchPanel, row, row.tinted]
-                : entry ? [appMenuSurface, entry, entry.hovered] : note ? [notificationPanel, note, note.hovered] : power ? [quickSettingsWindow, power, power.hovered] : quick ? [quickSettingsWindow, quick, quick.hovered] : [null, null, false]
+                : entry ? [appMenuSurface, entry, entry.hovered] : note ? [notificationPanel, note, note.hovered] : power ? [quickSettingsWindow, power, power.hovered] : quick ? [quickSettingsWindow, quick, quick.hovered]
+                : choice ? [deskWindow, choice, choice.hovered] : [null, null, false]
             if (!window || !window.visible || !item.visible || !window.screen) return ""
             const corner = item.mapToItem(null, 0, 0)
             return JSON.stringify({ window: [window.width, window.height],
