@@ -872,6 +872,24 @@ class ResizeSettleTest(ClockedCase):
         self.wait_until(lambda _: self.started)
         self.assertEqual(self.own(), [True])
 
+    def test_a_size_that_changes_while_recovery_runs_is_put_back_once_it_is_done(self):
+        """Recovery takes Flow's locks only for its checks, so the sizes Niri gives its apps, and their late commits,
+        come with the locks free. Each is the apps' own, and settled only once recovery is done: a put-back on the way
+        would look to recovery's checks like a change of the user's."""
+        import restore
+        self.watching()
+        with restore.recovery_marker().with_suffix(".lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            self.width(7, 640)  # recovery's height, its locks free
+            self.messages(fc.AFTERGLOW + 1.0)
+            self.width(7, 660)  # an app's late commit, long after: still while recovery runs
+            self.messages(fc.AFTERGLOW + 1.0)
+            self.assertEqual(self.started, [])
+            self.assertGreater(self.controller.settle_due(), self.clock.now)  # asked again later, not at once
+        self.wait_until(lambda _: self.started)
+        self.assertEqual(self.own(), [True])
+        self.assertLessEqual(self.controller.stats["own_gaps_ms"][-1], 1000 * self.STEP)
+
     def test_a_resize_that_goes_on_past_the_afterglow_is_a_hands(self):
         """A drag begun just after a Flow action, its sizes still changing after AFTERGLOW."""
         self.watching()

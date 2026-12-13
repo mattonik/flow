@@ -136,6 +136,11 @@ M = [
   "        if False:\n            return True\n        with", C),
  # An app's own size, the late end of a Flow action: the saved sizes put back
  ("own-never", F, "                self.own = (gap if", "                self.own = None and (gap if", C),
+ ("recovery-never-seen-running", F, "                except BlockingIOError:\n                    return True\n        except (KeyError",
+  "                except BlockingIOError:\n                    return False\n        except (KeyError", C),
+ ("recovery-sizes-not-seen", F, "if busy or (sized and self.recovering()):", "if busy:", C),
+ ("recovery-settled-at-once", F, "        if self.recovering():\n            self.resized_at = now", "        if False:\n            self.resized_at = now", C),
+ ("recovery-settle-asked-at-once", F, "            self.resized_at = now  # asked again in RESIZE_QUIET", "            pass", C),
  ("own-only-group-sizes-seen", F, "busy = bool(sized) and self.flow_busy()", "busy = bool(changed) and self.flow_busy()", C),
  ("own-no-afterglow", F, "gap if gap is not None and gap <= AFTERGLOW and", "gap if gap is not None and", C),
  ("own-first-change-only", F, "                self.own = (gap if", "                self.own = self.own if self.resized else (gap if", C),

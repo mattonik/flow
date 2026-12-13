@@ -21,8 +21,8 @@ Protocol, one JSON object per line on ``socket_path()``:
   client says it has not, no resize is settled: Niri as released says nothing when a drag ends. Flow's Niri
   (patches/niri-resize-edges.patch) does, in each window's ``interactive_resize_edges``: with it, a resize is
   settled once the drag has ended and sizes have been still, whatever the input, and the settle knows the edge held.
-  A resize that comes just after a Flow action let go of the locks (``AFTERGLOW``) is the app's own, not a drag: the
-  Group's saved sizes are put back.
+  A resize that comes while recovery runs, or just after a Flow action let go of the locks (``AFTERGLOW``), is the
+  app's own, not a drag: the Group's saved sizes are put back, after recovery.
 - ``{"notifications": [...], "renewed": [ids]}``: from the shell, every notification it tracks, each
   ``{"id", "app_name", "desktop_entry", "pid", "body"}``, whenever that list changes; ``renewed`` names those replaced
   with new text. Watching clients get ``{"unread": {window id: count}}`` whenever the notifications not yet seen
@@ -114,15 +114,16 @@ BUSY_RETRY = 0.1  # An action holding Flow's locks is waited for by trying again
 # layout, patches/niri-resize-edges.patch): with it no resize is settled while a drag goes on, and the input is not
 # waited for.
 RESIZE_QUIET = 0.3
-# A Group app's size whose changes stop within this long after the controller last saw a Flow action (or recovery,
-# or a settle) change sizes with the locks held is the app's own, the late end of that action, unless Flow's Niri
-# says a drag made it: Chromium commits a height it was asked for about half a second after the request, after the
+# A Group app's size whose changes stop within this long after the controller last saw a Flow action (or a settle)
+# change sizes with the locks held, or saw a size change while recovery ran, is the app's own, the late end of that
+# action, unless Flow's Niri says a drag made it: Chromium commits a height it was asked for about half a second after the request, after the
 # action may have let go, and Niri shares the difference among the column's other apps. Such a change is not saved:
 # the Group's saved sizes are put back, at most OWN_PUT_BACKS times in OWN_WINDOW per Group, so an app that keeps
 # changing its own size isn't fought for ever. After an action or recovery the user's input says nothing: a key may
 # have started the action, and the user may move the pointer while recovery runs. After a settle it does: a settle
 # follows a drag, and a change with the input busy (the shell's word, RESIZE_QUIET) is the next drag, not the
-# settle's late end. So on Niri as released a drag that ends this soon after an action or recovery is put back.
+# settle's late end. So on Niri as released a drag that ends this soon after an action, or while recovery runs, is
+# put back, once recovery is done.
 # Each gap is in the counters (``own_gaps_ms``).
 AFTERGLOW = 1.0
 OWN_PUT_BACKS = 2
@@ -279,6 +280,7 @@ class Controller:
         self.own = None  # the last resize waiting to be settled came this long after flow_seen (AFTERGLOW): an app's own
         self.touched = False  # the shell said the input was busy at a change of the resize waiting to be settled
         self.after_settle = False  # flow_seen is a settle's end, which a hand's drag led to
+        self.recovery_lock = None  # the lock automatic recovery holds while it runs, once looked up
         self.put_backs = {}  # Group ID: when its saved sizes were put back after an app's own change, the latest last
         self.own_gaps = collections.deque(maxlen=50)  # those gaps, in ms, for the counters
         self.settler = None  # the flow-spaces settle-resize and the file it prints to, while it runs
@@ -446,10 +448,11 @@ class Controller:
             changed = [ident for ident in sized if ident in grouped]
             self.niri.apply(event)
             self.coalescer.event(now)
-            # Any window's size counts for flow_seen: recovery's apps may not be in the last state's Groups yet, as a
-            # refresh waits for the locks recovery holds.
+            # Any window's size counts for flow_seen: an action's apps may not be in the last state's Groups yet, as a
+            # refresh waits for its locks. Recovery takes Flow's locks only for its checks, not while Niri resizes
+            # its apps: every size that changes while it runs is its apps' own.
             busy = bool(sized) and self.flow_busy()
-            if busy:
+            if busy or (sized and self.recovering()):
                 self.flow_seen, self.after_settle = now, False
             if changed and busy:
                 # A Flow action changing sizes supersedes a resize waiting to be settled: it saves what it makes.
@@ -646,6 +649,21 @@ class Controller:
                 return True
         return False
 
+    def recovering(self):
+        """Whether automatic recovery runs: it holds its marker's lock throughout (restore.automatic)."""
+        try:
+            if self.recovery_lock is None:
+                import restore  # only once a size changes: the controller starts without it
+                self.recovery_lock = restore.recovery_marker().with_suffix(".lock")
+            with self.recovery_lock.open("a") as lock:
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    return True
+        except (KeyError, OSError):  # no runtime folder or Niri socket: no recovery here
+            return False
+        return False
+
     def settle_due(self):
         """When to settle the resizes seen, or None. A size still changing, or input that is not still (a drag in
         progress), puts it off; the shell's word that input is still again wakes the loop."""
@@ -660,7 +678,11 @@ class Controller:
 
     def settle(self, now):
         """Settle the resizes seen, in a ``flow-spaces settle-resize`` of its own for the first Group they touch: it
-        waits for the apps, which this loop never does. Windows in no Group of the last state are let go."""
+        waits for the apps, which this loop never does. Windows in no Group of the last state are let go. While
+        recovery runs it waits: its checks would take a put-back for a change of the user's, and stop."""
+        if self.recovering():
+            self.resized_at = now  # asked again in RESIZE_QUIET
+            return
         resized, self.resized = self.resized, set()
         origin, self.resize_origin = self.resize_origin, {}
         held, self.held = self.held, None
