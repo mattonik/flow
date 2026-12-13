@@ -420,9 +420,26 @@ let
       StartupWMClass=${id}
     '';
   };
-  # Figma in a Firefox profile of its own, so it is an app of its own (flow-figma) beside the browser (firefox). Its
-  # first start makes the profile, opening its tabs again at each start and without Firefox's welcome page, and opens
-  # Figma; later starts open nothing, and Firefox brings the tabs back.
+  # Figma in a Firefox profile of its own, so it is an app of its own (flow-figma) beside the browser (firefox). Each
+  # start writes the profile's user.js, Flow's preferences for it, which Firefox applies at every start: its tabs open
+  # again at each start, without Firefox's welcome page. The first start, which makes the profile, also opens Figma;
+  # later starts open nothing, and Firefox brings the tabs back.
+  # With services.flow.figmaFonts.enable, the profile also says it is Firefox on Windows, as figma.com asks a font helper
+  # for the machine's fonts only on Windows and macOS; and it lets www.figma.com's pages reach this machine without
+  # Firefox's local network access prompt, which otherwise asks at the first request (ADR-0022, *Figma's fonts*).
+  figmaUserAgent = let major = lib.versions.major pkgs.firefox.version; in
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:${major}.0) Gecko/20100101 Firefox/${major}.0";
+  figmaPrefs = [
+    ''"browser.startup.page", 3''
+    ''"browser.aboutwelcome.enabled", false''
+    ''"trailhead.firstrun.didSeeAboutWelcome", true''
+    ''"browser.startup.homepage_override.mstone", "ignore"''
+    ''"browser.shell.checkDefaultBrowser", false''
+    ''"datareporting.policy.firstRunURL", ""''
+  ] ++ lib.optionals cfg.figmaFonts.enable [
+    ''"general.useragent.override", "${figmaUserAgent}"''
+    ''"network.lna.skip-domains", "www.figma.com"''
+  ];
   figma = pkgs.writeTextFile {
     name = "trial-app-figma";
     destination = "/bin/flow-figma";
@@ -430,18 +447,13 @@ let
     text = ''
       #!${pkgs.runtimeShell}
       profile="''${XDG_DATA_HOME:-$HOME/.local/share}/flow/figma-firefox"
-      if [ ! -e "$profile/user.js" ]; then
-        mkdir -p "$profile"
-        printf '%s\n' \
-          'user_pref("browser.startup.page", 3);' \
-          'user_pref("browser.aboutwelcome.enabled", false);' \
-          'user_pref("trailhead.firstrun.didSeeAboutWelcome", true);' \
-          'user_pref("browser.startup.homepage_override.mstone", "ignore");' \
-          'user_pref("browser.shell.checkDefaultBrowser", false);' \
-          'user_pref("datareporting.policy.firstRunURL", "");' > "$profile/user.js.new"
-        mv "$profile/user.js.new" "$profile/user.js"
-        set -- "$@" https://www.figma.com/
-      fi
+      first=
+      [ -e "$profile/user.js" ] || first=1
+      mkdir -p "$profile"
+      printf '%s\n' ${lib.concatMapStringsSep " " (pref: lib.escapeShellArg "user_pref(${pref});") figmaPrefs} \
+        > "$profile/user.js.new"
+      mv "$profile/user.js.new" "$profile/user.js"
+      [ -z "$first" ] || set -- "$@" https://www.figma.com/
       exec ${lib.getExe pkgs.firefox} --name flow-figma --profile "$profile" "$@"
     '';
   };
@@ -460,6 +472,15 @@ let
     '';
   };
   firefoxStartPage = { Value = 3; Status = "default"; };
+  # Figma's font helper (services.flow.figmaFonts.enable). nixpkgs' figma-agent fails to build in the nixpkgs this flake
+  # pins (f4a03c0, 7 November 2026; its zstd-sys looks for zstd through pkg-config), so it gets nixpkgs' own fix
+  # (dfb1a9f, 9 November) here, which no binary cache has: the machine compiles it. Once the pin has the fix, the
+  # package's own buildInputs aren't empty, this takes nixpkgs' package from the cache, and the override can go.
+  figmaAgent = if pkgs.figma-agent.buildInputs or [ ] != [ ] then pkgs.figma-agent
+    else pkgs.figma-agent.overrideAttrs (old: {
+      nativeBuildInputs = (old.nativeBuildInputs or [ ]) ++ [ pkgs.pkg-config ];
+      buildInputs = [ pkgs.zstd ];
+    });
   trialApps = [
     chromium figma figmaEntry
     (webApp "Teams" "https://teams.microsoft.com/")
@@ -535,6 +556,19 @@ in {
 
       The web apps keep their sign-in in Chromium's default profile, whose cookie key is in the login keyring: with a
       password login PAM unlocks it; with automatic login, Chromium asks for it at every login.
+    '';
+  };
+  options.services.flow.figmaFonts.enable = lib.mkOption {
+    type = lib.types.bool;
+    default = false;
+    description = ''
+      Whether Figma in a browser can use the fonts installed on this machine (ADR-0020's check 7; ADR-0022, *Figma's
+      fonts*). figma.com finds them through a font helper on 127.0.0.1:44950; this runs nixpkgs' figma-agent
+      (figma-agent-linux, MIT), a user service started with the graphical session. It lists the fonts in fontconfig's
+      folders, ~/.local/share/fonts included, and reads them again at each request, so a font added there shows without
+      a restart; it answers only https://www.figma.com's pages (CORS), and serves only font files it found. Figma's own
+      place (`flow-figma`, with services.flow.trialApps.enable) then says it is Firefox on Windows, as figma.com asks
+      for the fonts only there and on macOS. nixosModules.intel-mac turns it on.
     '';
   };
   config = lib.mkIf cfg.enable {
@@ -767,6 +801,21 @@ in {
         ExecStopPost = "${pkgs.coreutils}/bin/rm -f %t/flow-activities.json";
         Restart = "on-failure";
         Slice = "session.slice";
+      };
+    };
+    # Figma's font helper (services.flow.figmaFonts.enable): started with the graphical session, stopped with it. In app.slice,
+    # systemd's default for a user service: it serves an app, it isn't the desktop (ADR-0019).
+    systemd.user.services.flow-figma-agent = lib.mkIf cfg.figmaFonts.enable {
+      description = "Figma's font helper, for this machine's fonts in Figma";
+      wantedBy = [ "graphical-session.target" ];
+      partOf = [ "graphical-session.target" ];
+      after = [ "graphical-session.target" ];
+      serviceConfig = {
+        # It reads its font folders once, at its start, and leaves out any that doesn't exist yet: ~/.local/share/fonts
+        # (fontconfig's folder for the user's own fonts) must, or a font installed there later never shows.
+        ExecStartPre = "${pkgs.coreutils}/bin/mkdir -p %h/.local/share/fonts";
+        ExecStart = lib.getExe figmaAgent;
+        Restart = "on-failure";
       };
     };
     # The shell is a user unit of the Niri session. A switch restarts it when its files or Quickshell
