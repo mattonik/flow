@@ -38,12 +38,16 @@ layout="--layout ${FLOW_GROUP_LAYOUT:-side-by-side}"
 
 before=$(boot)
 # Prepare, the lock, then the reboot, in one hold of the lock. ssh's own 255, or 0, means the guest went down under it;
-# anything else (the test's 1, the lock's 9, a crash) that the reboot was not reached, so everything is put back.
+# anything else (the test's 1, the lock's 9, a crash) that the reboot was not reached, so everything is put back: in the
+# same hold when prepare, the lock or the suspend failed (3), so no other session's build or test comes in between.
 suspend=${FLOW_SUSPEND:+&& $smoke suspend $run --how $FLOW_SUSPEND}
 setup=${FLOW_GUEST_SETUP:+$FLOW_GUEST_SETUP &&}
-locked "$setup $smoke prepare $run $layout $neutralise && $smoke lock $run $suspend && $smoke reboot $run"
-case $? in
+locked "$setup $smoke prepare $run $layout $neutralise && $smoke lock $run $suspend || { $smoke put-back $run; exit 3; }
+    $smoke reboot $run"
+first=$? put=
+case $first in
     0|255) rc=0 ;;
+    3) rc=1; put=1 ;;
     *) rc=1 ;;
 esac
 if [ $rc = 0 ]; then
@@ -59,7 +63,7 @@ if [ $rc = 0 ]; then
     locked "$smoke check $run --after reboot && $smoke logout $run && $smoke check $run --after relogin \
         && $smoke logout $run --by chord && $smoke check $run --after relogin; r=\$?; $smoke put-back $run || r=1; exit \$r"
     rc=$?
-else
+elif [ -z "$put" ]; then
     locked "$smoke put-back $run"
 fi
 if [ -n "${1:-}" ]; then

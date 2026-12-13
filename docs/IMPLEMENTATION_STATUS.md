@@ -3105,8 +3105,9 @@ them. One side-by-side run with the suspend passed all 125 checks (`run-side-by-
 smoke passed on the development shell and on the installed one (`direct-resize-checkout.log`,
 `direct-resize-installed.log`), without `--edges`: the guest runs Niri as released. Earlier, on a build that told
 recovery by Flow's locks alone, two stacked runs in a row failed at the reboot with the heights swapped
-(`run-reboot-recovery-race.log`), which led to the recovery fix above. Two runs failed in prepare when Taller refused
-its step while the web apps still loaded, before the smoke waited for them. Each run installs this branch's build
+(`run-reboot-recovery-race.log`), which led to the recovery fix above. Three runs failed in prepare when Taller refused
+its step while the web apps still loaded, before the smoke waited for them (`run-taller-refused.log` is one; the
+other two were neutralised runs, and their reruns replaced their logs). Each run installs this branch's build
 within its first hold (`FLOW_GUEST_SETUP`, logged in the guest's `installs.log`), and each log's `system:` lines name
 the build each hold ran.
 
