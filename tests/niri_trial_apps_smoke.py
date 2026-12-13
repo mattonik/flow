@@ -700,6 +700,8 @@ def prepare(run, what=None, layout="side-by-side"):
     screenshot(run, "1-before-group.png", group=True)
     wait_for(lambda: session_shape(load("session.json")) == expected_session(record),
              lambda: f"session.json back to {FOCUS} focused: {session_shape(load('session.json'))}", timeout=60, step=0.5)
+    if stacked(record):
+        shares_trace("prepare: end")
     record["phase"] = "prepared"
     record["checked"] = {"boot": base.boot_id(), "session": base.niri_session()}
     base.write_record(run, record)
@@ -721,6 +723,8 @@ def lock(run):
     if record["phase"] != "prepared":
         raise Failed(f"Not ready for the lock: {record['phase']}")
     before = places()
+    if stacked(record):
+        shares_trace("lock: before")
 
     class Places(locking.Smoke):
         def group_places(self):
@@ -741,6 +745,8 @@ def lock(run):
     check("lock: the same windows (Niri IDs), places, sizes, focus and pins after the unlock", True,
           json.dumps(after["columns"]))
     check("lock: no Flow error in the shell", ipc("spaces_error") == "", ipc("spaces_error"))
+    if stacked(record):
+        shares_trace("lock: after")
     shutil.rmtree(run / "lock", ignore_errors=True)
     return {"result": "pass", "after": "lock"}
 
@@ -981,6 +987,22 @@ def suspend(run, how):
     return {"result": "pass", "after": "suspend", "slept": round(found["slept"], 1), "how": how}
 
 
+def shares_trace(label):
+    """The stacked Group's saved shares in groups.json and session.json, and its heights on screen, when the run is
+    stacked: where a change of the saved shares comes from."""
+    def shares(name):
+        try:
+            return [g.get("stack_ratios") for g in load(name).get("groups", [])]
+        except (OSError, ValueError):
+            return None
+    try:
+        now = heights()
+    except (Failed, OSError, subprocess.SubprocessError, ValueError, StopIteration):
+        now = None
+    print(json.dumps({"shares": label, "groups.json": shares("groups.json"), "session.json": shares("session.json"),
+                      "heights": now}), flush=True)
+
+
 def group_diagnosis(how):
     """Who may have changed the Group's saved shares: the controller's settle counters (a resize it took for a hand's),
     the heights now, and the shell's journal since Niri started."""
@@ -1159,6 +1181,8 @@ def logout(run, by="search"):
     if record["phase"] not in ("prepared", "checked reboot", "checked relogin"):
         raise Failed(f"Not ready for a log out: {record['phase']}")
     before = base.niri_session()
+    if stacked(record):
+        shares_trace(f"logout ({by}): start")
     record["phase"] = "logging out"
     record["logout_by"] = by
     record.pop("browser_exits", None)  # the restart's or the last log out's
@@ -1214,6 +1238,8 @@ def check_after(run, how):
               base.boot_id() == record["checked"]["boot"] and session != record["checked"]["session"], session)
     system = os.readlink("/run/current-system")
     check(f"{how}: the installed system", True, system)
+    if stacked(record):
+        shares_trace(f"{how}: logged in, before recovery finished")
 
     def recovered():
         state = base.recovery()
@@ -1249,6 +1275,8 @@ def check_after(run, how):
     screenshot(run, f"{shot}-group.png", group=True)
     check(f"{how}: automatic recovery on and not paused",
           (lambda r: r["setting"] and not r["paused"])(base.recovery()), json.dumps(base.recovery()))
+    if stacked(record):
+        shares_trace(f"{how}: end of the check")
     record["phase"] = f"checked {how}"
     record["checked"] = {"boot": base.boot_id(), "session": session}
     base.write_record(run, record)
