@@ -5,10 +5,14 @@
 #   FLOW_GUEST="ssh -i KEY -p 41222 floe@127.0.0.1" tests/run_figma_fonts_smoke.sh [NEUTRALISE]
 #
 # FLOW_GUEST reaches the guest as the user of its Niri session. FLOW_GUEST_DIR is the guest folder the test files go to
-# (default ~/flow-figma-fonts); its run folder is removed once put back. NEUTRALISE is one of fonts-folder, lna and
-# user-agent (see the test). FLOW_GUEST_TRUST is a certificate bundle in the guest that its network's TLS needs (default
+# (default ~/flow-figma-fonts); its run folder is removed once put back. NEUTRALISE is fonts-folder or lna (see the
+# test). FLOW_GUEST_TRUST is a certificate bundle in the guest that its network's TLS needs (default
 # /etc/floe-test/host-trust.pem when it exists); it goes into the run's own Firefox profile only, with NSS's certutil
 # from the installed flake's nixpkgs (FLOW_GUEST_FLAKE, default /etc/floe-test/flow).
+#
+# The guest must run a build with services.flow.figmaFonts.enable, which nixosConfigurations.test leaves off: the
+# guest's own configuration extended with it (`.extendModules { modules = [ { services.flow.figmaFonts.enable = true; } ]; }`)
+# and installed with switch-to-configuration test. The runner's first phase logs in again, which starts the helper.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 : "${FLOW_GUEST:?Set FLOW_GUEST to the command that reaches the guest}"

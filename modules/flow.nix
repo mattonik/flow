@@ -424,11 +424,9 @@ let
   # start writes the profile's user.js, Flow's preferences for it, which Firefox applies at every start: its tabs open
   # again at each start, without Firefox's welcome page. The first start, which makes the profile, also opens Figma;
   # later starts open nothing, and Firefox brings the tabs back.
-  # With services.flow.figmaFonts.enable, the profile also says it is Firefox on Windows, as figma.com asks a font helper
-  # for the machine's fonts only on Windows and macOS; and it lets www.figma.com's pages reach this machine without
-  # Firefox's local network access prompt, which otherwise asks at the first request (ADR-0022, *Figma's fonts*).
-  figmaUserAgent = let major = lib.versions.major pkgs.firefox.version; in
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:${major}.0) Gecko/20100101 Firefox/${major}.0";
+  # With services.flow.figmaFonts.enable, the profile lets www.figma.com's pages reach this machine without Firefox's
+  # local network access prompt (ADR-0022, *Figma's fonts*); without it, the line says so too, as Firefox keeps in
+  # prefs.js what an earlier user.js set.
   figmaPrefs = [
     ''"browser.startup.page", 3''
     ''"browser.aboutwelcome.enabled", false''
@@ -436,9 +434,7 @@ let
     ''"browser.startup.homepage_override.mstone", "ignore"''
     ''"browser.shell.checkDefaultBrowser", false''
     ''"datareporting.policy.firstRunURL", ""''
-  ] ++ lib.optionals cfg.figmaFonts.enable [
-    ''"general.useragent.override", "${figmaUserAgent}"''
-    ''"network.lna.skip-domains", "www.figma.com"''
+    ''"network.lna.skip-domains", "${lib.optionalString cfg.figmaFonts.enable "www.figma.com"}"''
   ];
   figma = pkgs.writeTextFile {
     name = "trial-app-figma";
@@ -567,8 +563,9 @@ in {
       (figma-agent-linux, MIT), a user service started with Niri's session. It lists the fonts in fontconfig's
       folders, ~/.local/share/fonts included, and reads them again at each request, so a font added there shows without
       a restart; it answers only https://www.figma.com's pages (CORS), and serves only font files it found. Figma's own
-      place (`flow-figma`, with services.flow.trialApps.enable) then says it is Firefox on Windows, as figma.com asks
-      for the fonts only there and on macOS. nixosModules.intel-mac turns it on.
+      place (`flow-figma`, with services.flow.trialApps.enable) then lets www.figma.com reach it without Firefox's
+      local network prompt. Figma connects once the user, signed in, chooses Connect under Preferences, Permissions and
+      helpers, Apps on device. nixosModules.intel-mac turns it on.
     '';
   };
   config = lib.mkIf cfg.enable {

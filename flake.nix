@@ -83,9 +83,9 @@
         services.flow.trialApps.enable = false;
       } ]; }).config;
       withoutTrialApps = map lib.getName withoutTrialAppsConfig.environment.systemPackages;
-      # Figma's fonts (ADR-0022): off by default, no helper and Figma's profile as it was; on, figma-agent as a user
-      # service started and stopped with Niri, its fonts folder made first, and Figma's profile on Windows letting
-      # www.figma.com's pages reach it.
+      # Figma's fonts (ADR-0022): off by default, no helper, and Figma's profile skipping no site's local network prompt
+      # (an earlier setting undone); on, figma-agent as a user service started and stopped with Niri, its fonts folder
+      # made first, and Figma's profile letting www.figma.com's pages reach it.
       figmaFontsConfig = (self.nixosConfigurations.test.extendModules { modules = [ {
         services.flow.figmaFonts.enable = true;
       } ]; }).config;
@@ -101,13 +101,13 @@
         ."browser.startup.page" == { Value = 3; Status = "default"; };
       assert lib.hasInfix "-trial-app-figma/bin/flow-figma %U\n" (trialApp "figma-entry");
       assert !config.services.flow.figmaFonts.enable && !(config.systemd.user.services ? flow-figma-agent);
-      assert !(lib.hasInfix "general.useragent.override" (trialApp "figma")) && !(lib.hasInfix "network.lna" (trialApp "figma"));
+      assert lib.hasInfix "user_pref(\"network.lna.skip-domains\", \"\");" (trialApp "figma");
       assert figmaAgent.wantedBy == [ "niri.service" ] && figmaAgent.bindsTo == [ "niri.service" ]
         && figmaAgent.after == [ "niri.service" ];
       assert lib.hasInfix "-figma-agent-" figmaAgent.serviceConfig.ExecStart
         && lib.hasInfix "/bin/mkdir -p %h/.local/share/fonts" figmaAgent.serviceConfig.ExecStartPre;
-      assert lib.hasInfix "user_pref(\"general.useragent.override\", \"Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:" figmaWithFonts
-        && lib.hasInfix "user_pref(\"network.lna.skip-domains\", \"www.figma.com\");" figmaWithFonts;
+      assert lib.hasInfix "user_pref(\"network.lna.skip-domains\", \"www.figma.com\");" figmaWithFonts
+        && !(lib.hasInfix "useragent" figmaWithFonts);
       assert !(builtins.any (n: lib.hasPrefix "trial-app-" n || n == "chromium") withoutTrialApps);
       assert !(withoutTrialAppsConfig.environment.etc ? "firefox/policies/policies.json");
       assert config.services.gnome.at-spi2-core.enable;
@@ -371,6 +371,8 @@
       config = (air.extendModules { modules = [ {
         services.flow.intelMac = { broadcomWifi = lib.mkForce false; camera = lib.mkForce false; };
       } ]; }).config;
+      # The Air with Figma's fonts switched off.
+      withoutFonts = (air.extendModules { modules = [ { services.flow.figmaFonts.enable = false; } ]; }).config;
       wl = full.boot.kernelPackages.broadcom_sta;
       dm = config.services.displayManager;
       allowedInsecure = name: full.nixpkgs.config.allowInsecurePredicate { pname = name; version = "1"; };
@@ -411,6 +413,8 @@
       assert builtins.all (line: lib.hasInfix "\n${line}\n" (airCheck config).text) [
         "export FLOW_AIR_BROADCOM_WIFI=0" "export FLOW_AIR_CAMERA=0"
       ];
+      assert !(withoutFonts.systemd.user.services ? flow-figma-agent)
+        && lib.hasInfix "\nexport FLOW_AIR_FIGMA_FONTS=0\n" (airCheck withoutFonts).text;
       assert builtins.all (d: d != "") [
         (model "6" { services.flow.intelMac = { broadcomWifi = true; camera = true; }; })
         (model "5" { })

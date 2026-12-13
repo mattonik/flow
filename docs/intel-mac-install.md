@@ -142,8 +142,10 @@ profile, `nixosModules.intel-mac` ([modules/intel-mac.nix](../modules/intel-mac.
     - *check 5*: wl loaded, NetworkManager's Wi-Fi device and connection, UPower's battery level beside the battery's
       own, and that Floe's running shell warns at UPower's thresholds;
     - *check 6*: the FaceTime HD camera's video device, and a microphone in PipeWire;
-    - *check 7*: that Figma's font helper answers with this machine's fonts. The Figma file itself is MANUAL: sign in
-      to Figma in its place, open a real file, and look for a font installed on the Air in Figma's font list;
+    - *check 7*: that Figma's font helper answers with every font file fontconfig lists. The Figma file itself is
+      MANUAL: sign in to Figma in its place, open a real file, and under the Figma menu's *Preferences → Permissions
+      and helpers…*, *Apps on device*, choose *Connect* until it says *Connected*. Then look for a font installed on
+      the Air in Figma's font list;
     - *check 8*: Niri's outputs. With the Air's screen alone this is MANUAL: plug in the monitor (section 2) and run it
       again;
     - *check 4*: whether logind suspends when the lid closes, and whether swayidle holds the suspend until Floe's

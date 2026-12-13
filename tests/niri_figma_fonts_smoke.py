@@ -10,10 +10,10 @@ Phases, each run as the user of the guest's Niri session:
   ~/.local/share/fonts is missing or empty, it is removed first, so the login has to make it.
 - ``check RUN [--trust PEM --certutil PATH]``: the unit (active, started after this session's Niri, wanted by
   niri.service, in app.slice); its answer (``/figma/version``; CORS for https://www.figma.com and no
-  other origin; every font file fontconfig lists); a font added under ~/.local/share/fonts listed and served, and gone
+  other origin; every font file fontconfig lists; no file it doesn't list, a system file and one of the user's); a font added under ~/.local/share/fonts listed and served, and gone
   once removed; then Figma's launcher (`flow-figma`, as installed) makes a profile of its own in the run folder and runs
-  Firefox headless with Marionette: its user.js says Windows and skips the local network access check for
-  www.figma.com, and a fetch from https://www.figma.com/login reaches the helper and gets the same font list. The guest's
+  Firefox headless with Marionette: its user.js skips the local network access check for www.figma.com, and a fetch
+  from https://www.figma.com/login's page, to the URL figma.com uses, reaches the helper and gets the same font list. The guest's
   network inspects TLS: ``--trust`` imports that bundle (and ``--certutil`` is NSS's certutil) into the run's profile
   only, or figma.com doesn't load.
 - ``put-back RUN``: removes the test font, the run's profile and the neutralisation, and ~/.local/share/fonts if this
@@ -21,8 +21,7 @@ Phases, each run as the user of the guest's Niri session:
 
 ``--neutralise`` (on relogin, check and put-back alike) switches one part off, each of which must fail a check:
 ``fonts-folder`` (the unit doesn't make ~/.local/share/fonts: a drop-in empties its ExecStartPre), ``lna`` (Figma's
-launcher without the skip-domains preference) and ``user-agent`` (without the Windows user agent). A build without the
-option fails at the unit's first check. Prints one JSON line per check; exits 1 at the first that fails.
+launcher without the skip-domains preference). A build without the option fails at the unit's first check. Prints one JSON line per check; exits 1 at the first that fails.
 ``tests/run_figma_fonts_smoke.sh`` runs the phases from the host.
 """
 
@@ -51,7 +50,9 @@ TEST_FONT = FONTS / "flow-figma-fonts-smoke.ttf"
 DROP_IN = Path.home() / ".config/systemd/user" / f"{UNIT}.d" / "zz-flow-figma-fonts-smoke.conf"
 FONT_EXTENSIONS = (".ttf", ".ttc", ".otf", ".otc")
 # The lines of the launcher each neutralisation takes out.
-NEUTRALISE = {"lna": "network.lna.skip-domains", "user-agent": "general.useragent.override"}
+NEUTRALISE = {"lna": "network.lna.skip-domains"}
+# What the installed launcher writes into Figma's profile with the option on.
+SKIP_PREF = 'user_pref("network.lna.skip-domains", "www.figma.com");'
 MARIONETTE_PORT = 2828
 
 
@@ -68,8 +69,14 @@ def unit_properties(unit, *names):
 def get(path, origin=None, method="GET", headers=None):
     request = urllib.request.Request(AGENT + path, method=method, headers={**({"Origin": origin} if origin else {}),
                                                                            **(headers or {})})
-    with urllib.request.urlopen(request, timeout=30) as response:
-        return response.status, dict(response.headers), response.read()
+    # Never through a proxy the environment names: the helper is on this machine.
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    try:
+        with opener.open(request, timeout=30) as response:
+            return response.status, dict(response.headers), response.read()
+    except urllib.error.HTTPError as error:
+        with error:
+            return error.code, dict(error.headers), error.read()
 
 
 def font_files():
@@ -177,6 +184,19 @@ def check_answer():
     return files
 
 
+def check_unlisted(run):
+    """The helper serves only the files it lists: CORS doesn't stop a page that reaches it as its own origin."""
+    own = Path(run) / "not-a-font.ttf"
+    own.write_text("the user's own file\n")
+    try:
+        for path in ("/etc/passwd", str(own), f"{FONTS}/../../../../etc/passwd"):
+            status, _, data = get(f"/figma/font-file?file={urllib.request.quote(path)}", origin=FIGMA)
+            check(f"agent: serves no file it doesn't list ({path})", status != 200 and not data,
+                  f"{status}, {len(data)} bytes")
+    finally:
+        own.unlink()
+
+
 def test_font_source():
     """Firefox's own emoji font: in its package, outside fontconfig's folders, so its family is new to the agent."""
     firefox = Path(os.path.realpath(shutil.which("firefox")))
@@ -208,8 +228,7 @@ def check_added_font(before):
 def launcher(run, neutralise):
     installed = Path(shutil.which("flow-figma"))
     text = installed.read_text()
-    for line in NEUTRALISE.values():
-        check(f"firefox: the installed launcher sets {line}", line in text)
+    check("firefox: the installed launcher skips the local network check for www.figma.com", SKIP_PREF in text)
     if neutralise not in NEUTRALISE:
         return installed
     copy = Path(run) / "flow-figma"
@@ -288,9 +307,8 @@ def check_firefox(run, neutralise, trust, certutil, files):
         page = browser.command("WebDriver:ExecuteScript", {
             "script": "return [location.href, document.title, navigator.userAgent]", "args": []})
         check("firefox: figma.com loads in Figma's profile", page[0].startswith(f"{FIGMA}/login")
-              and "Security Risk" not in page[1], f"{page[0]} {page[1]!r}")
-        # What figma.com's page meets first, then the profile's settings that make it so.
-        check("firefox: figma.com's page sees Windows", "Windows NT" in page[2], page[2])
+              and "Security Risk" not in page[1], f"{page[0]} {page[1]!r} {page[2]}")
+        # What figma.com's page meets first, then the profile's setting that makes it so.
         answer = browser.command("WebDriver:ExecuteAsyncScript", {
             "script": FETCH, "args": [f"{AGENT}/figma/font-files"], "scriptTimeout": 30000})
         got = answer.get("files") or {}
@@ -298,10 +316,8 @@ def check_firefox(run, neutralise, trust, certutil, files):
               "error" not in answer, answer.get("error", f"{len(got)} files"))
         check("firefox: and gets the agent's font list, the added font included",
               set(got) == set(files) and str(TEST_FONT) in got, f"{len(got)} files, agent {len(files)}")
-        check("firefox: the profile's user.js says Windows", '"general.useragent.override", "Mozilla/5.0 (Windows NT'
-              in prefs, next((l for l in prefs.splitlines() if "useragent" in l), "none"))
         check("firefox: the profile's user.js skips the local network check for www.figma.com",
-              'user_pref("network.lna.skip-domains", "www.figma.com");' in prefs,
+              SKIP_PREF in prefs,
               next((l for l in prefs.splitlines() if "lna" in l), "none"))
     finally:
         os.killpg(firefox.pid, 15)
@@ -315,7 +331,9 @@ def check_firefox(run, neutralise, trust, certutil, files):
 def check_phase(run, neutralise, trust, certutil):
     base.session_environment()
     check_unit()
-    files = check_added_font(check_answer())
+    files = check_answer()
+    check_unlisted(run)
+    files = check_added_font(files)
     check_firefox(run, neutralise, trust, certutil, files)
     TEST_FONT.unlink()
     check("font: gone from the list once removed", str(TEST_FONT) not in font_files())

@@ -11,8 +11,8 @@
 let
   cfg = config.services.flow.intelMac;
   # flow-air-check (session/air_check.py): the first-boot report of ADR-0020's hardware checks, compiled once like Flow's
-  # other Python. It reads only, runs the system's own nmcli, upower, pw-dump, niri, busctl and systemctl, asks Figma's font
-  # helper on 127.0.0.1 for its font list, and is told the two options, whether Figma's fonts are on, and the EFI
+  # other Python. It reads only, runs the system's own nmcli, upower, pw-dump, niri, busctl, systemctl and fc-list, asks Figma's
+  # font helper on 127.0.0.1 for its font list, and is told the two options, whether Figma's fonts are on, and the EFI
   # partition's mount point.
   airCheckPython = pkgs.runCommand "flow-air-check-python" { nativeBuildInputs = [ pkgs.python3 ]; } ''
     mkdir $out
@@ -22,7 +22,7 @@ let
   airCheck = pkgs.writeShellScriptBin "flow-air-check" ''
     export PYTHONPATH="${airCheckPython}"
     export PATH="${lib.makeBinPath [ config.networking.networkmanager.package config.services.upower.package
-      config.services.pipewire.package config.programs.niri.package config.systemd.package ]}:$PATH"
+      config.services.pipewire.package config.programs.niri.package config.systemd.package pkgs.fontconfig ]}:$PATH"
     export FLOW_AIR_BROADCOM_WIFI=${if cfg.broadcomWifi then "1" else "0"}
     export FLOW_AIR_CAMERA=${if cfg.camera then "1" else "0"}
     export FLOW_AIR_FIGMA_FONTS=${if config.services.flow.figmaFonts.enable then "1" else "0"}

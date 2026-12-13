@@ -12,6 +12,8 @@ import json
 import os
 from pathlib import Path
 import shutil
+import socket
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -44,6 +46,10 @@ INHIBITORS_OUT = json.dumps({"type": "a(ssssuu)", "data": [[
     ["handle-power-key", "niri", "Power key handling", "block", 1000, 880]]]})
 FONT_FILES = "http://127.0.0.1:44950/figma/font-files"
 AGENT_STATE = ("systemctl", "--user", "show", "flow-figma-agent.service", "-p", "ActiveState", "--value")
+FC_LIST = ("fc-list", "--format", "%{file}\n")
+# fontconfig's files for the two families the helper answers with by default, and a bitmap font it doesn't serve.
+FC_FILES = ("/nix/store/x-fonts/share/fonts/DejaVuSans.ttf\n/nix/store/x-fonts/share/fonts/NotoSerif.ttf\n"
+            "/nix/store/x-fonts/share/fonts/misc/6x13.pcf.gz\n")
 
 
 def font_files(*families):
@@ -157,6 +163,7 @@ AIR_COMMANDS = {
     LOGIND: 's "suspend"\ns ""\ns "ignore"\nt 20000000\n',
     CAN_SUSPEND: 's "yes"\n',
     INHIBITORS: INHIBITORS_OUT,
+    FC_LIST: FC_FILES,
 }
 
 # The UTM guest, adapted from 11 December 2026's: QEMU's aarch64 machine, Virtual-2 on, booted through UTM's own boot entry.
@@ -220,6 +227,7 @@ GUEST_COMMANDS = {
     LOGIND: 's "suspend"\ns ""\ns "ignore"\nt 20000000\n',
     CAN_SUSPEND: 's "challenge"\n',
     INHIBITORS: INHIBITORS_OUT,
+    FC_LIST: FC_FILES,
 }
 
 
@@ -553,28 +561,52 @@ class OtherFailuresTest(unittest.TestCase):
     def test_figma_font_helper(self):
         fake = air(self)
         self.assertEqual(fake.report()["check 7", "font helper"],
-                         ("PASS", "flow-figma-agent answers on 127.0.0.1:44950: 2 fonts in 2 files"))
+                         ("PASS", "flow-figma-agent answers on 127.0.0.1:44950: 2 fonts in 2 files, every font file "
+                                  "fontconfig lists"))
         # A variable font's named instances are fonts of one file.
         answer = json.loads(font_files("Inter"))
         file, = answer["fontFiles"]
         answer["fontFiles"][file] *= 3
         fake.urls[FONT_FILES] = (200, json.dumps(answer))
+        fake.commands[FC_LIST] = file + "\n"
         self.assertEqual(fake.report()["check 7", "font helper"][1],
-                         "flow-figma-agent answers on 127.0.0.1:44950: 3 fonts in 1 files")
+                         "flow-figma-agent answers on 127.0.0.1:44950: 3 fonts in 1 file, every font file fontconfig "
+                         "lists")
+        answer["fontFiles"][file] = answer["fontFiles"][file][:1]
+        fake.urls[FONT_FILES] = (200, json.dumps(answer))
+        self.assertEqual(fake.report()["check 7", "font helper"][1],
+                         "flow-figma-agent answers on 127.0.0.1:44950: 1 font in 1 file, every font file fontconfig "
+                         "lists")
         fake.urls[FONT_FILES] = (200, font_files())
+        self.assertEqual(fake.report()["check 7", "font helper"], ("FAIL", "flow-figma-agent answers with no fonts"))
+        fake.urls[FONT_FILES] = (200, json.dumps({"fontFiles": {file: {"family": "Inter"}}}))
         self.assertEqual(fake.report()["check 7", "font helper"], ("FAIL", "flow-figma-agent answers with no fonts"))
         fake.urls[FONT_FILES] = (200, "<html>")
         self.assertEqual(fake.report()["check 7", "font helper"],
                          ("FAIL", "its answer wasn't a font list (200); flow-figma-agent is unknown: run this in "
                                   "Floe's session, and see systemctl --user status flow-figma-agent"))
-        fake.urls[FONT_FILES] = (404, font_files("DejaVu Sans"))
-        self.assertEqual(fake.report()["check 7", "font helper"][0], "FAIL")
+        fake.urls[FONT_FILES] = (404, font_files("DejaVu Sans", "Noto Serif"))
+        self.assertEqual(fake.report()["check 7", "font helper"][1].split(";")[0], "its answer wasn't a font list (404)")
         del fake.urls[FONT_FILES]
         fake.commands[AGENT_STATE] = "failed\n"
         self.assertEqual(fake.report()["check 7", "font helper"],
                          ("FAIL", "nothing answers on 127.0.0.1:44950; flow-figma-agent is failed: run this in "
                                   "Floe's session, and see systemctl --user status flow-figma-agent"))
-        self.assertEqual(fake.report()["check 7", "a real file"][0], "MANUAL")
+        detail = fake.report()["check 7", "a real file"]
+        self.assertEqual(detail[0], "MANUAL")
+        self.assertIn("Permissions and helpers, Apps on device, choose Connect", detail[1])
+
+    def test_figma_font_helper_against_fontconfig(self):
+        fake = air(self)
+        # A font installed where the helper doesn't look: in a folder made after it started.
+        fake.commands[FC_LIST] = FC_FILES + "/home/u/.local/share/fonts/Mine.OTF\n"
+        self.assertEqual(fake.report()["check 7", "font helper"],
+                         ("FAIL", "flow-figma-agent doesn't list 1 of fontconfig's 3 font files, "
+                                  "/home/u/.local/share/fonts/Mine.OTF among them: log out and in again, as it finds "
+                                  "its font folders when it starts"))
+        del fake.commands[FC_LIST]
+        self.assertEqual(fake.report()["check 7", "font helper"],
+                         ("FAIL", "fontconfig's own list couldn't be read (127)"))
 
     def test_figma_fonts_off(self):
         fake = air(self)
@@ -655,9 +687,37 @@ class HttpGetTest(unittest.TestCase):
         port = server.server_address[1]
         self.assertEqual(air_check.http_get(f"http://127.0.0.1:{port}/ok"), (200, '{"fontFiles": {}}'))
         self.assertEqual(air_check.http_get(f"http://127.0.0.1:{port}/missing"), (404, ""))
-        server.shutdown()
-        server.server_close()
-        self.assertEqual(air_check.http_get(f"http://127.0.0.1:{port}/ok", timeout=1), (0, ""))
+        # A proxy in the environment isn't asked for this machine's own port. In a process of its own: urllib keeps the
+        # proxies it first read for the whole process.
+        env = {**os.environ, "http_proxy": "http://127.0.0.1:9", "HTTP_PROXY": "http://127.0.0.1:9", "no_proxy": "",
+               "NO_PROXY": "", "PYTHONPATH": str(Path(air_check.__file__).parent)}
+        done = subprocess.run([sys.executable, "-c", "import air_check, sys; print(air_check.http_get(sys.argv[1]))",
+                               f"http://127.0.0.1:{port}/ok"], env=env, capture_output=True, text=True, timeout=30)
+        self.assertEqual(done.stdout.strip(), str((200, '{"fontFiles": {}}')), done.stderr)
+        # Nothing listening: a port held, and never listened on.
+        held = socket.socket()
+        self.addCleanup(held.close)
+        held.bind(("127.0.0.1", 0))
+        self.assertEqual(air_check.http_get(f"http://127.0.0.1:{held.getsockname()[1]}/ok", timeout=1), (0, ""))
+
+    def test_not_http(self):
+        import threading
+
+        listener = socket.socket()
+        self.addCleanup(listener.close)
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+
+        def answer():
+            conn, _ = listener.accept()
+            with conn:
+                conn.recv(1024)
+                conn.sendall(b"SSH-2.0-OpenSSH_9.9\r\n")
+
+        thread = threading.Thread(target=answer, daemon=True)
+        thread.start()
+        self.assertEqual(air_check.http_get(f"http://127.0.0.1:{listener.getsockname()[1]}/ok", timeout=2), (0, ""))
+        thread.join(5)
 
 
 class GuestTest(unittest.TestCase):
