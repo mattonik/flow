@@ -8,7 +8,7 @@
 # FLOW_GUEST reaches the guest as the user of its Niri session. FLOW_GUEST_DIR is the guest folder the test files go
 # to (default ~/flow-trial-apps); its run folder is removed once put back. NEUTRALISE is one of web, figma-name,
 # figma-page1, logout, logout-shell, logout-browsers, logout-chromium, logout-nowait, restart-browsers,
-# browser-page1 and stack-heights (see the test). The screenshots are copied to SCREENSHOTS_DIR when given.
+# browser-page1, stack-heights and own-resize (see the test). The screenshots are copied to SCREENSHOTS_DIR when given.
 # FLOW_GROUP_LAYOUT=stack makes the Group stacked with unequal heights (default side-by-side, unequal widths).
 # FLOW_SUSPEND=rtc adds a lid-close suspend and resume after the lock (a real suspend, woken by an RTC alarm);
 # FLOW_SUSPEND=pm-test runs it through the kernel's freezer test instead, for a machine that can't wake itself (the

@@ -31,7 +31,8 @@ helpers this uses):
   restart-chromium`` one that closes Firefox's only. ``--neutralise stack-heights`` (with ``--layout stack``) runs
   the shell from a user drop-in, kept until put-back, whose PATH has wrappers of a copy of the installed Flow Python
   where recovery never asks a stacked Group's apps for their saved heights; it checks that the controller runs the
-  copy. ``--neutralise browser-page1`` writes
+  copy. ``--neutralise own-resize`` does the same with a controller that takes every Group resize Flow didn't make
+  for a hand's. ``--neutralise browser-page1`` writes
   ``browser.startup.page=1`` (Firefox's own default) into the browser's profile once Firefox has made it, as a user's
   own setting overrides Flow's default of 3.
 - ``lock RUN``: locks the session with the installed ``flow-lock`` and unlocks it, through the lock smoke's test PAM
@@ -124,12 +125,17 @@ NEUTRALISE = {
     # Nor this: the shell runs from a drop-in with Flow's Python copied into the run folder, where recovery never
     # gives a stacked Group back its heights (the call to spaces.restore_heights answers None, "nothing to do").
     "stack-heights": ("", "spaces.restore_heights(", "(lambda *_, **__: None)("),
+    # The same way, a controller that takes every Group resize Flow didn't make for a hand's, as before 13 December
+    # 2026: Chromium's late commit of a height recovery asked for is settled as a drag, and its sizes saved.
+    "own-resize": ("", "elif not hand and any(c.input_said for c in self.clients):", "elif False:"),
     # The suspend phase's: logind told to ignore the lid (a drop-in in /etc/systemd/logind.conf.d), swayidle run without
     # its before-sleep, and the lock run from a copy of flow-lock without FLOW_TRIAL_LOG=1 (no daily log).
     "lid-ignore": ("", "", ""),
     "before-sleep": ("", "", ""),
     "trial-log-off": ("", "", ""),
 }
+# The neutralisations of Flow's Python, and the file each changes.
+PYTHON_FILES = {"stack-heights": "restore.py", "own-resize": "flow_controller.py"}
 # The user unit drop-in a neutralisation of Flow's Python runs the shell from, removed at put-back.
 DROPIN = HOME / ".config/systemd/user/flow-shell.service.d/zz-flow-trial-neutralised.conf"
 # The tab the browser has open, and its window title: a page Firefox never opens by itself.
@@ -391,11 +397,11 @@ def verify(how, record, session):
 
 # Phases ----------------------------------------------------------------------------------------------------------
 
-def neutralised_python(record):
-    """``stack-heights``: a copy of the installed Flow Python in the run folder, ``restore.py`` changed, and the shell
-    run from a drop-in (it outlives the reboot and the log out) with that copy's wrappers first on its PATH, so the
-    controller, flow-recovery and flow-spaces all run it."""
-    _, old, new = NEUTRALISE["stack-heights"]
+def neutralised_python(record, what):
+    """``stack-heights`` or ``own-resize``: a copy of the installed Flow Python in the run folder, its file in
+    PYTHON_FILES changed, and the shell run from a drop-in (it outlives the reboot and the log out) with that copy's
+    wrappers first on its PATH, so the controller, flow-recovery and flow-spaces all run it."""
+    _, old, new = NEUTRALISE[what]
     run = Path(record["run"])
     wrappers = {}
     for path in sorted(Path("/run/current-system/sw/bin").glob("flow-*")):
@@ -408,7 +414,7 @@ def neutralised_python(record):
             wrappers[path.name] = (text, found.group(1))
     stores = {store for _, store in wrappers.values()}
     if "flow-controller" not in wrappers or len(stores) != 1:
-        raise Failed(f"neutralise stack-heights: wrappers of one Flow Python, the controller's among them: {wrappers}")
+        raise Failed(f"neutralise {what}: wrappers of one Flow Python, the controller's among them: {wrappers}")
     python = run / "neutralised-python"
     shutil.copytree(stores.pop(), python, symlinks=False)
     for folder in [python, *python.rglob("*")]:
@@ -417,12 +423,12 @@ def neutralised_python(record):
     # Nix compiles unchecked-hash bytecode: Python would run the original restore.py from it.
     for cache in list(python.rglob("__pycache__")):
         shutil.rmtree(cache)
-    restore = python / "restore.py"
-    restore.chmod(0o644)
-    text = restore.read_text()
+    changed = python / PYTHON_FILES[what]
+    changed.chmod(0o644)
+    text = changed.read_text()
     if text.count(old) != 1:
-        raise Failed(f"neutralise stack-heights: {old!r} not once in {restore}")
-    restore.write_text(text.replace(old, new))
+        raise Failed(f"neutralise {what}: {old!r} not once in {changed}")
+    changed.write_text(text.replace(old, new))
     bin_dir = run / "neutralised-bin"
     bin_dir.mkdir()
     for name, (text, store) in wrappers.items():
@@ -440,7 +446,7 @@ def neutralised_python(record):
     DROPIN.write_text(f"[Service]\nExecStart=\nExecStart={copy}\n")
     record["dropin"] = str(DROPIN)
     subprocess.run(["systemctl", "--user", "daemon-reload"], check=True, timeout=60)
-    check(f"prepare: neutralised (stack-heights): the shell runs {copy} (drop-in {DROPIN}), its Flow Python "
+    check(f"prepare: neutralised ({what}): the shell runs {copy} (drop-in {DROPIN}), its Flow Python "
           f"{python} without {old!r}", True, ", ".join(sorted(wrappers)))
 
 
@@ -469,9 +475,9 @@ def remove_dropin(record):
 
 def neutralise(what, record):
     prefix, old, new = NEUTRALISE[what]
-    if what == "stack-heights":
+    if what in PYTHON_FILES:
         record["entries"] = []
-        neutralised_python(record)
+        neutralised_python(record, what)
         return
     if what in ("browser-page1", "lid-ignore", "before-sleep", "trial-log-off"):
         record["entries"] = []
@@ -507,8 +513,8 @@ def neutralise(what, record):
 
 
 def prepare(run, what=None, layout="side-by-side"):
-    if what == "stack-heights" and layout != "stack":
-        raise Failed("--neutralise stack-heights needs --layout stack")
+    if what in PYTHON_FILES and layout != "stack":
+        raise Failed(f"--neutralise {what} needs --layout stack")
     if DROPIN.exists():
         raise Failed(f"{DROPIN} is left from an earlier run: put that run back first")
     if (run / "record.json").exists():
@@ -580,9 +586,9 @@ def prepare(run, what=None, layout="side-by-side"):
     wait_for(lambda: (lambda r: r["setting"] and not r["paused"] and not r["working"])(base.recovery()),
              lambda: f"automatic recovery ready: {base.recovery()}", timeout=30)
     check("prepare: the installed shell runs with automatic recovery on, ready", True)
-    if what == "stack-heights":
+    if what in PYTHON_FILES:
         python = wait_for(controller_python, "the controller", timeout=30)
-        check("prepare: neutralised (stack-heights): the controller runs the changed copy",
+        check(f"prepare: neutralised ({what}): the controller runs the changed copy",
               python == str(run / "neutralised-python"), python)
 
     took = {name: round(open_app(name), 1) for name in APPS}
