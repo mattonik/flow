@@ -13,7 +13,7 @@
   "a drag that would leave the next app under 15% was put back to [52.5, 23.4, 23.9], with a toast",
   "Super+Shift+Equal gave [33.2, 43.2, 23.2], saved; Super+Equal on a stack was refused",
   "a fast drag of the first app's bottom edge: [33.2, 43.2, 23.2] became [43.2, 29.2, 23.2]",
-  "a slow drag of the middle app's bottom edge (the first app read 21 times, unmoved, and no settle until it ended): [43.2, 29.2, 23.2] became [43.2, 33.2, 19.2]",
+  "a slow drag of the middle app's bottom edge (the first app read 22 times, unmoved, and no settle until it ended): [43.2, 29.2, 23.2] became [43.2, 33.2, 19.2]",
   "the same drag back while an idle inhibitor was held (no settle in 20 reads until it ended): [43.2, 33.2, 19.2] became [43.2, 27.2, 25.2]",
   "a fast drag of the middle app's top edge (the last app gave): [43.2, 27.2, 25.2] became [43.2, 31.2, 21.2]",
   "tabs: a key was refused and a drag (1 settles started) left the saved heights at [45.2, 32.6, 22.2]",

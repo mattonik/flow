@@ -3101,23 +3101,24 @@ the log records *unlock*. The phase has `--how rtc` for a machine that can wake 
 real resume is **new work** for the Air. Before the first run, one bare freezer test (`bare-freeze.sh`, no lid device:
 `echo freezer > pm_test; echo freeze > /sys/power/state`) came back by itself in 5.04 s, with pm_test back at `none`.
 
-**Results.** On this branch's build with main merged (`qx43shq3…`, 75ea901; the later commits change tests and docs
-only, apart from the smoke's wait before Taller), stacked, with the suspend, three runs in a row passed all 125
-checks (`run-20.log` to `run-22.log`), as did one before them (`run-19.log`). The controller's counters show the fix
-at work: in `run-21.log` at the reboot and in `run-20.log` at the second log in, it put the saved heights back once
-after a size changed while recovery ran (`own_put_backs: 1`, gap 0 ms), and it settled nothing as a drag in any of
-them. One side-by-side run with the suspend passed all 125 checks (`run-side-by-side.log`). The guest's direct-resize
-smoke passed on the development shell and on the installed one (`direct-resize-checkout.log`,
-`direct-resize-installed.log`), without `--edges`: the guest runs Niri as released. Earlier, on a build that told
-recovery by Flow's locks alone, two stacked runs in a row failed at the reboot with the heights swapped
-(`run-reboot-recovery-race.log`), which led to the recovery fix above. Three runs failed in prepare when Taller refused
-its step while the web apps still loaded, before the smoke waited for them (`run-taller-refused.log` is one; the
-other two were neutralised runs, and their reruns replaced their logs). Each run installs this branch's build
-within its first hold (`FLOW_GUEST_SETUP`, logged in the guest's `installs.log`), and each log's `system:` lines name
-the build each hold ran.
+**Results.** On this branch's build with main merged (`9hs84785…`, 04eb25a; the later commits change tests and docs
+only), stacked, with the suspend, three runs in a row passed all 131 checks (`run-60.log` to `run-62.log`), as did two
+before them (`run-50.log`, `run-51.log`). After each phase they check that the controller settled nothing as a drag;
+its counters show the fix at work: in every run it put the saved heights back once at the reboot, after a size
+changed while recovery ran (`own_put_backs: 1`, gap 0 ms). One side-by-side run with the suspend passed all 131
+checks (`run-side-by-side.log`). The guest's direct-resize smoke passed on the development shell and on the installed
+one (`direct-resize-checkout.log`, `direct-resize-installed.log`), without `--edges`: the guest runs Niri as released.
+Earlier, on a build that told recovery by Flow's locks alone, two stacked runs in a row failed at the reboot with the
+heights swapped (`run-reboot-recovery-race.log`), which led to the recovery fix above. Since main was merged, some
+runs fail in prepare: Flow's own Taller, which the smoke uses to make Teams taller, refuses its step when the web
+apps commit it slower than its reads (about three seconds; `run-taller-refused.log`, one of six such runs, none
+before the merge). Prepare waits 10 s for the pages to load first, and such a run is run again. That is main's Taller,
+not this change, and is **new work**: whether Taller should wait longer for a slow app. Each run installs this
+branch's build within its first hold (`FLOW_GUEST_SETUP`, logged in the guest's `installs.log`), and each log's
+`system:` lines name the build each hold ran.
 
 Neutralised, each on the same build (the logs are in the screenshots folder). Each failed:
-- **`own-resize`** (a controller that settles an app's own change as a drag, as main does): at the second log in,
+- **`own-resize`** (a controller that settles an app's own change as a drag, as main does): at the reboot,
   *the Group keeps its … proportions* failed with the saved shares of Teams and Messages swapped (0.3337 and 0.4338).
 - **`stack-heights`**, recovery never restoring a stacked Group's heights, with `own-resize` too (the put-back alone
   would bring the heights back after an app's late commit): at the reboot the heights were 267, 267 and 266 px.
@@ -3126,9 +3127,10 @@ Neutralised, each on the same build (the logs are in the screenshots folder). Ea
 - **`before-sleep`** (swayidle without its before-sleep): *no flow-lock supervisor after the resume: the session isn't
   locked*.
 - **`trial-log-off`** (a flow-lock without `FLOW_TRIAL_LOG=1`): no places line in the daily log.
-- **The unit tests** (`unit-mutants.log`, `tests/direct_resize_unit_mutants.py`): each of the 98 rows, the
+- **The unit tests** (`unit-mutants.log`, `tests/direct_resize_unit_mutants.py`): each of the 104 rows, the
   controller's and spaces' changes among them, fails a test in `tests/test_flow_controller.py` or
-  `tests/test_direct_resize.py`. Three rows whose anchors moved were fixed and rerun at the end of the log.
+  `tests/test_direct_resize.py`. Two rows, one whose anchor moved and one a new test now kills, were fixed and rerun
+  at the end of the log.
 
 Screenshots and logs: [2026-12-13-check-4-suspend](screenshots/2026-12-13-check-4-suspend).
 
