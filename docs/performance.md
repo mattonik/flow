@@ -537,3 +537,32 @@ At four tabs Firefox ran 12 processes, against 15 in the four runs with twice th
 
 systemd-oomd watching the user's apps, and the desktop kept out of swap, were measured on their own: [ADR-0019](engineering/ADR-0019-memory-pressure.md#measurements).
 
+
+## The in-use sign during a call (2026-12-13)
+
+[ADR-0023](engineering/ADR-0023-in-use-sign.md)'s controller reads `pw-dump --monitor` all the time and parses every JSON array it prints. Nobody had measured it during a call. `tests/niri_call_smoke.py` has a cost phase (`check_cost`, helpers in `tests/call_cost.py`). With the camera and the microphone of a call in Chromium and a screen share running, it samples 30 s of the controller and its `pw-dump`: CPU from `/proc`'s tick counters at the two ends of the window (not `ps`'s lifetime average), the arrays and bytes the controller read, the time it spent on them (new counters in its `{"get": "stats"}`: `pipewire_arrays`, `pipewire_bytes`, `pipewire_ms`, `in_use_pushes`) and its RSS. Then eight times it starts and stops a `pw-cat` recording the call's microphone, and times each from the stream showing in the smoke's own `pw-dump --monitor` (read with the controller's code) to the `{"in_use": …}` the controller pushed to a watching client. Children are timed with a blocking wait, never `timeout=`.
+
+`--reader off` puts a `pw-dump` that prints nothing first on the controller's PATH, so the difference to a normal run is the sign's cost. In the ARM64 guest (UTM, main f141242 installed, the branch's `flow-controller` on PATH), one hold of the screen lock each:
+
+| | Limit | Reader on | Reader off | `pw-dump` printing 200 changes a second (2 KB each) |
+|---|---|---|---|---|
+| Controller CPU, 30 s of the call | < 1 % of a core | 0.03% | 0.03% | 2.27% ✗ |
+| `pw-dump` CPU | < 1 % of a core | 0.0% | — | not counted (the stand-in is a `python3` process) |
+| Arrays read a second | <= 10 | 0.0 | 0 | 188.7 ✗ |
+| Bytes read a second | — | 0 | 0 | 419,890 |
+| Controller time on them | < 5 ms/s | 0.0 ms/s | 0 | 16.25 ms/s ✗ |
+| Controller RSS | < 64 MiB | 31.1 MiB (an earlier run: 39.7) | 30.0 MiB | 30.1 MiB |
+| Stream starts or stops to the push, median (max) of 16 | < 100 ms (< 250) | 2.1 ms (7.0) | — | — |
+| The same from `pw-cat`'s start (it includes the process starting) | — | 27.0 ms | — | — |
+
+Findings:
+
+- **A steady call costs nothing.** With the camera, the microphone and a screen share running, PipeWire printed nothing in 30 s: no array, no byte. The controller stayed at one CPU tick in 30 s (0.03%, the same with the reader off), and `pw-dump` at none. What the sign costs is paid when a stream starts or stops.
+- **A start or a stop costs about 4 ms and 80 KB.** The 16 transitions of `pw-cat` made the controller read 134 arrays and 1.35 MB and spend 67 ms on them: 8.4 arrays, 84 KB and 4.2 ms each. The whole 110 s call and its 70 checks read 394 arrays, 2.9 MB, and took the controller 163 ms of its 0.3 s of CPU.
+- **The push is prompt.** It follows the graph change by 0 to 7 ms (median 2.1). It is not debounced, and need not be: a push happens only when what is in use changes (16 pushes for the 16 transitions).
+- **RSS** varied more between runs (31.1 and 39.7 MiB with the reader on, 30.0 with it off; shared pages included) than the reader can account for; the graph's objects are a few megabytes at most.
+- **A graph that does change often would fail.** A stand-in `pw-dump` printing 200 changes of 2 KB a second (`--reader chatty`) costs the controller 2.27% of a core, 16 ms of every second, and fails the CPU check first (the run stops there). Real PipeWire is far below this in a call, so there is no filter, skipping of arrays or debounce: the reader is cheap, and none of them was added.
+
+The budgets are `COST_LIMITS` in the smoke, and the full run checks them (reader on). Each is a margin over the figures, in the units of the idle and focus-change budgets above: the controller's CPU stays under the idle shell's 1%, a steady call reads next to nothing, and a push follows a change within 100 ms. The smoke has 70 checks now (the 61 of the call itself, two new ones for the cost phase and the seven budgets); all passed with the reader on. With the reader off the run stops after the cost phase (it has no capsule to check) and passed too.
+
+Not measured: a real Teams call. Teams may change its streams' parameters while a call runs, which this call (its own page, with fake devices) does not. The Air's own figures are for its install; the guest's `pw-dump` printed nothing in 30 s of the call, and the limits above would show it if Teams' did not.
