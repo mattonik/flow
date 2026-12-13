@@ -442,14 +442,18 @@ class Controller:
             self.drags(changes, now)
             grouped = {m.get("id") for space in (self.last_state or {}).get("spaces") or [] if space.get("group_id")
                        for m in space.get("members") or []}
-            changed = [ident for ident, before, after in sizes
-                       if ident in grouped and before and after and before != after]
+            sized = [ident for ident, before, after in sizes if before and after and before != after]
+            changed = [ident for ident in sized if ident in grouped]
             self.niri.apply(event)
             self.coalescer.event(now)
-            if changed and self.flow_busy():
+            # Any window's size counts for flow_seen: recovery's apps may not be in the last state's Groups yet, as a
+            # refresh waits for the locks recovery holds.
+            busy = bool(sized) and self.flow_busy()
+            if busy:
+                self.flow_seen, self.after_settle = now, False
+            if changed and busy:
                 # A Flow action changing sizes supersedes a resize waiting to be settled: it saves what it makes.
                 self.resized, self.resize_origin, self.held, self.own = set(), {}, None, None
-                self.flow_seen, self.after_settle = now, False
             elif changed:
                 for ident, before, _ in sizes:
                     if ident in changed:

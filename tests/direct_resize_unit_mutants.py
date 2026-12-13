@@ -135,7 +135,8 @@ M = [
  ("settle-not-counted-busy", F, "        if self.settler is not None:\n            return True\n        with",
   "        if False:\n            return True\n        with", C),
  # An app's own size, the late end of a Flow action: the saved sizes put back
- ("own-never", F, "self.own = gap if gap is not None and gap <= AFTERGLOW else None", "self.own = None", C),
+ ("own-never", F, "                self.own = (gap if", "                self.own = None and (gap if", C),
+ ("own-only-group-sizes-seen", F, "busy = bool(sized) and self.flow_busy()", "busy = bool(changed) and self.flow_busy()", C),
  ("own-no-afterglow", F, "gap if gap is not None and gap <= AFTERGLOW and", "gap if gap is not None and", C),
  ("own-first-change-only", F, "                self.own = (gap if", "                self.own = self.own if self.resized else (gap if", C),
  ("own-action-not-seen", F, "self.flow_seen, self.after_settle = now, False", "self.after_settle = False", C),

@@ -763,8 +763,8 @@ class ResizeSettleTest(ClockedCase):
         self.assertEqual(self.settled(), [("8", {"7": [606.0, 800.0], "8": [650.0, 800.0]})])
 
     def test_only_group_apps_sizes_are_watched(self):
-        """A window in no Group resized while a Flow action runs (a Layer it shapes) neither costs a look at the locks
-        nor drops a Group app's drag waiting to be settled."""
+        """A window in no Group resized while a Flow action runs (a Layer it shapes) doesn't drop a Group app's drag
+        waiting to be settled."""
         self.watching()
         self.controller.niri.windows[9] = {"id": 9, "layout": {"tile_size": [500.0, 800.0]}}
         self.drag(8, (650,), 0.02)
@@ -858,6 +858,19 @@ class ResizeSettleTest(ClockedCase):
         self.wait_until(lambda _: self.started)
         self.assertEqual(self.own(), [False])
         self.assertEqual(self.controller.stats["own_put_backs"], 0)
+
+    def test_a_late_commit_of_an_app_recovery_reopened_is_its_own(self):
+        """Recovery reopens the apps (new windows) and sizes them with the locks held, when no refresh can run, so the
+        last state has them in no Group yet. Its late commit, after the refresh, is still the app's own."""
+        self.watching()
+        self.controller.niri.windows[9] = {"id": 9, "layout": {"tile_size": [500.0, 800.0]}}
+        self.flow_action(9, 520)
+        self.state = {**self.GROUP, "spaces": [{"id": 9, "group_id": "g", "group_layout": "stack",
+                                                "members": [{"id": 9}, {"id": 7}]}]}
+        self.wait_until(lambda _: (self.controller.last_state or {}).get("spaces") == self.state["spaces"])
+        self.width(9, 540)
+        self.wait_until(lambda _: self.started)
+        self.assertEqual(self.own(), [True])
 
     def test_a_resize_that_goes_on_past_the_afterglow_is_a_hands(self):
         """A drag begun just after a Flow action, its sizes still changing after AFTERGLOW."""
