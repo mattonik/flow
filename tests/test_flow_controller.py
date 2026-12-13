@@ -888,7 +888,9 @@ class ResizeSettleTest(ClockedCase):
             self.assertGreater(self.controller.settle_due(), self.clock.now)  # asked again later, not at once
         self.wait_until(lambda _: self.started)
         self.assertEqual(self.own(), [True])
-        self.assertLessEqual(self.controller.stats["own_gaps_ms"][-1], 1000 * self.STEP)
+        gaps = self.controller.stats["own_gaps_ms"]
+        self.assertEqual(len(gaps), 1, gaps)
+        self.assertLessEqual(gaps[0], 1000 * self.STEP)
 
     def test_a_resize_that_goes_on_past_the_afterglow_is_a_hands(self):
         """A drag begun just after a Flow action, its sizes still changing after AFTERGLOW."""

@@ -3055,8 +3055,16 @@ and the user may touch the pointer while recovery runs. A first version took any
 app's own; a touch of the keyboard or pointer within a second of the late commit made it a hand's again, so it was
 replaced. After a settle the input counts: a settle follows a drag, and a change made while the shell says the input
 is busy is the next drag, not the settle's late end. The guest's direct-resize smoke found this: a second drag begun
-just after the first one's settle was put back. What this leaves: with Niri as released, a drag that ends within a
-second after a Flow action or recovery changed sizes is put back (Flow's Niri says it is a drag). The controller's
+just after the first one's settle was put back. Recovery is told apart by its own lock, not Flow's: it takes
+Flow's locks only for its checks, not while Niri resizes its apps, so whether the controller saw its heights as
+Flow's was down to timing. Two stacked runs after the first round lost that race at the reboot: the late commit came
+about 5 s before recovery finished, and was settled as a drag with the heights swapped, as on main. Now every size
+that changes while recovery holds its marker's lock is its apps' own, and its settle waits until recovery is done (a
+put-back on the way would look to recovery's checks like a change of the user's). Any window's size that changes
+with Flow's locks held counts too, not only a Group app's: an action's new windows may not be in the controller's
+last state yet, as a refresh waits for the locks. What this leaves: with Niri as released, a drag that ends within a
+second after a Flow action changed sizes, or while recovery runs, is put back (Flow's Niri says it is a drag), and
+any resize waits for recovery to finish before it is settled. The controller's
 counters keep each gap (`own_gaps_ms`) and count put-backs apart from settles.
 
 **The lid.** The smoke's `suspend` phase (`FLOW_SUSPEND=pm-test`) runs after the lock. It swaps the session's swayidle
