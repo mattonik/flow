@@ -756,7 +756,7 @@ class ResizeSettleTest(ClockedCase):
         with (self.controller.state_dir / "session.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             self.drag(7, (606,), 0.02)
-        self.messages(fc.RESIZE_QUIET + 0.5)
+        self.messages(fc.AFTERGLOW + 0.1)  # past the action's late commits
         self.assertEqual(self.started, [])
         self.drag(8, (700, 640), 0.02)  # and the next drag is measured from where the last left the apps
         self.wait_until(lambda _: self.started)
@@ -792,78 +792,115 @@ class ResizeSettleTest(ClockedCase):
         self.messages(fc.RESIZE_QUIET + 0.5)
         self.assertEqual(self.started, [])
 
-    # Whose resize: a hand's moves the input around it; any other is the app's own.
+    # Whose resize: one that comes just after a Flow action changed sizes is the app's own, the action's late end.
 
     def own(self):
         """Whether each settle started says the app changed its own size."""
         return [json.loads(args[2]).get("own", False) for args in self.started]
 
-    def test_a_size_an_app_changes_with_no_input_moving_puts_back_the_saved_sizes(self):
-        """Chromium commits a height it was asked for after the action that asked let go of the locks: with the shell
-        saying the input is still, that is the app's own change, and the settle puts the saved sizes back."""
-        self.watching()
-        self.ask({"input_idle": True})  # as the shell says on connecting: nothing of when input last moved
-        self.messages(0.02)
-        self.width(7, 650)
-        self.wait_until(lambda _: self.started)
-        self.assertEqual(self.settled(), [("7", {"7": [600.0, 800.0], "8": [600.0, 800.0]})])
-        self.assertEqual(self.own(), [True])
-        self.assertEqual(self.controller.stats["own_put_backs"], 1)
+    def flow_action(self, ident, px):
+        """A Flow action that changes an app's size with the locks held, as recovery or Taller does."""
+        self.controller.state_dir.mkdir(parents=True, exist_ok=True)
+        with (self.controller.state_dir / "session.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            self.width(ident, px)
+            self.messages(0.02)
 
-    def test_a_size_changed_while_the_input_moves_is_a_hands(self):
+    def test_a_size_an_app_commits_just_after_a_flow_action_puts_the_saved_sizes_back(self):
+        """Chromium commits a height recovery asked for about half a second later, after recovery let go of the
+        locks: the app's own change, so the settle puts the saved sizes back and counts it apart from drags."""
         self.watching()
-        for name, before, during in (("busy while it changed", [False], []),
-                                     ("busy just before it changed", [False, True], []),
-                                     ("busy again before it was settled", [], [False, True])):
+        self.flow_action(7, 640)
+        self.messages(0.4)
+        self.width(7, 660)
+        self.wait_until(lambda _: self.started)
+        self.assertEqual(self.settled(), [("7", {"7": [640.0, 800.0], "8": [600.0, 800.0]})])
+        self.assertEqual(self.own(), [True])
+        self.assertEqual((self.controller.stats["own_put_backs"], self.controller.stats["settles"]), (1, 0))
+        gaps = self.controller.stats["own_gaps_ms"]
+        self.assertEqual(len(gaps), 1, gaps)
+        self.assertTrue(400 <= gaps[0] <= 400 + 1000 * (0.02 + 2 * self.STEP), gaps)
+
+    def test_the_input_says_nothing_of_whose_resize_it_is(self):
+        """A key may have started the action (Taller), and the user may touch the pointer while recovery runs: the
+        late commit is still the app's own."""
+        self.watching()
+        for name, before, during in (("a key started the action", [False, True], []),
+                                     ("the pointer moved just after the commit", [], [False, True]),
+                                     ("input busy throughout, still only after", [False], [True])):
             with self.subTest(name):
                 self.started.clear()
                 self.wait_until(lambda _: self.controller.settler is None)
-                self.ask({"input_idle": True})
-                self.messages(fc.HAND_LEAD + 0.1)  # the last input long gone
                 for idle in before:
                     self.ask({"input_idle": idle})
-                    self.messages(0.02)
-                self.width(7, 650 + len(name))
-                self.messages(0.05)
+                    self.messages(0.05)
+                self.flow_action(7, 600 + len(name))
+                self.messages(0.3)
+                self.width(7, 640 + len(name))
+                self.messages(0.1)
                 for idle in during:
                     self.ask({"input_idle": idle})
-                    self.messages(0.02)
-                self.ask({"input_idle": True})
+                    self.messages(0.05)
                 self.wait_until(lambda _: self.started)
-                self.assertEqual(self.own(), [False])
+                self.assertEqual(self.own(), [True])
+                self.messages(fc.OWN_WINDOW)  # the next subtest's put-back is not held back by this one's
 
-    def test_input_that_moved_long_before_does_not_make_a_size_a_hands(self):
+    def test_a_size_long_after_a_flow_action_or_with_none_is_a_hands(self):
         self.watching()
-        self.ask({"input_idle": False})
-        self.messages(0.1)
-        self.ask({"input_idle": True})
-        self.messages(fc.HAND_LEAD + 0.1)
-        self.width(7, 650)
+        self.drag(7, (650,), 0.02)  # no Flow action has changed a size yet
         self.wait_until(lambda _: self.started)
-        self.assertEqual(self.own(), [True])
+        self.wait_until(lambda _: self.controller.settler is None)
+        self.messages(fc.AFTERGLOW + 0.1)  # the settle's own afterglow over
+        self.started.clear()
+        self.flow_action(8, 640)
+        self.messages(fc.AFTERGLOW + 0.1)
+        self.drag(7, (700,), 0.02)
+        self.wait_until(lambda _: self.started)
+        self.assertEqual(self.own(), [False])
+        self.assertEqual(self.controller.stats["own_put_backs"], 0)
 
-    def test_with_no_word_on_the_input_every_size_is_a_hands(self):
-        """No shell (or one from before the input monitor): nothing says when the input moved, so a resize is settled
-        as a drag, as before."""
+    def test_a_resize_that_goes_on_past_the_afterglow_is_a_hands(self):
+        """A drag begun just after a Flow action, its sizes still changing after AFTERGLOW."""
         self.watching()
-        self.drag(7, (650,), 0.02)
+        self.flow_action(8, 640)
+        self.drag(7, range(606, 700, 6), 0.1)  # 1.5 s of sizes
         self.wait_until(lambda _: self.started)
         self.assertEqual(self.own(), [False])
 
+    def test_a_drag_flow_niri_reports_just_after_an_action_is_a_hands(self):
+        self.watching()
+        self.flow_action(8, 640)
+        self.edged(7, 600, self.LEFT)
+        self.edged(7, 620, self.LEFT)
+        self.edged(7, 620, None)
+        self.wait_until(lambda _: self.started)
+        self.assertEqual(self.own(), [False])
+        self.assertEqual(self.edges_of(self.started[0]), {"7": self.LEFT})
+
+    def test_a_settles_late_commits_are_its_own(self):
+        """A drag's settle asks for sizes too, and the app commits late after it as after any action."""
+        self.watching()
+        self.drag(7, (650,), 0.02)
+        self.wait_until(lambda _: self.started)
+        self.wait_until(lambda _: self.controller.settler is None)
+        self.width(8, 560)
+        self.wait_until(lambda _: len(self.started) == 2)
+        self.assertEqual(self.own(), [False, True])
+
     def test_an_app_that_keeps_changing_its_own_size_is_not_fought(self):
         self.watching()
-        self.ask({"input_idle": True})
-        self.messages(fc.HAND_LEAD + 0.1)
+        self.flow_action(7, 610)
         first = self.clock.now
         for px in range(fc.OWN_PUT_BACKS + 1):
             self.wait_until(lambda _: self.controller.settler is None)
-            self.width(7, 650 + px)
-            self.messages(fc.RESIZE_QUIET + 0.5)
+            self.width(7, 650 + px)  # within AFTERGLOW of the action, then of each put-back's end
+            self.messages(fc.RESIZE_QUIET + 0.2)
         self.assertEqual(self.own(), [True] * fc.OWN_PUT_BACKS)
         self.assertEqual(self.controller.stats["own_resizes_kept"], 1)
         self.assertLess(self.clock.now - first, fc.OWN_WINDOW)
-        # Once OWN_WINDOW has gone by since the first, its sizes are put back again.
-        self.messages(fc.OWN_WINDOW - (self.clock.now - first) + 0.1)
+        # Once OWN_WINDOW has gone by since the first put-back, its sizes are put back again after the next action.
+        self.messages(fc.OWN_WINDOW - (self.clock.now - first) + 1.0)
+        self.flow_action(7, 620)
         self.width(7, 700)
         self.wait_until(lambda _: len(self.started) > fc.OWN_PUT_BACKS)
         self.assertEqual(self.own(), [True] * (fc.OWN_PUT_BACKS + 1))

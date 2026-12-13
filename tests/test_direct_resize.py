@@ -338,6 +338,37 @@ class DirectResizeTest(unittest.TestCase):
         self.own(niri, registry, ident=1)
         self.assertEqual(self.sets(niri), [])
 
+    def test_an_app_full_width_is_not_given_back_its_width(self):
+        """Fullscreen or maximized: the app's own choice, and its row comes back when it leaves it."""
+        niri, registry = self.side_niri(), [side()]
+        niri.widths[2] = 100.0
+        self.own(niri, registry, ident=2)
+        self.assertEqual(self.sets(niri), [])
+
+    def test_saved_widths_for_other_members_are_not_put_back(self):
+        niri, registry = self.side_niri(), [side()]
+        niri.widths[2] = 35.0
+        with patch.object(group_store, "ratios", return_value=[0.5, 0.5]):  # saved for two, three on screen
+            self.own(niri, registry, ident=2)
+        self.assertEqual(self.sets(niri), [])
+
+    def test_a_row_put_back_waits_for_the_apps_to_take_their_widths(self):
+        niri, registry = self.side_niri(), [side()]
+        niri.widths[2] = 35.0
+        with patch.object(spaces, "settled_ratios", wraps=spaces.settled_ratios) as waited:
+            self.own(niri, registry, ident=2)
+        self.assertEqual([c.args[:2] for c in waited.call_args_list], [([1, 2, 3], [0.5, 0.25, 0.25])])
+
+    def test_a_stack_gets_its_heights_by_app_whatever_its_order_on_screen(self):
+        """The column top to bottom is b, a, c: each app gets its own saved share."""
+        niri = self.niri([[9], [2, 1, 3]], widths={9: 100.0, 1: 100.0, 2: 100.0, 3: 100.0})
+        self.assertTrue(spaces.apply_heights([2, 1, 3], [0.25, 0.5, 0.25], HEIGHT))
+        registry = [stack(stack_ratios={"a": 0.5, "b": 0.25, "c": 0.25})]
+        before = self.tiles(niri)
+        self.drag_height(niri, 1, 30)
+        self.own(niri, registry, before)
+        self.assertEqual(self.shares(niri), [50, 25, 25])  # a, b, c
+
     def test_a_stack_with_its_saved_heights_is_not_asked_again(self):
         niri, registry = self.stack_niri(), [stack(stack_ratios={"a": 0.5, "b": 0.25, "c": 0.25})]
         self.own(niri, registry)

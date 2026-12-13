@@ -754,8 +754,7 @@ def put_back_sizes(window_id, workspace, windows, groups, socket):
                 command("action", "set-window-width", "--id", member["id"], f"{round(ratio * 100, 2)}%")
             settled_ratios([w["id"] for w in found], ratios, workspace, display)
             return True
-        found = sorted(found, key=lambda w: position(w)[1])
-        return restore_heights(group, found) is not None
+        return restore_heights(group, found) is not None  # each app's saved share, whatever its place in the column
     except (OSError, subprocess.SubprocessError, ValueError):
         return False  # it left the Group, or the Group is not whole here, or changed meanwhile, or Niri failed
 
