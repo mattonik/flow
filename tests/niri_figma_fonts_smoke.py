@@ -5,9 +5,9 @@ added under ~/.local/share/fonts included, and Figma's Firefox profile lets www.
 
 Phases, each run as the user of the guest's Niri session:
 
-- ``relogin RUN``: logs out with Flow's Log out and SDDM in again (restarting the display manager), so the helper is
-  started by a login and not by an earlier switch. If ~/.local/share/fonts is missing or empty, it is removed first, so the login
-  has to make it.
+- ``relogin RUN``: logs out with Flow's Log out, checks that the helper stopped with Niri, and logs in again through SDDM
+  (restarting the display manager), so the helper is started by a login and not by an earlier switch. If
+  ~/.local/share/fonts is missing or empty, it is removed first, so the login has to make it.
 - ``check RUN [--trust PEM --certutil PATH]``: the unit (active, started after this session's Niri, wanted by
   niri.service, in app.slice); its answer (``/figma/version``; CORS for https://www.figma.com and no
   other origin; every font file fontconfig lists); a font added under ~/.local/share/fonts listed and served, and gone
@@ -110,6 +110,14 @@ def relogin(run, neutralise):
     # Flow's own Log out ends Niri; SDDM's restart alone would leave it running, paused, and start no session.
     subprocess.run(["flow-search", "--open", "command", "logout"], check=True, timeout=30, stdout=subprocess.DEVNULL)
     wait_for(lambda: systemctl("is-active", "--quiet", "niri").returncode != 0, "the Niri session to end", timeout=60)
+    def stopped():
+        state = unit_properties(UNIT, "ActiveState").get("ActiveState")
+        return state if state not in ("active", "activating", "deactivating", "reloading") else None
+    try:
+        state = wait_for(stopped, "the agent to stop", timeout=15)
+    except Failed:
+        state = unit_properties(UNIT, "ActiveState").get("ActiveState")
+    check("relogin: the log out stopped the agent", state in ("inactive", "failed"), str(state))
     subprocess.run(["sudo", "-n", "systemctl", "restart", "display-manager"], check=True, timeout=60)
 
     def new_session():

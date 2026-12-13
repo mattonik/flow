@@ -803,14 +803,16 @@ in {
         Slice = "session.slice";
       };
     };
-    # Figma's font helper (services.flow.figmaFonts.enable): started with Niri's session and stopped with it, as the shell
-    # is. Not graphical-session.target, which a user manager that outlives a log out (another login of the user's, an
-    # ssh one in the guest) keeps active, so the next login wouldn't start it. In app.slice, systemd's default for a user
-    # service: it serves an app, it isn't the desktop (ADR-0019). A switch doesn't start it; the next login does.
+    # Figma's font helper (services.flow.figmaFonts.enable): started with Niri's session and stopped with it. Not
+    # graphical-session.target, which a user manager that outlives a log out (another login of the user's, an ssh one in
+    # the guest) keeps active, so the next login wouldn't start it; and bound to Niri, not part of it: Niri ending by
+    # itself, as a log out ends it, stops a unit bound to it, while PartOf= passes on only systemd's own stops. In
+    # app.slice, systemd's default for a user service: it serves an app, it isn't the desktop (ADR-0019). A switch
+    # doesn't start it; the next login does.
     systemd.user.services.flow-figma-agent = lib.mkIf cfg.figmaFonts.enable {
       description = "Figma's font helper, for this machine's fonts in Figma";
       wantedBy = [ "niri.service" ];
-      partOf = [ "niri.service" ];
+      bindsTo = [ "niri.service" ];
       after = [ "niri.service" ];
       serviceConfig = {
         # It reads its font folders once, at its start, and leaves out any that doesn't exist yet: ~/.local/share/fonts
