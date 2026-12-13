@@ -1,0 +1,8 @@
+system: /nix/store/pji9ny590s39whqwq9wzhxwzrbm2nnk3-nixos-system-floe-test-26.11.20261107.f4a03c0
+{"check": "relogin: no ~/.local/share/fonts before the login, or one with fonts in it", "ok": true}
+{"check": "relogin: the log out stopped the agent", "ok": true, "detail": "inactive"}
+{"check": "relogin: logged in again, a new Niri session", "ok": true, "detail": "/nix/store/pji9ny590s39whqwq9wzhxwzrbm2nnk3-nixos-system-floe-test-26.11.20261107.f4a03c0"}
+{"check": "unit: flow-figma-agent is installed", "ok": false, "detail": "not-found"}
+{"failed": "unit: flow-figma-agent is installed: not-found"}
+smoke rc 1
+{"check": "put-back: the test font, the run's profile and the neutralisation removed", "ok": true}

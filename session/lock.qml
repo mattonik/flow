@@ -27,7 +27,7 @@ ShellRoot {
     // A lock's files are a store path that never changes; and a reload in the middle of a lock is never wanted.
     Component.onCompleted: Quickshell.watchFiles = false
 
-    FloeTheme { id: theme; light: Quickshell.env("FLOW_LOCK_APPEARANCE") === "light" }
+    FloeTheme { id: theme; light: Quickshell.env("FLOW_LOCK_APPEARANCE") === "light"; accentName: Quickshell.env("FLOW_LOCK_ACCENT") || "" }
     readonly property bool reduceMotion: Quickshell.env("FLOW_LOCK_REDUCE_MOTION") === "1"
     // Every size follows the font's, so a larger font scales the whole layout.
     FontMetrics { id: fontMetrics; font.family: theme.interfaceFont }

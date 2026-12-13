@@ -2340,7 +2340,7 @@ ShellRoot {
     }
 
     // Floe's appearance preference is per-user and does not change app/window state.
-    FloeTheme { id: floeTheme; light: appearancePreferences.lightMode }
+    FloeTheme { id: floeTheme; light: appearancePreferences.lightMode; accentName: accentPreferences.accent }
     // One setting per Core.Settings, as for flow-settings.ini above.
     readonly property string appearanceFile: "file://" + (Quickshell.env("XDG_CONFIG_HOME") || Quickshell.env("HOME") + "/.config") + "/floe-appearance.ini"
     Core.Settings {
@@ -2352,6 +2352,27 @@ ShellRoot {
         id: motionPreferences
         location: root.appearanceFile
         property bool reduceMotion: false
+    }
+    // The accent (ADR-0024): a swatch's id from the tokens; FloeTheme shows the default for anything else.
+    Core.Settings {
+        id: accentPreferences
+        location: root.appearanceFile
+        property string accent: "sea-glass"
+    }
+    // A change of appearance, accent or Reduce motion is written to the file at once, then Niri and apps follow it
+    // (session/flow-niri-appearance.sh reads the file). Qt's Settings writes a changed property about half a second
+    // later, and its sync() doesn't write that pending value; setValue() puts it in the file before the script starts.
+    function saveAppearance(settings, key, value) {
+        settings[key] = value
+        settings.setValue(key, value)
+        settings.sync()
+        root.syncCompositorAppearance()
+    }
+    function setLightMode(on) {
+        if (appearancePreferences.lightMode !== on) root.saveAppearance(appearancePreferences, "lightMode", on)
+    }
+    function setAccent(name) {
+        if (floeTheme.accentNames.indexOf(name) >= 0 && accentPreferences.accent !== name) root.saveAppearance(accentPreferences, "accent", name)
     }
     // Motion follows the brand's quick token (120 ms). Linux offers Quickshell no reduced-motion signal,
     // so it is a per-user preference in Desk settings; with it on, every change is instant.
@@ -3512,7 +3533,10 @@ ShellRoot {
                 ? findIn(notificationPanel.contentItem, i => i.objectName === "openNotification:" + name.slice(17))
                 : name.startsWith("notification_dismiss:")
                 ? findIn(notificationPanel.contentItem, i => i.objectName === "dismissNotification:" + name.slice(21)) : null
-            if (quick || power || note) { row = null; entry = null }
+            // The appearance and accent choices in Desk's settings (ADR-0024): accent_swatch:<id>, appearance:light|dark.
+            const choice = name.startsWith("accent_swatch:") ? accentChoices.itemAt(floeTheme.accentNames.indexOf(name.slice(14)))
+                : name === "appearance:dark" ? appearanceChoices.itemAt(0) : name === "appearance:light" ? appearanceChoices.itemAt(1) : null
+            if (quick || power || note || choice) { row = null; entry = null }
             const found = ({
                 home: () => [homeIndicator, workHome, workHome.lit],
                 island: () => [workIsland, islandCard, islandHover.hovered],
@@ -3529,6 +3553,7 @@ ShellRoot {
                 quick_mic_mute: () => [quickSettingsWindow, micMuteButton, micMuteButton.hovered],
                 quick_mic_slider: () => [quickSettingsWindow, micSlider, false],
                 quick_bluetooth_toggle: () => [quickSettingsWindow, bluetoothButton, bluetoothButton.hovered],
+                quick_dark: () => [quickSettingsWindow, quickDarkSwitch, quickDarkSwitch.hovered],
                 displays_refresh: () => [deskWindow, displaysRefresh, displaysRefresh.hovered],
                 lockpin_field: () => [deskWindow, lockPinField, lockPinField.hovered],
                 lockpin_setup: () => [deskWindow, lockPinSetUp, lockPinSetUp.hovered],
@@ -3538,7 +3563,8 @@ ShellRoot {
                 app_button: () => [appMenuTrigger, appMenuButton, appMenuButton.hovered]
             })[name]
             const [window, item, hovered] = found ? found() : row ? [searchPanel, row, row.tinted]
-                : entry ? [appMenuSurface, entry, entry.hovered] : note ? [notificationPanel, note, note.hovered] : power ? [quickSettingsWindow, power, power.hovered] : quick ? [quickSettingsWindow, quick, quick.hovered] : [null, null, false]
+                : entry ? [appMenuSurface, entry, entry.hovered] : note ? [notificationPanel, note, note.hovered] : power ? [quickSettingsWindow, power, power.hovered] : quick ? [quickSettingsWindow, quick, quick.hovered]
+                : choice ? [deskWindow, choice, choice.hovered] : [null, null, false]
             if (!window || !window.visible || !item.visible || !window.screen) return ""
             const corner = item.mapToItem(null, 0, 0)
             return JSON.stringify({ window: [window.width, window.height],
@@ -3661,6 +3687,13 @@ ShellRoot {
                                     probes: root.appMenuProbesAnswered })
         }
         function app_menu_enabled(on: bool): void { menuPreferences.appMenuEnabled = on; menuPreferences.sync() }
+        // For tests: the appearance and accent as saved and as drawn, and a way to set them (ADR-0024).
+        function appearance(): string {
+            return JSON.stringify({ light: appearancePreferences.lightMode, accent: accentPreferences.accent, shown: floeTheme.accentShown,
+                                    accent_color: floeTheme.accent.toString(), focus: floeTheme.focus.toString(),
+                                    canvas: floeTheme.canvas.toString() })
+        }
+        function set_appearance(light: bool, accent: string): void { root.setLightMode(light); root.setAccent(accent) }
         // Super+M: the focused window's menu, or a toast when it has none.
         function menu(): void {
             if (menuPreferences.appMenuEnabled && !root.deskOpen && !root.overviewOpen && !root.spacesOverviewOpen && !root.searchOpen) {
@@ -4193,20 +4226,76 @@ ShellRoot {
                     Column {
                         visible: root.settingsOpen; width: parent.width; spacing: 12
                         SectionLabel { text: "SETTINGS"; topPadding: 12 }
-                        FlowSwitch {
-                            id: appearanceSwitch
-                            // A fixed label: the switch shows the state, so the words never contradict the accessible name.
-                            text: "Arctic Daylight · Light"
-                            checked: appearancePreferences.lightMode
-                            Accessible.name: "Use Arctic Daylight light mode"
-                            onToggled: { appearancePreferences.lightMode = checked; appearancePreferences.sync(); root.syncCompositorAppearance() }
+                        // Appearance and accent (ADR-0024), chosen as the clock pill is: the current one has its border and "Current".
+                        Text {
+                            text: "Appearance"; color: floeTheme.textPrimary; font.pixelSize: 16; font.weight: Font.Medium
+                            font.family: floeTheme.interfaceFont
+                        }
+                        Row {
+                            id: appearanceChoice
+                            spacing: 6
+                            Repeater {
+                                id: appearanceChoices
+                                model: [{ light: false, label: "Dark · Polar Night" }, { light: true, label: "Light · Arctic Daylight" }]
+                                FlowButton {
+                                    required property var modelData
+                                    required property int index
+                                    implicitHeight: 44; variant: "quiet"
+                                    text: modelData.label
+                                    selected: appearancePreferences.lightMode === modelData.light
+                                    Accessible.name: "Appearance: " + modelData.label
+                                    onClicked: root.setLightMode(modelData.light)
+                                    Keys.onLeftPressed: { const n = appearanceChoices.itemAt(index - 1); if (n) n.forceActiveFocus(Qt.BacktabFocusReason) }
+                                    Keys.onRightPressed: { const n = appearanceChoices.itemAt(index + 1); if (n) n.forceActiveFocus(Qt.TabFocusReason) }
+                                }
+                            }
+                        }
+                        Text {
+                            text: "Accent colour"; color: floeTheme.textPrimary; font.pixelSize: 16; font.weight: Font.Medium
+                            font.family: floeTheme.interfaceFont; topPadding: 4
+                        }
+                        Flow {
+                            id: accentChoice
+                            width: parent.width; spacing: 6
+                            Repeater {
+                                id: accentChoices
+                                model: floeTheme.accentNames
+                                FlowButton {
+                                    id: swatchButton
+                                    required property string modelData
+                                    required property int index
+                                    readonly property bool current: floeTheme.accentShown === modelData
+                                    width: 44; implicitHeight: 44; radius: 22; variant: "plain"
+                                    selected: current
+                                    Accessible.name: "Accent colour: " + floeTheme.accentSwatchLabel(modelData)
+                                    onClicked: root.setAccent(modelData)
+                                    Keys.onLeftPressed: { const n = accentChoices.itemAt(index - 1); if (n) n.forceActiveFocus(Qt.BacktabFocusReason) }
+                                    Keys.onRightPressed: { const n = accentChoices.itemAt(index + 1); if (n) n.forceActiveFocus(Qt.TabFocusReason) }
+                                    // The swatch in the current appearance; the chosen one also has a dot of the accent's own
+                                    // label colour, so the choice never rests on the ring's tint alone.
+                                    Rectangle {
+                                        anchors.centerIn: parent; width: 28; height: 28; radius: 14
+                                        color: floeTheme.accentSwatchColor(swatchButton.modelData)
+                                        border.width: 1; border.color: floeTheme.border
+                                        Rectangle {
+                                            visible: swatchButton.current
+                                            anchors.centerIn: parent; width: 8; height: 8; radius: 4; color: floeTheme.onAccent
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Text {
+                            id: accentNote
+                            text: floeTheme.accentSwatchLabel(floeTheme.accentShown) + ". Buttons, switches, focus rings and the selected card take it, in Floe and in apps that follow the system's accent."
+                            color: floeTheme.textMuted; width: parent.width; wrapMode: Text.Wrap; font.pixelSize: 14; font.family: floeTheme.interfaceFont
                         }
                         FlowSwitch {
                             id: reduceMotionSwitch
                             text: "Reduce motion"
                             checked: motionPreferences.reduceMotion
                             Accessible.name: "Reduce motion: buttons and progress change instantly"
-                            onToggled: { motionPreferences.reduceMotion = checked; motionPreferences.sync(); root.syncCompositorAppearance() }
+                            onToggled: root.saveAppearance(motionPreferences, "reduceMotion", checked)
                         }
                         // The clock pill (ADR-0014): plain screens show nothing at rest unless it is on.
                         Text {
@@ -5615,6 +5704,13 @@ ShellRoot {
             PanelRow {
                 width: parent.width; text: "On-screen keyboard"; value: "Show or hide"; valueColor: floeTheme.accent; chevron: false
                 onClicked: { root.launchDesktopPart(["flow-keyboard"], "keyboard"); root.quickSettingsOpen = false }
+            }
+            FlowSwitch {
+                id: quickDarkSwitch
+                width: parent.width; text: "Dark mode"
+                checked: !appearancePreferences.lightMode
+                Accessible.name: "Dark mode: Polar Night. Off is Arctic Daylight"
+                onToggled: root.setLightMode(!checked)
             }
             PanelRow {
                 id: displaysRow

@@ -79,17 +79,23 @@ let
   '';
   # The shell's files, as one store directory: /etc/flow, and the restart trigger of the shell's unit.
   # Niri's appearance files are here because the shell copies the active one for Niri to include.
-  shellFiles = pkgs.linkFarm "flow-shell" [
+  shellFiles = pkgs.linkFarm "flow-shell" ([
     { name = "shell.qml"; path = ../session/shell.qml; }
     { name = "FloeTheme.qml"; path = ../session/FloeTheme.qml; }
     { name = "niri-dark.kdl"; path = ../design/generated/niri-dark.kdl; }
     { name = "niri-light.kdl"; path = ../design/generated/niri-light.kdl; }
     { name = "niri-still.kdl"; path = ../session/niri-still.kdl; }
     { name = "niri-moving.kdl"; path = ../session/niri-moving.kdl; }
-  ];
+    # The accents (ADR-0024): their ids and GNOME names, and each other swatch's Niri colours, named from the tokens.
+    { name = "accents.tsv"; path = ../design/generated/accents.tsv; }
+  ] ++ lib.concatMap (accent: map (mode: { name = "niri-${mode}-${accent}.kdl"; path = ../design/generated + "/niri-${mode}-${accent}.kdl"; })
+    [ "dark" "light" ]) otherAccents);
+  floeTokens = builtins.fromJSON (builtins.readFile ../design/tokens/floe.tokens.json);
+  otherAccents = builtins.filter (key: builtins.isAttrs floeTokens.accent.${key} && key != floeTokens.accent.default)
+    (builtins.attrNames floeTokens.accent);
   # Keeps ~/.config/flow/niri-appearance.kdl pointing at the current appearance's Niri colours.
   niriAppearanceSync = pkgs.writeShellScriptBin "flow-niri-appearance" ''
-    export PATH="${lib.makeBinPath [ pkgs.coreutils pkgs.gnugrep pkgs.util-linux ]}:$PATH"
+    export PATH="${lib.makeBinPath [ pkgs.coreutils pkgs.gnugrep pkgs.util-linux pkgs.dconf ]}:$PATH"
     exec ${pkgs.bash}/bin/sh ${../session/flow-niri-appearance.sh} "$@"
   '';
   # Flow's lock screen (docs/engineering/ADR-0015-flow-lock.md): lock.qml, a Quickshell program of its own, beside the
@@ -420,9 +426,22 @@ let
       StartupWMClass=${id}
     '';
   };
-  # Figma in a Firefox profile of its own, so it is an app of its own (flow-figma) beside the browser (firefox). Its
-  # first start makes the profile, opening its tabs again at each start and without Firefox's welcome page, and opens
-  # Figma; later starts open nothing, and Firefox brings the tabs back.
+  # Figma in a Firefox profile of its own, so it is an app of its own (flow-figma) beside the browser (firefox). Each
+  # start writes the profile's user.js, Flow's preferences for it, which Firefox applies at every start: its tabs open
+  # again at each start, without Firefox's welcome page. The first start, which makes the profile, also opens Figma;
+  # later starts open nothing, and Firefox brings the tabs back.
+  # With services.flow.figmaFonts.enable, the profile lets www.figma.com's pages reach this machine without Firefox's
+  # local network access prompt (ADR-0022, *Figma's fonts*); without it, the line says so too, as Firefox keeps in
+  # prefs.js what an earlier user.js set.
+  figmaPrefs = [
+    ''"browser.startup.page", 3''
+    ''"browser.aboutwelcome.enabled", false''
+    ''"trailhead.firstrun.didSeeAboutWelcome", true''
+    ''"browser.startup.homepage_override.mstone", "ignore"''
+    ''"browser.shell.checkDefaultBrowser", false''
+    ''"datareporting.policy.firstRunURL", ""''
+    ''"network.lna.skip-domains", "${lib.optionalString cfg.figmaFonts.enable "www.figma.com"}"''
+  ];
   figma = pkgs.writeTextFile {
     name = "trial-app-figma";
     destination = "/bin/flow-figma";
@@ -430,18 +449,13 @@ let
     text = ''
       #!${pkgs.runtimeShell}
       profile="''${XDG_DATA_HOME:-$HOME/.local/share}/flow/figma-firefox"
-      if [ ! -e "$profile/user.js" ]; then
-        mkdir -p "$profile"
-        printf '%s\n' \
-          'user_pref("browser.startup.page", 3);' \
-          'user_pref("browser.aboutwelcome.enabled", false);' \
-          'user_pref("trailhead.firstrun.didSeeAboutWelcome", true);' \
-          'user_pref("browser.startup.homepage_override.mstone", "ignore");' \
-          'user_pref("browser.shell.checkDefaultBrowser", false);' \
-          'user_pref("datareporting.policy.firstRunURL", "");' > "$profile/user.js.new"
-        mv "$profile/user.js.new" "$profile/user.js"
-        set -- "$@" https://www.figma.com/
-      fi
+      first=
+      [ -e "$profile/user.js" ] || first=1
+      mkdir -p "$profile"
+      printf '%s\n' ${lib.concatMapStringsSep " " (pref: lib.escapeShellArg "user_pref(${pref});") figmaPrefs} \
+        > "$profile/user.js.new"
+      mv "$profile/user.js.new" "$profile/user.js"
+      [ -z "$first" ] || set -- "$@" https://www.figma.com/
       exec ${lib.getExe pkgs.firefox} --name flow-figma --profile "$profile" "$@"
     '';
   };
@@ -460,6 +474,15 @@ let
     '';
   };
   firefoxStartPage = { Value = 3; Status = "default"; };
+  # Figma's font helper (services.flow.figmaFonts.enable). nixpkgs' figma-agent fails to build in the nixpkgs this flake
+  # pins (f4a03c0, 7 November 2026; its zstd-sys looks for zstd through pkg-config), so it gets nixpkgs' own fix
+  # (dfb1a9f, 9 November) here, which no binary cache has: the machine compiles it. Once the pin has the fix, the
+  # package's own buildInputs aren't empty, this takes nixpkgs' package from the cache, and the override can go.
+  figmaAgent = if pkgs.figma-agent.buildInputs or [ ] != [ ] then pkgs.figma-agent
+    else pkgs.figma-agent.overrideAttrs (old: {
+      nativeBuildInputs = (old.nativeBuildInputs or [ ]) ++ [ pkgs.pkg-config ];
+      buildInputs = [ pkgs.zstd ];
+    });
   trialApps = [
     chromium figma figmaEntry
     (webApp "Teams" "https://teams.microsoft.com/")
@@ -537,6 +560,20 @@ in {
       password login PAM unlocks it; with automatic login, Chromium asks for it at every login.
     '';
   };
+  options.services.flow.figmaFonts.enable = lib.mkOption {
+    type = lib.types.bool;
+    default = false;
+    description = ''
+      Whether Figma in a browser can use the fonts installed on this machine (ADR-0020's check 7; ADR-0022, *Figma's
+      fonts*). figma.com finds them through a font helper on 127.0.0.1:44950; this runs nixpkgs' figma-agent
+      (figma-agent-linux, MIT), a user service started with Niri's session. It lists the fonts in fontconfig's
+      folders, ~/.local/share/fonts included, and reads them again at each request, so a font added there shows without
+      a restart; it answers only https://www.figma.com's pages (CORS), and serves only font files it found. Figma's own
+      place (`flow-figma`, with services.flow.trialApps.enable) then lets www.figma.com reach it without Firefox's
+      local network prompt. Figma connects once the user, signed in, chooses Connect under Preferences, Permissions and
+      helpers, Apps on device. nixosModules.intel-mac turns it on.
+    '';
+  };
   config = lib.mkIf cfg.enable {
     # The seat's user may open touchpads, and no other input device, so that the controller can land a swipe on a
     # place (session/swipe.py, ADR-0021). logind's ACL is read and write: any process of the user could also write
@@ -567,6 +604,8 @@ in {
     # Screenshot: Flow's own backend, above; the rest stays as Niri's module chose it. The broker reads this when
     # it starts: after the first switch to it, Screenshot reaches Flow's backend from the next login.
     xdg.portal.extraPortals = [ screenshotPortalFiles ];
+    # flow-niri-appearance writes GNOME's color-scheme and accent-color for the portal (ADR-0024): dconf's service.
+    programs.dconf.enable = lib.mkDefault true;
     xdg.portal.config.niri."org.freedesktop.impl.portal.Screenshot" = "flow";
     # Flow adds one key to Niri's portal configuration; without Niri's own keys (if Niri's module ever ships its
     # niri-portals.conf as a package again, which this configuration would shadow) there would be no default and no
@@ -767,6 +806,25 @@ in {
         ExecStopPost = "${pkgs.coreutils}/bin/rm -f %t/flow-activities.json";
         Restart = "on-failure";
         Slice = "session.slice";
+      };
+    };
+    # Figma's font helper (services.flow.figmaFonts.enable): started with Niri's session and stopped with it. Not
+    # graphical-session.target, which a user manager that outlives a log out (another login of the user's, an ssh one in
+    # the guest) keeps active, so the next login wouldn't start it; and bound to Niri, not part of it: Niri ending by
+    # itself, as a log out ends it, stops a unit bound to it, while PartOf= passes on only systemd's own stops. In
+    # app.slice, systemd's default for a user service: it serves an app, it isn't the desktop (ADR-0019). A switch
+    # doesn't start it; the next login does.
+    systemd.user.services.flow-figma-agent = lib.mkIf cfg.figmaFonts.enable {
+      description = "Figma's font helper, for this machine's fonts in Figma";
+      wantedBy = [ "niri.service" ];
+      bindsTo = [ "niri.service" ];
+      after = [ "niri.service" ];
+      serviceConfig = {
+        # It reads its font folders once, at its start, and leaves out any that doesn't exist yet: ~/.local/share/fonts
+        # (fontconfig's folder for the user's own fonts) must, or a font installed there later never shows.
+        ExecStartPre = "${pkgs.coreutils}/bin/mkdir -p %h/.local/share/fonts";
+        ExecStart = lib.getExe figmaAgent;
+        Restart = "on-failure";
       };
     };
     # The shell is a user unit of the Niri session. A switch restarts it when its files or Quickshell
