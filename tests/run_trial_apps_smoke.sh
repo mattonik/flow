@@ -13,6 +13,8 @@
 # FLOW_SUSPEND=rtc adds a lid-close suspend and resume after the lock (a real suspend, woken by an RTC alarm);
 # FLOW_SUSPEND=pm-test runs it through the kernel's freezer test instead, for a machine that can't wake itself (the
 # test guest). NEUTRALISE lid-ignore, before-sleep and trial-log-off are for it.
+# FLOW_GUEST_SETUP is a guest command run first in the first hold of the lock, before prepare: for installing the build
+# under test in the same hold as the test, where several sessions share the guest.
 #
 # The guest's screen lock (/tmp/floe-screen.lock) is held from prepare through the reboot, and from the first ssh after
 # it to the end. Exit 2 means the guest did not come back after the reboot: nothing was put back, and the run folder
@@ -38,7 +40,8 @@ before=$(boot)
 # Prepare, the lock, then the reboot, in one hold of the lock. ssh's own 255, or 0, means the guest went down under it;
 # anything else (the test's 1, the lock's 9, a crash) that the reboot was not reached, so everything is put back.
 suspend=${FLOW_SUSPEND:+&& $smoke suspend $run --how $FLOW_SUSPEND}
-locked "$smoke prepare $run $layout $neutralise && $smoke lock $run $suspend && $smoke reboot $run"
+setup=${FLOW_GUEST_SETUP:+$FLOW_GUEST_SETUP &&}
+locked "$setup $smoke prepare $run $layout $neutralise && $smoke lock $run $suspend && $smoke reboot $run"
 case $? in
     0|255) rc=0 ;;
     *) rc=1 ;;
