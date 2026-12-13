@@ -281,6 +281,178 @@
       "$value": "#1F2A30"
     }
   },
+  "accent": {
+    "$description": "The user's accent (ADR-0024). Each swatch replaces accent, accent-strong, focus and border-strong in its mode, and the band's focus with its dark accent. Lightness is solved in OKLCH so each matches Sea glass's contrast on surface-selected (7.8:1 dark, 6.0:1 light). gnome is the org.gnome.desktop.interface accent-color apps are given.",
+    "default": "sea-glass",
+    "sea-glass": {
+      "label": "Sea glass",
+      "gnome": "teal",
+      "dark": {
+        "accent": {
+          "$type": "color",
+          "$value": "#BDDAD1"
+        },
+        "accent-strong": {
+          "$type": "color",
+          "$value": "#EBF1EB"
+        }
+      },
+      "light": {
+        "accent": {
+          "$type": "color",
+          "$value": "#28584C"
+        },
+        "accent-strong": {
+          "$type": "color",
+          "$value": "#153139"
+        }
+      }
+    },
+    "fjord": {
+      "label": "Fjord",
+      "gnome": "blue",
+      "dark": {
+        "accent": {
+          "$type": "color",
+          "$value": "#B3D8FE"
+        },
+        "accent-strong": {
+          "$type": "color",
+          "$value": "#E4F1FF"
+        }
+      },
+      "light": {
+        "accent": {
+          "$type": "color",
+          "$value": "#24527F"
+        },
+        "accent-strong": {
+          "$type": "color",
+          "$value": "#0A2E4F"
+        }
+      }
+    },
+    "lichen": {
+      "label": "Lichen",
+      "gnome": "green",
+      "dark": {
+        "accent": {
+          "$type": "color",
+          "$value": "#AEE2A3"
+        },
+        "accent-strong": {
+          "$type": "color",
+          "$value": "#DDF7D7"
+        }
+      },
+      "light": {
+        "accent": {
+          "$type": "color",
+          "$value": "#315928"
+        },
+        "accent-strong": {
+          "$type": "color",
+          "$value": "#15340E"
+        }
+      }
+    },
+    "aurora": {
+      "label": "Aurora",
+      "gnome": "purple",
+      "dark": {
+        "accent": {
+          "$type": "color",
+          "$value": "#DCCCFF"
+        },
+        "accent-strong": {
+          "$type": "color",
+          "$value": "#F2EDFE"
+        }
+      },
+      "light": {
+        "accent": {
+          "$type": "color",
+          "$value": "#5B4481"
+        },
+        "accent-strong": {
+          "$type": "color",
+          "$value": "#362451"
+        }
+      }
+    },
+    "heather": {
+      "label": "Heather",
+      "gnome": "pink",
+      "dark": {
+        "accent": {
+          "$type": "color",
+          "$value": "#FEC4DE"
+        },
+        "accent-strong": {
+          "$type": "color",
+          "$value": "#FFEAF3"
+        }
+      },
+      "light": {
+        "accent": {
+          "$type": "color",
+          "$value": "#7B395B"
+        },
+        "accent-strong": {
+          "$type": "color",
+          "$value": "#4C1C36"
+        }
+      }
+    },
+    "cloudberry": {
+      "label": "Cloudberry",
+      "gnome": "orange",
+      "dark": {
+        "accent": {
+          "$type": "color",
+          "$value": "#FECA9F"
+        },
+        "accent-strong": {
+          "$type": "color",
+          "$value": "#FEEDDF"
+        }
+      },
+      "light": {
+        "accent": {
+          "$type": "color",
+          "$value": "#784204"
+        },
+        "accent-strong": {
+          "$type": "color",
+          "$value": "#472401"
+        }
+      }
+    },
+    "slate": {
+      "label": "Slate",
+      "gnome": "slate",
+      "dark": {
+        "accent": {
+          "$type": "color",
+          "$value": "#C8D6DF"
+        },
+        "accent-strong": {
+          "$type": "color",
+          "$value": "#EAF1F6"
+        }
+      },
+      "light": {
+        "accent": {
+          "$type": "color",
+          "$value": "#43515C"
+        },
+        "accent-strong": {
+          "$type": "color",
+          "$value": "#242E36"
+        }
+      }
+    }
+  },
   "typography": {
     "family": {
       "brand": {

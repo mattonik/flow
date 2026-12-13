@@ -79,17 +79,23 @@ let
   '';
   # The shell's files, as one store directory: /etc/flow, and the restart trigger of the shell's unit.
   # Niri's appearance files are here because the shell copies the active one for Niri to include.
-  shellFiles = pkgs.linkFarm "flow-shell" [
+  shellFiles = pkgs.linkFarm "flow-shell" ([
     { name = "shell.qml"; path = ../session/shell.qml; }
     { name = "FloeTheme.qml"; path = ../session/FloeTheme.qml; }
     { name = "niri-dark.kdl"; path = ../design/generated/niri-dark.kdl; }
     { name = "niri-light.kdl"; path = ../design/generated/niri-light.kdl; }
     { name = "niri-still.kdl"; path = ../session/niri-still.kdl; }
     { name = "niri-moving.kdl"; path = ../session/niri-moving.kdl; }
-  ];
+    # The accents (ADR-0024): their ids and GNOME names, and each other swatch's Niri colours, named from the tokens.
+    { name = "accents.tsv"; path = ../design/generated/accents.tsv; }
+  ] ++ lib.concatMap (accent: map (mode: { name = "niri-${mode}-${accent}.kdl"; path = ../design/generated + "/niri-${mode}-${accent}.kdl"; })
+    [ "dark" "light" ]) otherAccents);
+  floeTokens = builtins.fromJSON (builtins.readFile ../design/tokens/floe.tokens.json);
+  otherAccents = builtins.filter (key: builtins.isAttrs floeTokens.accent.${key} && key != floeTokens.accent.default)
+    (builtins.attrNames floeTokens.accent);
   # Keeps ~/.config/flow/niri-appearance.kdl pointing at the current appearance's Niri colours.
   niriAppearanceSync = pkgs.writeShellScriptBin "flow-niri-appearance" ''
-    export PATH="${lib.makeBinPath [ pkgs.coreutils pkgs.gnugrep pkgs.util-linux ]}:$PATH"
+    export PATH="${lib.makeBinPath [ pkgs.coreutils pkgs.gnugrep pkgs.util-linux pkgs.dconf ]}:$PATH"
     exec ${pkgs.bash}/bin/sh ${../session/flow-niri-appearance.sh} "$@"
   '';
   # Flow's lock screen (docs/engineering/ADR-0015-flow-lock.md): lock.qml, a Quickshell program of its own, beside the
@@ -598,6 +604,8 @@ in {
     # Screenshot: Flow's own backend, above; the rest stays as Niri's module chose it. The broker reads this when
     # it starts: after the first switch to it, Screenshot reaches Flow's backend from the next login.
     xdg.portal.extraPortals = [ screenshotPortalFiles ];
+    # flow-niri-appearance writes GNOME's color-scheme and accent-color for the portal (ADR-0024): dconf's service.
+    programs.dconf.enable = lib.mkDefault true;
     xdg.portal.config.niri."org.freedesktop.impl.portal.Screenshot" = "flow";
     # Flow adds one key to Niri's portal configuration; without Niri's own keys (if Niri's module ever ships its
     # niri-portals.conf as a package again, which this configuration would shadow) there would be no default and no

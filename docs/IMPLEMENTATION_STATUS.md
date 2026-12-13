@@ -1428,6 +1428,12 @@ The shell's controls follow one system instead of one bordered rectangle:
 - **Motion** uses the brand's quick (120 ms) and standard (220 ms) tokens and its standard curve. A *Reduce motion* setting in Desk makes every change instant, because Linux gives Quickshell no system signal for it. All "busy" indicators share one clock, so a card rebuilt by an activity update continues its sweep.
 
 Surface by surface:
+- **Appearance and accent colour** ([ADR-0024](engineering/ADR-0024-theme-and-accent.md), 13 December 2026; outside ADR-0020's trial bar, done at the user's request):
+  - Desk → Settings chooses *Dark · Polar Night* or *Light · Arctic Daylight* and one of seven accent swatches (Sea glass, the default, then Fjord, Lichen, Aurora, Heather, Cloudberry, Slate). Quick settings has a *Dark mode* switch.
+  - Each swatch is solved to Sea glass's contrast on the hardest surface, so it is as legible as text, focus ring, border and filled button in both appearances; `tests/test_floe_theme.py` checks every pair. It replaces `accent`, `accent-strong`, `focus`, `border-strong` and the band's focus; danger, warning, success and the in-use glyphs keep their colours.
+  - `floe-appearance.ini` keeps `accent=`; the shell writes it before it runs `flow-niri-appearance` (Qt's Settings delays a property's write, which had left Niri one change behind since the appearance switch existed). Niri's focus ring takes `niri-<mode>-<accent>.kdl`, the lock `FLOW_LOCK_ACCENT`, and apps GNOME's `color-scheme` and `accent-color` through the portal.
+  - The token check fails on any colour literal, colour function, colour name or swatch read in `session/*.qml`.
+  - Guest (`tests/accent_shots.py`, 2026-12-13): clicks on a swatch, the Light choice and Quick settings' switch reached the shell, the file, Niri's link, GNOME's keys and the portal; every accent in both appearances on the Island, Quick settings, Desk, its settings, the Overview, Search and the in-use capsule; the choice kept through a shell restart and a reboot; with FloeTheme's accent and focus neutralised the same clicks fail. Screenshots in `docs/screenshots/2026-12-13-accent`.
 - **Niri and the lock screen follow the appearance switch** (audit UI-04). The theme generator writes `design/generated/niri-{dark,light}.kdl` and `swaylock-{dark,light}.conf`, so `session/niri.kdl` holds no colour of its own:
   - **Niri colours:**
     - the focus colour for the active ring

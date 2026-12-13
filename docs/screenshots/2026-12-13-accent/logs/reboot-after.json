@@ -1,0 +1,31 @@
+{
+ "shell": {
+  "light": false,
+  "accent": "cloudberry",
+  "shown": "cloudberry",
+  "accent_color": "#feca9f",
+  "focus": "#feca9f",
+  "canvas": "#0b1218"
+ },
+ "file": {
+  "accent": "cloudberry",
+  "lightMode": "false"
+ },
+ "niri_link": "/etc/flow/niri-dark-cloudberry.kdl",
+ "dconf": {
+  "color-scheme": "'prefer-dark'",
+  "accent-color": "'orange'"
+ },
+ "portal": {
+  "color-scheme": 1,
+  "accent-color": [
+   0.929,
+   0.357,
+   0.0
+  ]
+ }
+}
+{
+ "check": "passed",
+ "wrong": []
+}
