@@ -407,6 +407,20 @@ class ControllerTest(ControllerCase):
         self.go(paths[2])
         self.until_in_use(lambda u: u == {"camera": [], "microphone": [], "screen": []})
 
+    def test_the_stats_count_pw_dump_s_arrays_bytes_and_pushes(self):
+        """The cost phase of tests/niri_call_smoke.py reads these (docs/performance.md, the in-use sign's cost)."""
+        paths = self.pw_dump("pwcam-before-call", "pwcam-in-call")
+        self.watch()
+        self.wait_until(lambda _: self.controller.graph.objects)
+        self.go(paths[1])
+        self.until_in_use(lambda u: u["camera"])
+        stats = self.controller.stats
+        self.assertEqual(stats["pipewire_arrays"], 2)
+        printed = sum(len((json.dumps(json.loads(p.read_bytes()), indent=2) + "\n").encode()) for p in paths)
+        self.assertEqual(stats["pipewire_bytes"], printed)  # what the fake pw-dump wrote, to the byte
+        self.assertGreater(stats["pipewire_ms"], 0)
+        self.assertEqual(stats["in_use_pushes"], 1)  # the camera and the microphone, from nothing
+
     def test_an_unchanged_result_is_not_pushed_again(self):
         changed = [o for o in json.loads((DATA / "pwcam-in-call.json").read_text())
                    if o["info"]["props"].get("node.name") == "pw-cat"]
