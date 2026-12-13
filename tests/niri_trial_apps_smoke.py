@@ -1058,7 +1058,8 @@ def settle_stats():
     import hashlib
     import socket
     state_home = os.environ.get("XDG_STATE_HOME") or str(HOME / ".local/state")
-    path = Path(os.environ["XDG_RUNTIME_DIR"]) / f"flow-controller-{hashlib.md5(state_home.encode()).hexdigest()[:12]}.sock"
+    runtime = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
+    path = runtime / f"flow-controller-{hashlib.md5(state_home.encode()).hexdigest()[:12]}.sock"
     try:
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
             connection.settimeout(5)
