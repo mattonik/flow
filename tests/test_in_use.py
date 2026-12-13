@@ -416,7 +416,8 @@ class ControllerTest(ControllerCase):
         self.until_in_use(lambda u: u["camera"])
         stats = self.controller.stats
         self.assertEqual(stats["pipewire_arrays"], 2)
-        self.assertGreater(stats["pipewire_bytes"], sum(p.stat().st_size for p in paths) // 2)
+        printed = sum(len((json.dumps(json.loads(p.read_bytes()), indent=2) + "\n").encode()) for p in paths)
+        self.assertEqual(stats["pipewire_bytes"], printed)  # what the fake pw-dump wrote, to the byte
         self.assertGreater(stats["pipewire_ms"], 0)
         self.assertEqual(stats["in_use_pushes"], 1)  # the camera and the microphone, from nothing
 

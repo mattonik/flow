@@ -102,11 +102,11 @@ PAGE = ROOT / "tests" / "call" / "index.html"
 SHELL = "/etc/flow/shell.qml"
 PIPEWIRE_CAMERA = "WebRtcPipeWireCamera"
 # The in-use sign's cost during a call (docs/performance.md): the window sampled while the camera, the microphone and a
-# screen share run, the starts and stops of a stream timed, and the limits (None until measured).
+# screen share run, and the starts and stops of a stream timed, with the limits on them.
 COST_SECONDS = 30
 COST_CYCLES = 8
 COST_LIMITS = {"controller_cpu_percent": 1.0, "pw_dump_cpu_percent": 1.0, "arrays_per_second": 10.0,
-               "pipewire_ms_per_second": 5.0, "rss_kib_max": 64 * 1024, "push_ms_median": 100.0, "push_ms_max": 250.0}
+               "pipewire_ms_per_second": 5.0, "rss_kib_max": 64 * 1024, "push_lag_ms_median": 100.0, "push_lag_ms_max": 250.0}
 # A pw-dump that stands in for the real one in the run's own PATH. "off": prints nothing. "chatty": a graph that
 # changes 200 times a second, each change an object with 2 KB of properties (the limits must fail for it).
 STAND_INS = {"off": "#!/bin/sh\nexec sleep 100000\n",
@@ -976,56 +976,75 @@ class Smoke:
         pid = self.controller_stats()["pid"]
         measured = call_cost.window(pid, COST_SECONDS, self.controller_stats)
         measured["reader"] = self.reader
-        graph = call_cost.GraphWatch()
-        pushes = call_cost.PushWatch(Path(self.env["XDG_RUNTIME_DIR"]) / (
-            f"flow-controller-{hashlib.md5(self.env['XDG_STATE_HOME'].encode()).hexdigest()[:12]}.sock"))
-        graph_ms, total_ms = [], []
+        lag, start_total, stop_total = [], [], []
         counted = self.controller_stats()
+        graph = pushes = recorder = None
         try:
+            graph = call_cost.GraphWatch()
+            pushes = call_cost.PushWatch(Path(self.env["XDG_RUNTIME_DIR"]) / (
+                f"flow-controller-{hashlib.md5(self.env['XDG_STATE_HOME'].encode()).hexdigest()[:12]}.sock"))
             time.sleep(1)
             for cycle in range(COST_CYCLES):
                 for starting in (True, False):
+                    began = time.monotonic()
                     if starting:
-                        began = time.monotonic()
                         recorder = subprocess.Popen(["pw-cat", "--record", "--target", SOURCE, "--raw", "-"],
                                                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                                     stderr=subprocess.DEVNULL)
                     else:
-                        began = time.monotonic()
                         recorder.terminate()
                     seen = wait_for(lambda: graph.first(recorder.pid, starting, began), "the stream in the graph",
                                     timeout=10, step=0.005)
                     if self.reader == "on":
                         pushed = wait_for(lambda: pushes.first(recorder.pid, starting, began), "the push",
                                           timeout=10, step=0.005)
-                        graph_ms.append(max(0.0, round((pushed - seen) * 1000, 1)))
-                        total_ms.append(round((pushed - began) * 1000, 1))
+                        # Signed: negative when the controller's push came before the smoke's own reader had parsed it.
+                        lag.append(round((pushed - seen) * 1000, 1))
+                        (start_total if starting else stop_total).append(round((pushed - began) * 1000, 1))
                     if not starting:
                         recorder.wait()
+                        recorder = None
                     time.sleep(0.5)
         finally:
-            pushes.close()
-            graph.stop()
+            if recorder is not None:  # a failed wait leaves the recording, which holds the microphone
+                recorder.kill()
+                recorder.wait()
+            pushes and pushes.close()
+            graph and graph.stop()
         after = self.controller_stats()
         for key in ("pipewire_arrays", "pipewire_bytes", "in_use_pushes"):
             measured[f"cycles_{key}"] = after[key] - counted[key]
         measured["cycles_pipewire_ms"] = round(after["pipewire_ms"] - counted["pipewire_ms"], 1)
         measured["whole_run_pipewire"] = {k: after[k] for k in ("pipewire_arrays", "pipewire_bytes", "pipewire_ms")}
-        measured["push_ms_median"] = call_cost.median(graph_ms)
-        measured["push_ms_max"] = max(graph_ms) if graph_ms else None
-        measured["push_ms_samples"] = graph_ms
-        measured["start_to_push_ms_median"] = call_cost.median(total_ms)
+        measured["push_lag_ms"] = {"min": min(lag, default=None), "median": call_cost.median(lag),
+                                   "max": max(lag, default=None), "samples": lag}
+        measured["push_lag_ms_max"] = measured["push_lag_ms"]["max"]
+        measured["push_lag_ms_median"] = measured["push_lag_ms"]["median"]
+        measured["start_to_push_ms_median"] = call_cost.median(start_total)
+        measured["stop_to_push_ms_median"] = call_cost.median(stop_total)
         print(json.dumps({"cost": measured}), flush=True)
         self.pages.commands.put("stop")
         self.pages.wait(["share-stopped"])
         self.stopped("cost, stopped by the page", node)
+        if self.reader == "off":
+            check("cost: the stand-in pw-dump was the one the controller ran: nothing was read",
+                  measured["cycles_pipewire_arrays"] == 0 and measured["whole_run_pipewire"]["pipewire_arrays"] == 0,
+                  json.dumps(measured))
+        elif self.reader == "chatty":
+            check("cost: the stand-in pw-dump was the one the controller ran: it read a stream of arrays",
+                  measured["arrays_per_second"] > 100, json.dumps(measured))
         if self.reader != "off":
             if self.reader == "on":  # the reader saw the starts and stops, so a quiet window means a quiet call
                 check("cost: the controller read the graph's changes and pushed each start and stop",
                       measured["cycles_pipewire_arrays"] >= 2 * COST_CYCLES and measured["cycles_in_use_pushes"]
                       >= 2 * COST_CYCLES, json.dumps(measured))
+            figures = [key for key in COST_LIMITS if self.reader == "on" or not key.startswith("push_")
+                       and key != "pw_dump_cpu_percent"]  # a chatty stand-in is not named pw-dump
+            check("cost: every limit has a figure, and pw-dump was found to count its CPU",
+                  all(isinstance(measured.get(key), (int, float)) for key in figures)
+                  and (self.reader != "on" or bool(measured["pw_dump_pids"])), json.dumps(measured))
             for key, limit in COST_LIMITS.items():
-                if limit is not None and measured.get(key) is not None:
+                if key in measured and measured[key] is not None:
                     check(f"cost: {key} < {limit}", measured[key] < limit, f"{measured[key]} (limit {limit})")
         return measured
 

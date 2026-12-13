@@ -77,8 +77,6 @@ class GraphWatch(threading.Thread):
         self.graph, self.monitor = in_use.Graph(), in_use.Monitor()
         self.events = []  # (at, pids recording from the microphone)
         self.lock = threading.Lock()
-        self.arrays = 0
-        self.bytes = 0
         self.start()
 
     def run(self):
@@ -88,9 +86,7 @@ class GraphWatch(threading.Thread):
             data = os.read(fd, 1 << 20)
             if not data:
                 return
-            self.bytes += len(data)
             for objects in self.monitor.feed(data):
-                self.arrays += 1
                 self.graph.apply(objects)
                 pids = frozenset(pid for _, pid in in_use.streams(self.graph, "microphone"))
                 if pids != last:
@@ -174,10 +170,11 @@ def window(controller, seconds, stats):
     arrays = later["pipewire_arrays"] - counted["pipewire_arrays"]
     return {"seconds": round(elapsed, 1),
             "controller_cpu_percent": percent(before["controller"], after["controller"], elapsed),
-            "pw_dump_cpu_percent": round(sum(percent(before[n], after[n], elapsed) or 0 for n in before
-                                             if n != "controller"), 2),
+            "pw_dump_pids": pw,
+            "pw_dump_cpu_percent": round(sum(percent(before[n], after[n], elapsed) for n in before
+                                             if n != "controller"), 2) if pw else None,
             "arrays_per_second": round(arrays / elapsed, 2),
             "bytes_per_second": round((later["pipewire_bytes"] - counted["pipewire_bytes"]) / elapsed),
             "pipewire_ms_per_second": round((later["pipewire_ms"] - counted["pipewire_ms"]) / elapsed, 2),
             "pushes": later["in_use_pushes"] - counted["in_use_pushes"],
-            "rss_kib_max": max(r for r in rss if r), "rss_kib_end": rss[-1]}
+            "rss_kib_max": max((r for r in rss if r), default=None), "rss_kib_end": rss[-1]}
