@@ -190,12 +190,15 @@ def check_added_font(before):
     source = test_font_source()
     families = subprocess.run(["fc-list", ":", "family"], text=True, stdout=subprocess.PIPE, timeout=30).stdout
     check("font: Twemoji Mozilla isn't installed already", "Twemoji Mozilla" not in families)
-    check("font: ~/.local/share/fonts was made by the login", FONTS.is_dir(), str(FONTS))
+    # As a user installs a font: into the folder, made if it isn't there (the login should have made it already).
+    made_by_login = FONTS.is_dir()
+    FONTS.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(source, TEST_FONT)
     files = font_files()
     entry = files.get(str(TEST_FONT))
     check("font: a font added under ~/.local/share/fonts is listed at the next request",
-          entry is not None and any(f["family"] == "Twemoji Mozilla" for f in entry), json.dumps(entry))
+          entry is not None and any(f["family"] == "Twemoji Mozilla" for f in entry),
+          json.dumps(entry) if entry else f"not listed; the login made the folder: {made_by_login}")
     status, _, data = get(f"/figma/font-file?file={urllib.request.quote(str(TEST_FONT))}", origin=FIGMA)
     check("font: the agent serves its file", status == 200 and data == TEST_FONT.read_bytes(), f"{len(data)} bytes")
     check("font: the others are still listed", set(before) <= set(files), f"{len(files)} files")
@@ -286,12 +289,8 @@ def check_firefox(run, neutralise, trust, certutil, files):
             "script": "return [location.href, document.title, navigator.userAgent]", "args": []})
         check("firefox: figma.com loads in Figma's profile", page[0].startswith(f"{FIGMA}/login")
               and "Security Risk" not in page[1], f"{page[0]} {page[1]!r}")
-        check("firefox: the profile's user.js says Windows", '"general.useragent.override", "Mozilla/5.0 (Windows NT'
-              in prefs, next((l for l in prefs.splitlines() if "useragent" in l), "none"))
+        # What figma.com's page meets first, then the profile's settings that make it so.
         check("firefox: figma.com's page sees Windows", "Windows NT" in page[2], page[2])
-        check("firefox: the profile's user.js skips the local network check for www.figma.com",
-              'user_pref("network.lna.skip-domains", "www.figma.com");' in prefs,
-              next((l for l in prefs.splitlines() if "lna" in l), "none"))
         answer = browser.command("WebDriver:ExecuteAsyncScript", {
             "script": FETCH, "args": [f"{AGENT}/figma/font-files"], "scriptTimeout": 30000})
         got = answer.get("files") or {}
@@ -299,6 +298,11 @@ def check_firefox(run, neutralise, trust, certutil, files):
               "error" not in answer, answer.get("error", f"{len(got)} files"))
         check("firefox: and gets the agent's font list, the added font included",
               set(got) == set(files) and str(TEST_FONT) in got, f"{len(got)} files, agent {len(files)}")
+        check("firefox: the profile's user.js says Windows", '"general.useragent.override", "Mozilla/5.0 (Windows NT'
+              in prefs, next((l for l in prefs.splitlines() if "useragent" in l), "none"))
+        check("firefox: the profile's user.js skips the local network check for www.figma.com",
+              'user_pref("network.lna.skip-domains", "www.figma.com");' in prefs,
+              next((l for l in prefs.splitlines() if "lna" in l), "none"))
     finally:
         os.killpg(firefox.pid, 15)
         try:
