@@ -79,7 +79,7 @@ let
   '';
   # The shell's files, as one store directory: /etc/flow, and the restart trigger of the shell's unit.
   # Niri's appearance files are here because the shell copies the active one for Niri to include.
-  shellFiles = pkgs.linkFarm "flow-shell" [
+  shellFiles = pkgs.linkFarm "flow-shell" ([
     { name = "shell.qml"; path = ../session/shell.qml; }
     { name = "FloeTheme.qml"; path = ../session/FloeTheme.qml; }
     { name = "niri-dark.kdl"; path = ../design/generated/niri-dark.kdl; }
@@ -89,7 +89,7 @@ let
     # The accents (ADR-0024): their ids and GNOME names, and each other swatch's Niri colours, named from the tokens.
     { name = "accents.tsv"; path = ../design/generated/accents.tsv; }
   ] ++ lib.concatMap (accent: map (mode: { name = "niri-${mode}-${accent}.kdl"; path = ../design/generated + "/niri-${mode}-${accent}.kdl"; })
-    [ "dark" "light" ]) otherAccents;
+    [ "dark" "light" ]) otherAccents);
   floeTokens = builtins.fromJSON (builtins.readFile ../design/tokens/floe.tokens.json);
   otherAccents = builtins.filter (key: !(lib.hasPrefix "$" key) && key != "default" && key != floeTokens.accent.default)
     (builtins.attrNames floeTokens.accent);
