@@ -1,0 +1,26 @@
+/* The film's stand-in apps: light, plain and made up. No product's name, logo or look. */
+:root { --ink: #1d2328; --muted: #6b7680; --line: #e3e7ea; --soft: #f4f6f7; --accent: #3b7dd8; --paper: #fff; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--paper); color: var(--ink);
+             font: 15px/1.45 "Inter", "Noto Sans", "DejaVu Sans", sans-serif; overflow: hidden; }
+.app { display: grid; height: 100%; }
+.bar { display: flex; align-items: center; gap: 10px; padding: 0 18px; height: 52px; border-bottom: 1px solid var(--line);
+       font-weight: 600; }
+.bar .dim { color: var(--muted); font-weight: 400; }
+.side { background: var(--soft); border-right: 1px solid var(--line); padding: 14px 10px; overflow: hidden; }
+.side h4 { margin: 14px 8px 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.side .row { display: flex; align-items: center; gap: 10px; padding: 7px 8px; border-radius: 8px; white-space: nowrap; }
+.side .row.on { background: #e4ecf8; color: #1d4f99; font-weight: 600; }
+.dot { width: 28px; height: 28px; border-radius: 50%; flex: none; display: grid; place-items: center; color: #fff;
+       font-size: 12px; font-weight: 700; }
+.badge { margin-left: auto; background: var(--accent); color: #fff; border-radius: 10px; font-size: 11px; padding: 1px 7px; }
+.feed { overflow: hidden; padding: 18px 22px; display: flex; flex-direction: column; gap: 14px; justify-content: flex-end; }
+.msg { display: flex; gap: 12px; max-width: 720px; }
+.msg .who { font-weight: 600; }
+.msg .when { color: var(--muted); font-size: 12px; margin-left: 6px; }
+.compose { margin: 0 18px 18px; border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; color: var(--muted); }
+.bubble { padding: 9px 13px; border-radius: 16px; max-width: 78%; }
+.me { align-self: flex-end; background: var(--accent); color: #fff; border-bottom-right-radius: 4px; }
+.them { align-self: flex-start; background: #eef1f3; border-bottom-left-radius: 4px; }
+button { font: inherit; border: 0; border-radius: 9px; padding: 7px 14px; background: var(--soft); color: var(--ink); }
+button.primary { background: var(--accent); color: #fff; }
