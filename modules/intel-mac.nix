@@ -11,8 +11,9 @@
 let
   cfg = config.services.flow.intelMac;
   # flow-air-check (session/air_check.py): the first-boot report of ADR-0020's hardware checks, compiled once like Flow's
-  # other Python. It reads only, runs the system's own nmcli, upower, pw-dump, niri and busctl, and is told the two options
-  # and the EFI partition's mount point.
+  # other Python. It reads only, runs the system's own nmcli, upower, pw-dump, niri, busctl, systemctl and fc-list, asks Figma's
+  # font helper on 127.0.0.1 for its font list, and is told the two options, whether Figma's fonts are on, and the EFI
+  # partition's mount point.
   airCheckPython = pkgs.runCommand "flow-air-check-python" { nativeBuildInputs = [ pkgs.python3 ]; } ''
     mkdir $out
     cp ${../session/air_check.py} $out/air_check.py
@@ -21,9 +22,10 @@ let
   airCheck = pkgs.writeShellScriptBin "flow-air-check" ''
     export PYTHONPATH="${airCheckPython}"
     export PATH="${lib.makeBinPath [ config.networking.networkmanager.package config.services.upower.package
-      config.services.pipewire.package config.programs.niri.package config.systemd.package ]}:$PATH"
+      config.services.pipewire.package config.programs.niri.package config.systemd.package pkgs.fontconfig ]}:$PATH"
     export FLOW_AIR_BROADCOM_WIFI=${if cfg.broadcomWifi then "1" else "0"}
     export FLOW_AIR_CAMERA=${if cfg.camera then "1" else "0"}
+    export FLOW_AIR_FIGMA_FONTS=${if config.services.flow.figmaFonts.enable then "1" else "0"}
     export FLOW_AIR_ESP=${config.boot.loader.efi.efiSysMountPoint}
     exec ${pkgs.python3}/bin/python3 -S -P -m air_check "$@"
   '';
@@ -44,6 +46,9 @@ in {
   config = lib.mkMerge [
     {
       services.flow.enable = true;
+      # Figma's font helper (ADR-0022, "Figma's fonts"), so the Figma place's files show the fonts installed here: the
+      # trial's check 7.
+      services.flow.figmaFonts.enable = lib.mkDefault true;
       # Its menu lists the system's last ten generations, each with its kernel and initrd on the EFI partition, which is
       # why docs/intel-mac-install.md gives NixOS an EFI partition of its own rather than macOS's 200 MB one.
       boot.loader.systemd-boot.enable = true;
