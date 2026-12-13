@@ -91,7 +91,7 @@ let
   ] ++ lib.concatMap (accent: map (mode: { name = "niri-${mode}-${accent}.kdl"; path = ../design/generated + "/niri-${mode}-${accent}.kdl"; })
     [ "dark" "light" ]) otherAccents);
   floeTokens = builtins.fromJSON (builtins.readFile ../design/tokens/floe.tokens.json);
-  otherAccents = builtins.filter (key: !(lib.hasPrefix "$" key) && key != "default" && key != floeTokens.accent.default)
+  otherAccents = builtins.filter (key: builtins.isAttrs floeTokens.accent.${key} && key != floeTokens.accent.default)
     (builtins.attrNames floeTokens.accent);
   # Keeps ~/.config/flow/niri-appearance.kdl pointing at the current appearance's Niri colours.
   niriAppearanceSync = pkgs.writeShellScriptBin "flow-niri-appearance" ''
@@ -573,6 +573,8 @@ in {
     # Screenshot: Flow's own backend, above; the rest stays as Niri's module chose it. The broker reads this when
     # it starts: after the first switch to it, Screenshot reaches Flow's backend from the next login.
     xdg.portal.extraPortals = [ screenshotPortalFiles ];
+    # flow-niri-appearance writes GNOME's color-scheme and accent-color for the portal (ADR-0024): dconf's service.
+    programs.dconf.enable = lib.mkDefault true;
     xdg.portal.config.niri."org.freedesktop.impl.portal.Screenshot" = "flow";
     # Flow adds one key to Niri's portal configuration; without Niri's own keys (if Niri's module ever ships its
     # niri-portals.conf as a package again, which this configuration would shadow) there would be no default and no

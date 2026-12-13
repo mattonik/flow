@@ -424,6 +424,16 @@ class SupervisorTest(unittest.TestCase):
                 self.assertEqual(stage.calls("quickshell")[0].split("|")[7], "")
                 self.assertIn(f"--config {stage.themes}/swaylock-dark.conf ", stage.calls("swaylock")[0])
 
+    def test_without_a_runtime_folder_swaylock_still_takes_the_accent(self):
+        stage = self.stage()
+        (stage.themes / "swaylock-dark-lichen.conf").write_text("color=000000\n")
+        (stage.home / ".config" / "floe-appearance.ini").write_text("[General]\naccent=lichen\n")
+        stage.env.pop("XDG_RUNTIME_DIR")
+        with patch.object(flow_lock.os, "execve", side_effect=SystemExit("exec")) as execve:
+            with self.assertRaises(SystemExit):
+                self.run_main(stage)
+        self.assertIn(f"{stage.themes}/swaylock-dark-lichen.conf", execve.call_args[0][1])
+
     def test_an_accent_without_a_swaylock_file_uses_the_modes(self):
         self.assertEqual(flow_lock.swaylock_config("/t", False, "nonesuch"), "/t/swaylock-dark.conf")
         self.assertEqual(flow_lock.swaylock_config("/t", True, ""), "/t/swaylock-light.conf")

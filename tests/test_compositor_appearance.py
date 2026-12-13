@@ -293,7 +293,7 @@ class NiriAppearanceSyncTest(unittest.TestCase):
 
     def test_an_accent_that_is_not_one_is_the_default(self):
         self.install_accents()
-        for value in ("nonesuch", "../../etc", "Fjord", "fjord x", ""):
+        for value in ("nonesuch", "../../etc", "Fjord", "fjord x", "", "fjor.", ".*", "fj[o]rd"):
             with self.subTest(value=value):
                 self.settings(f"accent={value}\n")
                 self.assertEqual(self.sync(), str(self.installed / "niri-dark.kdl"))

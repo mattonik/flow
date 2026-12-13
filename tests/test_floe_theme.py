@@ -1,4 +1,8 @@
-"""Static consistency checks for Floe appearance (not a native QML test)."""
+"""Static consistency checks for Floe appearance (not a native QML test).
+
+The QML is checked here only as text: that the shell and the lock bind FloeTheme's roles, pass the chosen accent and
+hold no colour of their own. What the bindings do when a swatch or switch is clicked (the shell, the saved file, Niri's
+link, GNOME's keys and the portal agreeing) is checked in the guest by tests/accent_shots.py, which CI doesn't run."""
 import json
 import importlib.util
 from pathlib import Path
@@ -36,6 +40,14 @@ def luminance(h):
     c = [int(h[i:i+2],16)/255 for i in (1,3,5)]
     v = [x/12.92 if x <= .04045 else ((x+.055)/1.055)**2.4 for x in c]
     return sum(a*b for a,b in zip(v,(.2126,.7152,.0722)))
+def oklab_distance(a, b):
+    def lab(h):
+        r, g, bl = [x/12.92 if x <= .04045 else ((x+.055)/1.055)**2.4 for x in (int(h[i:i+2], 16)/255 for i in (1, 3, 5))]
+        l, m, s = [v ** (1/3) for v in (.4122214708*r+.5363325363*g+.0514459929*bl, .2119034982*r+.6806995451*g+.1073969566*bl,
+                                        .0883024619*r+.2817188376*g+.6299787005*bl)]
+        return (.2104542553*l+.7936177850*m-.0040720468*s, 1.9779984951*l-2.4285922050*m+.4505937099*s,
+                .0259040371*l+.7827717662*m-.8086757660*s)
+    return sum((x - y) ** 2 for x, y in zip(lab(a), lab(b))) ** .5
 def contrast(a,b):
     x,y = sorted((luminance(a),luminance(b)),reverse=True)
     return (x+.05)/(y+.05)
@@ -122,6 +134,13 @@ class FloeThemeTest(unittest.TestCase):
                     self.assertGreaterEqual(contrast(p["accent"], p["on-accent"]), 4.5)
                     self.assertGreaterEqual(contrast(p["accent-strong"], p["on-accent"]), 4.5)
                     self.assertGreaterEqual(contrast(p["accent"], p["surface-raised"]), 3.0)  # a switch's handle
+            # Kept apart from the colours that mean something (danger, warning, success: the in-use glyphs, errors): at
+            # least the default's own distance from success, in OKLab. Cloudberry is the nearest to warning.
+            for mode in ("dark", "light"):
+                p = GENERATOR.swatch_palette(TOKENS, mode, name)
+                for meaning in ("danger", "warning", "success"):
+                    with self.subTest(accent=name, mode=mode, apart_from=meaning):
+                        self.assertGreaterEqual(oklab_distance(p["accent"], p[meaning]), 0.035)
             # The band of a notched MacBook is black in both appearances; its focus ring is the dark accent.
             with self.subTest(accent=name, band=True):
                 self.assertGreaterEqual(contrast(TOKENS["band"]["fill"]["$value"], ACCENTS[name]["dark"]["accent"]["$value"]), 3.0)
@@ -154,14 +173,15 @@ class FloeThemeTest(unittest.TestCase):
         # Every colour comes from FloeTheme's roles, so a mode or an accent reaches it. A literal, a computed colour,
         # a colour's name or a swatch read past the roles would keep one look under every choice.
         for name, text in SURFACES.items():
-            code = re.sub(r"//[^\n]*", "", text)
+            code = re.sub(r"(?m)(^|\s)//[^\n]*", r"\1", text)
             with self.subTest(file=name):
                 self.assertNotRegex(code, r"#[0-9A-Fa-f]{3,8}\b")
                 self.assertNotRegex(code, r"\bQt\.(rgba|hsla|hsva|lighter|darker|tint|color)\s*\(")
-                literals = set(re.findall(r'"([a-z]+)"', code)) & NAMED_COLOURS
-                # Words that are colour names but used as text or ids elsewhere: none may sit in a colour binding.
-                for word in literals:
-                    self.assertNotRegex(code, rf'[cC]olor\s*:[^\n]*"{word}"', word)
+                # QColor reads a name in any case, wherever the string is bound; the surfaces hold none, so any is one.
+                self.assertEqual({w.lower() for w in re.findall(r'"([A-Za-z]+)"', code)} & NAMED_COLOURS, set())
+                # textSecondary is Sea glass's value in both appearances: as a border or ring it would look like the
+                # accent by default and never follow another. It is for text only.
+                self.assertNotRegex(code, r"(border\.color|selectionColor)\s*:[^\n]*textSecondary")
                 self.assertNotIn("accentSwatches", code)
                 self.assertNotRegex(code, r"\bswatch\.")
         # Only the accent choice draws a swatch other than the current one.

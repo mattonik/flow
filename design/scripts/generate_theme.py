@@ -204,6 +204,15 @@ def main():
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(content, encoding="utf-8")
             print("generated", path.relative_to(ROOT))
+    # A swatch taken out of the tokens leaves no files behind: flow-lock would still find its swaylock file.
+    wanted = {path for path, _ in outputs}
+    for path in sorted((ROOT / "design/generated").glob("*-*-*.*")):
+        if path.name.startswith(("niri-", "swaylock-")) and path not in wanted:
+            if args.check:
+                outdated.append(str(path.relative_to(ROOT)) + " (no swatch)")
+            else:
+                path.unlink()
+                print("removed", path.relative_to(ROOT))
     if outdated:
         print("Stale generated files: " + ", ".join(outdated), file=sys.stderr)
         return 1

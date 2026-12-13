@@ -10,7 +10,7 @@ leaves its lock running: a session lock outlives its client in Niri, and a new c
 -f returns once the screen is locked (swayidle's before-sleep and lock, Search's Lock screen); the supervisor goes on in the
 background. Without it, flow-lock returns when the session is unlocked. A user's own swaylock configuration wins: with one,
 flow-lock runs swaylock with it and these arguments, as Flow did before. The installed wrapper passes the programs and files
-before "--": --quickshell, --qml, --swaylock and --themes (swaylock-dark.conf and swaylock-light.conf from the design tokens).
+before "--": --quickshell, --qml, --swaylock and --themes (swaylock-<mode>.conf and swaylock-<mode>-<accent>.conf from the design tokens).
 
 Exit status: 0 once unlocked (or, with -f, once locked; or when another flow-lock already supervises the lock); 1 if no lock
 could be started at all. Once the session has been locked, it never gives up: it keeps trying until a lock unlocks it.

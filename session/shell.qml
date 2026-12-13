@@ -2361,8 +2361,7 @@ ShellRoot {
     }
     // A change of appearance, accent or Reduce motion is written to the file at once, then Niri and apps follow it
     // (session/flow-niri-appearance.sh reads the file). Qt's Settings writes a changed property about half a second
-    // later, and its sync() doesn't write that pending value: in the guest, Niri's colours and the portal were one
-    // change behind. setValue() puts the value in the file before the script starts.
+    // later, and its sync() doesn't write that pending value; setValue() puts it in the file before the script starts.
     function saveAppearance(settings, key, value) {
         settings[key] = value
         settings.setValue(key, value)
