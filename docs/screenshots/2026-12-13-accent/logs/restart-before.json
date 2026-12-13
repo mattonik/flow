@@ -1,0 +1,31 @@
+{
+ "shell": {
+  "light": true,
+  "accent": "fjord",
+  "shown": "fjord",
+  "accent_color": "#24527f",
+  "focus": "#24527f",
+  "canvas": "#dfe9e6"
+ },
+ "file": {
+  "accent": "fjord",
+  "lightMode": "true"
+ },
+ "niri_link": "/etc/flow/niri-light-fjord.kdl",
+ "dconf": {
+  "color-scheme": "'prefer-light'",
+  "accent-color": "'blue'"
+ },
+ "portal": {
+  "color-scheme": 2,
+  "accent-color": [
+   0.208,
+   0.518,
+   0.894
+  ]
+ }
+}
+{
+ "check": "passed",
+ "wrong": []
+}

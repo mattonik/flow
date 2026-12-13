@@ -1,0 +1,34 @@
+2026-12-13T09:43:22Z hold 2 start; running /nix/store/21lfalnsg6djgpazyfc60cnfq009qxlp-nixos-system-floe-test-26.11.20261107.f4a03c0; boot system-227-link
+2026-12-13T09:43:22Z claude/theme-accent@9a92a7f installed (test) rc 1
+2026-12-13T09:43:51Z hold 2 start; running /nix/store/21lfalnsg6djgpazyfc60cnfq009qxlp-nixos-system-floe-test-26.11.20261107.f4a03c0; boot system-227-link
+2026-12-13T09:43:52Z claude/theme-accent@9a92a7f installed (test) rc 0
+2026-12-13T09:44:24Z click rc 1
+2026-12-13T09:46:55Z shots rc 0
+2026-12-13T09:46:57Z restart-before rc 0
+2026-12-13T09:47:07Z restart-after rc 0
+2026-12-13T09:47:12Z claude/theme-accent@9a92a7f with FloeTheme's accent and focus neutralised installed (test) rc 0
+2026-12-13T09:47:35Z click neutralised rc 1
+2026-12-13T09:47:42Z claude/theme-accent@9a92a7f installed (switch) rc 0
+2026-12-13T09:47:52Z reboot-before rc 0
+2026-12-13T09:47:55Z hold 2 end; rebooting
+2026-12-13T09:50:30Z hold 3 start; up 142.99 s; running /nix/store/3bjxnkk1cxi17742qw8k3wflpk2jhy4l-nixos-system-floe-test-26.11.20261107.f4a03c0; boot system-228-link
+2026-12-13T09:50:33Z reboot-after rc 1
+2026-12-13T09:50:36Z click rc 1
+2026-12-13T09:50:38Z claude/theme-accent@9a92a7f with FloeTheme's accent and focus neutralised installed (test) rc 0
+2026-12-13T09:51:01Z click neutralised rc 1
+2026-12-13T09:51:02Z claude/theme-accent@9a92a7f installed (test) rc 0
+2026-12-13T09:51:14Z main@f141242 installed (switch) rc 0
+2026-12-13T09:51:22Z settings: [General] lightMode=false reduceMotion=false ; dconf color-scheme [] accent []; niri link /etc/flow/niri-dark.kdl
+2026-12-13T09:51:22Z hold 3 end; running /nix/store/ccqr39wvdzvrsy72c6zkj98pznr4qz5y-nixos-system-floe-test-26.11.20261107.f4a03c0; boot system-229-link
+2026-12-13T09:52:31Z hold 4 start; running /nix/store/8fmdk6ijrmhfwpm44lcj0w2jmnr16ljw-nixos-system-floe-test-26.11.20261107.f4a03c0; boot system-230-link
+2026-12-13T09:52:33Z branch installed (switch) rc 0
+2026-12-13T09:52:48Z click rc 0
+2026-12-13T09:52:50Z reboot-before rc 0
+Created symlink '/home/floe/.config/systemd/user/graphical-session.target.wants/flow-accent-bootcheck.service' → '/home/floe/.config/systemd/user/flow-accent-bootcheck.service'.
+2026-12-13T09:52:53Z hold 4 end; rebooting into system-231-link
+2026-12-13T09:53:12Z bootcheck start; up 6.73 s; running /nix/store/z23rarj86ikyir7sfz82sg7zrkvshsi0-nixos-system-floe-test-26.11.20261107.f4a03c0
+2026-12-13T09:53:16Z reboot-after rc 0
+2026-12-13T09:53:20Z bootcheck end; unit removed
+2026-12-13T09:53:55Z hold 5 start; running /nix/store/z23rarj86ikyir7sfz82sg7zrkvshsi0-nixos-system-floe-test-26.11.20261107.f4a03c0; boot system-231-link
+2026-12-13T09:54:07Z main installed rc 0; settings: [General] lightMode=false reduceMotion=false ; dconf [][]; niri link /etc/flow/niri-dark.kdl; systemd dir gone
+2026-12-13T09:54:07Z hold 5 end; running /nix/store/8fmdk6ijrmhfwpm44lcj0w2jmnr16ljw-nixos-system-floe-test-26.11.20261107.f4a03c0; boot system-232-link
