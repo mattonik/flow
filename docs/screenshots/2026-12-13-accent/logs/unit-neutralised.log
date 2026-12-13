@@ -12,3 +12,13 @@ CAUGHT  apps are not told the accent: 6 failing, e.g. ERROR: test_an_accent_that
 CAUGHT  the lock is not given the accent: 7 failing, e.g. FAIL: test_an_accent_that_is_not_an_id_is_the_default (tests.test_flow_lock.SupervisorTest.test_an_accent_that_is_not_an_id_is_the_default) (value='../../etc/passwd')
 CAUGHT  swaylock ignores the accent: 1 failing, e.g. FAIL: test_the_accent_reaches_both_locks (tests.test_flow_lock.SupervisorTest.test_the_accent_reaches_both_locks)
 clean: yes
+# The review's surviving mutants, after its fixes
+CAUGHT  property color with a name: FAIL: test_no_surface_hard_codes_a_colour (tests.test_floe_theme.FloeThemeTest.test_no_surface_hard_codes_a_colour) (file='shell.qml')
+CAUGHT  a capitalised name: FAIL: test_no_surface_hard_codes_a_colour (tests.test_floe_theme.FloeThemeTest.test_no_surface_hard_codes_a_colour) (file='shell.qml')
+CAUGHT  a name on the next line: FAIL: test_no_surface_hard_codes_a_colour (tests.test_floe_theme.FloeThemeTest.test_no_surface_hard_codes_a_colour) (file='shell.qml')
+CAUGHT  textSecondary as a focus ring: FAIL: test_no_surface_hard_codes_a_colour (tests.test_floe_theme.FloeThemeTest.test_no_surface_hard_codes_a_colour) (file='shell.qml')
+CAUGHT  a hex after file://: FAIL: test_no_surface_hard_codes_a_colour (tests.test_floe_theme.FloeThemeTest.test_no_surface_hard_codes_a_colour) (file='shell.qml')
+CAUGHT  the script's id filter removed: FAIL: test_an_accent_that_is_not_one_is_the_default (tests.test_compositor_appearance.NiriAppearanceSyncTest.test_an_accent_that_is_not_one_is_the_default) (value='fjor.')
+CAUGHT  no-runtime swaylock ignores the accent: FAIL: test_without_a_runtime_folder_swaylock_still_takes_the_accent (tests.test_flow_lock.SupervisorTest.test_without_a_runtime_folder_swaylock_still_takes_the_accent)
+CAUGHT  Cloudberry light at warning: FAIL: test_every_accent_swatch_is_as_legible_as_the_default (tests.test_floe_theme.FloeThemeTest.test_every_accent_swatch_is_as_legible_as_the_default) (accent='cloudberry', mode='light', apart_from='warning')
+clean: yes

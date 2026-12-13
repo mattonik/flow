@@ -103,10 +103,16 @@ of a file's missing keys over what it held otherwise, as `shell.qml` explains at
 
 ### 6. Tests
 
-- `tests/test_floe_theme.py`: every swatch passes the contrast pairs above in both modes; Sea glass equals the semantic
-  `accent`; the generated QML holds every swatch; no `#rrggbb` in `shell.qml` or `lock.qml` (lock is new); no surface
-  reads a swatch directly (only `floeTheme.accent` and the roles above), so a hard-coded accent fails.
-- A unit test of `flow-niri-appearance` per accent, and of `flow_lock.py`'s accent.
+- `tests/test_floe_theme.py`: every swatch passes the contrast pairs above in both modes, and keeps at least Sea
+  glass's own OKLab distance (0.035) from danger, warning and success; Sea glass equals the semantic roles; the
+  generated QML holds every swatch and binds the accent roles to it. In every `session/*.qml` but the theme: no hex
+  colour, no `Qt.rgba`/`hsla`/`lighter`-style computed colour, no string that is a colour name in any case, no swatch
+  read past the roles, and no `textSecondary` (Sea glass's twin) as a border or selection colour. So a hard-coded
+  accent fails, as a literal or as the one role that looks like it by default.
+- *Its limit:* the QML is checked as text. What a click does (the shell, the file, Niri's link, GNOME's keys and the
+  portal agreeing) is checked only in the guest, by `tests/accent_shots.py`, which CI doesn't run.
+- `generate_theme.py --check` also fails on a removed swatch's leftover Niri or swaylock file.
+- A unit test of `flow-niri-appearance` per accent (and for ids that are not one), and of `flow_lock.py`'s accent.
 - In the guest: screenshots of each accent in Light and Dark on the Island, Quick settings, Desk, Overview, Search
   and the in-use capsule; the choice kept through a shell restart and a reboot; the tests failing with the wiring
   neutralised.
