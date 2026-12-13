@@ -76,6 +76,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import threading
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -627,11 +628,30 @@ def prepare(run, what=None, layout="side-by-side"):
         # Teams one step (10% of the column) taller, from ChatGPT below it, once the web apps have taken the column's
         # even heights (Chromium commits a new size about a second late).
         steady_heights()
+        seen, done = [], []
+
+        def watch():  # the column's heights while the step runs, printed if it is refused
+            start = time.monotonic()
+            while not done:
+                try:
+                    now = heights()
+                except (Failed, OSError, subprocess.SubprocessError, ValueError):
+                    now = None
+                if not seen or seen[-1][1] != now:
+                    seen.append((round(time.monotonic() - start, 3), now))
+                time.sleep(0.02)
+        watcher = threading.Thread(target=watch, daemon=True)
+        watcher.start()
         try:
             base.spaces("member-taller", str(window("teams")["id"]))
         except Failed:
+            done.append(True)
+            watcher.join()
+            print(json.dumps({"heights during the refused step": seen}), flush=True)
             sizes("member-taller refused")
             raise
+        done.append(True)
+        watcher.join()
         wait_for(lambda: (lambda g: g.get("stack_ratios"))(next(g for g in load("groups.json")["groups"]
                                                                 if g["id"] == group_id)),
                  "the Group to save its heights")
