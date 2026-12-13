@@ -638,35 +638,43 @@ def prepare(run, what=None, layout="side-by-side"):
     base.spaces("pin-group", group_id)
     if layout == "stack":
         # Teams one step (10% of the column) taller, from ChatGPT below it, once the web apps have taken the column's
-        # even heights (Chromium commits a new size about a second late). Set-up, not under test: while their pages
-        # still load after the launch, the web apps have taken over three seconds to commit the step, past Taller's
-        # reads, which refused it. So they get time to load first.
+        # even heights (Chromium commits a new size about a second late). Set-up, not under test: the web apps have
+        # taken over three seconds to commit the step, past Taller's reads, which refused it; more often while their
+        # pages still load after the launch. So they get time to load first, and a refused step is tried once more
+        # once the column is back at its even heights.
         time.sleep(10)
-        steady_heights()
-        seen, done = [], []
+        for attempt in (1, 2):
+            if attempt == 2:
+                wait_for(lambda: (lambda h: max(h.values()) - min(h.values()) <= HEIGHT_SLACK)(heights()),
+                         lambda: f"the even heights back after the refused step: {heights()}", timeout=30)
+            steady_heights()
+            seen, done = [], []
 
-        def watch():  # the column's heights while the step runs, printed if it is refused
-            start = time.monotonic()
-            while not done:
-                try:
-                    now = heights()
-                except (Failed, OSError, subprocess.SubprocessError, ValueError):
-                    now = None
-                if not seen or seen[-1][1] != now:
-                    seen.append((round(time.monotonic() - start, 3), now))
-                time.sleep(0.02)
-        watcher = threading.Thread(target=watch, daemon=True)
-        watcher.start()
-        try:
-            base.spaces("member-taller", str(window("teams")["id"]))
-        except Failed:
+            def watch():  # the column's heights while the step runs, printed if it is refused
+                start = time.monotonic()
+                while not done:
+                    try:
+                        now = heights()
+                    except (Failed, OSError, subprocess.SubprocessError, ValueError):
+                        now = None
+                    if not seen or seen[-1][1] != now:
+                        seen.append((round(time.monotonic() - start, 3), now))
+                    time.sleep(0.02)
+            watcher = threading.Thread(target=watch, daemon=True)
+            watcher.start()
+            try:
+                base.spaces("member-taller", str(window("teams")["id"]))
+            except Failed:
+                done.append(True)
+                watcher.join()
+                print(json.dumps({"heights during the refused step": seen, "attempt": attempt}), flush=True)
+                sizes("member-taller refused")
+                if attempt == 2:
+                    raise
+                continue
             done.append(True)
             watcher.join()
-            print(json.dumps({"heights during the refused step": seen}), flush=True)
-            sizes("member-taller refused")
-            raise
-        done.append(True)
-        watcher.join()
+            break
         wait_for(lambda: (lambda g: g.get("stack_ratios"))(next(g for g in load("groups.json")["groups"]
                                                                 if g["id"] == group_id)),
                  "the Group to save its heights")
