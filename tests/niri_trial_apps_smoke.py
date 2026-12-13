@@ -296,6 +296,8 @@ def verify(how, record, session):
     mine = [g for g in load("groups.json")["groups"] if set(g["members"]) & {APPS[n] for n in GROUP}]
     check(f"{how}: one Group holds Teams, ChatGPT and Messages", len(mine) == 1 and mine[0]["id"] == group_id,
           json.dumps(mine))
+    if base.group_identity(mine[0]) != record["group"]:
+        group_diagnosis(how)
     check(f"{how}: the Group keeps its ID, name, members, layout and proportions",
           base.group_identity(mine[0]) == record["group"], f"{base.group_identity(mine[0])} (before: {record['group']})")
     wanted = {APPS[n]: ids[n] for n in GROUP}
@@ -938,14 +940,15 @@ def suspend(run, how):
             set_pm_test("none")
     entries = found["entries"]
     closed = journal_line(entries, "systemd-logind", r"^Lid closed\.")
-    asked = journal_line(entries, "systemd-logind", r"^The system will suspend now!")
+    asked = journal_line(entries, "systemd-logind", r"^Suspending\.\.\.$")
+    performed = journal_line(entries, "systemd-sleep", r"^Performing sleep operation")
     entry = journal_line(entries, "kernel", r"^PM: suspend entry \((s2idle|deep|shallow)\)")
     left = journal_line(entries, "kernel", r"^PM: suspend exit")
     opened = journal_line(entries, "systemd-logind", r"^Lid opened\.")
     check("suspend: logind saw the lid close (journal)", closed is not None, str(closed))
     check("suspend: logind suspended for it, and the kernel went in and came out of its suspend (journal)",
-          asked is not None and entry is not None and left is not None and closed[0] <= asked[0] <= entry[0] <= left[0],
-          json.dumps([asked, entry, left, journal_line(entries, "kernel", r"^PM: suspend debug")]))
+          None not in (closed, asked, performed, entry, left) and closed[0] <= asked[0] <= performed[0] <= entry[0] <= left[0],
+          json.dumps([asked, performed, entry, left, journal_line(entries, "kernel", r"^PM: suspend debug")]))
     sleep_lock = [i for i in found["inhibitors"] if "sleep" in i[0].split(":") and i[3] == "delay"]
     check("suspend: swayidle held logind's sleep with a delay lock (its before-sleep)", bool(sleep_lock),
           json.dumps(found["inhibitors"]))
@@ -976,6 +979,37 @@ def suspend(run, how):
     screenshot(run, "7-after-suspend-group.png", group=True)
     shutil.rmtree(run / "lock", ignore_errors=True)
     return {"result": "pass", "after": "suspend", "slept": round(found["slept"], 1), "how": how}
+
+
+def group_diagnosis(how):
+    """Who may have changed the Group's saved shares: the controller's settle counters (a resize it took for a hand's),
+    the heights now, and the shell's journal since Niri started."""
+    import hashlib
+    import socket
+    state_home = os.environ.get("XDG_STATE_HOME") or str(HOME / ".local/state")
+    path = Path(os.environ["XDG_RUNTIME_DIR"]) / f"flow-controller-{hashlib.md5(state_home.encode()).hexdigest()[:12]}.sock"
+    stats = None
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
+            connection.settimeout(5)
+            connection.connect(str(path))
+            connection.sendall(b'{"get": "stats"}\n')
+            with connection.makefile("rb") as answers:
+                stats = next((m["reply"] for m in map(json.loads, answers) if "reply" in m), None)
+    except (OSError, ValueError, StopIteration):
+        pass
+    up = subprocess.run(["systemctl", "--user", "show", "niri", "-p", "ActiveEnterTimestamp", "--value"], text=True,
+                        stdout=subprocess.PIPE).stdout.strip()
+    journal = subprocess.run(["journalctl", "--user", "-u", "flow-shell", "--since", up or "-5min", "-o", "short-monotonic",
+                              "--no-pager", "-q"], text=True, stdout=subprocess.PIPE).stdout.splitlines()
+    try:
+        saved = [{k: g.get(k) for k in ("members", "stack_ratios")} for g in load("session.json").get("groups", [])]
+    except (OSError, ValueError):
+        saved = None
+    print(json.dumps({"group diagnosis": how, "heights": heights(), "session.json groups": saved,
+                      "settles": {k: v for k, v in (stats or {}).items() if "settle" in k},
+                      "journal": [line for line in journal if re.search(r"settle|resiz|refus|recover|height", line, re.I)][-30:]}),
+          flush=True)
 
 
 def diagnose(how, record):
