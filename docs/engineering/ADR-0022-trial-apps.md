@@ -165,72 +165,85 @@ requests, and nixpkgs packages it as `figma-agent`.
 1. **`services.flow.figmaFonts.enable`**, off by default; `nixosModules.intel-mac` turns it on (`mkDefault`), so the
    Air has it and the test guest doesn't.
 2. **The helper is `flow-figma-agent`, a user service** that is wanted by `niri.service`, bound to it and ordered
-   after it, so it starts with each login and stops at the log out. Two other ways were tried and failed in the guest:
+   after it, so it starts with each login and stops at the log out. Two other ways were tried in the guest and failed
+   (their logs weren't kept):
    - wanted by `graphical-session.target`: that target stays active across a log out while the user manager lives
      on (an ssh login is enough), so the next login didn't start the helper;
    - `PartOf=niri.service`: that passes on only the stops systemd makes, and Niri exits by itself at a log out, so the
-     old helper kept running into the next session.
+     old helper kept running into the next session, and the smoke's check that the login started it failed.
 
    It runs in `app.slice`, like the apps. Its `ExecStartPre` makes `~/.local/share/fonts`: the helper reads
    fontconfig's folders once, at its start, and skips a folder that doesn't exist, so without this step a font folder
    made later is ignored until the next login. It reads the font files again at each request, so a font added to a
-   folder it knows shows at the next request. It holds about 25 MB.
-3. **nixpkgs' package, fixed in Floe until the pin moves.** At Floe's nixpkgs (f4a03c0, 7 November 2026)
-   `figma-agent` 0.4.3 fails to build: its zstd-sys crate needs pkg-config. nixpkgs fixed this on 9 November
-   (dfb1a9f, adding `pkg-config` and `zstd`). Flow's module adds the same two inputs only while the package lacks
-   them, so the override drops away when the pin passes the fix. cache.nixos.org has no build for our pin, so the
-   Air builds it once (a small Rust crate).
-4. **Figma's profile says it is Firefox on Windows** (`general.useragent.override`, with the installed Firefox's
-   major version). Upstream's README and Figma's community forum say that figma.com asks the helper only when the
-   browser says Windows or macOS. This could not be checked without signing in.
-   - It applies to Figma's profile only; the browser place's Firefox is unchanged.
-   - Every site opened in that profile sees Windows.
+   folder it knows shows at the next request.
+3. **nixpkgs' package, fixed in Floe until the pin moves.**
+   - At Floe's nixpkgs (f4a03c0, 7 November 2026), `figma-agent` 0.4.3 fails to build: its zstd-sys crate needs
+     pkg-config. nixpkgs fixed this on 9 November (dfb1a9f, adding `pkg-config` and `zstd`). Flow's module adds the
+     same two inputs only while the package lacks them, so the override drops away when the pin passes the fix.
+   - cache.nixos.org has no build for our pin, so the Air compiles it, a small Rust crate. CI's `intel-mac.yml`
+     builds the Air's whole system on x86_64, this included; the guest built it on aarch64.
+   - Upstream's 0.4.4 (2 October 2026), not in nixpkgs yet, finds a font folder made after the helper starts, and
+     reads again a font replaced by one with an older modification time. 0.4.3 does neither. The first is why the
+     folder step above exists; the second means a font replaced in place that way shows only after a log out.
+4. **Figma connects only when told to.** Since figma-agent-linux's README of 2 October 2026, Figma works on Linux
+   without the Windows user agent that its 0.4.3 README asked for. Signed in, the user opens a file and, under the
+   Figma menu's *Preferences → Permissions and helpers…*, *Apps on device*, chooses *Connect*. This can't be done
+   signed out, so the guest doesn't show it. `flow-air-check`'s check 7 and `docs/intel-mac-install.md` give the step.
 5. **Figma's profile lets www.figma.com reach this machine without asking** (`network.lna.skip-domains`).
    - Firefox 159 has Local Network Access on. When a public site makes its first request to 127.0.0.1, Firefox asks:
-     "www.figma.com wants to access other apps and services on this device". If the user answers Block, or the
-     request is made while nobody is looking, it is refused and Figma shows no local fonts, with no sign why.
+     "www.figma.com wants to access other apps and services on this device". If the user answers Block, it is
+     refused, and Figma shows no local fonts. Upstream's steps answer Allow at Connect.
    - The trade-off: in this profile, figma.com's pages can reach any service on this machine's loopback without
      asking. The setting covers www.figma.com only, and Figma's profile only.
-   - The alternative is to leave the setting out and answer Allow, with *Remember my choice*, once.
+   - The alternative is to leave the setting out and answer Allow, with *Remember my choice*, at Connect.
+   - With the option off, the launcher sets the preference to `""`, skipping no site. Firefox keeps in `prefs.js`
+     what an earlier `user.js` set, so leaving the line out would not undo it.
 6. **The helper limits who can read it:**
    - it listens on 127.0.0.1 only;
    - its CORS answer always names `https://www.figma.com`, whichever page asks, so another site's page can't read
      its answers;
    - it allows the private-network preflight;
-   - it serves only the font files it lists.
+   - it serves only the font files it lists. The smoke asks it for `/etc/passwd`, a file of the user's, and a path
+     that climbs out of the fonts folder, and gets 404 with no body for each. CORS doesn't stop a request from a page
+     that reaches the helper as its own origin, so this is the check that matters.
 
-   Any local process can read the list and the files, as it can read the fonts themselves.
+   Any local process can read the list and the font files, as it can read the fonts themselves.
 7. **The launcher writes the profile's `user.js` at every start.** Before, it wrote the file only at the first start.
-   Writing it every time lets the option, and Firefox's version in the user agent, reach a profile that already
-   exists. The cost: in Figma's profile, the launcher's own settings (`browser.startup.page` among them) win over a
-   change the user makes in Firefox's settings, at the next start.
+   Writing it every time lets the option reach a profile that already exists, either way. The cost: in Figma's
+   profile, the launcher's own settings (`browser.startup.page` among them) win over a change the user makes in
+   Firefox's settings, at the next start.
 
-**Shown in the guest, signed out of Figma** (`tests/niri_figma_fonts_smoke.py`, `tests/run_figma_fonts_smoke.sh`;
-`docs/screenshots/2026-12-13-figma-fonts`, `smoke.log`, 29 checks). The smoke checks that:
+**Shown in the guest, signed out of Figma**, on this branch's build at 77c1df0 (`tests/niri_figma_fonts_smoke.py`,
+`tests/run_figma_fonts_smoke.sh`; `docs/screenshots/2026-12-13-figma-fonts`, `smoke.log`, 29 checks). The smoke checks
+that:
 - the log out stops the helper, and the next login starts it, in `app.slice`, running nixpkgs' `figma-agent`;
 - it answers `/figma/version`, with CORS for www.figma.com only and the private-network preflight allowed;
-- it lists every font file fontconfig lists, 317 in the guest;
+- it lists every font file fontconfig lists, 317 in the guest, and serves no file it doesn't list;
 - a font copied into `~/.local/share/fonts` is listed and served at the next request, and is gone once removed;
-- in Figma's profile, `https://www.figma.com/login` loads and its page sees Windows. The guest's network inspects TLS,
-  so the run imports the guest's trust into its own profile only;
-- a fetch from that page, as figma.com's code makes it, gets the same font list, the added font included.
+- in Figma's profile, `https://www.figma.com/login` loads. The guest's network inspects TLS, so the run imports the
+  guest's trust into its own profile only;
+- a fetch from that page, to the helper's URL, gets the same font list, the added font included. figma.com's own
+  code made no request: signed out, it doesn't connect.
 
 The shots show Firefox's prompt without the skip setting, and the page getting 318 font files with it.
 
-**Neutralised, the smoke fails:**
-- without the skip setting, at the fetch from the page, with no answer;
-- without the user agent, at the page seeing Linux;
-- without the folder step, at the added font;
-- on a build without the option, at the unit.
+**Neutralised, the smoke fails** (`neutralised/`):
+- `lna`, without the skip setting: at the fetch from the page, with no answer;
+- `fonts-folder`, without the folder step: at the added font;
+- `off`, a build without the option: at the unit.
 
-**The flake checks cover** the option off (no unit, and Figma's profile as it was), the option on (the unit's
-ordering, its command, the folder step and both settings), and the Air's module turning it on and telling
-`flow-air-check`. Each failed with its part neutralised.
+**The flake checks** cover the option off (no unit, and Figma's profile skipping no site), the option on (the unit's
+ordering, its command, the folder step and the skip setting), and the Air: the option on and `flow-air-check` told
+so, and with it switched off, no unit and `flow-air-check` told that. These neutralisations were each evaluated and
+failed: `bindsTo` removed, the skip setting renamed, the skip setting kept with the option off, the Air's `mkDefault`
+removed, and `FLOW_AIR_FIGMA_FONTS` fixed at 0 and at 1. The others (`wantedBy`, `after`, `ExecStart`,
+`ExecStartPre`) are the same kind of assertion and weren't run one by one.
 
-**On the Air:** `flow-air-check`'s check 7 asks the helper for its font list. It reports PASS with the number of fonts.
-It reports FAIL with the unit's state when nothing answers, or when the answer has no fonts. A real Figma file showing
-a font installed on the machine stays MANUAL, for the user, signed in. That figma.com asks the helper at all, with
-these settings, is what that check shows; the guest shows only the helper and that figma.com's page can reach it.
+**On the Air:** `flow-air-check`'s check 7 asks the helper for its font list and compares it with `fc-list`'s. It
+reports PASS when the helper lists every font file fontconfig lists. It reports FAIL in three cases: nothing answers
+(with the unit's state), the answer has no fonts, or a file is missing (with the first one, and a log out and in to
+fix it). A real Figma file, after *Connect*, stays MANUAL, for the user, signed in. Whether figma.com, signed in,
+asks the helper is what that check shows; the guest shows only the helper, and that figma.com's page can reach it.
 
 ## Consequences
 
