@@ -1,0 +1,8 @@
+dbus-daemon[303094]: [session uid=1000 pid=303094 pidfd=5] Activating service name='org.a11y.Bus' requested by ':1.1' (uid=1000 pid=303095 comm="/nix/store/2ksxm6caayb9mrjc67zdrs1lq1rprz3g-python")
+dbus-daemon[303094]: [session uid=1000 pid=303094 pidfd=5] Successfully activated service 'org.a11y.Bus'
+dbus-daemon[303094]: [session uid=1000 pid=303094 pidfd=5] Activating service name='ca.desrt.dconf' requested by ':1.2' (uid=1000 pid=303196 comm="/nix/store/6zmvmwr08gr5ac4k2k9s885sc9677zc5-at-spi")
+dbus-daemon[303094]: [session uid=1000 pid=303094 pidfd=5] Successfully activated service 'ca.desrt.dconf'
+dbus-daemon[303216]: Activating service name='org.a11y.atspi.Registry' requested by ':1.1' (uid=1000 pid=303207 comm="quickshell -p /home/floe/work-groupcolumns-r4-2026")
+dbus-daemon[303216]: Successfully activated service 'org.a11y.atspi.Registry'
+SpiRegistry daemon is running with well-known name - org.a11y.atspi.Registry
+Focus walk test failed: switcher: the column at (338, 248, 140, 90) is not inside its card [24, 180, 448, 364]: [('Space 4', [338, 248, 140, 44]), ('↑', [338, 294, 44, 44]), ('↓', [386, 294, 44, 44]), ('×', [434, 294, 44, 44])]
