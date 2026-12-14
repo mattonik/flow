@@ -587,6 +587,24 @@ def run(shell, bus, steps, problems):
                          "Down into a stacked card's apps, Right and Left between them and on to the cards beside, Up back to "
                          "the card, each focus ring whole; a title change rebuilt the cards and the far card kept focus")
 
+        def stays(frame, keys, want, name):
+            """Press ``keys``; focus stays on a control named ``want…`` (half a second after, nothing moved it)."""
+            key(*keys)
+            time.sleep(0.5)
+            node = focused(frame)
+            if node is None or not node.name.startswith(want):
+                raise RuntimeError(f"{name} moved focus from {want!r} to {getattr(node, 'name', None)!r}")
+
+        def reopened(surface, ipc_call, marker, expected):
+            """Opened again after a close with a control focused, the surface has the keys itself, not that control."""
+            ipc(*ipc_call)
+            frame = keyboard_on(surface)
+            time.sleep(0.3)
+            held = focused(frame)
+            if held is not None:
+                raise RuntimeError(f"{surface} opened again with {held.name!r} focused, which Enter would activate")
+            return close_and_type(surface, lambda: key("-k", "Escape"), marker, expected)
+
         def focus_on(frame, name):
             for _ in range(60):
                 node = focused(frame)
@@ -698,6 +716,10 @@ def run(shell, bus, steps, problems):
             focus_on(frame, "Settings")
             key("-k", "Return")
             wait_for(lambda: any(c["kind"] == "switch" for c in controls("desk")), "Return to open Desk settings")
+            # Focus stays on Settings, in view, so Return again closes them.
+            stays(frame, [], "Settings", "Opening Desk settings")
+            index, _, listed = focused_index("desk", frame)
+            check_rings("desk", index, listed, screenshot())
             frame = walk("desk")
             check_semantics("Desk with settings")
             motion = focus_on(frame, "Reduce motion: buttons and progress change instantly")
@@ -708,6 +730,8 @@ def run(shell, bus, steps, problems):
             steps.append("Desk: Return opened Settings; Return and keypad Enter toggled Reduce motion off and on")
             expected = close_and_type("desk", lambda: key("-k", "Escape"), "1", expected)
             steps.append("Desk: Escape closed it and keys reached the app again; none leaked while it was open")
+            expected = reopened("desk", ["toggle"], "d", expected)
+            steps.append("Desk, opened again after closing with Reduce motion focused: no control had focus")
 
             # Overview: Tab goes through the island and the tools; Return on Next space moves the selection.
             ipc("overview")
@@ -769,6 +793,38 @@ def run(shell, bus, steps, problems):
             niri("action", "focus-window", "--id", sink_window["id"])
             wait_for(lambda: (read("focused-window") or {}).get("app_id") == app_id, "the test's Foot window to take focus again")
             steps.append("Spaces switcher: opened with the last space current, its card focused and in view")
+            # A Group: its name field keeps the arrows, and Save gives focus back to its rebuilt card.
+            niri("action", "focus-window", "--id", fillers[0]["id"])
+            wait_for(lambda: (read("focused-window") or {}).get("id") == fillers[0]["id"], "the stacked space to take focus")
+            spaces = subprocess.run(["flow-spaces", "create-group"], env=env, text=True, stdout=subprocess.PIPE, timeout=60)
+            if spaces.returncode or "error" in json.loads(spaces.stdout or "{}"):
+                raise RuntimeError(f"flow-spaces create-group: {spaces.stdout}")
+            ipc("switcher")
+            wait_for(lambda: any(c["text"] == "Rename" for c in controls("switcher")), "the switcher with a Group card")
+            frame = keyboard_on("switcher")
+            for _ in range(80):
+                node = focused(frame)
+                if node is not None and node.name.startswith("Rename Group "):
+                    break
+                key("-k", "Tab")
+            else:
+                raise RuntimeError("Tab never reached the Group's Rename")
+            stays(frame, ["-k", "Down"], "Rename Group ", "Down from Rename (the apps are above it)")
+            key("-k", "Return")
+            wait_for(lambda: getattr(focused(frame), "name", None) == "Group name", "Return on Rename to focus the name field")
+            for press in ("Right", "End", "Down", "Up", "Home", "Left"):
+                stays(frame, ["-k", press], "Group name", f"{press} in the Group's name field")
+            key("-M", "ctrl", "a", "-m", "ctrl")
+            key("Pair")
+            key("-k", "Return")
+            wait_for(lambda: any(c["text"] == "Pair" and c["card"] for c in controls("switcher")), "the Group renamed Pair")
+            switcher_lands(frame, None, "Switch to Pair", "Save, its card rebuilt")
+            key("-k", "Escape")
+            wait_for(lambda: not controls("switcher"), "the switcher to close")
+            niri("action", "focus-window", "--id", sink_window["id"])
+            wait_for(lambda: (read("focused-window") or {}).get("app_id") == app_id, "the test's Foot window to take focus again")
+            steps.append("Spaces switcher with a Group: Down stayed on Rename; in the name field the arrows, Home and End "
+                         "stayed in it; Return saved the name and focus went to the rebuilt card")
             spaces = subprocess.run(["flow-spaces", "make-layer"], env=env, text=True, stdout=subprocess.PIPE, timeout=60)
             if spaces.returncode or "error" in json.loads(spaces.stdout or "{}"):
                 raise RuntimeError(f"flow-spaces make-layer: {spaces.stdout}")
@@ -805,6 +861,13 @@ def run(shell, bus, steps, problems):
                 raise RuntimeError(f"Quick settings opened with {held.name!r} focused, which Enter would activate")
             expected = close_and_type("quick", lambda: key("-k", "Escape"), "q", expected)
             steps.append("Quick settings, opened again: no control had focus")
+            ipc("island")
+            frame = keyboard_on("island")
+            key("-k", "Tab")
+            wait_for(lambda: focused(frame), "Tab to focus a control in the Island")
+            expected = close_and_type("island", lambda: key("-k", "Escape"), "i", expected)
+            expected = reopened("island", ["island"], "j", expected)
+            steps.append("Island, opened again after closing with a control focused: no control had focus")
 
             for n in range(NOTIFICATIONS):
                 notify = session_bus.call_sync(

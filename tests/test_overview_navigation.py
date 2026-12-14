@@ -196,56 +196,22 @@ class ScreenTest(unittest.TestCase):
 
 
 class KeyboardEntryTest(unittest.TestCase):
-    """The keys a person reaches for first.
-
-    Only the bind test checks behaviour (Niri reads the KDL as written). The rest pin the shell's source text: QML
-    does not run here, and a change that keeps these lines can still break the behaviour. That is covered by
-    tests/niri_focus_walk_smoke.py in the guest, which presses the keys; these fail when a line it relies on goes."""
+    """The keys a person reaches for first. The switcher's arrows and focus, and what each surface has focused when
+    it opens, are QML behaviour this suite cannot run: tests/niri_focus_walk_smoke.py presses the keys in the guest."""
 
     def test_super_space_opens_search_as_super_k_does(self):
         search = [line for line in active_binds() if line.endswith('"call" "desk" "search"; }')]
         self.assertEqual(sorted(line.split(" ", 1)[0] for line in search), ["Super+K", "Super+Space"])
         self.assertEqual(len({line.split(" ", 1)[1] for line in search}), 1)
 
-    def test_every_surface_takes_the_keys_when_it_opens(self):
-        self.assertIn("function takeKeys(sink) { sink.forceActiveFocus() }", SHELL)
+    def test_every_surface_with_the_keyboard_has_a_key_sink(self):
+        # A surface's FocusScope remembers the control that had focus when it last closed, and hands it Enter when
+        # it opens again; its KeySink, its first child, takes focus instead. One sink per exclusive-keyboard scope.
         for scope, sink in (("overviewFocus", "overviewKeys"), ("deskFocus", "deskKeys"), ("islandFocus", "islandKeys"),
-                            ("panelFocus", "panelKeys"), ("switcherScope", "switcherKeys")):
+                            ("panelFocus", "panelKeys"), ("switcherScope", "switcherKeys"), ("appMenuFocus", "appMenuKeys")):
             with self.subTest(scope=scope):
-                # The sink is the scope's own child, so its keys reach the scope's handlers.
                 self.assertRegex(SHELL, r"id: " + scope + r"\n(?:.*\n){1,3}\s*KeySink \{ id: " + sink + r" \}")
                 self.assertIn(f"root.takeKeys({sink})", SHELL)
-
-    def test_desk_settings_from_the_keyboard_take_focus_with_them(self):
-        tool = block_after("if (tool === \"Settings\") {")
-        self.assertIn("toolButton.focusReason !== Qt.MouseFocusReason", tool)
-        self.assertIn("appearanceChoices.itemAt(0)", tool)
-
-    def test_the_switcher_opens_on_the_current_card_and_restores_it_after_a_rebuild(self):
-        toggle = block_after("function toggleSwitcher() {")
-        self.assertLess(toggle.index('switcherFocusKey = "current"'), toggle.index("switcherOpen = true"))
-        restore = block_after("function restoreFocus(): void {")
-        self.assertIn("card.modelData.active) currentCard = card", restore)
-        self.assertIn("layer.focusLayer()", restore)
-        self.assertNotIn("Qt.TabFocusReason", restore)  # its own focus does not move the key
-        self.assertEqual(SHELL.count("onItemAdded: Qt.callLater(switcherScope.restoreFocus)"), 2)  # cards and Layers
-        tracking = block_after("onFocusedItemChanged: {\n                const item = focusedItem")
-        self.assertIn("item.focusReason === Qt.OtherFocusReason || item.focusReason === Qt.ActiveWindowFocusReason", tracking)
-        self.assertIn('item.switcherKey !== undefined ? item.switcherKey : ""', tracking)
-        # Into view again once the Row places the cards: focus can come while a new card still sits at x 0.
-        self.assertIn("onXChanged: Qt.callLater(switcherScope.revealFocus)", block_after("Rectangle {\n                                id: spaceCard"))
-        self.assertIn("function onWidthChanged() { Qt.callLater(switcherScope.revealFocus) }", SHELL)
-
-    def test_the_switcher_arrows_reach_every_card_and_app(self):
-        card = block_after("Rectangle {\n                                id: spaceCard")
-        arrows = block_after("function arrowKeys(event, app: int): void {")
-        for name in ("Key_Left", "Key_Right", "Key_Down", "Key_Up", "Key_Home", "Key_End"):
-            self.assertIn("Qt." + name, arrows)
-        self.assertIn("event.accepted = true", arrows)
-        self.assertIn("Keys.onPressed: event => spaceCard.arrowKeys(event, -1)", block_after(re.search(r"Column \{\n\s*id: cardColumn", card).group(), card))
-        self.assertIn("Keys.onPressed: event => spaceCard.arrowKeys(event, memberColumn.index)", block_after(re.search(r"FlowButton \{\n\s*id: memberButton", card).group(), card))
-        scope = block_after("Keys.onPressed: event => {\n                if (![Qt.Key_Left")
-        self.assertIn("focusCard(", scope)
 
 
 if __name__ == "__main__":
