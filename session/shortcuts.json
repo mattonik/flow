@@ -41,7 +41,7 @@
     {
       "title": "Surfaces",
       "shortcuts": [
-        { "title": "Search", "detail": "Apps, spaces, windows, files and settings", "binds": {"Super+K": "desk search", "Super+Space": "desk search"} },
+        { "title": "Search", "detail": "Enter on a running app goes to its window; Shift+Enter opens another", "binds": {"Super+K": "desk search", "Super+Space": "desk search"} },
         { "title": "Overview", "detail": "Press again for the Desk", "binds": {"Super+O": "desk overview"} },
         { "title": "Show or hide the Desk", "binds": {"Super+H": "desk toggle"} },
         { "title": "Spaces switcher", "binds": {"Super+Tab": "desk switcher"} },
