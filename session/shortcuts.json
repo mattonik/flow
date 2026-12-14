@@ -1,0 +1,93 @@
+{
+  "comment": "The keyboard shortcuts sheet (Super+Shift+/, session/shell.qml): every bind in session/niri.kdl, in sections. Each bind is Niri's name for its keys, with what it does in niri.kdl as tests/test_shortcuts.py reads it: a desk IPC call, a spawned helper's name and arguments, or Niri's own action. That test fails when this list and niri.kdl differ in a bind or in what one does.",
+  "sections": [
+    {
+      "title": "Spaces and apps",
+      "shortcuts": [
+        { "title": "Previous or next space", "binds": {
+            "Super+Left": "spaces navigate left",
+            "Super+Right": "spaces navigate right"
+          } },
+        { "title": "Previous or next space, with the wheel", "detail": "Also in Niri's live overview", "binds": {
+            "Super+WheelScrollUp": "desk navigate left",
+            "Super+WheelScrollDown": "desk navigate right",
+            "Super+WheelScrollLeft": "desk navigate left",
+            "Super+WheelScrollRight": "desk navigate right"
+          } },
+        { "title": "Focus the app above or below in a Group", "binds": {
+            "Super+Up": "spaces focus-member up",
+            "Super+Down": "spaces focus-member down"
+          } },
+        { "title": "Go to a pinned space", "detail": "The first nine pins, in the Desk's order", "binds": {
+            "Super+1": "desk focus 1",
+            "Super+2": "desk focus 2",
+            "Super+3": "desk focus 3",
+            "Super+4": "desk focus 4",
+            "Super+5": "desk focus 5",
+            "Super+6": "desk focus 6",
+            "Super+7": "desk focus 7",
+            "Super+8": "desk focus 8",
+            "Super+9": "desk focus 9"
+          } },
+        { "title": "Pin the current app", "binds": {"Super+P": "desk pin"} },
+        { "title": "Move the app left or right in the row", "binds": {
+            "Super+Shift+Left": "move-column-left",
+            "Super+Shift+Right": "move-column-right"
+          } },
+        { "title": "Open a terminal", "binds": {"Super+Return": "terminal"} },
+        { "title": "Close the focused app", "binds": {"Super+Q": "close-window"} }
+      ]
+    },
+    {
+      "title": "Surfaces",
+      "shortcuts": [
+        { "title": "Search", "detail": "Apps, spaces, windows, files and settings", "binds": {"Super+K": "desk search"} },
+        { "title": "Overview", "detail": "Press again for the Desk", "binds": {"Super+O": "desk overview"} },
+        { "title": "Show or hide the Desk", "binds": {"Super+H": "desk toggle"} },
+        { "title": "Spaces switcher", "binds": {"Super+Tab": "desk switcher"} },
+        { "title": "Quick settings", "binds": {"Super+I": "desk quick"} },
+        { "title": "Notifications", "binds": {"Super+N": "desk notifications"} },
+        { "title": "The focused app's menu", "binds": {"Super+M": "desk menu"} },
+        { "title": "The Island", "detail": "On a plain screen, which shows nothing at rest", "binds": {"Super+B": "desk island"} },
+        { "title": "On-screen keyboard", "binds": {"Super+Shift+K": "keyboard"} },
+        { "title": "Keyboard shortcuts", "detail": "This list", "binds": {"Super+Shift+Slash": "shortcutsAsk"} }
+      ]
+    },
+    {
+      "title": "Resizing",
+      "shortcuts": [
+        { "title": "Narrower or wider", "detail": "In a Group the next app follows, so the row still fills the screen", "binds": {
+            "Super+Minus": "desk resize narrower",
+            "Super+Equal": "desk resize wider"
+          } },
+        { "title": "Shorter or taller", "detail": "In a Group the next app follows, so the stack still fills the screen", "binds": {
+            "Super+Shift+Minus": "desk resize shorter",
+            "Super+Shift+Equal": "desk resize taller"
+          } }
+      ]
+    },
+    {
+      "title": "Displays",
+      "shortcuts": [
+        { "title": "A pinned space on an external display", "detail": "The display's number, then the space's", "binds": {
+            "Super+Alt+1": "desk display_digit 1",
+            "Super+Alt+2": "desk display_digit 2",
+            "Super+Alt+3": "desk display_digit 3",
+            "Super+Alt+4": "desk display_digit 4",
+            "Super+Alt+5": "desk display_digit 5",
+            "Super+Alt+6": "desk display_digit 6",
+            "Super+Alt+7": "desk display_digit 7",
+            "Super+Alt+8": "desk display_digit 8",
+            "Super+Alt+9": "desk display_digit 9"
+          } }
+      ]
+    },
+    {
+      "title": "Session",
+      "shortcuts": [
+        { "title": "Lock the screen", "binds": {"Super+L": "lock"} },
+        { "title": "Log out", "detail": "Asks first, in Search: Enter to confirm", "binds": {"Super+Shift+E": "logoutAsk"} }
+      ]
+    }
+  ]
+}

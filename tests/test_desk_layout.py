@@ -60,10 +60,9 @@ class DeskRoutesTest(unittest.TestCase):
         handler = foot[foot.index("onClicked: {"):]
         self.assertIn('if (modelData === "Overview") root.openSpacesOverview()', handler)
         self.assertIn('else if (modelData === "Spaces") root.toggleSwitcher()', handler)
-        shortcuts = handler[handler.index('else if (modelData === "Shortcuts") {'):]
-        self.assertLess(shortcuts.index("root.deskOpen = false"), shortcuts.index("} else root.deskOpen = false"))
-        self.assertIn('Quickshell.execDetached(["niri", "msg", "action", "show-hotkey-overlay"])',
-                      shortcuts[:shortcuts.index("} else")])
+        # Floe's shortcuts sheet, over Desk; every other way on leaves Desk.
+        self.assertIn('else if (modelData === "Shortcuts") root.toggleShortcuts()', handler)
+        self.assertIn("else root.deskOpen = false", handler)
 
 
 class DeskBandsTest(unittest.TestCase):

@@ -84,8 +84,8 @@ class SystemPanelTest(unittest.TestCase):
         self.assertIn("Keys.onEscapePressed: systemPanel.closeRequested()", scope)
         close = block_at(SHELL.rindex("FlowButton {", 0, SHELL.index("id: panelClose")))
         self.assertIn("onClicked: systemPanel.closeRequested()", own(close))
-        # Desk, under a panel, lets it have the keys.
-        self.assertIn("root.notificationsOpen || root.quickSettingsOpen || root.searchOpen ? WlrKeyboardFocus.None", SHELL)
+        # Desk, under a panel, Search or the shortcuts sheet, lets it have the keys.
+        self.assertIn("root.notificationsOpen || root.quickSettingsOpen || root.searchOpen || root.shortcutsOpen ? WlrKeyboardFocus.None", SHELL)
 
     def test_each_panel_closes_itself(self):
         for flag in ("quickSettingsOpen", "notificationsOpen"):

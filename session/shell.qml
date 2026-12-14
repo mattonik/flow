@@ -861,7 +861,7 @@ ShellRoot {
     }
     function requestAppIdentity() { appIdentityTimer.restart() }
     // Any Flow surface that takes the keyboard: the window's frame is no longer `active` under it.
-    readonly property bool appIdentityBlocked: appMenuOpen || deskOpen || overviewOpen || spacesOverviewOpen || searchOpen
+    readonly property bool appIdentityBlocked: appMenuOpen || deskOpen || overviewOpen || spacesOverviewOpen || searchOpen || shortcutsOpen
                                                || switcherOpen || quickSettingsOpen || notificationsOpen
     onAppIdentityBlockedChanged: if (!appIdentityBlocked) requestAppIdentity()
     Connections {
@@ -1849,7 +1849,7 @@ ShellRoot {
         const unsuited = displaySpaces.filter(space => space.auto_layout && space.group_layout !== target)
         return unsuited.length ? displayOrientation + " " + unsuited.map(space => space.group_id + ":" + space.group_layout).join(",") : ""
     }
-    readonly property bool autoLayoutIdle: !deskOpen && !switcherOpen && !overviewOpen && !spacesOverviewOpen && !searchOpen
+    readonly property bool autoLayoutIdle: !deskOpen && !switcherOpen && !overviewOpen && !spacesOverviewOpen && !searchOpen && !shortcutsOpen
         && !appMenuOpen && !quickSettingsOpen && !notificationsOpen && !spacesProcess.running && !recoveryProcess.running
         && !pendingSpaceActions.length
     property string autoLayoutTried: ""
@@ -1899,7 +1899,7 @@ ShellRoot {
         if (deskDrawn && displaysRevealPending) Qt.callLater(revealDisplaysPage)
     }
     onOverviewDrawnChanged: if (overviewDrawn) deskHeld = false
-    onDeskOpenChanged: if (!deskOpen) overviewHeld = false
+    onDeskOpenChanged: { if (!deskOpen) overviewHeld = false; else shortcutsOpen = false }
     onSpacesOverviewOpenChanged: if (!spacesOverviewOpen && !overviewPending) deskHeld = false
     onOverviewPendingChanged: if (!overviewPending && !spacesOverviewOpen) deskHeld = false
     // Held where the change is made, whoever asks for it (a key, a button, search, the IPC): toggleDesk from Overview,
@@ -2046,7 +2046,7 @@ ShellRoot {
     property string settledSpaceId: ""
     // The work view with no shell surface over it but what rests there (the clock pill, the band, the edge strip).
     readonly property bool restingView: !deskOpen && !switcherOpen && !spacesOverviewOpen && !overviewOpen
-        && !searchOpen && !appMenuOpen && !quickSettingsOpen && !notificationsOpen
+        && !searchOpen && !shortcutsOpen && !appMenuOpen && !quickSettingsOpen && !notificationsOpen
     readonly property bool workViewOnly: restingView && !islandOpen
     // A settled space is not taken again while its picture is current: under a minute old, and of the same look
     // (what the shell knows of the space, and the display's size). Opening Overview takes the space on screen
@@ -2103,6 +2103,83 @@ ShellRoot {
             if (done) done()
         }
     }
+
+    // The keyboard shortcuts sheet (Super+Shift+/): every bind in niri.kdl, in sections, from shortcuts.json beside
+    // this file; tests/test_shortcuts.py fails when the two differ. Typing filters, Up/Down move through the rows,
+    // Escape or the shade closes. It replaces Niri's hotkey overlay, which could not scroll, filter or take a key.
+    property bool shortcutsOpen: false
+    property string shortcutsQuery: ""
+    property int shortcutsIndex: 0
+    property var shortcutSections: []
+    FileView {
+        path: Quickshell.shellDir + "/shortcuts.json"
+        onLoaded: {
+            try { root.shortcutSections = JSON.parse(text()).sections || [] }
+            catch (e) { root.shortcutSections = [] }
+        }
+        onLoadFailed: root.shortcutSections = []
+    }
+    // A shortcut's keys as drawn: the modifiers its binds share, then each bind's own key (an arrow, "Scroll" for the
+    // wheel, or a run of digits as "1–9"), and the same in words for a screen reader.
+    function shortcutKeys(binds) {
+        const drawn = { Left: "←", Right: "→", Up: "↑", Down: "↓", Return: "Enter", Minus: "-", Equal: "=", Slash: "/" }
+        const said = { Return: "Enter", Minus: "Minus", Equal: "Equals", Slash: "Slash" }
+        const parts = binds.map(bind => bind.split("+"))
+        const keys = [], spoken = []
+        parts.forEach(part => {
+            const key = part[part.length - 1], wheel = key.startsWith("Wheel")
+            const label = wheel ? "Scroll" : drawn[key] || key
+            if (!keys.includes(label)) { keys.push(label); spoken.push(wheel ? "scroll wheel" : said[key] || key) }
+        })
+        const run = keys.length > 2 && keys.every((key, i) => /^[0-9]$/.test(key) && Number(key) === Number(keys[0]) + i)
+        return { mods: parts[0].slice(0, -1), keys: run ? [keys[0] + "–" + keys[keys.length - 1]] : keys,
+                 spoken: run ? [keys[0] + " to " + keys[keys.length - 1]] : spoken }
+    }
+    readonly property var shortcutRows: shortcutRowsOf(shortcutSections)
+    function shortcutRowsOf(sections) {
+        const rows = []
+        sections.forEach(section => (section.shortcuts || []).forEach(shortcut => {
+            // binds: each bind's keys, with what it does in niri.kdl ("desk resize wider").
+            const binds = Object.keys(shortcut.binds), keys = shortcutKeys(binds)
+            const does = Object.values(shortcut.binds).map(action => action.replace(/^desk /, "").replace(/[-_]/g, " "))
+            rows.push({ section: section.title, title: shortcut.title, detail: shortcut.detail || "", binds: binds,
+                        mods: keys.mods, keys: keys.keys, spoken: keys.mods.join(" ") + " " + keys.spoken.join(" or "),
+                        haystack: [section.title, shortcut.title, shortcut.detail || "", keys.mods.join(" "), keys.keys.join(" "),
+                                   keys.spoken.join(" "), binds.join(" "), does.join(" ")].join(" ").toLowerCase() })
+        }))
+        return rows
+    }
+    readonly property var shortcutMatches: filterShortcuts(shortcutRows, shortcutsQuery)
+    // Every word typed must appear in the row: its title, detail, section, keys or what its binds do in niri.kdl ("shift",
+    // "super+k", "resize": the desk IPC's resize, less the "desk" every IPC call starts with).
+    function filterShortcuts(rows, query) {
+        const words = query.trim().toLowerCase().split(/\s+/).filter(word => word)
+        return rows.filter(row => words.every(word => row.haystack.includes(word)))
+    }
+    onShortcutsQueryChanged: shortcutsIndex = 0
+    function toggleShortcuts() {
+        if (shortcutsOpen) { shortcutsOpen = false; return }
+        overviewPending = false
+        spacesOverviewOpen = false
+        notificationsOpen = false
+        quickSettingsOpen = false
+        openMenuWhenReady = false
+        appMenuOpen = false
+        switcherOpen = false
+        closeLauncher()
+        closeIsland()
+        if (overviewOpen) Quickshell.execDetached(["niri", "msg", "action", "close-overview"])
+        shortcutsQuery = ""
+        shortcutsIndex = 0
+        shortcutsOpen = true
+    }
+    // One surface at a time: any other that opens closes the sheet, Desk too (onDeskOpenChanged). A sheet opened over
+    // Desk leaves Desk under it, as Search does, and Desk gives the sheet the keyboard (deskWindow). The Island takes the
+    // keyboard when Super+B opens it, so that closes the sheet too.
+    readonly property bool surfaceOverShortcuts: searchOpen || switcherOpen || spacesOverviewOpen || overviewPending
+                                                 || quickSettingsOpen || notificationsOpen || appMenuOpen
+                                                 || (islandOpen && islandOpenedBy === "shortcut")
+    onSurfaceOverShortcutsChanged: if (surfaceOverShortcuts) shortcutsOpen = false
 
     // Flow's search, as in the prototype: one palette for apps, spaces, windows, files and settings.
     // search.py --json lists the results; the shell filters them as you type and runs the chosen one.
@@ -2475,6 +2552,19 @@ ShellRoot {
     component SectionLabel: Text {
         textFormat: Text.PlainText; color: floeTheme.textMuted
         font.pixelSize: 11; font.weight: Font.DemiBold; font.letterSpacing: 1.6; font.family: floeTheme.interfaceFont
+    }
+    // One key of a shortcut (the shortcuts sheet), as Desk's search field shows Super K: the technical font in a
+    // quiet outline. The row it sits in is read whole, so the key itself is not.
+    component Keycap: Rectangle {
+        property alias label: keycapText.text
+        width: Math.max(26, keycapText.implicitWidth + 14); height: 26; radius: 6
+        color: floeTheme.surfaceRaised; border.width: 1; border.color: Qt.alpha(floeTheme.border, 0.6)
+        Accessible.ignored: true
+        Text {
+            id: keycapText
+            anchors.centerIn: parent; textFormat: Text.PlainText
+            color: floeTheme.textSecondary; font.pixelSize: 12; font.family: floeTheme.technicalFont
+        }
     }
     // How far a control scrolled into view keeps from the edge: its focus ring is 3 px outside it.
     readonly property real focusRoom: 8
@@ -3390,7 +3480,17 @@ ShellRoot {
         function surfaces(): string {
             return JSON.stringify({desk: root.deskOpen, overview: root.spacesOverviewOpen, pending: root.overviewPending,
                                    search: root.searchOpen, switcher: root.switcherOpen, quick: root.quickSettingsOpen,
-                                   notifications: root.notificationsOpen, niri_overview: root.overviewOpen})
+                                   notifications: root.notificationsOpen, niri_overview: root.overviewOpen, shortcuts: root.shortcutsOpen})
+        }
+        // Super+Shift+/: the keyboard shortcuts sheet, or closes it. flow-shortcuts-ask (modules/flow.nix) shows Niri's
+        // hotkey overlay instead when no shell answers "toggled".
+        function shortcuts(): string { root.toggleShortcuts(); return "toggled" }
+        // What the sheet shows, for scripted checks: the filter, the current row and each row's section, title and keys.
+        function shortcuts_view(): string {
+            return JSON.stringify({ open: root.shortcutsOpen, query: root.shortcutsQuery, index: root.shortcutsIndex,
+                                    filter_focused: shortcutsField.activeFocus, close_focused: closeShortcuts.activeFocus,
+                                    scroll: Math.round(shortcutsView.contentY - shortcutsView.originY),
+                                    rows: root.shortcutMatches.map(r => ({ section: r.section, title: r.title, keys: r.mods.concat(r.keys) })) })
         }
         function search_state(): string { return root.searchOpen ? (root.searchAppsOnly ? "apps" : "open") : "closed" }
         // What the search panel shows, for scripted checks: its rows, or the message in their place.
@@ -3560,7 +3660,10 @@ ShellRoot {
                 lockpin_remove: () => [deskWindow, lockPinRemove, lockPinRemove.hovered],
                 lockpin_continue: () => [deskWindow, lockPinContinue, lockPinContinue.hovered],
                 lockpin_cancel: () => [deskWindow, lockPinCancelButton, lockPinCancelButton.hovered],
-                app_button: () => [appMenuTrigger, appMenuButton, appMenuButton.hovered]
+                app_button: () => [appMenuTrigger, appMenuButton, appMenuButton.hovered],
+                // Desk's and Overview's ways on to the shortcuts sheet.
+                desk_shortcuts: () => { const way = findIn(deskWays, i => i.modelData === "Shortcuts"); return way ? [deskWindow, way, way.hovered] : [null, null, false] },
+                overview_shortcuts: () => [spacesOverview, overviewShortcuts, overviewShortcuts.hovered]
             })[name]
             const [window, item, hovered] = found ? found() : row ? [searchPanel, row, row.tinted]
                 : entry ? [appMenuSurface, entry, entry.hovered] : note ? [notificationPanel, note, note.hovered] : power ? [quickSettingsWindow, power, power.hovered] : quick ? [quickSettingsWindow, quick, quick.hovered]
@@ -3837,7 +3940,7 @@ ShellRoot {
         color: floeTheme.canvas
         exclusionMode: ExclusionMode.Ignore
         WlrLayershell.layer: WlrLayer.Overlay
-        WlrLayershell.keyboardFocus: root.notificationsOpen || root.quickSettingsOpen || root.searchOpen ? WlrKeyboardFocus.None : WlrKeyboardFocus.Exclusive
+        WlrLayershell.keyboardFocus: root.notificationsOpen || root.quickSettingsOpen || root.searchOpen || root.shortcutsOpen ? WlrKeyboardFocus.None : WlrKeyboardFocus.Exclusive
         onVisibleChanged: { if (!visible) root.deskDrawn = false; else if (root.motionQuick) deskEnter.restart() }
         Connections {
             target: deskContent.Window.window
@@ -4618,10 +4721,8 @@ ShellRoot {
                                     onClicked: {
                                         if (modelData === "Overview") root.openSpacesOverview()
                                         else if (modelData === "Spaces") root.toggleSwitcher()
-                                        else if (modelData === "Shortcuts") {
-                                            root.deskOpen = false
-                                            Quickshell.execDetached(["niri", "msg", "action", "show-hotkey-overlay"])
-                                        } else root.deskOpen = false
+                                        else if (modelData === "Shortcuts") root.toggleShortcuts()   // over Desk, as Search is
+                                        else root.deskOpen = false
                                     }
                                 }
                             }
@@ -4941,10 +5042,11 @@ ShellRoot {
                 }
             }
             FlowButton {
+                id: overviewShortcuts
                 anchors { right: parent.right; bottom: parent.bottom; rightMargin: spacesOverview.edge; bottomMargin: 62 }
                 variant: "quiet"; focusPolicy: Qt.TabFocus; implicitHeight: 44; radius: 22; text: "?  Shortcuts"
                 Accessible.name: "Show keyboard shortcuts"
-                onClicked: { root.closeSpacesOverview(); Quickshell.execDetached(["niri", "msg", "action", "show-hotkey-overlay"]) }
+                onClicked: root.toggleShortcuts()   // closes Overview
             }
             Text {
                 visible: spacesOverview.width >= 720
@@ -5112,6 +5214,197 @@ ShellRoot {
                 Text {
                     x: 20; anchors.verticalCenter: parent.verticalCenter
                     text: "Enter to open  ·  ↑ ↓ to choose  ·  Esc to close"
+                    textFormat: Text.PlainText; color: floeTheme.textMuted; font.pixelSize: 12; font.family: floeTheme.interfaceFont
+                }
+            }
+        }
+        }
+    }
+    PanelWindow {
+        // The keyboard shortcuts sheet (Super+Shift+/): a shade over everything and one card, as Search is. The filter
+        // has the keys from the start; Up/Down and Page Up/Down move through the rows, Tab goes to Close and back.
+        id: shortcutsPanel
+        visible: root.shortcutsOpen
+        screen: root.panelScreen
+        anchors { top: true; bottom: true; left: true; right: true }
+        color: "transparent"
+        exclusionMode: ExclusionMode.Ignore
+        WlrLayershell.layer: WlrLayer.Overlay
+        WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
+        onVisibleChanged: if (visible) { shortcutsField.forceActiveFocus(); shortcutsView.positionViewAtBeginning() }
+        FocusScope {
+        anchors.fill: parent; focus: true
+        Keys.onEscapePressed: root.shortcutsOpen = false
+        Rectangle {
+            anchors.fill: parent; color: Qt.alpha(floeTheme.canvas, 0.72)
+            MouseArea { anchors.fill: parent; onClicked: root.shortcutsOpen = false }
+        }
+        Rectangle {
+            id: shortcutsCard
+            x: (parent.width - width) / 2; y: Math.max(24, Math.min(140, parent.height * 0.12))
+            width: Math.min(680, parent.width - 28)
+            // The list grows with its rows up to the room left on screen; with none it keeps room for its message.
+            readonly property real chrome: shortcutsHeader.height + shortcutsFilter.height + 1 + 1 + shortcutsFooter.height
+            readonly property real listHeight: root.shortcutMatches.length
+                ? Math.max(52, Math.min(shortcutsView.contentHeight + 16, parent.height - y - 24 - chrome)) : 76
+            height: chrome + listHeight
+            radius: 18; color: floeTheme.surface; border.width: 1; border.color: floeTheme.border
+            clip: true
+            MouseArea { anchors.fill: parent }   // clicks on the card never reach the shade
+            Item {
+                id: shortcutsHeader
+                width: parent.width; height: 60
+                Row {
+                    x: 20; anchors.verticalCenter: parent.verticalCenter; spacing: 12
+                    Text {
+                        text: "Keyboard shortcuts"; textFormat: Text.PlainText; color: floeTheme.textPrimary
+                        font.pixelSize: 18; font.weight: Font.DemiBold; font.family: floeTheme.interfaceFont
+                        Accessible.role: Accessible.Heading; Accessible.name: text
+                    }
+                    Rectangle {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: shortcutsCount.implicitWidth + 16; height: 22; radius: 11; color: floeTheme.surfaceSelected
+                        Text {
+                            id: shortcutsCount; anchors.centerIn: parent; textFormat: Text.PlainText
+                            text: root.shortcutsQuery.trim() ? root.shortcutMatches.length + " of " + root.shortcutRows.length : root.shortcutRows.length
+                            color: floeTheme.textSecondary; font.pixelSize: 12; font.weight: Font.DemiBold; font.family: floeTheme.interfaceFont; font.features: { "tnum": 1 }
+                        }
+                        Accessible.role: Accessible.StaticText
+                        Accessible.name: root.shortcutsQuery.trim() ? root.shortcutMatches.length + " of " + root.shortcutRows.length + " shortcuts match"
+                            : root.shortcutRows.length + " shortcuts"
+                    }
+                }
+                FlowButton {
+                    id: closeShortcuts
+                    anchors { right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter }
+                    width: 44; implicitHeight: 44; radius: 10; variant: "plain"; glyph: "close"; text: "×"
+                    Accessible.name: "Close keyboard shortcuts"
+                    KeyNavigation.tab: shortcutsField; KeyNavigation.backtab: shortcutsField
+                    onClicked: root.shortcutsOpen = false
+                }
+            }
+            Item {
+                id: shortcutsFilter
+                anchors.top: shortcutsHeader.bottom; width: parent.width; height: 60
+                TextField {
+                    id: shortcutsField
+                    x: 16; width: parent.width - 32; anchors.top: parent.top; height: 44
+                    leftPadding: 42; rightPadding: 12
+                    text: root.shortcutsQuery; onTextEdited: root.shortcutsQuery = text
+                    placeholderText: "Filter by name or key…"
+                    placeholderTextColor: floeTheme.textMuted; color: floeTheme.textPrimary
+                    selectionColor: floeTheme.accent; selectedTextColor: floeTheme.onAccent
+                    font.pixelSize: 15; font.family: floeTheme.interfaceFont
+                    background: Rectangle {
+                        radius: 10; color: floeTheme.surfaceRaised
+                        border.width: shortcutsField.activeFocus ? 2 : 1
+                        border.color: shortcutsField.activeFocus ? floeTheme.focus : Qt.alpha(floeTheme.border, 0.6)
+                    }
+                    FlowIcon { x: 14; anchors.verticalCenter: parent.verticalCenter; name: "search"; size: 18; color: floeTheme.accent }
+                    Accessible.name: "Filter keyboard shortcuts"
+                    KeyNavigation.tab: closeShortcuts; KeyNavigation.backtab: closeShortcuts
+                    readonly property int page: Math.max(1, Math.floor(shortcutsView.height / 52) - 1)
+                    function move(step) {
+                        root.shortcutsIndex = Math.max(0, Math.min(root.shortcutMatches.length - 1, root.shortcutsIndex + step))
+                    }
+                    Keys.onDownPressed: move(1)
+                    Keys.onUpPressed: move(-1)
+                    Keys.onPressed: event => {
+                        if (event.key === Qt.Key_PageDown) { move(page); event.accepted = true }
+                        else if (event.key === Qt.Key_PageUp) { move(-page); event.accepted = true }
+                    }
+                }
+            }
+            Rectangle { anchors.top: shortcutsFilter.bottom; width: parent.width; height: 1; color: Qt.alpha(floeTheme.border, 0.5) }
+            ListView {
+                id: shortcutsView
+                anchors { top: shortcutsFilter.bottom; topMargin: 9; left: parent.left; right: parent.right; margins: 10 }
+                height: shortcutsCard.listHeight - 16
+                clip: true; boundsBehavior: Flickable.StopAtBounds
+                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                model: root.shortcutMatches
+                currentIndex: root.shortcutsIndex
+                // The first row of a section carries its heading, so the heading scrolls into view with it.
+                onCurrentIndexChanged: if (currentIndex <= 0) positionViewAtBeginning(); else positionViewAtIndex(currentIndex, ListView.Contain)
+                delegate: Item {
+                    id: shortcutRow
+                    required property var modelData
+                    required property int index
+                    readonly property bool opensSection: index === 0 || root.shortcutMatches[index - 1].section !== modelData.section
+                    readonly property bool current: index === root.shortcutsIndex
+                    width: shortcutsView.width - 12; height: (opensSection ? (index === 0 ? 30 : 42) : 0) + 52
+                    SectionLabel {
+                        visible: shortcutRow.opensSection
+                        x: 14; y: shortcutRow.index === 0 ? 6 : 18
+                        text: shortcutRow.modelData.section.toUpperCase()
+                        Accessible.role: Accessible.Heading; Accessible.name: shortcutRow.modelData.section
+                    }
+                    Rectangle {
+                        anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+                        height: 52; radius: 10
+                        color: shortcutRow.current ? floeTheme.surfaceSelected : "transparent"
+                        // The current row also gets the focus colour's edge, never tint alone.
+                        border.width: shortcutRow.current ? 2 : 0; border.color: floeTheme.focus
+                        Column {
+                            anchors { left: parent.left; leftMargin: 14; right: shortcutKeycaps.left; rightMargin: 12; verticalCenter: parent.verticalCenter }
+                            spacing: 2
+                            Text {
+                                width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText
+                                text: shortcutRow.modelData.title; color: floeTheme.textPrimary
+                                font.pixelSize: 14; font.weight: shortcutRow.current ? Font.DemiBold : Font.Medium; font.family: floeTheme.interfaceFont
+                            }
+                            Text {
+                                visible: text !== ""
+                                width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText
+                                text: shortcutRow.modelData.detail; color: floeTheme.textMuted
+                                font.pixelSize: 12; font.family: floeTheme.interfaceFont
+                            }
+                        }
+                        Row {
+                            id: shortcutKeycaps
+                            anchors { right: parent.right; rightMargin: 12; verticalCenter: parent.verticalCenter }
+                            spacing: 4
+                            Repeater { model: shortcutRow.modelData.mods; delegate: Keycap { required property string modelData; label: modelData } }
+                            Repeater {
+                                model: shortcutRow.modelData.keys
+                                delegate: Row {
+                                    id: keyAlternative
+                                    required property string modelData
+                                    required property int index
+                                    spacing: 4
+                                    Text {
+                                        visible: keyAlternative.index > 0; anchors.verticalCenter: parent.verticalCenter
+                                        text: "/"; textFormat: Text.PlainText; color: floeTheme.textMuted; font.pixelSize: 12
+                                    }
+                                    Keycap { label: keyAlternative.modelData }
+                                }
+                            }
+                        }
+                    }
+                    MouseArea { anchors.fill: parent; onClicked: root.shortcutsIndex = shortcutRow.index }
+                    Accessible.role: Accessible.ListItem
+                    Accessible.name: modelData.title + ", " + modelData.spoken + (modelData.detail ? ". " + modelData.detail : "")
+                    Accessible.description: current ? "Current" : ""
+                }
+            }
+            Text {
+                visible: root.shortcutMatches.length === 0
+                anchors { top: shortcutsFilter.bottom; topMargin: 1; left: parent.left; right: parent.right; margins: 20 }
+                height: shortcutsCard.listHeight
+                horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+                wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
+                text: root.shortcutRows.length === 0 ? "Floe couldn’t read its list of shortcuts."
+                    : "No shortcut matches “" + root.shortcutsQuery.trim() + "”"
+                textFormat: Text.PlainText; color: floeTheme.textMuted; font.pixelSize: 14; font.family: floeTheme.interfaceFont
+                Accessible.role: Accessible.StaticText; Accessible.name: text
+            }
+            Rectangle { anchors.bottom: shortcutsFooter.top; width: parent.width; height: 1; color: Qt.alpha(floeTheme.border, 0.5) }
+            Item {
+                id: shortcutsFooter
+                anchors.bottom: parent.bottom; width: parent.width; height: 44
+                Text {
+                    x: 20; anchors.verticalCenter: parent.verticalCenter
+                    text: "Type to filter  ·  ↑ ↓ to move  ·  Esc to close"
                     textFormat: Text.PlainText; color: floeTheme.textMuted; font.pixelSize: 12; font.family: floeTheme.interfaceFont
                 }
             }
