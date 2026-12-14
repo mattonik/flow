@@ -10,9 +10,10 @@ expanded, Quick Settings open, and a running app chosen, then opened again with 
 
 Each check opens search, types, and presses Return or clicks; what it asserts is the effect on the system:
 
-- ``apps``: "Foot" then Return opens a real Foot window, in an app scope of its own, not in the shell's unit;
-- ``click``: with the second row chosen (Down), a click on the first row (pointer, ``pointer_target``) opens that
-  row, a tiled Foot window, and not the chosen Layer;
+- ``apps``: with a Foot window of the test's open, "Foot" then Shift+Enter opens a second real Foot window, in an
+  app scope of its own, not in the shell's unit;
+- ``click``: with a Foot window of the test's open and the second row chosen (Down), a Shift+click on the first row
+  (pointer, ``pointer_target``) opens that row, a second tiled Foot window, and not the chosen Layer;
 - ``spaces``: a pinned app and an unpinned one, each searched by name and chosen with Return, are focused, and the
   windows' columns, sizes and workspace stay as they were; ``closed-pin``: the pinned app, closed, is launched
   again by Return on its row, in an app scope, and the other windows keep their order and sizes;
@@ -21,16 +22,15 @@ Each check opens search, types, and presses Return or clicks; what it asserts is
 - ``recent``: Mousepad opens a disposable file outside the user folders, so Mousepad itself records it in
   ``recently-used.xbel``, with no hand-written history. Search then finds it by name, as a recent file and not as
   a found one, and Return opens it, in an app scope, in Mousepad;
-- ``focus-open``: an app whose window's app ID is its entry's StartupWMClass, not its desktop id (as a web app's
-  through XWayland), chosen with Return, opens its window; chosen again it is "Running", the footer names
-  Shift+Enter, and Return goes to that window and opens no other; Shift+Enter opens a second one. With the first
-  window moved to another workspace and focused after the second, Return goes there, to the one focused last;
+- ``focus-open``: an app whose window's app ID is its entry's StartupWMClass, not its desktop id, chosen with
+  Return, opens its window; chosen again it is "Running", the footer names Shift+Enter, and Return goes to that
+  window and opens no other; Shift+Enter opens a second one. With the first window moved to another workspace and
+  focused after the second, Return goes there, to the one focused last; with the second focused after it, Return
+  goes to the second (so neither the oldest nor the newest window passes for the one focused last);
 - ``real-apps`` (not run unless named): the same with Figma (its Firefox profile, flow-figma) and the ChatGPT web
   app (Chromium, chrome-chatgpt.com__-Default), the apps the change is for. Neither may have a window open first.
 
 A SIGTERM (``timeout``) leaves through the same cleanup.
-
-``apps`` and ``click`` need no Foot window open (app ID foot) when they start: Return would go to it.
 
 State it touches and restores: the test's windows; one pin (unpinned at the end); ``recently-used.xbel``,
 ``~/.config/mimeapps.list`` and Mousepad's dconf keys; temporary desktop entries and a folder under ``$HOME``;
@@ -203,6 +203,28 @@ class Run:
     def shift_return(self):
         self.type_keys("-M", "shift", "-k", "Return", "-m", "shift")
 
+    def shift_click(self, at):
+        """A click with Shift held: wtype holds Shift for a while in the background, and the pointer clicks in it."""
+        self.keys += 1
+        holder = subprocess.Popen(["wtype", "-k", ("Shift_L", "Control_L")[self.keys % 2], "-M", "shift", "-s", "1500",
+                                   "-m", "shift"])
+        try:
+            time.sleep(0.6)
+            self.pointer.click(at)
+        finally:
+            holder.wait(timeout=10)
+
+    def own_foot(self):
+        """A Foot window (app ID foot) of the test's, so choosing Foot without Shift would go to it."""
+        return self.spawn("foot", f"F008 foot {self.token}")["id"]
+
+    def app_row(self, view, name, label):
+        """The app's row among the results (an open window of it may be listed, and rank, before it)."""
+        rows = [r for r in view["rows"] if (r["kind"], r["title"]) == ("app", name)]
+        if not rows:
+            raise RuntimeError(f"{label}: no app row {name!r} in {[(r['kind'], r['title']) for r in view['rows'][:4]]}")
+        return rows[0], view["rows"].index(rows[0])
+
     def no_new_window(self, before, seconds=4):
         """No window opens within ``seconds`` of a choice (an app starting again takes less in the guest)."""
         end = time.monotonic() + seconds
@@ -215,23 +237,26 @@ class Run:
 
     # --- checks ---
     def check_apps(self):
-        self.no_window_of("foot")
+        own = self.own_foot()
         ws = focused_workspace()["id"]
+        self.focus(self.base)
         before = set(windows())
         rows = self.search("Foot")["rows"]
         if (rows[0]["kind"], rows[0]["title"]) != ("app", "Foot"):
             raise RuntimeError(f"Foot did not rank first: {[(r['kind'], r['title']) for r in rows[:3]]}")
-        self.type_keys("-k", "Return")
+        self.shift_return()
         self.chosen_closed()
         window = self.new_window(before, "foot")
         if window["workspace_id"] != ws or window["is_floating"]:
             raise RuntimeError(f"Foot opened as {window}, not tiled on the focused workspace")
         scope = own_scope(window["pid"])
         self.close_window(window["id"])
-        self.step(f"typing Foot, then Return, opened a Foot window (app ID foot) in its own scope {scope}")
+        self.close_window(own)
+        self.step(f"with a Foot window open, typing Foot, then Shift+Enter, opened a second Foot window (app ID foot) in its own scope {scope}")
 
     def check_click(self):
-        self.no_window_of("foot")
+        own = self.own_foot()
+        self.focus(self.base)
         before = set(windows())
         rows = self.search("Foot")["rows"]
         if (rows[0]["kind"], rows[1]["kind"], rows[1]["title"]) != ("app", "layer", "Foot"):
@@ -241,15 +266,17 @@ class Run:
         row = pointer.hover(lambda: self.json("pointer_target", "search_row:0"), "the first row")
         if (self.json("pointer_target", "search_row:1") or {}).get("hovered"):
             raise RuntimeError("The row the pointer is not on was tinted")
-        pointer.click(row)
+        self.shift_click(row)
         self.chosen_closed()
         window = self.new_window(before, "foot")
         if window["is_floating"]:
             raise RuntimeError("The click opened Foot as a Layer, the chosen row, not the row it clicked")
         scope = own_scope(window["pid"])
         self.close_window(window["id"])
+        self.close_window(own)
         pointer.park()
-        self.step(f"with the second row chosen, a click on the first (Foot) opened a tiled Foot window in {scope}, not the Layer")
+        self.step(f"with a Foot window open and the second row chosen, a Shift+click on the first (Foot) opened a second, "
+                  f"tiled Foot window in {scope}, not the Layer")
 
     def spaces_setup(self):
         """A pinned app, an unpinned one and a neutral one, side by side, with the neutral one focused."""
@@ -491,9 +518,11 @@ class Run:
     def running_row(self, name, label):
         """Search for ``name``; its first row must be the app, Running, with the footer naming Shift+Enter."""
         view = self.search(name)
-        row = view["rows"][0]
-        if (row["kind"], row["title"]) != ("app", name):
-            raise RuntimeError(f"{label}: the first row was {[(r['kind'], r['title']) for r in view['rows'][:3]]}")
+        row, index = self.app_row(view, name, label)
+        if index:  # the chosen row is the first: choose the app's (an open window of it is listed before it)
+            self.type_keys(*["-k", "Down"] * index)
+            wait_for(lambda: "Shift+Enter" in ((self.view() or {}).get("footer") or ""), f"{label}: the app's row chosen")
+            view = self.view()
         if not row.get("running") or row.get("detail") != "Application · Running":
             raise RuntimeError(f"{label}: the app's row does not say it is running: {row}")
         if "Shift+Enter for a new window" not in (view.get("footer") or ""):
@@ -523,9 +552,10 @@ class Run:
         ws = focused_workspace()["id"]
         # Not running: Return starts it.
         before = set(windows())
-        row = self.search(name)["rows"][0]
-        if (row["kind"], row["title"], row.get("running"), row.get("detail")) != ("app", name, False, "Application"):
-            raise RuntimeError(f"Before it ran, the app's row was {row}")
+        view = self.search(name)
+        row, _ = self.app_row(view, name, "before it ran")
+        if view["rows"][0] is not row or (row.get("running"), row.get("detail")) != (False, "Application"):
+            raise RuntimeError(f"Before it ran, the first row was {view['rows'][0]}, not the app, not running")
         self.type_keys("-k", "Return")
         self.chosen_closed()
         first = self.new_window(before, wm)["id"]
@@ -551,17 +581,24 @@ class Run:
         self.choose_running(name, "focused last", first)
         if focused_workspace()["id"] == ws:
             raise RuntimeError("Return did not go to the workspace of the window focused last")
+        # The mirror: the second (newer, on this workspace) focused after the first.
+        self.focus(second)
+        time.sleep(2)
+        self.focus(self.base)
+        self.choose_running(name, "second focused last", second)
         self.step(f"{name} (app ID {wm}, its StartupWMClass) started on Return; chosen again its row said Running and "
                   "the footer Shift+Enter, Return went to its window and opened none; Shift+Enter opened a second; with "
-                  "the first moved to the next workspace and focused last, Return went there")
+                  "the first moved to the next workspace and focused last, Return went there; with the second focused "
+                  "last, Return went to the second")
 
     def check_real_apps(self):
         for name, app_id in (("Figma", "flow-figma"), ("ChatGPT", CHATGPT)):
             self.no_window_of(app_id)
             before = set(windows())
-            row = self.search(name)["rows"][0]
-            if (row["kind"], row["title"], row.get("running")) != ("app", name, False):
-                raise RuntimeError(f"{name}: before it ran, the first row was {row}")
+            view = self.search(name)
+            row, _ = self.app_row(view, name, name)
+            if view["rows"][0] is not row or row.get("running"):
+                raise RuntimeError(f"{name}: before it ran, the first row was {view['rows'][0]}, not the app, not running")
             self.type_keys("-k", "Return")
             self.chosen_closed()
             first = self.new_window(before, app_id, timeout=90)["id"]

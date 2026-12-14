@@ -65,12 +65,13 @@ if [ -n "${ONLY:-}" ]; then echo "(control skipped: ONLY=$ONLY)"; elif FLOW_SHEL
 else
   echo "CONTROL FAILED"; cat "$work/out"; exit 1
 fi
-OPEN_APP='if [ "${1:-}" = --open ] && [ "${2:-}" = app ]; then exit 0; fi'
+OPEN_APP='if [ "${1:-}" = --open ] && [ "${2:-}" = app-new ]; then exit 0; fi'
 OPEN_FILE='if [ "${1:-}" = --open ] && [ "${2:-}" = file ]; then exit 0; fi'
 NO_RECENT='if [ "${1:-}" = --json ]; then '"$INSTALLED"' --json | python3 -c "import json,sys; print(json.dumps([r for r in json.load(sys.stdin) if not r[\"detail\"].startswith(\"Recent file\")]))"; exit 0; fi'
 FOCUS_PIN='else if (result.kind === "pin") spaceAction("focus", result.value)'
-mutant "flow-search --open app does nothing" apps '' '' "$OPEN_APP" "a new window (foot)"
+mutant "flow-search --open app-new (Shift+Enter) does nothing" apps '' '' "$OPEN_APP" "a new window (foot)"
 mutant "a click on a row does nothing" click 'onClicked: mouse => root.runSearchResult(resultRow.modelData, (mouse.modifiers & Qt.ShiftModifier) !== 0)' 'onClicked: {}' '' "search to close after the choice"
+mutant "Shift+click is not told from a click" click 'onClicked: mouse => root.runSearchResult(resultRow.modelData, (mouse.modifiers & Qt.ShiftModifier) !== 0)' 'onClicked: mouse => root.runSearchResult(resultRow.modelData, false)' '' "a new window (foot)"
 mutant "choosing a pin does not focus it" spaces "$FOCUS_PIN" 'else if (result.kind === "pin") {}' '' "focus on the pinned window"
 mutant "choosing a window does not focus it" spaces 'else if (result.kind === "window") spaceAction("focus-window", result.value)' 'else if (result.kind === "window") {}' '' "focus on the unpinned window"
 # A pin whose app is closed says "Pinned space · Open" (it offers to open it); an open one says "Pinned space".
@@ -100,8 +101,13 @@ NO_RUNNING='if [ "${1:-}" = --json ]; then '"$INSTALLED"' --json | python3 -c "i
 mutant "a running app is started again (flow-search --open app as app-new)" focus-open '' '' "$ALWAYS_NEW" "running: focus on its window"
 mutant "Shift+Enter is not told from Enter" focus-open 'const kind = result.kind === "app" && newWindow ? "app-new" : result.kind' 'const kind = result.kind' '' "a new window (flow-f008"
 mutant "a running app's row does not say so" focus-open '' '' "$NO_RUNNING" "does not say it is running"
+SPACES_MUTANT='if [ "${1:-}" = focus-app ]; then exec '"$work"'/flow-spaces-mutant "$@"; fi'
 mutant_spaces launching.py "return max(found, key=recency) if found else None" "return min(found, key=recency) if found else None"
-mutant "the newest window, not the one focused last" focus-open '' '' '' "focused last: focus on its window" \
-  'if [ "${1:-}" = focus-app ]; then exec '"$work"'/flow-spaces-mutant "$@"; fi'
+mutant "the window focused least recently, not last" focus-open '' '' '' "focused last: focus on its window" "$SPACES_MUTANT"
+mutant_spaces launching.py "return max(found, key=recency) if found else None" 'return min(found, key=lambda w: w["id"]) if found else None'
+mutant "the oldest window, not the one focused last" focus-open '' '' '' "second focused last: focus on its window" "$SPACES_MUTANT"
+mutant_spaces launching.py "return max(found, key=recency) if found else None" 'return max(found, key=lambda w: w["id"]) if found else None'
+mutant "the newest window, not the one focused last" focus-open '' '' '' "focused last: focus on its window" "$SPACES_MUTANT"
+mutant "Figma and ChatGPT are started again (flow-search --open app as app-new)" real-apps '' '' "$ALWAYS_NEW" "Figma: focus on its window"
 MUT_SCOPES=0 mutant "the shell starts apps in no scope of their own (no FLOW_APP_SCOPES)" apps '' '' '' "runs in"
 exit $failed

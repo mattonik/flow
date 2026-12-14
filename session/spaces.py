@@ -81,6 +81,17 @@ def sender_window(arg, windows):
     return notify_sender.resolve(sender, windows, app_name)[0]
 
 
+class WindowNotShown(ValueError):
+    """focus-app found the app's window but focus went elsewhere on the way: flow-search must not start the app
+    again (main says ``"found": true``). Any other error leaves it free to start the app."""
+
+
+def error_answer(exc):
+    """What flow-spaces prints when an action fails: its reason, and ``"found": true`` when focus-app found the app's
+    window and could not show it (WindowNotShown)."""
+    return {"error": str(exc), **({"found": True} if isinstance(exc, WindowNotShown) else {})}
+
+
 def entry_window(arg, windows):
     """The window an app chosen from its desktop entry (``arg``: the entry's path, as flow-search names it) goes to
     instead of starting again, on any workspace or display: the one focused last (launching.app_window), or None
@@ -2605,14 +2616,17 @@ def _run_locked(state, op, arg, reshape=True):
             # one focused last; with none, nothing moves, the result's "focused" is null, and flow-search starts it.
             window = sender_window(arg, windows) if op == "focus-sender" else entry_window(arg, windows)
             if window is None:
-                op, arg = "refresh", None
+                # focus-app runs for flow-search, which only observes Flow's state: with no window it moves nothing
+                # and writes nothing, as search's listing does.
+                op, arg = ("refresh" if op == "focus-sender" else "observe"), None
             else:
                 if window.get("workspace_id") != workspace["id"]:
                     command("action", "focus-window", "--id", window["id"])
                     workspace, windows = snapshot()
                     if workspace["id"] != window.get("workspace_id"):
-                        raise ValueError("Focus changed; the notification's app was not shown" if op == "focus-sender"
-                                         else "Focus changed; the app's window was not shown")
+                        if op == "focus-app":
+                            raise WindowNotShown("Focus changed; the app's window was not shown")
+                        raise ValueError("Focus changed; the notification's app was not shown")
                     display = here(workspace)
                 LANDED[0] = window["id"]
                 op, arg = "focus-in-view", str(window["id"])
@@ -2774,7 +2788,7 @@ if __name__ == "__main__":
     try:
         main()
     except (ValueError, KeyError, OSError, json.JSONDecodeError, subprocess.CalledProcessError) as exc:
-        print(json.dumps({"error": str(exc)}))
+        print(json.dumps(error_answer(exc)))
         code = 1
     finally:
         orphan_io.finish(kept)

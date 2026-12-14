@@ -79,8 +79,10 @@ def entry_app_ids(path):
         line = line.strip()
         if line.startswith("["):
             section = line
-        elif section == "[Desktop Entry]" and line.startswith("StartupWMClass="):
-            wm_class = line.split("=", 1)[1]
+        elif section == "[Desktop Entry]" and "=" in line:
+            key, value = (part.strip() for part in line.split("=", 1))
+            if key == "StartupWMClass":  # spaces around "=" count, as GLib's key files allow
+                wm_class = value
     return window_app_ids(path.name, wm_class)
 
 

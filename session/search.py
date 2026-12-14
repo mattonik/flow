@@ -13,7 +13,7 @@ import time
 from urllib.parse import quote, unquote, urlsplit
 import xml.etree.ElementTree as ET
 
-from launching import app_command, app_window, window_app_ids
+from launching import app_command, app_window, entry_app_ids
 
 
 def xbel_entries(history):
@@ -296,10 +296,15 @@ def results(snapshot, apps, files=()):
         return found.to_string() if found is not None else ""
     every = snapshot.get("all_windows", [])
     def running(app):
-        if not every or not isinstance(app.get_id(), str):
+        """Whether the app has a window, matched from its entry file as ``flow-spaces focus-app`` matches it, so
+        the row and the choice agree."""
+        path = app.get_filename() if every else None
+        if not isinstance(path, str) or not path:
             return False
-        wm_class = app.get_startup_wm_class() if hasattr(app, "get_startup_wm_class") else None  # a DesktopAppInfo's
-        return app_window(window_app_ids(app.get_id(), wm_class if isinstance(wm_class, str) else None), every) is not None
+        try:
+            return app_window(entry_app_ids(path), every) is not None
+        except OSError:
+            return False
     for app in shown:
         result.append((app.get_display_name(), RUNNING if running(app) else "Application", "app", app, icon(app)))
     result.extend((title, detail, kind, value, "") for title, detail, kind, value in COMMANDS)
@@ -324,14 +329,22 @@ def as_json(found):
     return json.dumps(rows)
 
 
+FOCUS_WAIT = 10  # seconds flow-spaces may wait for Flow's session lock before choosing an app gives up
+
+
 def focus_app(desktop):
     """Goes to the window of the app at ``desktop`` (its entry's path), if it has one open, through ``flow-spaces
-    focus-app``: True when it did, False when the app has no window (or flow-spaces cannot be run: the app is then
-    started as before). Raises ValueError with flow-spaces' reason when it found the window but could not show it."""
+    focus-app``: True when it did, False when the app has no window, and also when flow-spaces cannot look (it
+    cannot run, gives no answer, or fails for any reason of its own, such as broken saved spaces): the app is then
+    started, so a fault in Flow's state never stops apps opening. Raises ValueError when flow-spaces found the
+    window but could not show it (``"found": true``: starting the app would open the second window the user did not
+    ask for), or when it waited FOCUS_WAIT seconds for Flow's lock (an action is running; the app may have a window)."""
     try:
         done = subprocess.run(["flow-spaces", "focus-app", desktop], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                              stderr=subprocess.DEVNULL, text=True)
+                              stderr=subprocess.DEVNULL, text=True, timeout=FOCUS_WAIT)
         answer = json.loads(done.stdout)
+    except subprocess.TimeoutExpired:
+        raise ValueError("Flow is busy; try again") from None
     except (OSError, ValueError) as exc:
         print(f"Flow search: could not look for the app's window ({exc}); starting it", file=sys.stderr)
         return False
@@ -339,7 +352,10 @@ def focus_app(desktop):
         print("Flow search: flow-spaces gave no answer; starting the app", file=sys.stderr)
         return False
     if "error" in answer:
-        raise ValueError(answer["error"])
+        if answer.get("found") is True:
+            raise ValueError(answer["error"])
+        print(f"Flow search: could not look for the app's window ({answer['error']}); starting it", file=sys.stderr)
+        return False
     return isinstance(answer.get("focused"), int)
 
 
