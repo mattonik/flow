@@ -176,9 +176,15 @@ def other_shells(own=None):
 
 
 def focus_token():
-    """The dark appearance's focus colour, from the generated theme the shell itself uses."""
+    """The dark appearance's focus colour, from the generated theme the shell itself uses. Since ADR-0024 it is the
+    accent's: the default swatch's dark colour, as the test's own state chooses no accent."""
     theme = (CODE / "FloeTheme.qml").read_text()
-    match = re.search(r'property color focus: light \? "#[0-9A-Fa-f]{6}" : "#([0-9A-Fa-f]{6})"', theme)
+    if "readonly property color focus: light ? swatch.light : swatch.dark" not in theme:
+        raise RuntimeError("FloeTheme.qml's focus is no longer the accent swatch's: read it the new way")
+    default = re.search(r'property string accentName: "([a-z-]+)"', theme).group(1)
+    match = re.search(r'"' + re.escape(default) + r'": \{ label: "[^"]+", dark: "#([0-9A-Fa-f]{6})"', theme)
+    if not match:
+        raise RuntimeError(f"No dark colour for the default accent {default!r} in FloeTheme.qml")
     return tuple(int(match.group(1)[i:i + 2], 16) for i in (0, 2, 4))
 
 
@@ -431,9 +437,10 @@ def run(shell, bus, steps, problems):
                 problem = f"a {c['kind']} at {c['rect']} has no accessible name"
             elif c["kind"] == "field":
                 problem = None
-            elif not c["icon"] and not any(c["text"] and c["text"] in shown for shown in c["words"]):
+            # A control that shows no text (an accent swatch, a colour) has no label for its name to hold: it is named above.
+            elif not c["icon"] and c["text"] and not any(c["text"] in shown for shown in c["words"]):
                 problem = f"{name!r} does not show its text {c['text']!r} ({c['words']})"
-            elif not c["icon"] and not contains(name, c["text"]):
+            elif not c["icon"] and c["text"] and not contains(name, c["text"]):
                 problem = f"accessible name {name!r} does not contain the label {c['text']!r}"
             else:
                 # A card's meta line ("Current  ·  Group  ·  2 apps") marks the current choice in words.
@@ -505,6 +512,98 @@ def run(shell, bus, steps, problems):
             steps.append(f"{surface}: Tab and Shift+Tab went round all {len(set(forward))} enabled controls in reading "
                          "order, each with its focus ring and no other")
             return frame
+
+        def switcher_lands(frame, keys, want, name):
+            """Press ``keys`` in the switcher; focus must reach a control named ``want…``, with its ring drawn whole (the
+            card scrolled into view, where the row has placed it)."""
+            if keys:
+                key(*keys)
+            def where():
+                node = focused(frame)
+                return node.name if node is not None and node.name.startswith(want) else None
+            got = wait_for(where, lambda: f"{name} to focus {want!r} in the switcher (focus is on "
+                           f"{getattr(focused(frame), 'name', None)!r})", timeout=3)
+            time.sleep(0.3)  # a scroll into view, at Reduce motion off
+            index, _, listed = focused_index("switcher", frame)
+            check_rings("switcher", index, listed, screenshot())
+            return got
+
+        def retitle(window, title):
+            """A refresh with a change in it, which rebuilds the switcher's cards: the title of a filler's Foot window,
+            set by writing the escape sequence to its terminal."""
+            child = subprocess.run(["pgrep", "-P", str(window["pid"])], text=True, stdout=subprocess.PIPE).stdout.split()
+            if not child:
+                raise RuntimeError(f"No process in the Foot window {window['id']}")
+            with open(f"/proc/{child[0]}/fd/1", "w") as tty:
+                tty.write(f"\033]2;{title}\007")
+
+        def switcher_arrows(frame):
+            """The switcher opens on the current space's card; the arrows, Home and End move between cards, Down into a
+            card's apps, Left and Right between them and on to the cards beside, Up back to the card. A refresh that
+            rebuilds the cards gives focus back to the one that had it."""
+            blocks = {}
+            for c in controls("switcher"):
+                if c["card"]:
+                    blocks.setdefault(tuple(c["card"]), []).append(c)
+            cards = [block[0] for block in blocks.values()]
+            stacked = [i for i, card in enumerate(cards) if any(re.search(r"\b\d+ apps\b", w) for w in card["words"])]
+            if len(cards) < 4 or not stacked or not 0 < stacked[0] < len(cards) - 1:
+                raise RuntimeError(f"The switcher needs four cards and a stacked one between others: {[c['words'] for c in cards]}")
+            lands = lambda keys, want, name: switcher_lands(frame, keys, want, name)
+            card = lambda i: "Switch to " + cards[i]["text"]
+
+            current = [c for c in cards if "Current" in " ".join(c["words"])]
+            lands(None, "Switch to " + current[0]["text"], "opening the switcher")
+            lands(["-k", "Home"], card(0), "Home")
+            lands(["-k", "Right"], card(1), "Right")
+            lands(["-k", "Left"], card(0), "Left")
+            lands(["-k", "End"], card(-1), "End")
+            k = stacked[0]
+            lands(["-k", "Home"], card(0), "Home")
+            for i in range(1, k + 1):
+                lands(["-k", "Right"], card(i), "Right")
+            first = lands(["-k", "Down"], "Focus ", "Down into the stacked card")
+            second = lands(["-k", "Right"], "Focus ", "Right to its second app")
+            if first == second:
+                raise RuntimeError(f"Right stayed on {first!r} in the stacked card")
+            lands(["-k", "Right"], card(k + 1), "Right from its last app on to the next card")
+            lands(["-k", "Left"], card(k), "Left back to the stacked card")
+            lands(["-k", "Down"], first, "Down into it again")
+            lands(["-k", "Left"], card(k - 1), "Left from its first app on to the card before")
+            lands(["-k", "Right"], card(k), "Right")
+            lands(["-k", "Down"], first, "Down")
+            lands(["-k", "Up"], card(k), "Up back to the card")
+            # A refresh with a change rebuilds every card: the far card that had focus gets it back, in view.
+            lands(["-k", "End"], card(-1), "End")
+            other = next(w for w in fillers if cards[-1]["text"] != w["title"] and w["title"] in [c["text"] for c in cards])
+            retitle(other, other["title"] + " renamed")
+            wait_for(lambda: any(c["text"] == other["title"] + " renamed" for c in controls("switcher")),
+                     lambda: f"the switcher to show {other['title']!r} renamed (a refresh that rebuilds its cards)", timeout=10)
+            lands(None, card(-1), "the rebuild")
+            retitle(other, other["title"])
+            wait_for(lambda: any(c["text"] == other["title"] for c in controls("switcher")), "the title back", timeout=10)
+            lands(None, card(-1), "the rebuild back")
+            steps.append(f"Spaces switcher: opened on the current card; Home, End, Left and Right moved between {len(cards)} cards, "
+                         "Down into a stacked card's apps, Right and Left between them and on to the cards beside, Up back to "
+                         "the card, each focus ring whole; a title change rebuilt the cards and the far card kept focus")
+
+        def stays(frame, keys, want, name):
+            """Press ``keys``; focus stays on a control named ``want…`` (half a second after, nothing moved it)."""
+            key(*keys)
+            time.sleep(0.5)
+            node = focused(frame)
+            if node is None or not node.name.startswith(want):
+                raise RuntimeError(f"{name} moved focus from {want!r} to {getattr(node, 'name', None)!r}")
+
+        def reopened(surface, ipc_call, marker, expected):
+            """Opened again after a close with a control focused, the surface has the keys itself, not that control."""
+            ipc(*ipc_call)
+            frame = keyboard_on(surface)
+            time.sleep(0.3)
+            held = focused(frame)
+            if held is not None:
+                raise RuntimeError(f"{surface} opened again with {held.name!r} focused, which Enter would activate")
+            return close_and_type(surface, lambda: key("-k", "Escape"), marker, expected)
 
         def focus_on(frame, name):
             for _ in range(60):
@@ -617,6 +716,10 @@ def run(shell, bus, steps, problems):
             focus_on(frame, "Settings")
             key("-k", "Return")
             wait_for(lambda: any(c["kind"] == "switch" for c in controls("desk")), "Return to open Desk settings")
+            # Focus stays on Settings, in view, so Return again closes them.
+            stays(frame, [], "Settings", "Opening Desk settings")
+            index, _, listed = focused_index("desk", frame)
+            check_rings("desk", index, listed, screenshot())
             frame = walk("desk")
             check_semantics("Desk with settings")
             motion = focus_on(frame, "Reduce motion: buttons and progress change instantly")
@@ -627,6 +730,8 @@ def run(shell, bus, steps, problems):
             steps.append("Desk: Return opened Settings; Return and keypad Enter toggled Reduce motion off and on")
             expected = close_and_type("desk", lambda: key("-k", "Escape"), "1", expected)
             steps.append("Desk: Escape closed it and keys reached the app again; none leaked while it was open")
+            expected = reopened("desk", ["toggle"], "d", expected)
+            steps.append("Desk, opened again after closing with Reduce motion focused: no control had focus")
 
             # Overview: Tab goes through the island and the tools; Return on Next space moves the selection.
             ipc("overview")
@@ -640,6 +745,18 @@ def run(shell, bus, steps, problems):
             wait_for(lambda: ipc("overview_selected") not in ("", before), "Return on Next space to move the selection")
             expected = close_and_type("overview", lambda: key("-k", "Escape"), "a", expected)
             steps.append("Overview: Return on Next space moved the selection; Escape closed it and keys reached the app")
+            # Opened again, Overview has the keys itself, not the control that had focus when it closed (Next space here; the
+            # Island's Quick settings after a click): Return chooses the selected space and opens nothing else.
+            ipc("overview")
+            wait_for(lambda: ipc("overview_state") == "open" and controls("overview"), "Overview, again")
+            frame = keyboard_on("overview")
+            held = focused(frame)
+            if held is not None:
+                raise RuntimeError(f"Overview opened with {held.name!r} focused, which Return would activate")
+            expected = close_and_type("overview", lambda: key("-k", "Return"), "o", expected)
+            if controls("quick") or controls("notifications"):
+                raise RuntimeError("Return in Overview opened a panel as well")
+            steps.append("Overview, opened again: no control had focus, and Return chose the current space and nothing else")
 
             # Search: focus starts in its field, which shows a ring; Tab reaches Close.
             ipc("search")
@@ -660,22 +777,71 @@ def run(shell, bus, steps, problems):
             wait_for(lambda: any("Current" in " ".join(c["words"]) for c in controls("switcher"))
                      and len({tuple(c["card"]) for c in controls("switcher") if c["card"]}) == SPACES,
                      lambda: f"the switcher with {SPACES} space cards")
-            keyboard_on("switcher")
+            frame = keyboard_on("switcher")
             check_semantics("Spaces switcher")
+            switcher_arrows(frame)
             walk("switcher")
             expected = close_and_type("switcher", lambda: key("-k", "Escape"), "2", expected)
+            # Opened with the last space current, past the first screen of cards: its card has focus, in view.
+            niri("action", "focus-window", "--id", fillers[-1]["id"])
+            wait_for(lambda: (read("focused-window") or {}).get("id") == fillers[-1]["id"], "the last space to take focus")
+            ipc("switcher")
+            frame = keyboard_on("switcher")
+            switcher_lands(frame, None, "Switch to " + fillers[-1]["title"], "opening the switcher on the last space")
+            key("-k", "Escape")
+            wait_for(lambda: not controls("switcher"), "the switcher to close")
+            niri("action", "focus-window", "--id", sink_window["id"])
+            wait_for(lambda: (read("focused-window") or {}).get("app_id") == app_id, "the test's Foot window to take focus again")
+            steps.append("Spaces switcher: opened with the last space current, its card focused and in view")
             spaces = subprocess.run(["flow-spaces", "make-layer"], env=env, text=True, stdout=subprocess.PIPE, timeout=60)
             if spaces.returncode or "error" in json.loads(spaces.stdout or "{}"):
                 raise RuntimeError(f"flow-spaces make-layer: {spaces.stdout}")
             ipc("switcher")
             wait_for(lambda: any(c["selected"] and not c["card"] for c in controls("switcher")),
                      "the switcher with the Layer selected")
-            keyboard_on("switcher")
+            frame = keyboard_on("switcher")
+            switcher_lands(frame, None, "Focus Layer ", "opening the switcher over a Layer")
+            switcher_lands(frame, ["-k", "Right"], "Switch to ", "Right from the Layer to the cards")
+            switcher_lands(frame, ["-k", "Home"], "Switch to ", "Home")
+            steps.append("Spaces switcher with a Layer: opened on the Layer; Right and Home went to the cards")
             check_semantics("Spaces switcher with a Layer")
             frame = walk("switcher")
             focus_on(frame, "Close Spaces switcher")
             expected = close_and_type("switcher", lambda: key("-k", "Return"), "3", expected)
             steps.append("Spaces switcher: Escape, and Return on Close, each closed it and returned keys to the app")
+            # A Group: its name field keeps the arrows, and Save gives focus back to its rebuilt card. After the walks:
+            # Tab goes down each app's column of a Group card, which the walk's reading order (across) does not expect.
+            niri("action", "focus-window", "--id", fillers[0]["id"])
+            wait_for(lambda: (read("focused-window") or {}).get("id") == fillers[0]["id"], "the stacked space to take focus")
+            spaces = subprocess.run(["flow-spaces", "create-group"], env=env, text=True, stdout=subprocess.PIPE, timeout=60)
+            if spaces.returncode or "error" in json.loads(spaces.stdout or "{}"):
+                raise RuntimeError(f"flow-spaces create-group: {spaces.stdout}")
+            ipc("switcher")
+            wait_for(lambda: any(c["text"] == "Rename" for c in controls("switcher")), "the switcher with a Group card")
+            frame = keyboard_on("switcher")
+            for _ in range(80):
+                node = focused(frame)
+                if node is not None and node.name.startswith("Rename Group "):
+                    break
+                key("-k", "Tab")
+            else:
+                raise RuntimeError("Tab never reached the Group's Rename")
+            stays(frame, ["-k", "Down"], "Rename Group ", "Down from Rename (the apps are above it)")
+            key("-k", "Return")
+            wait_for(lambda: getattr(focused(frame), "name", None) == "Group name", "Return on Rename to focus the name field")
+            for press in ("Right", "End", "Down", "Up", "Home", "Left"):
+                stays(frame, ["-k", press], "Group name", f"{press} in the Group's name field")
+            key("-M", "ctrl", "a", "-m", "ctrl")
+            key("Pair")
+            key("-k", "Return")
+            wait_for(lambda: any(c["text"] == "Pair" and c["card"] for c in controls("switcher")), "the Group renamed Pair")
+            switcher_lands(frame, None, "Switch to Pair", "Save, its card rebuilt")
+            key("-k", "Escape")
+            wait_for(lambda: not controls("switcher"), "the switcher to close")
+            niri("action", "focus-window", "--id", sink_window["id"])
+            wait_for(lambda: (read("focused-window") or {}).get("app_id") == app_id, "the test's Foot window to take focus again")
+            steps.append("Spaces switcher with a Group: Down stayed on Rename; in the name field the arrows, Home and End "
+                         "stayed in it; Return saved the name and focus went to the rebuilt card")
 
             ipc("quick_open")
             keyboard_on("quick")
@@ -687,6 +853,22 @@ def run(shell, bus, steps, problems):
             focus_on(frame, "Close quick settings")
             expected = close_and_type("quick", lambda: key("-k", "KP_Enter"), "5", expected)
             steps.append("Quick settings: Escape, and keypad Enter on Close, each closed it and returned keys to the app")
+            # Opened again, Quick settings has the keys itself, not Close (or Clear all in Notifications) from last time.
+            ipc("quick_open")
+            frame = keyboard_on("quick")
+            time.sleep(0.3)
+            held = focused(frame)
+            if held is not None:
+                raise RuntimeError(f"Quick settings opened with {held.name!r} focused, which Enter would activate")
+            expected = close_and_type("quick", lambda: key("-k", "Escape"), "q", expected)
+            steps.append("Quick settings, opened again: no control had focus")
+            ipc("island")
+            frame = keyboard_on("island")
+            key("-k", "Tab")
+            wait_for(lambda: focused(frame), "Tab to focus a control in the Island")
+            expected = close_and_type("island", lambda: key("-k", "Escape"), "i", expected)
+            expected = reopened("island", ["island"], "j", expected)
+            steps.append("Island, opened again after closing with a control focused: no control had focus")
 
             for n in range(NOTIFICATIONS):
                 notify = session_bus.call_sync(

@@ -3,13 +3,16 @@
 real reboot, and a log out and back in.
 
 The places: Figma (``flow-figma``, Firefox in a profile of its own) pinned first, the browser (Firefox) pinned second,
-and Teams, ChatGPT and Google Messages, Chromium web apps from the installed entries, as a pinned side-by-side Group
-with unequal widths (Teams one step wider). Every app opens from the desktop entry the installed system has for it.
+and Teams, ChatGPT and Google Messages, Chromium web apps from the installed entries, as a pinned Group: side by side
+with unequal widths (Teams one step wider), or with ``prepare --layout stack`` stacked in one column, Teams on top,
+with unequal heights (Teams one step taller). Either way ChatGPT has focus. Every app opens from the desktop entry the
+installed system has for it. A stacked Group must come back in its order, each app at its saved share of the column's
+height (within recovery's own slack of 32 px), and with ChatGPT focused.
 
 Phases, one command each, sharing a run folder that outlives the reboot (as ``tests/niri_reboot_pins_smoke.py``, whose
 helpers this uses):
 
-- ``prepare RUN [--neutralise WHAT]``: backs up the real Flow state, settings and recovery markers, and moves aside the
+- ``prepare RUN [--layout side-by-side|stack] [--neutralise WHAT]``: backs up the real Flow state, settings and recovery markers, and moves aside the
   apps' own folders (Firefox's and Chromium's profiles and caches, the Figma profile, the keyrings, Chromium's NSS
   database). Writes a plain-text login keyring: the guest logs in automatically, so nothing unlocks the real one, which a
   password login's PAM does on the trial machine (without it Chromium asks for it, floating over the places, and loads no
@@ -25,7 +28,11 @@ helpers this uses):
   scopes without waiting for the browsers to quit (the last three change its copy of flow-close-browsers).
   ``--neutralise restart-browsers`` makes the reboot phase run a copy of flow-power's steps whose flow-close-browsers
   doesn't close the browsers' windows, so systemd's stop at the restart ends them, and ``--neutralise
-  restart-chromium`` one that closes Firefox's only. ``--neutralise browser-page1`` writes
+  restart-chromium`` one that closes Firefox's only. ``--neutralise stack-heights`` (with ``--layout stack``) runs
+  the shell from a user drop-in, kept until put-back, whose PATH has wrappers of a copy of the installed Flow Python
+  where recovery never asks a stacked Group's apps for their saved heights, nor the controller after an app's own
+  resize; it checks that the controller runs the copy. ``--neutralise own-resize`` does the same with a controller
+  that takes every Group resize Flow didn't make for a hand's. ``--neutralise browser-page1`` writes
   ``browser.startup.page=1`` (Firefox's own default) into the browser's profile once Firefox has made it, as a user's
   own setting overrides Flow's default of 3.
 - ``lock RUN``: locks the session with the installed ``flow-lock`` and unlocks it, through the lock smoke's test PAM
@@ -70,6 +77,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import threading
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -80,7 +88,12 @@ APPS = {"figma": "flow-figma", "browser": "firefox", "teams": "chrome-teams.micr
         "chatgpt": "chrome-chatgpt.com__-Default", "messages": "chrome-messages.google.com__web_-Default"}
 NAMES = {app: name for name, app in APPS.items()}
 GROUP = ["teams", "chatgpt", "messages"]
-COLUMNS = [["figma"], ["browser"], ["teams"], ["chatgpt"], ["messages"]]
+COLUMNS = [["figma"], ["browser"], ["teams"], ["chatgpt"], ["messages"]]  # side by side
+STACK_COLUMNS = [["figma"], ["browser"], GROUP]  # stacked: one column, Teams on top
+LAYOUTS = ("side-by-side", "stack")
+# How far a stacked app's height may be from its saved share of the column and count as restored, in logical pixels:
+# recovery's own slack (spaces.HEIGHT_SLACK), two lines of text. Teams' extra step is 10% of the column, far more.
+HEIGHT_SLACK = 32
 GROUP_LABEL = "Talk"
 FOCUS = "chatgpt"  # focused when saved; the Group's last focused member, which Super+3 reaches
 HOME = Path.home()
@@ -109,7 +122,25 @@ NEUTRALISE = {
     # Not an entry either: the browser's profile gets browser.startup.page=1 (Firefox's own default) in its user.js
     # once it has made the profile, as a user who chose it in Firefox's settings would have.
     "browser-page1": ("", "", 'user_pref("browser.startup.page", 1);\n'),
+    # Nor this: the shell runs from a drop-in with Flow's Python copied into the run folder, where recovery never
+    # gives a stacked Group back its heights (the call to spaces.restore_heights answers None, "nothing to do"), nor
+    # does the controller after an app's own resize (PYTHON_FILES): it would put them back after a late commit.
+    "stack-heights": ("", "spaces.restore_heights(", "(lambda *_, **__: None)("),
+    # The same way, a controller that takes every Group resize Flow didn't make for a hand's: Chromium's late commit of
+    # a height recovery asked for is settled as a drag, and its sizes saved.
+    "own-resize": ("", "        elif own is not None:\n", "        elif False:\n"),
+    # The suspend phase's: logind told to ignore the lid (a drop-in in /etc/systemd/logind.conf.d), swayidle run without
+    # its before-sleep, and the lock run from a copy of flow-lock without FLOW_TRIAL_LOG=1 (no daily log).
+    "lid-ignore": ("", "", ""),
+    "before-sleep": ("", "", ""),
+    "trial-log-off": ("", "", ""),
 }
+# The neutralisations of Flow's Python: each file changed, and how (what is there, what replaces it).
+PYTHON_FILES = {"stack-heights": [("restore.py", *NEUTRALISE["stack-heights"][1:]),
+                                  ("flow_controller.py", *NEUTRALISE["own-resize"][1:])],
+                "own-resize": [("flow_controller.py", *NEUTRALISE["own-resize"][1:])]}
+# The user unit drop-in a neutralisation of Flow's Python runs the shell from, removed at put-back.
+DROPIN = HOME / ".config/systemd/user/flow-shell.service.d/zz-flow-trial-neutralised.conf"
 # The tab the browser has open, and its window title: a page Firefox never opens by itself.
 BROWSER_TAB = "about:robots"
 BROWSER_TAB_TITLE = "Gort! Klaatu barada nikto! — Mozilla Firefox"
@@ -162,6 +193,50 @@ def widths():
     return {name: window(name)["layout"]["tile_size"][0] for name in GROUP}
 
 
+def heights():
+    return {name: window(name)["layout"]["tile_size"][1] for name in GROUP}
+
+
+def sizes(label, reads=(0, 1, 2)):
+    """Each Group member's tile and committed window size, a few times a second apart: an app that refuses a size
+    shows a window larger than its tile."""
+    for wait in reads:
+        time.sleep(wait and 1)
+        print(json.dumps({"sizes": label, "read": wait, **{n: [window(n)["layout"]["tile_size"],
+                                                              window(n)["layout"]["window_size"]] for n in GROUP}}),
+              flush=True)
+
+
+def steady_heights(timeout=10):
+    """The Group's heights once two reads half a second apart agree."""
+    previous = [heights()]
+
+    def same():
+        now = heights()
+        steady, previous[0] = now == previous[0], now
+        return steady and now
+    time.sleep(0.5)
+    return wait_for(same, "the stacked apps' heights to settle", timeout=timeout, step=0.5)
+
+
+def stacked(record):
+    return record.get("layout") == "stack"
+
+
+def expected_columns(record):
+    return STACK_COLUMNS if stacked(record) else COLUMNS
+
+
+def height_misses(record):
+    """Each stacked member's height against its saved share of the column (the members' heights together), in
+    logical pixels: {name: [height, wanted]} for those more than HEIGHT_SLACK off; {} when all have theirs."""
+    shares = record["group"].get("stack_ratios") or {}
+    have = heights()
+    column = sum(have.values())
+    wanted = {n: round(shares.get(APPS[n], 0) * column) for n in GROUP}
+    return {n: [have[n], wanted[n]] for n in GROUP if abs(have[n] - wanted[n]) > HEIGHT_SLACK}
+
+
 def installed_entry(app):
     """The system's own desktop entry for ``app`` (not a user's copy)."""
     for folder in os.environ.get("XDG_DATA_DIRS", "").split(":"):
@@ -208,15 +283,19 @@ def session_shape(data):
 
 
 def expected_session(record):
-    rows = [(APPS[name], index, name == FOCUS) for index, column in enumerate(COLUMNS, 1) for name in column]
-    return {"windows": rows, "groups": [(record["group"]["id"], GROUP_LABEL, [APPS[n] for n in GROUP], "side-by-side")]}
+    rows = [(APPS[name], index, name == FOCUS) for index, column in enumerate(expected_columns(record), 1)
+            for name in column]
+    return {"windows": rows, "groups": [(record["group"]["id"], GROUP_LABEL, [APPS[n] for n in GROUP],
+                                         record.get("layout", "side-by-side"))]}
 
 
 def verify(how, record, session):
     """The three places, in Niri session ``session``."""
-    wait_for(lambda: columns() == COLUMNS, lambda: f"{how}: columns {COLUMNS}, have {columns()}", timeout=30)
-    check(f"{how}: Figma, the browser, then Teams, ChatGPT and Messages, and no other window",
-          columns() == COLUMNS and not floating(), f"{columns()}; floating: {floating()}")
+    want_columns = expected_columns(record)
+    wait_for(lambda: columns() == want_columns, lambda: f"{how}: columns {want_columns}, have {columns()}", timeout=30)
+    order = "stacked in one column, Teams on top" if stacked(record) else "side by side"
+    check(f"{how}: Figma, the browser, then Teams, ChatGPT and Messages {order}, and no other window",
+          columns() == want_columns and not floating(), f"{columns()}; floating: {floating()}")
     ids = {name: window(name)["id"] for name in APPS}
     check(f"{how}: one window per app, from the installed entries' app IDs", True,
           ", ".join(f"{name} {APPS[name]} {ident}" for name, ident in ids.items()))
@@ -226,6 +305,8 @@ def verify(how, record, session):
     mine = [g for g in load("groups.json")["groups"] if set(g["members"]) & {APPS[n] for n in GROUP}]
     check(f"{how}: one Group holds Teams, ChatGPT and Messages", len(mine) == 1 and mine[0]["id"] == group_id,
           json.dumps(mine))
+    if base.group_identity(mine[0]) != record["group"]:
+        group_diagnosis(how)
     check(f"{how}: the Group keeps its ID, name, members, layout and proportions",
           base.group_identity(mine[0]) == record["group"], f"{base.group_identity(mine[0])} (before: {record['group']})")
     wanted = {APPS[n]: ids[n] for n in GROUP}
@@ -239,11 +320,24 @@ def verify(how, record, session):
         bound = None
     check(f"{how}: the Group is bound to the new windows in this Niri session", bound is not None,
           json.dumps(bound or next((g for g in load("groups.json")["groups"] if g["id"] == group_id), {}).get("bound")))
-    # Recovery sets the widths and waits for the apps to take them; a pixel either way is Niri's rounding.
-    wait_for(lambda: all(abs(widths()[n] - record["widths"][n]) <= 1 for n in GROUP),
-             lambda: f"{how}: the Group's widths {record['widths']}, have {widths()}", timeout=15)
-    check(f"{how}: the Group's widths as before, unequal", len(set(record["widths"].values())) > 1,
-          f"{widths()} (before: {record['widths']})")
+    if stacked(record):
+        # Recovery gives each app its saved share of the column's height, within its own slack, and waits for the
+        # apps to take them.
+        try:
+            wait_for(lambda: not height_misses(record), "the Group's heights", timeout=15)
+        except Failed:
+            pass
+        now = heights()
+        check(f"{how}: each stacked app's height is its saved share of the column (within {HEIGHT_SLACK} px), "
+              "Teams one step taller", not height_misses(record) and now["teams"] - now["chatgpt"] > 2 * HEIGHT_SLACK,
+              f"{now} (before: {record['heights']}; shares {record['group'].get('stack_ratios')}; "
+              f"off: {height_misses(record)})")
+    else:
+        # Recovery sets the widths and waits for the apps to take them; a pixel either way is Niri's rounding.
+        wait_for(lambda: all(abs(widths()[n] - record["widths"][n]) <= 1 for n in GROUP),
+                 lambda: f"{how}: the Group's widths {record['widths']}, have {widths()}", timeout=15)
+        check(f"{how}: the Group's widths as before, unequal", len(set(record["widths"].values())) > 1,
+              f"{widths()} (before: {record['widths']})")
 
     pins = load("spaces.json")["pins"]
     check(f"{how}: the same three pins, in the same order", [base.pin_identity(p) for p in pins] == record["pins"],
@@ -306,9 +400,90 @@ def verify(how, record, session):
 
 # Phases ----------------------------------------------------------------------------------------------------------
 
+def neutralised_python(record, what):
+    """``stack-heights`` or ``own-resize``: a copy of the installed Flow Python in the run folder, its file in
+    PYTHON_FILES changed, and the shell run from a drop-in (it outlives the reboot and the log out) with that copy's
+    wrappers first on its PATH, so the controller, flow-recovery and flow-spaces all run it."""
+    run = Path(record["run"])
+    wrappers = {}
+    for path in sorted(Path("/run/current-system/sw/bin").glob("flow-*")):
+        try:
+            text = path.read_text()
+        except (OSError, UnicodeDecodeError):
+            continue
+        found = re.search(r'PYTHONPATH="(/nix/store/[^"]*-flow-session-python)"', text)
+        if found:
+            wrappers[path.name] = (text, found.group(1))
+    stores = {store for _, store in wrappers.values()}
+    if "flow-controller" not in wrappers or len(stores) != 1:
+        raise Failed(f"neutralise {what}: wrappers of one Flow Python, the controller's among them: {wrappers}")
+    python = run / "neutralised-python"
+    shutil.copytree(stores.pop(), python, symlinks=False)
+    for folder in [python, *python.rglob("*")]:
+        if folder.is_dir():
+            folder.chmod(0o755)
+    # Nix compiles unchecked-hash bytecode: Python would run the original restore.py from it.
+    for cache in list(python.rglob("__pycache__")):
+        shutil.rmtree(cache)
+    for name, old, new in PYTHON_FILES[what]:
+        changed = python / name
+        changed.chmod(0o644)
+        text = changed.read_text()
+        if text.count(old) != 1:
+            raise Failed(f"neutralise {what}: {old!r} not once in {changed}")
+        changed.write_text(text.replace(old, new))
+    bin_dir = run / "neutralised-bin"
+    bin_dir.mkdir()
+    for name, (text, store) in wrappers.items():
+        (bin_dir / name).write_text(text.replace(store, str(python)))
+        (bin_dir / name).chmod(0o755)
+    unit = subprocess.run(["systemctl", "--user", "show", "flow-shell", "-p", "ExecStart", "--value"], text=True,
+                          stdout=subprocess.PIPE, check=True, timeout=30).stdout
+    shell = Path(re.search(r"path=(\S+)", unit).group(1).rstrip(" ;"))
+    script = shell.read_text()
+    line = next(l for l in script.splitlines() if l.startswith("exec ") and "quickshell" in l)
+    copy = run / "flow-shell"
+    copy.write_text(script.replace(line, f'export PATH="{bin_dir}:$PATH"\n{line}', 1))
+    copy.chmod(0o755)
+    DROPIN.parent.mkdir(parents=True, exist_ok=True)
+    DROPIN.write_text(f"[Service]\nExecStart=\nExecStart={copy}\n")
+    record["dropin"] = str(DROPIN)
+    subprocess.run(["systemctl", "--user", "daemon-reload"], check=True, timeout=60)
+    without = ", ".join(f"{name} without {old!r}" for name, old, _ in PYTHON_FILES[what])
+    check(f"prepare: neutralised ({what}): the shell runs {copy} (drop-in {DROPIN}), its Flow Python {python}: "
+          f"{without}", True, ", ".join(sorted(wrappers)))
+
+
+def controller_python():
+    """The PYTHONPATH of this user's running flow_controller, or None."""
+    for proc in Path("/proc").iterdir():
+        try:
+            if proc.name.isdigit() and proc.stat().st_uid == os.getuid() \
+                    and b"flow_controller" in (proc / "cmdline").read_bytes():
+                env = dict(v.split(b"=", 1) for v in (proc / "environ").read_bytes().split(b"\0") if b"=" in v)
+                return env.get(b"PYTHONPATH", b"").decode()
+        except OSError:
+            pass
+    return None
+
+
+def remove_dropin(record):
+    if record.get("dropin") and Path(record["dropin"]).exists():
+        Path(record["dropin"]).unlink()
+        try:
+            Path(record["dropin"]).parent.rmdir()
+        except OSError:
+            pass
+        subprocess.run(["systemctl", "--user", "daemon-reload"], check=False, timeout=60)
+
+
 def neutralise(what, record):
     prefix, old, new = NEUTRALISE[what]
-    if what == "browser-page1":
+    if what in PYTHON_FILES:
+        record["entries"] = []
+        neutralised_python(record, what)
+        return
+    if what in ("browser-page1", "lid-ignore", "before-sleep", "trial-log-off"):
         record["entries"] = []
         return
     if what.startswith(("logout", "restart")):
@@ -341,7 +516,11 @@ def neutralise(what, record):
     check(f"prepare: neutralised ({what}): {', '.join(record['entries'])}", bool(record["entries"]))
 
 
-def prepare(run, what=None):
+def prepare(run, what=None, layout="side-by-side"):
+    if what in PYTHON_FILES and layout != "stack":
+        raise Failed(f"--neutralise {what} needs --layout stack")
+    if DROPIN.exists():
+        raise Failed(f"{DROPIN} is left from an earlier run: put that run back first")
     if (run / "record.json").exists():
         raise Failed(f"{run} holds an earlier run: put it back first (put-back {run})")
     if subprocess.run(["systemctl", "--user", "is-active", "--quiet", "flow-shell"]).returncode:
@@ -362,7 +541,7 @@ def prepare(run, what=None):
               "session": base.niri_session(), "state": str(state), "state_existed": state.exists(),
               "settings": str(settings), "settings_existed": settings.exists(), "entries": [],
               "markers": sorted(p.name for p in base.runtime().glob("flow-recovery-*")),
-              "start": [start["output"], start["idx"]], "aside": {}, "neutralised": what}
+              "start": [start["output"], start["idx"]], "aside": {}, "neutralised": what, "layout": layout}
     base.write_record(run, record)
     base.stop_shell()
     backup = run / "backup"
@@ -411,6 +590,10 @@ def prepare(run, what=None):
     wait_for(lambda: (lambda r: r["setting"] and not r["paused"] and not r["working"])(base.recovery()),
              lambda: f"automatic recovery ready: {base.recovery()}", timeout=30)
     check("prepare: the installed shell runs with automatic recovery on, ready", True)
+    if what in PYTHON_FILES:
+        python = wait_for(controller_python, "the controller", timeout=30)
+        check(f"prepare: neutralised ({what}): the controller runs the changed copy",
+              python == str(run / "neutralised-python"), python)
 
     took = {name: round(open_app(name), 1) for name in APPS}
     # A tab Firefox never opens by itself, chosen in the browser, so its title after a restart shows the tabs came back
@@ -453,10 +636,45 @@ def prepare(run, what=None):
     focus("browser")
     base.spaces("pin")
     base.spaces("pin-group", group_id)
-    focus("teams")  # a layout change acts on the Group that has focus
-    base.spaces("group-layout", group_id)
-    wait_for(lambda: columns() == COLUMNS, lambda: f"the Group side by side: {columns()}")
-    base.spaces("member-wider", str(window("teams")["id"]))
+    if layout == "stack":
+        # Teams one step (10% of the column) taller, from ChatGPT below it, once the web apps have taken the column's
+        # even heights (Chromium commits a new size about a second late). Set-up, not under test: while their pages
+        # still load after the launch, the web apps have taken over three seconds to commit the step, past Taller's
+        # reads, which refused it. So they get time to load first.
+        time.sleep(10)
+        steady_heights()
+        seen, done = [], []
+
+        def watch():  # the column's heights while the step runs, printed if it is refused
+            start = time.monotonic()
+            while not done:
+                try:
+                    now = heights()
+                except (Failed, OSError, subprocess.SubprocessError, ValueError):
+                    now = None
+                if not seen or seen[-1][1] != now:
+                    seen.append((round(time.monotonic() - start, 3), now))
+                time.sleep(0.2)  # each look is a niri msg: often, they would slow what they watch
+        watcher = threading.Thread(target=watch, daemon=True)
+        watcher.start()
+        try:
+            base.spaces("member-taller", str(window("teams")["id"]))
+        except Failed:
+            done.append(True)
+            watcher.join()
+            print(json.dumps({"heights during the refused step": seen}), flush=True)
+            sizes("member-taller refused")
+            raise
+        done.append(True)
+        watcher.join()
+        wait_for(lambda: (lambda g: g.get("stack_ratios"))(next(g for g in load("groups.json")["groups"]
+                                                                if g["id"] == group_id)),
+                 "the Group to save its heights")
+    else:
+        focus("teams")  # a layout change acts on the Group that has focus
+        base.spaces("group-layout", group_id)
+        wait_for(lambda: columns() == COLUMNS, lambda: f"the Group side by side: {columns()}")
+        base.spaces("member-wider", str(window("teams")["id"]))
     focus(FOCUS)
     wait_for(lambda: next(g for g in load("groups.json")["groups"] if g["id"] == group_id).get("last_focused_app")
              == APPS[FOCUS], f"the Group to remember {FOCUS} as focused")
@@ -466,11 +684,21 @@ def prepare(run, what=None):
     record["group"] = base.group_identity(next(g for g in load("groups.json")["groups"] if g["id"] == group_id))
     record["pins"] = [base.pin_identity(p) for p in load("spaces.json")["pins"]]
     record["widths"] = widths()
+    record["heights"] = heights()
     record["figma_title"] = window("figma")["title"]
     record["titles"] = {name: window(name)["title"] for name in APPS}
-    check("prepare: the Group is Teams, ChatGPT and Messages side by side, Teams one step wider",
-          record["group"].get("members") == [APPS[n] for n in GROUP] and record["group"].get("layout") == "side-by-side"
-          and record["widths"]["teams"] > record["widths"]["chatgpt"], json.dumps([record["group"], record["widths"]]))
+    members = record["group"].get("members") == [APPS[n] for n in GROUP]
+    if layout == "stack":
+        shares = record["group"].get("stack_ratios") or {}
+        check("prepare: the Group is Teams, ChatGPT and Messages stacked, Teams on top and one step taller, ChatGPT "
+              "focused", members and record["group"].get("layout", "stack") == "stack" and columns() == STACK_COLUMNS
+              and shares.get(APPS["teams"], 0) > shares.get(APPS["chatgpt"], 1) and not height_misses(record)
+              and record["heights"]["teams"] - record["heights"]["chatgpt"] > 2 * HEIGHT_SLACK
+              and focused_name() == FOCUS, json.dumps([record["group"], record["heights"], focused_name()]))
+    else:
+        check("prepare: the Group is Teams, ChatGPT and Messages side by side, Teams one step wider",
+              members and record["group"].get("layout") == "side-by-side"
+              and record["widths"]["teams"] > record["widths"]["chatgpt"], json.dumps([record["group"], record["widths"]]))
     check("prepare: three pins, Figma, the browser, then the Group",
           [p.get("app_id") for p in record["pins"]] == [APPS["figma"], APPS["browser"], APPS["teams"]]
           and record["pins"][2].get("group_id") == group_id, json.dumps(record["pins"]))
@@ -485,6 +713,9 @@ def prepare(run, what=None):
     screenshot(run, "1-before-group.png", group=True)
     wait_for(lambda: session_shape(load("session.json")) == expected_session(record),
              lambda: f"session.json back to {FOCUS} focused: {session_shape(load('session.json'))}", timeout=60, step=0.5)
+    if stacked(record):
+        shares_trace("prepare: end")
+    nothing_settled("prepare")
     record["phase"] = "prepared"
     record["checked"] = {"boot": base.boot_id(), "session": base.niri_session()}
     base.write_record(run, record)
@@ -506,6 +737,8 @@ def lock(run):
     if record["phase"] != "prepared":
         raise Failed(f"Not ready for the lock: {record['phase']}")
     before = places()
+    if stacked(record):
+        shares_trace("lock: before")
 
     class Places(locking.Smoke):
         def group_places(self):
@@ -526,8 +759,382 @@ def lock(run):
     check("lock: the same windows (Niri IDs), places, sizes, focus and pins after the unlock", True,
           json.dumps(after["columns"]))
     check("lock: no Flow error in the shell", ipc("spaces_error") == "", ipc("spaces_error"))
+    if stacked(record):
+        shares_trace("lock: after")
+    nothing_settled("lock")
     shutil.rmtree(run / "lock", ignore_errors=True)
     return {"result": "pass", "after": "lock"}
+
+
+# Suspend ---------------------------------------------------------------------------------------------------------
+
+PM_TEST = Path("/sys/power/pm_test")
+LOGIND_DROPIN = Path("/etc/systemd/logind.conf.d/zz-flow-trial-lid.conf")
+LOGIND = ["busctl", "--system", "--", "get-property", "org.freedesktop.login1", "/org/freedesktop/login1",
+          "org.freedesktop.login1.Manager"]
+
+
+def logind(prop):
+    """A property of logind's Manager, as busctl prints its value (e.g. ``s "suspend"``, ``b false``)."""
+    return subprocess.run(LOGIND + [prop], text=True, stdout=subprocess.PIPE, timeout=30).stdout.strip()
+
+
+def journal_cursor():
+    out = subprocess.run(["sudo", "-n", "journalctl", "-n", "0", "--show-cursor", "-q"], text=True,
+                         stdout=subprocess.PIPE, check=True, timeout=30).stdout
+    return re.search(r"-- cursor: (\S+)", out).group(1)
+
+
+def journal_since(cursor):
+    """The system journal's entries after ``cursor``: (monotonic µs, identifier, message)."""
+    out = subprocess.run(["sudo", "-n", "journalctl", "--after-cursor", cursor, "-o", "json", "--no-pager", "-q"],
+                         text=True, stdout=subprocess.PIPE, check=True, timeout=60).stdout
+    found = []
+    for line in out.splitlines():
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+        message = entry.get("MESSAGE")
+        if isinstance(message, list):  # journald's bytes, for a message that isn't UTF-8
+            message = bytes(message).decode(errors="replace")
+        found.append((int(entry.get("_SOURCE_MONOTONIC_TIMESTAMP") or entry.get("__MONOTONIC_TIMESTAMP") or 0),
+                      entry.get("SYSLOG_IDENTIFIER") or entry.get("_COMM") or "", message or ""))
+    return found
+
+
+def journal_line(entries, who, pattern):
+    """The first entry of ``who`` whose message matches ``pattern``, or None."""
+    return next((e for e in entries if e[1] == who and re.search(pattern, e[2])), None)
+
+
+def asleep():
+    """Seconds this boot has spent suspended: the boot clock runs on in a suspend, the monotonic clock doesn't."""
+    return time.clock_gettime(time.CLOCK_BOOTTIME) - time.clock_gettime(time.CLOCK_MONOTONIC)
+
+
+def start_boottime(pid):
+    """When process ``pid`` started, in seconds of the boot clock (/proc's start time)."""
+    fields = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
+    return int(fields[19]) / os.sysconf("SC_CLK_TCK")
+
+
+def trial_records(kind, since):
+    """The daily log's events of ``kind`` since ``since`` (time.time()), from the test's state folder."""
+    found = []
+    for path in sorted((base.state_folder() / "trial").glob("*.jsonl")):
+        for line in path.read_text().splitlines():
+            try:
+                event = json.loads(line)
+            except ValueError:
+                continue
+            if event.get("kind") == kind and event.get("t", 0) >= since:
+                found.append(event)
+    return found
+
+
+def set_pm_test(level):
+    subprocess.run(["sudo", "-n", "tee", str(PM_TEST)], input=level + "\n", text=True, stdout=subprocess.DEVNULL,
+                   check=True, timeout=30)
+
+
+def pm_test_level():
+    return re.search(r"\[(\w+)\]", PM_TEST.read_text()).group(1) if PM_TEST.exists() else None
+
+
+def lid_ignored(on):
+    """``lid-ignore``: logind told to ignore the lid (a drop-in, and SIGHUP to reload), or that taken back."""
+    if on:
+        subprocess.run(["sudo", "-n", "mkdir", "-p", str(LOGIND_DROPIN.parent)], check=True, timeout=30)
+        subprocess.run(["sudo", "-n", "tee", str(LOGIND_DROPIN)], input="[Login]\nHandleLidSwitch=ignore\n", text=True,
+                       stdout=subprocess.DEVNULL, check=True, timeout=30)
+    elif LOGIND_DROPIN.exists():
+        subprocess.run(["sudo", "-n", "rm", "-f", str(LOGIND_DROPIN)], check=True, timeout=30)
+    else:
+        return
+    subprocess.run(["sudo", "-n", "systemctl", "kill", "-s", "HUP", "systemd-logind"], check=True, timeout=30)
+    want = 's "ignore"' if on else 's "suspend"'
+    wait_for(lambda: logind("HandleLidSwitch") == want, f"logind's HandleLidSwitch {want}", timeout=10)
+
+
+def logind_config():
+    """logind's configuration as systemd reads it, each file's name included (systemd-analyze cat-config). Raises
+    when that can't be read: an answer without the drop-in must mean there is none."""
+    text = subprocess.run(["systemd-analyze", "cat-config", "systemd/logind.conf"], text=True, stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT, timeout=30, check=True).stdout
+    if "/etc/systemd/logind.conf" not in text:
+        raise Failed(f"systemd-analyze cat-config names no /etc/systemd/logind.conf: {text[:200]!r}")
+    return text
+
+
+def suspend_put_back():
+    """The kernel's suspend test and logind's lid setting back as they were, and whether they are: the test at none,
+    and no drop-in in logind's configuration. The test first, and each on its own: a failure in one stops neither."""
+    for step in (lambda: set_pm_test("none") if pm_test_level() not in (None, "none") else None,
+                 lambda: lid_ignored(False)):
+        try:
+            step()
+        except (Failed, OSError, subprocess.SubprocessError) as exc:
+            print(json.dumps({"suspend put-back": str(exc)}), flush=True)
+    try:
+        return pm_test_level() in (None, "none") and LOGIND_DROPIN.name not in logind_config()
+    except (Failed, OSError, subprocess.SubprocessError) as exc:
+        print(json.dumps({"suspend put-back": str(exc)}), flush=True)
+        return False
+
+
+def lock_wrapper_without_log(run):
+    """``trial-log-off``: a copy of the installed flow-lock whose supervisor doesn't record (no FLOW_TRIAL_LOG=1)."""
+    wrapper = Path(shutil.which("flow-lock")).resolve()
+    text = wrapper.read_text()
+    if "export FLOW_TRIAL_LOG=1\n" not in text:
+        raise Failed(f"neutralise trial-log-off: no FLOW_TRIAL_LOG=1 in {wrapper}")
+    copy = run / "flow-lock"
+    copy.write_text(text.replace("export FLOW_TRIAL_LOG=1\n", ""))
+    copy.chmod(0o755)
+    return str(copy)
+
+
+def suspend(run, how):
+    """The lid closed on a uinput switch: logind suspends (``how`` "pm-test": through the kernel's freezer test, which
+    thaws by itself after 5 s; "rtc": a real suspend, with an RTC alarm armed first to wake it), swayidle's
+    before-sleep locks before the sleep, the lid opens, the lock is still there, the token unlocks it, and the places
+    are as before, with the daily log's places line for that unlock."""
+    import niri_flow_lock_smoke as locking
+    import uinput
+
+    record = base.read_record(run)
+    if record["phase"] != "prepared":
+        raise Failed(f"Not ready for the suspend: {record['phase']}")
+    what = record.get("neutralised") or ""
+    states = Path("/sys/power/state").read_text().split()
+    if "freeze" not in states and "mem" not in states:
+        raise Failed(f"The kernel offers no suspend: /sys/power/state {states}")
+    if how == "pm-test" and not PM_TEST.exists():
+        raise Failed(f"No {PM_TEST}: the kernel has no CONFIG_PM_DEBUG")
+    if pm_test_level() not in (None, "none"):
+        raise Failed(f"{PM_TEST} is at {pm_test_level()}, not none: another test's, or one not put back")
+    if logind("LidClosed") != "b false":
+        raise Failed(f"logind reads the lid as closed already: {logind('LidClosed')}")
+    settings = {p: logind(p) for p in ("HandleLidSwitch", "HandleLidSwitchExternalPower", "HandleLidSwitchDocked",
+                                       "Docked", "InhibitDelayMaxUSec")}
+    check("suspend: logind's lid settings, as flow-air-check reports them", settings["Docked"] == "b false",
+          json.dumps(settings) + f"; mem_sleep {Path('/sys/power/mem_sleep').read_text().strip()}")
+    before, since = places(), time.time()
+    lock = lock_wrapper_without_log(run) if what == "trial-log-off" else None
+    found = {}
+
+    class Places(locking.Smoke):
+        def group_suspend(self):
+            # The session's swayidle, as Niri starts it, with the flow-lock under test (its test PAM service).
+            idle = self.swap_idle("suspend", lock=lock, drop=("before-sleep",) if what == "before-sleep" else ())
+            inhibitors = subprocess.run(["busctl", "--system", "--json=short", "call", "org.freedesktop.login1",
+                                         "/org/freedesktop/login1", "org.freedesktop.login1.Manager", "ListInhibitors"],
+                                        text=True, stdout=subprocess.PIPE, check=True, timeout=30).stdout
+            held = [i for i in json.loads(inhibitors)["data"][0] if i[5] == idle]
+            found["inhibitors"] = held
+            self.step("suspend.inhibitor", f"swayidle {idle} holds {held or 'nothing'} with logind")
+            cursor = journal_cursor()
+            slept_before = asleep()
+            devices = uinput.Devices()
+            try:
+                devices.lid("plugged")
+                watched = wait_for(lambda: journal_line(journal_since(cursor), "systemd-logind",
+                                                        r"^Watching system buttons on /dev/input/event\d+ "
+                                                        r"\(Flow test lid switch\)"),
+                                   "logind to watch the test's lid switch", timeout=15)
+                self.step("suspend.watched", watched[2])
+                if how == "pm-test":
+                    set_pm_test("freezer")
+                else:
+                    subprocess.run(["sudo", "-n", "rtcwake", "-m", "no", "-s", "30"], check=True, timeout=30)
+                # The freezer test stays set until the lid is open: logind suspends again for a lid still closed
+                # once HoldoffTimeoutSec has passed since the resume, and that must not be a real sleep. The
+                # finally below and the phase's own put it back however this ends.
+                devices.lid("closed")
+                found["returned"] = wait_for(
+                    lambda: journal_line(journal_since(cursor), "systemd-sleep",
+                                         r"^System returned from sleep operation"),
+                    "the system to come back from its sleep", timeout=90, step=0.5)
+                found["entries"] = journal_since(cursor)
+                found["slept"] = asleep() - slept_before
+                supervisor = self.marker_supervisor()
+                if supervisor is None:
+                    raise Failed("suspend: no flow-lock supervisor after the resume: the session isn't locked")
+                pid, _ = self.secure_lock(supervisor, "suspend")
+                found["lock_started"] = start_boottime(supervisor)
+                self.step("suspend.locked", f"Flow's lock {pid} (supervisor {supervisor}) is secure after the resume")
+                devices.lid("open")
+                wait_for(lambda: logind("LidClosed") == "b false", "logind to read the lid open", timeout=10)
+                if how == "pm-test":
+                    set_pm_test("none")
+                time.sleep(2)
+                subprocess.run(["grim", str(run / "7-resumed-locked.png")], check=False, timeout=30)
+                self.unlock(None, supervisor, "suspend.unlock")
+                self.step("suspend.unlocked", "the right token unlocked it")
+                found["opened"] = journal_line(journal_since(cursor), "systemd-logind", r"^Lid opened\.")
+                devices.lid("unplugged")
+            finally:
+                devices.close()
+
+    # A hang-up (ssh lost) or a stop ends the phase through the finally below, which puts the suspend test and
+    # logind's lid setting back.
+    def stop(number, _):
+        raise Failed(f"suspend: stopped by signal {number}")
+    handlers = {s: signal.signal(s, stop) for s in (signal.SIGHUP, signal.SIGTERM, signal.SIGINT)}
+    if what == "lid-ignore":
+        lid_ignored(True)
+    try:
+        smoke = Places(argparse.Namespace(lock="flow-lock", work=str(run / "lock"), shots=None, only=None,
+                                          installed=True))
+        smoke.run(["suspend"])
+    finally:
+        for number in handlers:  # a second hang-up or stop must not cut the put-back short
+            signal.signal(number, signal.SIG_IGN)
+        try:
+            restored = suspend_put_back()
+        finally:
+            for number, handler in handlers.items():
+                signal.signal(number, handler)
+    check("suspend: logind's configuration has no test drop-in (systemd-analyze cat-config), and the kernel's "
+          "suspend test is back at none", restored, f"pm_test {pm_test_level()}")
+    entries = found["entries"]
+    closed = journal_line(entries, "systemd-logind", r"^Lid closed\.")
+    asked = journal_line(entries, "systemd-logind", r"^Suspending\.\.\.$")
+    performed = journal_line(entries, "systemd-sleep", r"^Performing sleep operation")
+    entry = journal_line(entries, "kernel", r"^PM: suspend entry \((s2idle|deep|shallow)\)")
+    left = journal_line(entries, "kernel", r"^PM: suspend exit")
+    opened = found["opened"]  # after the sleep's entries were read
+    nothing_settled("suspend")
+    check("suspend: logind saw the lid close (journal)", closed is not None, str(closed))
+    if how == "pm-test":
+        # The kernel's freezer test: every task frozen, held 5 s, then thawed (kernel/power/suspend.c's lines).
+        froze = journal_line(entries, "kernel", r"^Freezing user space processes completed")
+        held = journal_line(entries, "kernel", r"^PM: suspend debug: Waiting for \d+ second")
+        thawed = journal_line(entries, "kernel", r"^Restarting tasks.*[Dd]one")
+        check("suspend: the kernel froze the tasks, held them and thawed them (its freezer test, journal)",
+              None not in (froze, held, thawed), json.dumps([froze, held, thawed]))
+    check("suspend: logind suspended for it, and the kernel went in and came out of its suspend (journal)",
+          None not in (closed, asked, performed, entry, left) and closed[0] <= asked[0] <= performed[0] <= entry[0] <= left[0],
+          json.dumps([asked, performed, entry, left, journal_line(entries, "kernel", r"^PM: suspend debug")]))
+    sleep_lock = [i for i in found["inhibitors"] if "sleep" in i[0].split(":") and i[3] == "delay"]
+    check("suspend: swayidle held logind's sleep with a delay lock (its before-sleep)", bool(sleep_lock),
+          json.dumps(found["inhibitors"]))
+    # The supervisor's start in the boot clock, the kernel's suspend entry in the monotonic clock plus the time slept
+    # before it (none, under the freezer test).
+    entered = entry[0] / 1e6 + (time.clock_gettime(time.CLOCK_BOOTTIME) - time.clock_gettime(time.CLOCK_MONOTONIC)
+                                 - found["slept"])
+    check("suspend: swayidle's before-sleep started Flow's lock before the kernel's suspend entry",
+          found["lock_started"] < entered, f"lock started at {found['lock_started']:.2f} s, suspend entry at "
+                                           f"{entered:.2f} s (boot clock)")
+    check("suspend: logind saw the lid open again (journal)", opened is not None, str(opened))
+    after = wait_for(lambda: (p := places()) == before and p, lambda: f"suspend: the places as before: {before}, "
+                                                                      f"have {places()}", timeout=10)
+    check("suspend: the same windows (Niri IDs), places, sizes, focus and pins after the resume and unlock", True,
+          json.dumps(after["columns"]))
+    check("suspend: no Flow error in the shell", ipc("spaces_error") == "", ipc("spaces_error"))
+    # The daily log: a places line at that unlock, "resume" when the boot clock ran ahead of the monotonic one
+    # (a real sleep), "unlock" when it didn't (the freezer test thaws without the clocks stopping).
+    moment = "resume" if found["slept"] > 2 else "unlock"
+    try:
+        lines = wait_for(lambda: trial_records("places", since), "the daily log's places line", timeout=10)
+    except Failed:
+        lines = []
+    check(f"suspend: the daily log records the unlock's places, moment {moment!r} (slept {found['slept']:.1f} s), "
+          "three expected, none lost", [(e.get("moment"), e.get("expected"), e.get("lost", [])) for e in lines]
+          == [(moment, 3, [])], json.dumps(lines))
+    screenshot(run, "7-after-suspend.png")
+    screenshot(run, "7-after-suspend-group.png", group=True)
+    shutil.rmtree(run / "lock", ignore_errors=True)
+    return {"result": "pass", "after": "suspend", "slept": round(found["slept"], 1), "how": how}
+
+
+def shares_trace(label):
+    """The stacked Group's saved shares in groups.json and session.json, and its heights on screen, when the run is
+    stacked: where a change of the saved shares comes from."""
+    def shares(name):
+        try:
+            return [g.get("stack_ratios") for g in load(name).get("groups", [])]
+        except (OSError, ValueError):
+            return None
+    try:
+        now = heights()
+    except (Failed, OSError, subprocess.SubprocessError, ValueError, StopIteration):
+        now = None
+    print(json.dumps({"shares": label, "groups.json": shares("groups.json"), "session.json": shares("session.json"),
+                      "heights": now, "controller": settle_stats()}), flush=True)
+
+
+class LayoutWatch:
+    """The trial's windows as Niri places them (app, column, row, height), each time that changes, every 0.2 s in a
+    thread: how recovery builds a stacked Group."""
+    def __init__(self):
+        self.seen, self.done, self.start = [], [], time.monotonic()
+        self.thread = threading.Thread(target=self.watch, daemon=True)
+        self.thread.start()
+
+    def watch(self):
+        while not self.done:
+            try:
+                now = sorted((tuple(w["layout"]["pos_in_scrolling_layout"] or ()), NAMES.get(w.get("app_id"), w.get("app_id")),
+                              w["id"], w["layout"]["tile_size"][1]) for w in read("windows")
+                             if w["layout"].get("pos_in_scrolling_layout"))
+            except (Failed, OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
+                now = None
+            if not self.seen or self.seen[-1][1] != now:
+                self.seen.append((round(time.monotonic() - self.start, 2), now))
+            time.sleep(0.2)  # each look is a niri msg: often, they would slow recovery's timing
+
+    def stop(self, label):
+        self.done.append(True)
+        self.thread.join()
+        print(json.dumps({"layout watch": label, "changes": self.seen}), flush=True)
+
+
+def nothing_settled(label):
+    """The run never drags: a resize the controller settled as a hand's, or an app's own size it stopped putting back,
+    is a resize it took for the wrong one's (its counters, for this session's controller)."""
+    stats = settle_stats()
+    check(f"{label}: the controller settled no resize as a drag, and put back each app's own",
+          stats is not None and stats.get("settles") == 0 and stats.get("own_resizes_kept") == 0, json.dumps(stats))
+
+
+def settle_stats():
+    """The resident controller's counters of resizes Flow didn't make: settles (a hand's), put-backs (an app's own),
+    refusals. None when it doesn't answer."""
+    import hashlib
+    import socket
+    state_home = os.environ.get("XDG_STATE_HOME") or str(HOME / ".local/state")
+    runtime = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
+    path = runtime / f"flow-controller-{hashlib.md5(state_home.encode()).hexdigest()[:12]}.sock"
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
+            connection.settimeout(5)
+            connection.connect(str(path))
+            connection.sendall(b'{"get": "stats"}\n')
+            with connection.makefile("rb") as answers:
+                stats = next((m["reply"] for m in map(json.loads, answers) if "reply" in m), None)
+    except (OSError, ValueError, StopIteration):
+        return None
+    return {k: v for k, v in (stats or {}).items() if "settle" in k or k.startswith("own_")}
+
+
+def group_diagnosis(how):
+    """Who may have changed the Group's saved shares: the controller's settle counters (a resize it took for a hand's),
+    the heights now, and the shell's journal since Niri started."""
+    stats = settle_stats()
+    up = subprocess.run(["systemctl", "--user", "show", "niri", "-p", "ActiveEnterTimestamp", "--value"], text=True,
+                        stdout=subprocess.PIPE).stdout.strip()
+    journal = subprocess.run(["journalctl", "--user", "-u", "flow-shell", "--since", up or "-5min", "-o", "short-monotonic",
+                              "--no-pager", "-q"], text=True, stdout=subprocess.PIPE).stdout.splitlines()
+    try:
+        saved = [{k: g.get(k) for k in ("members", "stack_ratios")} for g in load("session.json").get("groups", [])]
+    except (OSError, ValueError):
+        saved = None
+    print(json.dumps({"group diagnosis": how, "heights": heights(), "session.json groups": saved,
+                      "settles": stats,
+                      "journal": [line for line in journal if re.search(r"settle|resiz|refus|recover|height", line, re.I)][-30:]}),
+          flush=True)
 
 
 def diagnose(how, record):
@@ -677,6 +1284,8 @@ def logout(run, by="search"):
     if record["phase"] not in ("prepared", "checked reboot", "checked relogin"):
         raise Failed(f"Not ready for a log out: {record['phase']}")
     before = base.niri_session()
+    if stacked(record):
+        shares_trace(f"logout ({by}): start")
     record["phase"] = "logging out"
     record["logout_by"] = by
     record.pop("browser_exits", None)  # the restart's or the last log out's
@@ -732,6 +1341,9 @@ def check_after(run, how):
               base.boot_id() == record["checked"]["boot"] and session != record["checked"]["session"], session)
     system = os.readlink("/run/current-system")
     check(f"{how}: the installed system", True, system)
+    watch = LayoutWatch() if stacked(record) else None
+    if stacked(record):
+        shares_trace(f"{how}: logged in, before recovery finished")
 
     def recovered():
         state = base.recovery()
@@ -739,7 +1351,13 @@ def check_after(run, how):
             diagnose(how, record)
             raise Failed(f"{how}: automatic recovery paused: {state['message']}")
         return state["setting"] and not state["paused"] and not state["working"] and state
-    state = wait_for(recovered, lambda: f"{how}: automatic recovery to finish: {base.recovery()}", timeout=180, step=0.5)
+    try:
+        state = wait_for(recovered, lambda: f"{how}: automatic recovery to finish: {base.recovery()}", timeout=180,
+                         step=0.5)
+    finally:
+        if watch:
+            time.sleep(3)  # the Group's heights may settle after recovery says it has finished
+            watch.stop(f"{how}: from the login to 3 s after recovery finished")
     niri_up = subprocess.run(["systemctl", "--user", "show", "niri", "-p", "ActiveEnterTimestampMonotonic", "--value"],
                              text=True, stdout=subprocess.PIPE).stdout.strip()
     since = time.clock_gettime(time.CLOCK_MONOTONIC) - int(niri_up) / 1e6 if niri_up.isdigit() and niri_up != "0" else None
@@ -767,6 +1385,9 @@ def check_after(run, how):
     screenshot(run, f"{shot}-group.png", group=True)
     check(f"{how}: automatic recovery on and not paused",
           (lambda r: r["setting"] and not r["paused"])(base.recovery()), json.dumps(base.recovery()))
+    if stacked(record):
+        shares_trace(f"{how}: end of the check")
+    nothing_settled(how)
     record["phase"] = f"checked {how}"
     record["checked"] = {"boot": base.boot_id(), "session": session}
     base.write_record(run, record)
@@ -853,23 +1474,38 @@ def put_back(run):
     check("put-back: the apps' folders and keyring files back (the same ones, by inode), and none the run made",
           back and KEYRINGS.exists() == record.get("keyrings_existed", True),
           json.dumps({p: v[1] for p, v in record["aside"].items()}))
-    # The reboot smoke's put-back closes its own test windows (none here), then puts back the state and settings,
-    # removes the entries, and the markers.
+    remove_dropin(record)
+    check("put-back: no neutralising drop-in left for the shell", not DROPIN.exists(), str(DROPIN))
+    # A suspend phase that stopped half way: logind's lid setting and the kernel's suspend test back. The reboot
+    # smoke's put-back runs whatever this finds: it closes its own test windows (none here), then puts back the state
+    # and settings, removes the entries, and the markers; it restarts the shell, now the installed one.
     base.test_windows = lambda run: []
-    return base.put_back(run)
+    try:
+        check("put-back: logind's configuration has no test drop-in (systemd-analyze cat-config), and the kernel's "
+              "suspend test at none", suspend_put_back(), f"pm_test {pm_test_level()}")
+    finally:
+        result = base.put_back(run)
+    return result
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--screen-lock")
     phases = parser.add_subparsers(dest="phase", required=True)
-    for name in ("prepare", "lock", "reboot", "watch-exits", "logout", "check", "put-back"):
+    for name in ("prepare", "lock", "suspend", "reboot", "watch-exits", "logout", "check", "put-back"):
         phase = phases.add_parser(name)
         phase.add_argument("run", type=Path)
         if name == "prepare":
             phase.add_argument("--neutralise", choices=sorted(NEUTRALISE))
+            phase.add_argument("--layout", choices=LAYOUTS, default="side-by-side",
+                               help="the Group's layout: side by side with unequal widths, or stacked with unequal "
+                                    "heights")
         if name == "logout":
             phase.add_argument("--by", choices=("search", "chord"), default="search")
+        if name == "suspend":
+            phase.add_argument("--how", choices=("pm-test", "rtc"), required=True,
+                               help="pm-test: the kernel's freezer test (thaws by itself in 5 s; for a machine that "
+                                    "can't wake itself); rtc: a real suspend, woken by an RTC alarm 30 s later")
         if name == "check":
             phase.add_argument("--after", required=True, choices=("reboot", "relogin"))
     args = parser.parse_args()
@@ -879,7 +1515,7 @@ def main():
     elif args.phase != "watch-exits":  # a system unit's, with no session
         base.session_environment()
     run = args.run.expanduser().resolve()
-    result = {"prepare": lambda: prepare(run, args.neutralise), "lock": lambda: lock(run),
+    result = {"prepare": lambda: prepare(run, args.neutralise, args.layout), "lock": lambda: lock(run), "suspend": lambda: suspend(run, args.how),
               "reboot": lambda: reboot(run), "watch-exits": lambda: watch_exits(run),
               "logout": lambda: logout(run, args.by), "check": lambda: check_after(run, args.after),
               "put-back": lambda: put_back(run)}[args.phase]()

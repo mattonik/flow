@@ -1,0 +1,7 @@
+{
+ "click": "failed",
+ "failures": [
+  "after the clicks in Settings: the shell draws accent #28584c and focus #28584c, not #5b4481",
+  "after Quick settings' switch: the shell draws accent #bddad1 and focus #bddad1, not #dcccff"
+ ]
+}

@@ -10,7 +10,7 @@ leaves its lock running: a session lock outlives its client in Niri, and a new c
 -f returns once the screen is locked (swayidle's before-sleep and lock, Search's Lock screen); the supervisor goes on in the
 background. Without it, flow-lock returns when the session is unlocked. A user's own swaylock configuration wins: with one,
 flow-lock runs swaylock with it and these arguments, as Flow did before. The installed wrapper passes the programs and files
-before "--": --quickshell, --qml, --swaylock and --themes (swaylock-dark.conf and swaylock-light.conf from the design tokens).
+before "--": --quickshell, --qml, --swaylock and --themes (swaylock-<mode>.conf and swaylock-<mode>-<accent>.conf from the design tokens).
 
 Exit status: 0 once unlocked (or, with -f, once locked; or when another flow-lock already supervises the lock); 1 if no lock
 could be started at all. Once the session has been locked, it never gives up: it keeps trying until a lock unlocks it.
@@ -66,6 +66,32 @@ def appearance(env):
     return "lightMode=true" in lines, "reduceMotion=true" in lines
 
 
+def accent(env):
+    """The Desk's accent (ADR-0024): the id in floe-appearance.ini's accent=, or "" (the default swatch) when it is
+    missing, unreadable or not an id. lock.qml's theme shows the default for an id it doesn't know."""
+    try:
+        with open(os.path.join(config_home(env), "floe-appearance.ini"), encoding="utf-8", errors="replace") as file:
+            lines = file.read(65536).splitlines()
+    except OSError:
+        return ""
+    for line in lines:
+        if line.startswith("accent="):
+            value = line[len("accent="):].strip()
+            return value if re.fullmatch(r"[a-z][a-z-]{0,31}", value) else ""
+    return ""
+
+
+def swaylock_config(themes, light, chosen):
+    """swaylock's configuration in Flow's colours: swaylock-<mode>-<accent>.conf, or the default accent's
+    swaylock-<mode>.conf when there is none for it."""
+    mode = "light" if light else "dark"
+    if chosen:
+        path = os.path.join(themes, f"swaylock-{mode}-{chosen}.conf")
+        if os.path.isfile(path):
+            return path
+    return os.path.join(themes, f"swaylock-{mode}.conf")
+
+
 def loginctl(env, *args):
     """loginctl's answer, or None when it fails or can't be run."""
     try:
@@ -115,6 +141,7 @@ class Supervisor:
         self.marker = os.path.join(runtime, "flow-lock.locked")
         self.ready_file = os.path.join(runtime, f"flow-lock.ready.{os.getpid()}")
         self.light, self.reduce_motion = appearance(env)
+        self.accent = accent(env)
         self.has_locked = False
 
     def locked(self):
@@ -134,7 +161,7 @@ class Supervisor:
         """Runs lock.qml once: "unlocked", "failed" (never locked), "lost" (its lock was refused or ended) or "died"."""
         remove(self.ready_file)
         env = dict(self.env, FLOW_LOCK_READY=self.ready_file, QS_DISABLE_CRASH_HANDLER="1",
-                   FLOW_LOCK_APPEARANCE="light" if self.light else "dark",
+                   FLOW_LOCK_APPEARANCE="light" if self.light else "dark", FLOW_LOCK_ACCENT=self.accent,
                    FLOW_LOCK_REDUCE_MOTION="1" if self.reduce_motion else "0")
         try:
             # A session of its own: a terminal's hangup or Ctrl-C reaches neither it nor its lock.
@@ -170,7 +197,7 @@ class Supervisor:
 
     def run_swaylock(self):
         """swaylock in Flow's theme, until it unlocks (True) or cannot lock at all (False)."""
-        config = os.path.join(self.programs["themes"], f"swaylock-{'light' if self.light else 'dark'}.conf")
+        config = swaylock_config(self.programs["themes"], self.light, self.accent)
         failures = 0
         while failures < SWAYLOCK_TRIES:
             ready, ready_w = os.pipe()
@@ -343,7 +370,7 @@ def main(argv=None, env=None):
     light = appearance(env)[0]
     if not runtime or not os.path.isdir(runtime):
         log("no XDG_RUNTIME_DIR; locking with swaylock")
-        config = os.path.join(programs["themes"], f"swaylock-{'light' if light else 'dark'}.conf")
+        config = swaylock_config(programs["themes"], light, accent(env))
         os.execve(programs["swaylock"], [programs["swaylock"], "--config", config, *(["-f"] if daemon else [])], env)
     # One supervisor per user: another flow-lock (Super+L while locked, a second lock-session) leaves the lock to it once the
     # session is locked (logind's word, else the supervisor's marker), and takes over if that supervisor ends first (it was

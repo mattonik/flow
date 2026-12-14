@@ -56,8 +56,9 @@ STATE_FILES = ("spaces.json", "groups.json", "session.json")
 # The mark that automatic saving keeps session.json what is open (restore.CURRENT_BESIDE): a later login reopens
 # session.json only with it there, and every pause removes it.
 CURRENT = "session.json.current"
-# What else may be in the state folder. A writer's leftover temporary file, or anything else, may not.
-KNOWN = {*STATE_FILES, CURRENT, "groups.initialized", "session.lock", "spaces.lock", "layer-shapes.json"}
+# What else may be in the state folder. A writer's leftover temporary file, or anything else, may not. ``trial`` is
+# ADR-0020's daily log (session/trial_log.py), which the installed shell and its controller write on a trial build.
+KNOWN = {*STATE_FILES, CURRENT, "groups.initialized", "session.lock", "spaces.lock", "layer-shapes.json", "trial"}
 # Thunderbird's first start without its dialogs: no account set-up, no default-client question, no start page.
 THUNDERBIRD_PREFS = """user_pref("mail.provider.suppress_dialog_on_startup", true);
 user_pref("mail.shell.checkDefaultClient", false);
