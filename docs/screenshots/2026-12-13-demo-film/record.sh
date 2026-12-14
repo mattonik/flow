@@ -39,9 +39,10 @@ case $phase in
     prepare|put-back) locked "python3 film.py $phase $work/run" ;;
     # Google Chat's entry, for the real apps (FILM_APPS=real), before the user signs in: no screen, no lock.
     add-chat) guest "export FILM_APPS=real; cd $work && python3 film.py add-chat $work/run" ;;
-    # FILM_SETTINGS and FILM_LIGHT: where shot 11 clicks (Desk's Settings and the light switch), from a rehearsal's still.
+    # FILM_SETTINGS, FILM_LIGHT and FILM_DARK: where shot 11 clicks (Desk's Settings, Light and Dark), from rehearsal stills.
+    # FILM_FROM: the place a re-take of 08 starts from (where 07 leaves the screen).
     # With FILM_APPS=real, shots 09 and 10 print a CUE line and wait for the user's message, then their call.
-    take) locked "export FILM_SETTINGS=${FILM_SETTINGS:-} FILM_LIGHT=${FILM_LIGHT:-}; \
+    take) locked "export FILM_SETTINGS=${FILM_SETTINGS:-} FILM_LIGHT=${FILM_LIGHT:-} FILM_DARK=${FILM_DARK:-} FILM_FROM=${FILM_FROM:-}; \
 for shot in $*; do python3 film.py take $work/run \$shot || exit 1; done" ;;
     look) locked "python3 film.py look $work/run $1" && guest "cat $work/run/$1.png" > "$takes/$1.png" ;;
     restart)

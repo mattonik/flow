@@ -72,7 +72,8 @@ REAL = os.environ.get("FILM_APPS") == "real"
 if REAL:
     APPS = {"design": "flow-figma", "browser": "firefox", "chat": "chrome-teams.microsoft.com__-Default",
             "assistant": "chrome-chatgpt.com__-Default", "messages": "chrome-chat.google.com__-Default"}
-    ARTICLE = ("Tiling window manager", "https://en.wikipedia.org/wiki/Tiling_window_manager")
+    # In Reader View: the guest's Firefox draws Wikipedia's icons (CSS masks) as black squares.
+    ARTICLE = ("Tiling window manager", "about:reader?url=https://en.wikipedia.org/wiki/Tiling_window_manager")
 CHAT = ("Google Chat", "https://chat.google.com/")  # real: the messages place's app, the film's own entry
 DESIGN_URL = os.environ.get("FILM_DESIGN_URL")  # real: the Figma file the design place opens on
 WAIT = float(os.environ.get("FILM_WAIT", "180"))  # real: how long a take waits for the user's message or call
@@ -189,12 +190,19 @@ def user_js(profile, home=None):
 def open_browser():
     """Firefox's own entry, as the browser place is (ADR-0022). Its first start makes its default profile with
     the welcome page; the film's preferences go into that profile, its session is cleared, and it opens the article.
-    With the real apps the profile is the user's: Firefox only opens the article."""
+    With the real apps the profile is the user's: Firefox reopens its tabs, and opens the article only if they
+    do not show it already (a second prepare would add a second copy)."""
     title, address = ARTICLE
+    shown = lambda: (lambda w: len(w) == 1 and w[0]["title"].startswith(title))(  # noqa: E731
+        [w for w in read("windows") if w["app_id"] == "firefox"])
     if REAL:
-        launch_with(APPS["browser"], address)
-        wait_for(lambda: (lambda w: len(w) == 1 and w[0]["title"].startswith(title))(
-            [w for w in read("windows") if w["app_id"] == "firefox"]), "the article, alone, in Firefox", timeout=60)
+        base.launch(base.desktop_file(APPS["browser"]))
+        wait_for(lambda: any(w["app_id"] == "firefox" for w in read("windows")), "Firefox's window", timeout=60)
+        try:
+            wait_for(shown, "the article, restored", timeout=8)
+        except Failed:
+            launch_with(APPS["browser"], address)
+            wait_for(shown, "the article, alone, in Firefox", timeout=60)
         return
     base.launch(base.desktop_file("firefox"))
     wait_for(lambda: any(w["app_id"] == "firefox" for w in read("windows")), "Firefox's first window", timeout=60)
@@ -226,13 +234,22 @@ def launch_with(app, address):
 
 
 def microphone():
-    """A virtual source for the call: nothing else is plugged in. ``object.linger`` keeps it after pw-cli."""
-    out = subprocess.run(["pw-cli", "create-node", "adapter",
-                          "{ factory.name=support.null-audio-sink node.name=floe-film-mic "
-                          "node.description=\"Film microphone\" media.class=Audio/Source/Virtual "
-                          "audio.position=[ MONO ] object.linger=true }"],
-                         text=True, stdout=subprocess.PIPE, timeout=20, check=True).stdout
-    return int(re.search(r"(\d+)", out).group(1))
+    """A virtual microphone and speakers for the call: nothing else is plugged in, and Teams lists no device while
+    the only sink is WirePlumber's Dummy Output. ``object.linger`` keeps them after pw-cli, which prints nothing on
+    some versions: they are found by their names."""
+    def exists(name):
+        nodes = subprocess.run(["pw-cli", "ls", "Node"], text=True, stdout=subprocess.PIPE, timeout=20).stdout
+        return f'node.name = "{name}"' in nodes
+    for name, description, media, position in (("floe-film-mic", "Film microphone", "Audio/Source/Virtual", "MONO"),
+                                               ("floe-film-speakers", "Film speakers", "Audio/Sink", "FL FR")):
+        if not exists(name):
+            subprocess.run(["pw-cli", "create-node", "adapter",
+                            f"{{ factory.name=support.null-audio-sink node.name={name} "
+                            f"node.description=\"{description}\" media.class={media} "
+                            f"audio.position=[ {position} ] object.linger=true }}"],
+                           stdout=subprocess.DEVNULL, timeout=20, check=True)
+            wait_for(lambda: exists(name), f"the film's {description.lower()}", timeout=10)
+    return ["floe-film-mic", "floe-film-speakers"]
 
 
 def add_chat():
@@ -572,14 +589,21 @@ def shot(run, name):
             t.keys("enter", label="Enter")
             time.sleep(2.6)
     elif name == "08-desk":
+        if os.environ.get("FILM_FROM"):
+            place(int(os.environ["FILM_FROM"]))
         with Take(run, name) as t:
             time.sleep(0.8)
             t.keys("super", "o")
             time.sleep(1.4)
             t.keys("super", "o")
-            time.sleep(3.2)
-            t.mark("Type “des”", 1.4)
-            t.type("des")
+            time.sleep(2.6)
+            # The Desk's search is a button: Super K opens Search over it. The design place is found by its
+            # title: the stand-in's "Design", the user's Figma file's "Weekend - travel app - demo".
+            t.keys("super", "k")
+            time.sleep(1.0)
+            word = "weekend" if REAL else "des"
+            t.mark(f"Type “{word}”", 1.4)
+            t.type(word)
             time.sleep(1.6)
             t.keys("enter", label="Enter")
             time.sleep(3.0)
@@ -631,9 +655,10 @@ def shot(run, name):
             time.sleep(0.8)
             t.keys("super", "h")
             time.sleep(1.8)
-            # Settings, and its light switch: where the rehearsal's still put them (FILM_SETTINGS, FILM_LIGHT).
-            settings = [int(v) for v in os.environ["FILM_SETTINGS"].split(",")]
-            light = [int(v) for v in os.environ["FILM_LIGHT"].split(",")]
+            # Settings, and its Light and Dark buttons: where the rehearsal's stills put them (FILM_SETTINGS,
+            # FILM_LIGHT, FILM_DARK, in logical pixels).
+            settings, light, dark = ([int(v) for v in os.environ[name].split(",")]
+                                     for name in ("FILM_SETTINGS", "FILM_LIGHT", "FILM_DARK"))
             t.at = (w // 2, h - 80)
             t.pointer.move(t.at)
             t.glide(settings, 700)
@@ -642,6 +667,7 @@ def shot(run, name):
             t.glide(light, 700)
             t.click()
             time.sleep(3.0)
+            t.glide(dark, 600)
             t.click()
             time.sleep(1.8)
             t.keys("esc", label="Esc")
@@ -725,8 +751,8 @@ def put_back(run):
     for path in record.get("units", []):
         Path(path).unlink(missing_ok=True)
     subprocess.run(["systemctl", "--user", "daemon-reload"], check=False, timeout=30)
-    if record.get("microphone"):
-        subprocess.run(["pw-cli", "destroy", "floe-film-mic"], check=False, timeout=20)
+    for name in (["floe-film-mic", "floe-film-speakers"] if record.get("microphone") else []):
+        subprocess.run(["pw-cli", "destroy", name], check=False, timeout=20, stdout=subprocess.DEVNULL)
     backup = run / "backup"
     for path in APPEARANCE:
         if (backup / path.name).exists():
