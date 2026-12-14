@@ -15,6 +15,7 @@ import notify_sender
 import pin_store
 import orphan_io
 import trial_log
+import launching
 from launching import app_command
 
 MAX_MEMBERS = group_store.MAX_MEMBERS
@@ -78,6 +79,16 @@ def sender_window(arg, windows):
     if not isinstance(sender, dict):
         raise ValueError("This notification's sender could not be read")
     return notify_sender.resolve(sender, windows, app_name)[0]
+
+
+def entry_window(arg, windows):
+    """The window an app chosen from its desktop entry (``arg``: the entry's path, as flow-search names it) goes to
+    instead of starting again, on any workspace or display: the one focused last (launching.app_window), or None
+    when the app has no window open."""
+    path = Path(arg or "")
+    if path.suffix != ".desktop" or not path.is_file():
+        raise ValueError("No matching installed application")
+    return launching.app_window(launching.entry_app_ids(path), windows)
 
 
 def focused(workspaces):
@@ -1497,10 +1508,7 @@ def run(pins, op, arg, workspace, windows, socket, groups=(), display=None, swip
         desktop = desktop_file(arg, data_dirs())
         if not desktop:
             raise ValueError("No matching installed application")
-        expected = {desktop.stem}
-        for line in desktop.read_text(errors="replace").splitlines():
-            if line.startswith("StartupWMClass="):
-                expected.add(line.split("=", 1)[1].strip())
+        expected = launching.entry_app_ids(desktop)
         known = {w["id"] for w in windows}
         try:
             subprocess.run(app_command(["gio", "launch", str(desktop)]), check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -1511,7 +1519,7 @@ def run(pins, op, arg, workspace, windows, socket, groups=(), display=None, swip
             current, live = snapshot()
             if current["id"] != workspace["id"]:
                 raise ValueError("Workspace changed while opening the Layer")
-            new = [w for w in live if w["id"] not in known and w.get("app_id") in expected]
+            new = [w for w in live if w["id"] not in known and launching.is_app_window(w, expected)]
             if new:
                 break
         else:
@@ -2500,6 +2508,8 @@ def run_locked(state, op=None, arg=None, emit=True, reshape=True):
         SESSION = STATE = None
     if op == "navigate" and isinstance(result, dict):
         result["landed"] = LANDED[0]  # the window it focused last: where the controller's next swipe begins
+    if op == "focus-app" and isinstance(result, dict):
+        result["focused"] = LANDED[0]  # the app's window it went to; null: none is open (flow-search starts the app)
     if op == "resize" and isinstance(result, dict) and trial_log.enabled():
         # Super+Minus and Super+Equal (Shift for heights) on a place's window: a rearrangement, by Flow's keys.
         focused = next((w["id"] for w in result.get("all_windows") or [] if w.get("focused")), None)
@@ -2587,11 +2597,13 @@ def _run_locked(state, op, arg, reshape=True):
         elif op == "make-main":
             pin_store.make_main(displays, arg)
             op, arg = "refresh", None
-        elif op == "focus-sender":
+        elif op in ("focus-sender", "focus-app"):
             # A click on a notification: the window that sent it, on whichever display and workspace it is. Niri's
             # focus-window goes to its workspace (and display); the in-view focus then shows its whole space. No window,
             # or windows of several apps that nothing tells apart: nothing moves (the app's own default action ran).
-            window = sender_window(arg, windows)
+            # An app chosen in Search or Apps (focus-app, by its desktop entry) goes the same way to its window, the
+            # one focused last; with none, nothing moves, the result's "focused" is null, and flow-search starts it.
+            window = sender_window(arg, windows) if op == "focus-sender" else entry_window(arg, windows)
             if window is None:
                 op, arg = "refresh", None
             else:
@@ -2599,8 +2611,10 @@ def _run_locked(state, op, arg, reshape=True):
                     command("action", "focus-window", "--id", window["id"])
                     workspace, windows = snapshot()
                     if workspace["id"] != window.get("workspace_id"):
-                        raise ValueError("Focus changed; the notification's app was not shown")
+                        raise ValueError("Focus changed; the notification's app was not shown" if op == "focus-sender"
+                                         else "Focus changed; the app's window was not shown")
                     display = here(workspace)
+                LANDED[0] = window["id"]
                 op, arg = "focus-in-view", str(window["id"])
         if op == "focus":
             pin = next((p for p in pins if p["id"] == arg), None)

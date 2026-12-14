@@ -2266,9 +2266,13 @@ ShellRoot {
             onRunningChanged: if (!running && !began) finish(true)
         }
     }
-    function openSearchResult(result) {
+    // An app goes to its window when one is open (flow-search --open app, through flow-spaces focus-app, on any
+    // workspace or display: the window focused last) and starts only when none is; newWindow (Shift+Enter or
+    // Shift+click) always starts it (app-new), which opens another window of a running app.
+    function openSearchResult(result, newWindow) {
         const failure = result.kind === "command" ? "Couldn’t " + result.title.toLowerCase() : "Couldn’t open " + result.title
-        const opener = searchOpener.createObject(root, { failure: failure, command: ["flow-search", "--open", result.kind, result.value] })
+        const kind = result.kind === "app" && newWindow ? "app-new" : result.kind
+        const opener = searchOpener.createObject(root, { failure: failure, command: ["flow-search", "--open", kind, result.value] })
         opener.running = true
     }
     function openSearchPanel(appsOnly) {
@@ -2291,6 +2295,11 @@ ShellRoot {
         listSearchResults()
     }
     function closeSearch() { searchOpen = false }
+    // The footer's keys. On a running app (search.py's "running": it has a window open), Enter goes to its window,
+    // the one focused last, and Shift+Enter (or Shift+click) opens a new one.
+    readonly property string searchFooterText: (searchMatches[searchIndex] || {}).running && !searchChoiceWaits
+        ? "Enter to go to its window  ·  Shift+Enter for a new window  ·  Esc to close"
+        : "Enter to open  ·  ↑ ↓ to choose  ·  Esc to close"
     // A command that ends the session or stops the computer runs only when chosen twice within 5 s: the first
     // choice arms it and its row says so. Typing, choosing another row or closing search disarms it.
     property string searchArmed: ""
@@ -2312,7 +2321,8 @@ ShellRoot {
         searchArmedAt = Date.now()
         searchArmTimer.restart()
     }
-    function runSearchResult(result) {
+    // newWindow: Shift was held (Shift+Enter, Shift+click); only an app row heeds it (openSearchResult).
+    function runSearchResult(result, newWindow) {
         if (!result || searchChoiceWaits) return
         if (result.confirm && searchArmed !== result.value) {
             searchArmed = result.value
@@ -2325,7 +2335,7 @@ ShellRoot {
         searchArmed = ""
         searchOpen = false
         if (result.kind !== "settings" && !(result.kind === "action" && (result.value === "desk" || result.value === "overview"))) deskOpen = false
-        if (result.kind === "app" || result.kind === "file" || result.kind === "command") openSearchResult(result)
+        if (result.kind === "app" || result.kind === "file" || result.kind === "command") openSearchResult(result, !!newWindow)
         else if (result.kind === "pin") spaceAction("focus", result.value)
         else if (result.kind === "window") spaceAction("focus-window", result.value)
         else if (result.kind === "layer") spaceAction("open-layer", result.value)
@@ -3415,7 +3425,9 @@ ShellRoot {
         function search_view(): string {
             // armed: the row as drawn asks to be chosen again (a command that asks first).
             return JSON.stringify({ rows: root.searchMatches.map((r, i) => ({ kind: r.kind, title: r.title, icon: r.icon,
+                                                                              detail: r.detail, running: !!r.running,
                                                                               armed: !!searchView.itemAtIndex(i)?.armed })),
+                                    footer: root.searchFooterText,
                                     message: root.searchMatches.length ? "" : searchEmpty.text,
                                     // The message, as laid out, ends above the footer's rule.
                                     message_clear: searchEmpty.y + Math.max(searchEmpty.height, searchEmpty.contentHeight) <= searchFooter.y - 1 })
@@ -5048,8 +5060,9 @@ ShellRoot {
                     Keys.onDownPressed: root.searchIndex = Math.max(0, Math.min(root.searchMatches.length - 1, root.searchIndex + 1))
                     Keys.onUpPressed: root.searchIndex = Math.max(0, root.searchIndex - 1)
                     // A held key repeats: only its first press chooses.
-                    Keys.onReturnPressed: event => { if (!event.isAutoRepeat) root.runSearchResult(root.searchMatches[root.searchIndex]) }
-                    Keys.onEnterPressed: event => { if (!event.isAutoRepeat) root.runSearchResult(root.searchMatches[root.searchIndex]) }
+                    // Shift+Enter opens a new window of an app that has one open; Enter goes to that window.
+                    Keys.onReturnPressed: event => { if (!event.isAutoRepeat) root.runSearchResult(root.searchMatches[root.searchIndex], (event.modifiers & Qt.ShiftModifier) !== 0) }
+                    Keys.onEnterPressed: event => { if (!event.isAutoRepeat) root.runSearchResult(root.searchMatches[root.searchIndex], (event.modifiers & Qt.ShiftModifier) !== 0) }
                 }
                 FlowButton {
                     anchors { right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter }
@@ -5119,7 +5132,7 @@ ShellRoot {
                     MouseArea {
                         id: rowArea
                         anchors.fill: parent; hoverEnabled: true
-                        onClicked: root.runSearchResult(resultRow.modelData)
+                        onClicked: mouse => root.runSearchResult(resultRow.modelData, (mouse.modifiers & Qt.ShiftModifier) !== 0)
                     }
                     Accessible.role: Accessible.Button
                     Accessible.name: resultRow.modelData.title + ", " + (resultRow.armed
@@ -5147,7 +5160,7 @@ ShellRoot {
                 anchors.bottom: parent.bottom; width: parent.width; height: 44
                 Text {
                     x: 20; anchors.verticalCenter: parent.verticalCenter
-                    text: "Enter to open  ·  ↑ ↓ to choose  ·  Esc to close"
+                    text: root.searchFooterText
                     textFormat: Text.PlainText; color: floeTheme.textMuted; font.pixelSize: 12; font.family: floeTheme.interfaceFont
                 }
             }

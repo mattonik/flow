@@ -66,7 +66,7 @@ OPEN_FILE='if [ "${1:-}" = --open ] && [ "${2:-}" = file ]; then exit 0; fi'
 NO_RECENT='if [ "${1:-}" = --json ]; then '"$INSTALLED"' --json | python3 -c "import json,sys; print(json.dumps([r for r in json.load(sys.stdin) if not r[\"detail\"].startswith(\"Recent file\")]))"; exit 0; fi'
 FOCUS_PIN='else if (result.kind === "pin") spaceAction("focus", result.value)'
 mutant "flow-search --open app does nothing" apps '' '' "$OPEN_APP" "a new window (foot)"
-mutant "a click on a row does nothing" click 'onClicked: root.runSearchResult(resultRow.modelData)' 'onClicked: {}' '' "search to close after the choice"
+mutant "a click on a row does nothing" click 'onClicked: mouse => root.runSearchResult(resultRow.modelData, (mouse.modifiers & Qt.ShiftModifier) !== 0)' 'onClicked: {}' '' "search to close after the choice"
 mutant "choosing a pin does not focus it" spaces "$FOCUS_PIN" 'else if (result.kind === "pin") {}' '' "focus on the pinned window"
 mutant "choosing a window does not focus it" spaces 'else if (result.kind === "window") spaceAction("focus-window", result.value)' 'else if (result.kind === "window") {}' '' "focus on the unpinned window"
 # A pin whose app is closed says "Pinned space · Open" (it offers to open it); an open one says "Pinned space".

@@ -519,7 +519,9 @@ class SearchTest(unittest.TestCase):
     def test_open_launches_apps_and_files_through_gio_in_an_app_scope(self):
         for kind, value, command in (("app", "/a/browser.desktop", ["gio", "launch", "/a/browser.desktop"]),
                                      ("file", "file:///home/u/notes.txt", ["gio", "open", "file:///home/u/notes.txt"])):
+            # An app with no window open (focus_app: tests/test_app_focus.py) is started.
             with self.subTest(kind=kind), patch.dict(search.os.environ, {"FLOW_APP_SCOPES": "1"}), \
+                 patch.object(search, "focus_app", return_value=False), \
                  patch.object(search.subprocess, "run", return_value=SimpleNamespace(returncode=0)) as run:
                 self.assertEqual(search.main(["--open", kind, value]), 0)
                 args = run.call_args.args[0]
@@ -549,8 +551,11 @@ class SearchTest(unittest.TestCase):
             run.assert_not_called()
 
     def test_open_reports_failure_and_refuses_other_kinds(self):
-        with patch.object(search.subprocess, "run", return_value=SimpleNamespace(returncode=4)):
+        with patch.object(search.subprocess, "run", return_value=SimpleNamespace(returncode=4)), \
+             patch.object(search, "focus_app", return_value=False):
             self.assertEqual(search.main(["--open", "app", "/a/gone.desktop"]), 4)
+        with patch.object(search.subprocess, "run", return_value=SimpleNamespace(returncode=4)):
+            self.assertEqual(search.main(["--open", "app-new", "/a/gone.desktop"]), 4)
         with patch.object(search.subprocess, "run", side_effect=FileNotFoundError("gio")), \
              contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(search.main(["--open", "file", "file:///x"]), 127)
