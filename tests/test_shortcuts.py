@@ -192,7 +192,7 @@ class SheetDrawsAndFiltersTest(unittest.TestCase):
         self.assertEqual(len(rows), len(sheet_shortcuts()))
         search = next(row for row in rows if row["title"] == "Search")
         self.assertEqual((search["section"], search["mods"], search["keys"], search["spoken"]),
-                         ("Surfaces", ["Super"], ["K"], "Super K"))
+                         ("Surfaces", ["Super"], ["K", "Space"], "Super K or Space"))
         displays = next(row for row in rows if row["section"] == "Displays")
         self.assertEqual((displays["mods"], displays["keys"], displays["spoken"]), (["Super", "Alt"], ["1–9"], "Super Alt 1 to 9"))
 

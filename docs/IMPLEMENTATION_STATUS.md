@@ -364,7 +364,7 @@ Flow used Niri's own Overview (a vertical zoom of workspaces), fuzzel for search
   - It takes input in only the bottom 126 × 24, the prototype's size, because Flow's columns reach the screen's edge.
   - Tap it or drag it up: from work to Overview, from Overview to Desk, from Desk back to work.
   - The Spaces switcher moved to Desk (now its foot, *Spaces*) and stays on Super+Tab.
-- **Search** (Super+K, Desk's search, the Island's *Apps*, which shows apps only):
+- **Search** (Super+K or Super+Space, Desk's search, the Island's *Apps*, which shows apps only):
   - **The palette:** a shade and a 620 px palette with an 18 px radius. The field has a search icon and a close button.
   - **Results:** each has an icon tile (the app's icon, or a line icon for its kind), a title, a detail line and ↗. The chosen row has a 2 px focus edge.
   - **Footer:** "Enter to open · ↑ ↓ to choose · Esc to close". Escape works from anywhere in the panel.

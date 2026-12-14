@@ -1,0 +1,8 @@
+dbus-daemon[217170]: [session uid=1000 pid=217170 pidfd=5] Activating service name='org.a11y.Bus' requested by ':1.1' (uid=1000 pid=217171 comm="/nix/store/2ksxm6caayb9mrjc67zdrs1lq1rprz3g-python")
+dbus-daemon[217170]: [session uid=1000 pid=217170 pidfd=5] Successfully activated service 'org.a11y.Bus'
+dbus-daemon[217170]: [session uid=1000 pid=217170 pidfd=5] Activating service name='ca.desrt.dconf' requested by ':1.2' (uid=1000 pid=217272 comm="/nix/store/6zmvmwr08gr5ac4k2k9s885sc9677zc5-at-spi")
+dbus-daemon[217170]: [session uid=1000 pid=217170 pidfd=5] Successfully activated service 'ca.desrt.dconf'
+dbus-daemon[217292]: Activating service name='org.a11y.atspi.Registry' requested by ':1.1' (uid=1000 pid=217283 comm="quickshell -p /home/floe/work-switcherkeys-2026121")
+dbus-daemon[217292]: Successfully activated service 'org.a11y.atspi.Registry'
+SpiRegistry daemon is running with well-known name - org.a11y.atspi.Registry
+Focus walk test failed: Down from Rename (the apps are above it) moved focus from 'Rename Group ' to 'Focus Space 2 in group'
