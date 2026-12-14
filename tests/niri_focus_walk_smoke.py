@@ -793,7 +793,24 @@ def run(shell, bus, steps, problems):
             niri("action", "focus-window", "--id", sink_window["id"])
             wait_for(lambda: (read("focused-window") or {}).get("app_id") == app_id, "the test's Foot window to take focus again")
             steps.append("Spaces switcher: opened with the last space current, its card focused and in view")
-            # A Group: its name field keeps the arrows, and Save gives focus back to its rebuilt card.
+            spaces = subprocess.run(["flow-spaces", "make-layer"], env=env, text=True, stdout=subprocess.PIPE, timeout=60)
+            if spaces.returncode or "error" in json.loads(spaces.stdout or "{}"):
+                raise RuntimeError(f"flow-spaces make-layer: {spaces.stdout}")
+            ipc("switcher")
+            wait_for(lambda: any(c["selected"] and not c["card"] for c in controls("switcher")),
+                     "the switcher with the Layer selected")
+            frame = keyboard_on("switcher")
+            switcher_lands(frame, None, "Focus Layer ", "opening the switcher over a Layer")
+            switcher_lands(frame, ["-k", "Right"], "Switch to ", "Right from the Layer to the cards")
+            switcher_lands(frame, ["-k", "Home"], "Switch to ", "Home")
+            steps.append("Spaces switcher with a Layer: opened on the Layer; Right and Home went to the cards")
+            check_semantics("Spaces switcher with a Layer")
+            frame = walk("switcher")
+            focus_on(frame, "Close Spaces switcher")
+            expected = close_and_type("switcher", lambda: key("-k", "Return"), "3", expected)
+            steps.append("Spaces switcher: Escape, and Return on Close, each closed it and returned keys to the app")
+            # A Group: its name field keeps the arrows, and Save gives focus back to its rebuilt card. After the walks:
+            # Tab goes down each app's column of a Group card, which the walk's reading order (across) does not expect.
             niri("action", "focus-window", "--id", fillers[0]["id"])
             wait_for(lambda: (read("focused-window") or {}).get("id") == fillers[0]["id"], "the stacked space to take focus")
             spaces = subprocess.run(["flow-spaces", "create-group"], env=env, text=True, stdout=subprocess.PIPE, timeout=60)
@@ -825,22 +842,6 @@ def run(shell, bus, steps, problems):
             wait_for(lambda: (read("focused-window") or {}).get("app_id") == app_id, "the test's Foot window to take focus again")
             steps.append("Spaces switcher with a Group: Down stayed on Rename; in the name field the arrows, Home and End "
                          "stayed in it; Return saved the name and focus went to the rebuilt card")
-            spaces = subprocess.run(["flow-spaces", "make-layer"], env=env, text=True, stdout=subprocess.PIPE, timeout=60)
-            if spaces.returncode or "error" in json.loads(spaces.stdout or "{}"):
-                raise RuntimeError(f"flow-spaces make-layer: {spaces.stdout}")
-            ipc("switcher")
-            wait_for(lambda: any(c["selected"] and not c["card"] for c in controls("switcher")),
-                     "the switcher with the Layer selected")
-            frame = keyboard_on("switcher")
-            switcher_lands(frame, None, "Focus Layer ", "opening the switcher over a Layer")
-            switcher_lands(frame, ["-k", "Right"], "Switch to ", "Right from the Layer to the cards")
-            switcher_lands(frame, ["-k", "Home"], "Switch to ", "Home")
-            steps.append("Spaces switcher with a Layer: opened on the Layer; Right and Home went to the cards")
-            check_semantics("Spaces switcher with a Layer")
-            frame = walk("switcher")
-            focus_on(frame, "Close Spaces switcher")
-            expected = close_and_type("switcher", lambda: key("-k", "Return"), "3", expected)
-            steps.append("Spaces switcher: Escape, and Return on Close, each closed it and returned keys to the app")
 
             ipc("quick_open")
             keyboard_on("quick")

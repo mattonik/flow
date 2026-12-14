@@ -298,7 +298,7 @@ App drawer is on demand, searchable and shows installed supported applications; 
 | Hold `Super+Alt`, `2`, `1` | External display 2, pinned space 1 | COMMITTED concept |
 | `Super+Shift+…` | **Move** active app/Group rather than focus | RESERVED; exact grammar TBD |
 | `Super+K` | Universal search | APPROVED |
-| `Super+Space` | Universal search, as macOS's Cmd+Space; GNOME's input-source switch moves off it | Added 2026-12-14 |
+| `Super+Space` | Universal search, as macOS's Cmd+Space (Flow binds no input-source switch there, unlike GNOME) | APPROVED |
 | `Super+Tab` / `Super+H` | Overview / Desk | PROPOSED |
 
 Interpret the external sequence as **modifier + display digit, then space digit**. Don't first focus Main/1 as an unwanted intermediate action. Show a small temporary indicator after the display digit; move focus only when sequence completes. Feedback for unknown display/space, timeout, cancellation, keyboard layout/remapping and accessibility is required. Focus follows navigation immediately.
