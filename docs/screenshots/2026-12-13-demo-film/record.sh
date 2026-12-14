@@ -37,6 +37,8 @@ mkdir -p "$takes"
 phase=$1; shift
 case $phase in
     prepare|put-back) locked "python3 film.py $phase $work/run" ;;
+    # Google Chat's entry, for the real apps (FILM_APPS=real), before the user signs in: no screen, no lock.
+    add-chat) guest "export FILM_APPS=real; cd $work && python3 film.py add-chat $work/run" ;;
     # FILM_SETTINGS and FILM_LIGHT: where shot 11 clicks (Desk's Settings and the light switch), from a rehearsal's still.
     # With FILM_APPS=real, shots 09 and 10 print a CUE line and wait for the user's message, then their call.
     take) locked "export FILM_SETTINGS=${FILM_SETTINGS:-} FILM_LIGHT=${FILM_LIGHT:-}; \

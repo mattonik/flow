@@ -22,7 +22,10 @@ shows only what main does today. Each claim names the record or ADR it rests on.
 **Changed the same day: the real apps.** The user wants the trial's own apps on film, so the recording moves to a Floe
 VM whose network shows the real pages, not this guest's. The user signs in there to demo accounts with nothing personal
 on screen; Claude never types a password. The message in shot 9 and the call in shot 10 are the user's, live, on cue:
-a message from their phone, and Teams' *Meet now* with the film's virtual microphone. `film.py` does this with
+a message from their phone, and Teams' *Meet now* with the film's virtual microphone. **Google Chat replaces Google
+Messages** (14 December): Messages pairs only with an Android phone, and the user's is an iPhone. The film adds Chat as
+a Chromium app the way the trial adds its web apps (`film.py add-chat`), the user signs in a demo Google account there,
+and sends shot 9's message from Google Chat on the iPhone, from a second account. The trial itself keeps Messages. `film.py` does this with
 `FILM_APPS=real`; the stand-ins stay as the fallback, and the edit drops the "in the trial" small print when the apps
 are real. The article in the browser becomes Wikipedia's *Tiling window manager*.
 

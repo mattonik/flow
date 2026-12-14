@@ -20,10 +20,12 @@ the phases under the screen lock:
 - ``put-back RUN``: the trial smoke's put-back (the real state, settings, folders and keyring back), and the film's
   own: its entries, units, the microphone, the appearance and the output's mode.
 
-With ``FILM_APPS=real`` the places are the trial's own apps (Figma, Firefox, Teams, ChatGPT, Messages), which the
-user has signed in, on a guest whose network shows the real pages: prepare moves nothing aside and writes no entries,
-shots 09 and 10 wait for the user's message and call (a ``CUE`` line on stderr), and put-back closes the apps and
-leaves their folders and the keyring as they are.
+With ``FILM_APPS=real`` the places are the trial's own apps (Figma, Firefox, Teams, ChatGPT), and Google Chat in
+place of Google Messages, which pairs only with an Android phone: the user sends shot 09's message from Google Chat on
+their iPhone. The user has signed them in, on a guest whose network shows the real pages. ``add-chat RUN`` writes
+Chat's entry, as the trial writes its web apps' (modules/flow.nix), before the user signs in; prepare moves nothing
+aside and takes that entry into the run's record, so put-back removes it. Shots 09 and 10 wait for the user's message
+and call (a ``CUE`` line on stderr), and put-back closes the apps and leaves their folders and the keyring as they are.
 
 wf-recorder runs without damage tracking (``-D``): Niri reports a screencopy with damage as a cast, which Floe's
 in-use sign shows (ADR-0023), and the film would show the sign in every shot. Without it the recorder copies whole
@@ -69,8 +71,9 @@ ARTICLE = ("Field notes", None)  # the browser's page: its title's start, and it
 REAL = os.environ.get("FILM_APPS") == "real"
 if REAL:
     APPS = {"design": "flow-figma", "browser": "firefox", "chat": "chrome-teams.microsoft.com__-Default",
-            "assistant": "chrome-chatgpt.com__-Default", "messages": "chrome-messages.google.com__web_-Default"}
+            "assistant": "chrome-chatgpt.com__-Default", "messages": "chrome-chat.google.com__-Default"}
     ARTICLE = ("Tiling window manager", "https://en.wikipedia.org/wiki/Tiling_window_manager")
+CHAT = ("Google Chat", "https://chat.google.com/")  # real: the messages place's app, the film's own entry
 DESIGN_URL = os.environ.get("FILM_DESIGN_URL")  # real: the Figma file the design place opens on
 WAIT = float(os.environ.get("FILM_WAIT", "180"))  # real: how long a take waits for the user's message or call
 UNITS = Path.home() / ".config/systemd/user"
@@ -232,10 +235,26 @@ def microphone():
     return int(re.search(r"(\d+)", out).group(1))
 
 
+def add_chat():
+    """Google Chat's entry, as modules/flow.nix's webApp writes the trial's, with the same Chromium: the user signs in
+    through it, and the film's put-back removes it."""
+    if not REAL:
+        raise Failed("add-chat is for FILM_APPS=real")
+    path = base.applications() / f"{APPS['messages']}.desktop"
+    base.applications().mkdir(parents=True, exist_ok=True)
+    name, address = CHAT
+    path.write_text(f"[Desktop Entry]\nType=Application\nName={name}\nComment={name} in Chromium, as an app, for the "
+                    f"demo film\nExec={chromium()} --ozone-platform=wayland --app={address}\nIcon=internet-chat\n"
+                    f"Categories=Network;Chat;\nStartupWMClass={APPS['messages']}\n")
+    return {"result": "added", "entry": str(path)}
+
+
 def prepare(run):
     for app in APPS.values():
         path = base.applications() / f"{app}.desktop"
-        if REAL and app != "firefox" and not trial.installed_entry(app):
+        if REAL and app == APPS["messages"] and not path.exists():
+            raise Failed(f"No entry {path}: run add-chat, and sign in to Google Chat")
+        elif REAL and app not in ("firefox", APPS["messages"]) and not trial.installed_entry(app):
             raise Failed(f"No installed entry for {app}: the trial's apps are off")
         if not REAL and app != "firefox" and path.exists():
             raise Failed(f"{path} exists already")
@@ -290,6 +309,7 @@ def prepare(run):
     settings.parent.mkdir(parents=True, exist_ok=True)
     settings.write_text(text)
     if REAL:
+        record["entries"].append(str(base.applications() / f"{APPS['messages']}.desktop"))  # add-chat's
         record["microphone"] = microphone()  # Teams' call needs a microphone, and the guest has none
         base.write_record(run, record)
         return open_places(run, record)
@@ -728,7 +748,8 @@ def put_back(run):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("phase", choices=("prepare", "take", "look", "restart", "after-restart", "put-back"))
+    parser.add_argument("phase", choices=("add-chat", "prepare", "take", "look", "restart", "after-restart",
+                                          "put-back"))
     parser.add_argument("run", type=Path)
     parser.add_argument("name", nargs="?")
     args = parser.parse_args()
@@ -739,7 +760,7 @@ def main():
     run = args.run.expanduser().resolve()
     result = {"prepare": lambda: prepare(run), "take": lambda: shot(run, args.name), "look": lambda: look(run, args.name),
               "restart": lambda: restart(run), "after-restart": lambda: after_restart(run),
-              "put-back": lambda: put_back(run)}[args.phase]()
+              "put-back": lambda: put_back(run), "add-chat": add_chat}[args.phase]()
     print(json.dumps(result), flush=True)
 
 
