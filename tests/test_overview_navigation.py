@@ -195,5 +195,38 @@ class ScreenTest(unittest.TestCase):
         self.assertIn('result.value === "overview"))) deskOpen = false', search)
 
 
+class KeyboardEntryTest(unittest.TestCase):
+    """The keys a person reaches for first. The guest smoke (niri_focus_walk_smoke.py) presses them; these keep the
+    sources in the shape it checked."""
+
+    def test_super_space_opens_search_as_super_k_does(self):
+        search = [line for line in active_binds() if line.endswith('"call" "desk" "search"; }')]
+        self.assertEqual(sorted(line.split(" ", 1)[0] for line in search), ["Super+K", "Super+Space"])
+        self.assertEqual(len({line.split(" ", 1)[1] for line in search}), 1)
+
+    def test_the_switcher_opens_on_the_current_card(self):
+        toggle = block_after("function toggleSwitcher() {")
+        self.assertLess(toggle.index('switcherFocusKey = "current"'), toggle.index("switcherOpen = true"))
+        card = block_after("Rectangle {\n                                id: spaceCard")
+        self.assertIn('root.switcherFocusKey === "current" ? modelData.active', card)
+        self.assertIn('onSpaceFocusedChanged: if (spaceFocused) root.switcherFocusKey = "space:" + modelData.id', card)
+
+    def test_the_switcher_arrows_reach_every_card_and_app(self):
+        card = block_after("Rectangle {\n                                id: spaceCard")
+        arrows = block_after("function arrowKeys(event, app: int): void {")
+        for name in ("Key_Left", "Key_Right", "Key_Down", "Key_Up", "Key_Home", "Key_End"):
+            self.assertIn("Qt." + name, arrows)
+        self.assertIn("event.accepted = true", arrows)
+        # The card's own button and each app's button hand their keys to it, with their place in the card.
+        self.assertIn("Keys.onPressed: event => spaceCard.arrowKeys(event, -1)", block_after(re.search(r"FlowButton \{\n\s*id: spaceButton", card).group(), card))
+        self.assertIn("Keys.onPressed: event => spaceCard.arrowKeys(event, memberColumn.index)", block_after(re.search(r"FlowButton \{\n\s*id: memberButton", card).group(), card))
+
+    def test_overview_opens_with_its_own_keys(self):
+        # A control left focused when Overview closed (the Island's Quick settings after a click) would take Enter.
+        opening = block_after("        onVisibleChanged: {\n            if (!visible) { root.overviewDrawn = false")
+        self.assertLess(opening.index("overviewFocus.forceActiveFocus()"), opening.index("held.focus = false"))
+        self.assertIn("if (held && held !== overviewFocus) held.focus = false", opening)
+
+
 if __name__ == "__main__":
     unittest.main()

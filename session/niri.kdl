@@ -23,6 +23,8 @@ binds {
     Super+I { spawn "@shell@" "ipc" "-p" "@shellConfig@" "call" "desk" "quick"; }
     Super+M { spawn "@shell@" "ipc" "-p" "@shellConfig@" "call" "desk" "menu"; }
     Super+K { spawn "@shell@" "ipc" "-p" "@shellConfig@" "call" "desk" "search"; }
+    // The same Search, where hands from macOS and GNOME look for it.
+    Super+Space { spawn "@shell@" "ipc" "-p" "@shellConfig@" "call" "desk" "search"; }
     Super+N { spawn "@shell@" "ipc" "-p" "@shellConfig@" "call" "desk" "notifications"; }
     Super+Shift+K { spawn "@keyboard@"; }
     Super+P { spawn "@shell@" "ipc" "-p" "@shellConfig@" "call" "desk" "pin"; }

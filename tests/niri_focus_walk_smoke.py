@@ -506,6 +506,45 @@ def run(shell, bus, steps, problems):
                          "order, each with its focus ring and no other")
             return frame
 
+        def switcher_arrows(frame):
+            """The switcher opens on the current space's card; the arrows, Home and End move between cards, Down into a
+            card's apps, Left and Right between them, and Up back to the card."""
+            blocks = {}
+            for c in controls("switcher"):
+                if c["card"]:
+                    blocks.setdefault(tuple(c["card"]), []).append(c)
+            cards = [block[0] for block in blocks.values()]
+            stacked = [i for i, card in enumerate(cards) if any(re.search(r"\b\d+ apps\b", w) for w in card["words"])]
+            if len(cards) < 3 or not stacked:
+                raise RuntimeError(f"The switcher needs three cards and a stacked one: {[c['words'] for c in cards]}")
+
+            def lands(keys, want, name):
+                if keys:
+                    key(*keys)
+                def where():
+                    node = focused(frame)
+                    return node.name if node is not None and node.name.startswith(want) else None
+                return wait_for(where, lambda: f"{name} to focus {want!r} (focus is on "
+                                f"{getattr(focused(frame), 'name', None)!r})", timeout=3)
+
+            current = [c for c in cards if "Current" in " ".join(c["words"])]
+            lands(None, "Switch to " + current[0]["text"], "opening the switcher")
+            lands(["-k", "Home"], "Switch to " + cards[0]["text"], "Home")
+            lands(["-k", "Right"], "Switch to " + cards[1]["text"], "Right")
+            lands(["-k", "Left"], "Switch to " + cards[0]["text"], "Left")
+            lands(["-k", "End"], "Switch to " + cards[-1]["text"], "End")
+            k = stacked[0]
+            lands(["-k", "Home"], "Switch to " + cards[0]["text"], "Home")
+            for i in range(1, k + 1):
+                lands(["-k", "Right"], "Switch to " + cards[i]["text"], "Right")
+            first = lands(["-k", "Down"], "Focus ", "Down into the stacked card")
+            second = lands(["-k", "Right"], "Focus ", "Right to its second app")
+            if first == second:
+                raise RuntimeError(f"Right stayed on {first!r} in the stacked card")
+            lands(["-k", "Up"], "Switch to " + cards[k]["text"], "Up back to the card")
+            steps.append(f"Spaces switcher: opened on the current card; Home, End, Left and Right moved between {len(cards)} cards, "
+                         "Down and Right between a stacked card's apps, Up back to the card")
+
         def focus_on(frame, name):
             for _ in range(60):
                 node = focused(frame)
@@ -640,6 +679,18 @@ def run(shell, bus, steps, problems):
             wait_for(lambda: ipc("overview_selected") not in ("", before), "Return on Next space to move the selection")
             expected = close_and_type("overview", lambda: key("-k", "Escape"), "a", expected)
             steps.append("Overview: Return on Next space moved the selection; Escape closed it and keys reached the app")
+            # Opened again, Overview has the keys itself, not the control that had focus when it closed (Next space here; the
+            # Island's Quick settings after a click): Return chooses the selected space and opens nothing else.
+            ipc("overview")
+            wait_for(lambda: ipc("overview_state") == "open" and controls("overview"), "Overview, again")
+            frame = keyboard_on("overview")
+            held = focused(frame)
+            if held is not None:
+                raise RuntimeError(f"Overview opened with {held.name!r} focused, which Return would activate")
+            expected = close_and_type("overview", lambda: key("-k", "Return"), "o", expected)
+            if controls("quick") or controls("notifications"):
+                raise RuntimeError("Return in Overview opened a panel as well")
+            steps.append("Overview, opened again: no control had focus, and Return chose the current space and nothing else")
 
             # Search: focus starts in its field, which shows a ring; Tab reaches Close.
             ipc("search")
@@ -660,8 +711,9 @@ def run(shell, bus, steps, problems):
             wait_for(lambda: any("Current" in " ".join(c["words"]) for c in controls("switcher"))
                      and len({tuple(c["card"]) for c in controls("switcher") if c["card"]}) == SPACES,
                      lambda: f"the switcher with {SPACES} space cards")
-            keyboard_on("switcher")
+            frame = keyboard_on("switcher")
             check_semantics("Spaces switcher")
+            switcher_arrows(frame)
             walk("switcher")
             expected = close_and_type("switcher", lambda: key("-k", "Escape"), "2", expected)
             spaces = subprocess.run(["flow-spaces", "make-layer"], env=env, text=True, stdout=subprocess.PIPE, timeout=60)
