@@ -50,7 +50,7 @@ class NotificationBannerTest(unittest.TestCase):
             rf"readonly property bool {name}: (.+?)\n {{4}}\S", SHELL, re.S).group(1).replace("\n", " ").split("&&"))
         self.assertEqual(terms("workViewOnly"), ["!islandOpen", "restingView"])
         self.assertEqual(terms("restingView"), sorted([
-            "!deskOpen", "!switcherOpen", "!spacesOverviewOpen", "!overviewOpen", "!searchOpen", "!appMenuOpen",
+            "!deskOpen", "!switcherOpen", "!spacesOverviewOpen", "!overviewOpen", "!searchOpen", "!shortcutsOpen", "!appMenuOpen",
             "!quickSettingsOpen", "!notificationsOpen"]))
 
     def test_it_sits_where_the_panels_sit(self):

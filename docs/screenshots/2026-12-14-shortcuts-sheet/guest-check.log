@@ -1,0 +1,37 @@
+# tests/shortcuts_sheet_shots.py --no-shell on the installed branch build (shortcuts-sheet@71fd500, the tree of c6a25b7; system bnk0k013…), UTM guest,
+# 2026-12-14 10:18Z, in one hold of /tmp/floe-screen.lock that installed it and put main@af4557d back after.
+ok   dark: Super+Shift+/ opened the sheet
+ok   dark: the filter has the keys on open
+ok   dark: every shortcut listed, Spaces and apps first (23 rows)
+ok   Down twice made the third row current (2)
+ok   Page Down moved on and scrolled (10, 146)
+ok   Page Down stops at the last row (22)
+ok   Up to the first row scrolled to the top (0, 0)
+ok   dark: typing made the first match current again (0)
+ok   dark: typing resize left the two resizing rows (['Narrower or wider', 'Shorter or taller'])
+ok   typing super+shift left the Super+Shift shortcuts (['Move the app left or right in the row', 'On-screen keyboard', 'Keyboard shortcuts', 'Shorter or taller', 'Log out'])
+ok   a query that matches nothing lists nothing
+ok   Tab went to Close
+ok   Tab again went back to the filter
+ok   dark: Escape closed the sheet
+ok   light: Super+Shift+/ opened the sheet
+ok   light: the filter has the keys on open
+ok   light: every shortcut listed, Spaces and apps first (23 rows)
+ok   light: typing made the first match current again (0)
+ok   light: typing resize left the two resizing rows (['Narrower or wider', 'Shorter or taller'])
+ok   light: Escape closed the sheet
+ok   Desk's Shortcuts, clicked, opened the sheet over Desk, which stayed
+ok   the sheet over Desk has the keys
+ok   Escape closed the sheet and left Desk
+ok   Escape again closed Desk: it had the keys back
+ok   Overview's Shortcuts, clicked, closed Overview and opened the sheet
+ok   Super+K closed the sheet and opened Search
+ok   Super+Shift+/ again closed the sheet
+ok   Super+B closed the sheet and opened the Island
+ok   Super+Shift+/ closed the Island and opened the sheet
+ok   the shell came back after the no-shell check
+check exit 0
+
+# An earlier run, on an earlier version of the branch (8395269, before the squash; system 559fjmal…), whose Desk kept the keyboard under the sheet; its one
+# failure is what Desk letting go of the keyboard while the sheet is open fixed:
+FAIL Escape closed the sheet and left Desk
