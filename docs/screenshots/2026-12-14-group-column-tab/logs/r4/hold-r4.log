@@ -1,0 +1,26 @@
+hold 2026-12-14T16:47:02Z system /nix/store/xilrss6djpim0qhzr538qp2vxl71z67j-nixos-system-floe-test-26.11.20261107.f4a03c0
+=== branch 1 16:47:03
+rc=0
+=== nocolumns 1 16:50:57
+rc=1
+Focus walk test failed: switcher: 0 app columns in its cards, not 3
+=== nocheck 1 16:53:19
+rc=1
+Focus walk test failed: switcher: Tab from Space 2 went to ↓, not Space 3, in reading order ['Stack with next', 'Separate stack', 'Live overview', 'Make Layer', 'Close', 'foot', 'Make space', 'Add to Group', 'Close', 'Space 2 + Space 3 + Space 4', 'Space 2', 'Space 3', 'Space 4', '↑', '↓', '×', '↑', '↓', '×', '↑', '↓', '×', 'Add Space 5 to Group', 'Rename', 'Tabs / stack', 'Side by side', 'Auto layout: off', 'Pin Group', 'Dissolve', 'Space 5', 'Space 6', 'Space 7']
+=== flat 1 16:55:45
+rc=1
+Focus walk test failed: switcher: Tab from Space 2 went to ↓, not Space 3, in reading order ['Stack with next', 'Separate stack', 'Live overview', 'Make Layer', 'Close', 'foot', 'Make space', 'Add to Group', 'Close', 'Space 2 + Space 3 + Space 4', 'Space 2', 'Space 3', 'Space 4', '↑', '↓', '×', '↑', '↓', '×', '↑', '↓', '×', 'Add Space 5 to Group', 'Rename', 'Tabs / stack', 'Side by side', 'Auto layout: off', 'Pin Group', 'Dissolve', 'Space 5', 'Space 6', 'Space 7']
+=== stack 1 16:58:10
+rc=1
+Focus walk test failed: switcher: 2 app columns in its cards, not 0
+=== width 1 16:59:35
+rc=1
+Focus walk test failed: switcher: the column at (338, 248, 140, 90) is not inside its card [24, 180, 448, 364]: [('Space 4', [338, 248, 140, 44]), ('↑', [338, 294, 44, 44]), ('↓', [386, 294, 44, 44]), ('×', [434, 294, 44, 44])]
+=== spacing4 1 17:01:58
+rc=1
+Focus walk test failed: switcher: the Group's app columns are 4 px apart, not 3 times the 4 px between the buttons in one, so their buttons do not read as each app's own: [(34, 248, 140, 90), (178, 248, 140, 90), (322, 248, 140, 90)]
+=== branch 2 17:04:21
+rc=0
+=== branch 3 17:08:14
+rc=0
+done 17:12:05 flow-shell active system /nix/store/xilrss6djpim0qhzr538qp2vxl71z67j-nixos-system-floe-test-26.11.20261107.f4a03c0

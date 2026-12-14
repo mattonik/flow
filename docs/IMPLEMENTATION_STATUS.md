@@ -1494,12 +1494,12 @@ A NEMESIS review of the first version found these problems, which the second ver
 - Desk, without and then with its settings;
 - Overview, where Tab goes through the Island and the tools (the cards are chosen with the arrow keys);
 - search, where focus starts in the field;
-- the Spaces switcher, first with the test's window as the current space, then with it as a Layer;
+- the Spaces switcher, first with the test's window as the current space, then with it as a Layer, then with a Group of three apps current;
 - Quick settings;
 - Notifications.
 
 **What it checks on each surface:**
-- **Tab and Shift+Tab** go round every enabled control. The test decides which controls Tab must reach, not the shell: every enabled control, except a list the test names (Overview's edge rails), which must stay out of the Tab order. Each step must land on the next control in reading order that is enabled at that moment: rows top to bottom, with a switcher card's controls as one block. Once the card row scrolls, its "‹" button becomes enabled. If the controls change during a walk, the walk fails.
+- **Tab and Shift+Tab** go round every enabled control. The test decides which controls Tab must reach, not the shell: every enabled control, except a list the test names (Overview's edge rails), which must stay out of the Tab order. Each step must land on the next control in reading order that is enabled at that moment: rows top to bottom, with a switcher card's controls as one block, and in a Group card each app's column (the app, then its own ↑ ↓ × below it) as a block of its own. That is the accessibility tree's order (Qt's item order), and it keeps each move button next to the app it moves (WCAG 2.4.3); the columns stand 12 px apart, three times the gap inside one, so they show as columns. The smoke checks each such block against the layout: one app with only its move and remove buttons under it, inside its card, the columns side by side and at least three times as far apart as the buttons inside one. It also checks that a stacked card's apps are not such blocks: they are read along the card's row. Once the card row scrolls, its "‹" button becomes enabled. If the controls change during a walk, the walk fails.
 - **The focus ring** surrounds the focused control in the `focus` token, and no other control has one. Screenshot pixels are sampled where the design puts the ring, which the test holds: 3 px outside a button, 1 px inside an Island pill, 1 px outside a switch's indicator, at a text field's edge. Surfaces are placed from the anchors and margins the shell reports.
 - **Return and keypad Enter** activate the focused control: they open Desk settings, toggle a switch both ways, move Overview's selection, close the switcher, search and Quick settings, and dismiss a notification.
 - **Escape, or Return or Enter on Close,** shuts the surface. Keys then reach the app and focus is back on it, and no key reached it while the surface was open.
@@ -1536,7 +1536,8 @@ The shell's read-only `controls` IPC call reports what each control shows. Qt ex
   Names in states the smoke does not reach were fixed the same way but are not checked:
   - Pin here and Make this the main display;
   - a Group's window buttons, now named by the app they show;
-  - the Group card and repair actions.
+  - a side-by-side Group's ‹ › and Stack buttons, and Keep new app order;
+  - repair actions.
 
   Add to Group on a card now shows the whole app name, elided, instead of a 24-character cut that the name could not contain.
 - **"Current" missing.** The current space's card showed "Current" but did not report it to assistive technology.
@@ -1598,7 +1599,8 @@ The `checks.module` assert was built in the guest (aarch64). It passed on this b
 
 Not verified:
 - **A running screen reader:** the accessibility tree was checked, but Orca was not run, so speech and focus announcements were not heard.
-- **The opt-in app menu** and Group card controls: the smoke does not open them.
+- **The opt-in app menu:** the smoke does not open it.
+- **A Group card's other states:** the smoke's Group is stacked, so a side-by-side Group's ‹ › and Stack buttons are never shown. It presses no ↑, ↓ or ×, so the order never changes and Keep new app order never appears.
 - **Focus lost when content is rebuilt or a control disables itself:**
   - A window title that changes rebuilds the switcher's cards.
   - A space action started from the keyboard disables the cards until it ends. On Desk, Pin current space, Make this the main display, Pin here and the pin edit buttons disable themselves while their own action runs, and the pins are rebuilt, so reordering pins from the keyboard loses focus at every step.

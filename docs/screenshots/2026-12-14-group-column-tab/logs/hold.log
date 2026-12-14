@@ -1,0 +1,16 @@
+hold 2026-12-14T13:25:34Z system /nix/store/9hs84785r6yfijb93s77pggagfdz8csj-nixos-system-floe-test-26.11.20261107.f4a03c0
+=== branch 1 13:25:34
+rc=0
+=== nocolumns 1 13:29:33
+rc=1
+Focus walk test failed: switcher: 0 app columns in its cards, not the Group's three
+=== spacing4 1 13:32:04
+rc=0
+=== branch 2 13:36:02
+rc=0
+=== nocolumns 2 13:40:14
+rc=1
+Focus walk test failed: switcher: 0 app columns in its cards, not the Group's three
+=== branch 3 13:42:49
+rc=0
+done 13:46:52 flow-shell active

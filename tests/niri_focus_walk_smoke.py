@@ -4,7 +4,8 @@ r"""Keyboard focus and screen-reader semantics of a development shell's keyboard
 Desk, Overview, search, the Spaces switcher, Quick settings and Notifications are opened in turn. On each, Tab and
 Shift+Tab walk every enabled control and the test checks that:
 - every enabled control is reached, each Tab and Shift+Tab landing on the next control in reading order
-  (a switcher card's controls as one block) that is enabled at that moment;
+  (a switcher card's controls as one block, and in it a Group card's app columns, each a block) that is enabled at
+  that moment;
 - the focus ring is drawn around the focused control in the ``focus`` token and around no other
   (screenshot pixels, sampled where the ring belongs: 3 px outside a button, 1 px inside an island
   capsule, 1 px outside a switch's indicator, 4 px around a slider's handle, at a text field's edge, and
@@ -202,28 +203,80 @@ def rows_of(items, box):
     return [i for row in rows for i in sorted(row["items"], key=lambda i: box(i)[0])]
 
 
+def blocks_of(control):
+    """The nested blocks a control is read in, outermost first: its scrolling views (``views``), then its reading
+    groups (``groups``: a switcher card, then an app's column in a Group card). Without ``groups``, its ``card``."""
+    groups = control.get("groups")
+    if groups is None:
+        groups = [control["card"]] if control.get("card") else []
+    return [tuple(v) for v in control.get("views") or []] + [tuple(g) for g in groups]
+
+
 def reading_order(controls, depth=0):
-    """Controls in reading order. A card's controls are one block, read in the card's place, and so are a scrolling
-    view's (``views``, outermost first): the view is read where it is, its controls where they are in it. Their
-    positions all move together as it scrolls, so the order does not depend on the scroll, as Qt's Tab order does
-    not. A control's whole rectangle, read with the window's, put a Desk button scrolled up behind the Island's row
-    into that row. Not handled: a card that holds a scrolling view (none does today) would be read as two blocks, its
-    view's and the rest of its own."""
+    """Controls in reading order. A block's controls are read together, in the block's place: a card's, an app's
+    column's in a Group card (its ↑ ↓ × below it), and a scrolling view's (``blocks_of``, outermost first). A view is
+    read where it is, its controls where they are in it. Their positions all move together as it scrolls, so the order
+    does not depend on the scroll, as Qt's Tab order does not. A control's whole rectangle, read with the window's, put
+    a Desk button scrolled up behind the Island's row into that row. Not handled: a card that holds a scrolling view
+    (none does today) would be read as two blocks, its view's and the rest of its own."""
     blocks = {}
     for c in controls:
-        views = c.get("views") or []
-        key = (("view",) + tuple(views[depth]) if len(views) > depth else ("card",) + tuple(c["card"]) if c["card"]
-               else ("alone", id(c)))
+        path = blocks_of(c)
+        key = ("block",) + path[depth] if len(path) > depth else ("alone", id(c))
         blocks.setdefault(key, []).append(c)
     units = []
     for key, members in blocks.items():
-        if key[0] == "view":
+        if key[0] == "block":
             units.append((key[1:], reading_order(members, depth + 1)))
-        elif key[0] == "card":
-            units.append((key[1:], rows_of(members, lambda c: c["start"])))
         else:
             units.append((tuple(members[0]["start"]), members))
     return [c for _, members in rows_of(units, lambda u: u[0]) for c in members]
+
+
+def check_columns(listed, apps=3):
+    """The blocks the shell declares inside the switcher's cards (``groups`` past the card) are a Group card's app
+    columns, so the walk's order is not the shell's say. Each holds one app button, then only its move and remove
+    buttons, under it and no wider. The Group's ``apps`` apps have one each, side by side, inside their card, further
+    apart than the buttons inside one column (by 3 times), so each app's buttons read as its own. With ``apps=0`` (a
+    stacked card's apps, read along its row) there are none. Raises RuntimeError."""
+    columns = {}
+    for c in listed:
+        if len(c["groups"]) > 2:
+            raise RuntimeError(f"switcher: {c['text']!r} is in a block that is not an app's column in a card: {c['groups']}")
+        if len(c["groups"]) == 2:
+            columns.setdefault(tuple(c["groups"][1]), []).append(c)
+    if len(columns) != apps:
+        raise RuntimeError(f"switcher: {len(columns)} app columns in its cards, not {apps}")
+    if not columns:
+        return
+
+    def inside(inner, outer):
+        x, y, w, h = inner
+        ox, oy, ow, oh = outer
+        return ox - 0.5 <= x and oy - 0.5 <= y and x + w <= ox + ow + 0.5 and y + h <= oy + oh + 0.5
+
+    inner_gap = 0
+    for box, members in columns.items():
+        app, *below = rows_of(members, lambda c: c["rect"])
+        x, y, w, h = app["rect"]
+        under = lambda c: c["rect"][1] >= y + h and x <= c["rect"][0] and c["rect"][0] + c["rect"][2] <= x + w
+        if (app["kind"] != "button" or not app["text"] or not below
+                or any(c["kind"] != "glyph" or c["text"] not in ("↑", "↓", "‹", "›", "×") or not under(c) for c in below)):
+            raise RuntimeError(f"switcher: the column at {box} is not an app with its move buttons under it: "
+                               f"{[(c['kind'], c['text'], c['rect']) for c in members]}")
+        card = members[0]["groups"][0]
+        if not inside(box, card) or any(not inside(c["rect"], box) for c in members):
+            raise RuntimeError(f"switcher: the column at {box} is not inside its card {card}: "
+                               f"{[(c['text'], c['rect']) for c in members]}")
+        buttons = sorted((c["rect"] for c in below), key=lambda r: r[0])
+        inner_gap = max([inner_gap] + [b[0] - (a[0] + a[2]) for a, b in zip(buttons, buttons[1:])])
+    if len({box[1] for box in columns}) != 1:
+        raise RuntimeError(f"switcher: the Group's app columns are not side by side: {list(columns)}")
+    boxes = sorted(columns, key=lambda b: b[0])
+    gaps = [b[0] - (a[0] + a[2]) for a, b in zip(boxes, boxes[1:])]
+    if min(gaps) + 0.5 < 3 * inner_gap:
+        raise RuntimeError(f"switcher: the Group's app columns are {min(gaps)} px apart, not 3 times the {inner_gap} px "
+                           f"between the buttons in one, so their buttons do not read as each app's own: {boxes}")
 
 
 def cycle_of(listed):
@@ -779,6 +832,7 @@ def run(shell, bus, steps, problems):
                      lambda: f"the switcher with {SPACES} space cards")
             frame = keyboard_on("switcher")
             check_semantics("Spaces switcher")
+            check_columns(controls("switcher"), apps=0)  # a stacked card, its apps read along its row
             switcher_arrows(frame)
             walk("switcher")
             expected = close_and_type("switcher", lambda: key("-k", "Escape"), "2", expected)
@@ -809,16 +863,24 @@ def run(shell, bus, steps, problems):
             focus_on(frame, "Close Spaces switcher")
             expected = close_and_type("switcher", lambda: key("-k", "Return"), "3", expected)
             steps.append("Spaces switcher: Escape, and Return on Close, each closed it and returned keys to the app")
-            # A Group: its name field keeps the arrows, and Save gives focus back to its rebuilt card. After the walks:
-            # Tab goes down each app's column of a Group card, which the walk's reading order (across) does not expect.
+            # A Group card: Tab goes down each app's column (the app, then its own ↑ ↓ ×), then on to the next app's. Its
+            # name field keeps the arrows, and Save gives focus back to its rebuilt card.
+            # Three apps, so the middle one has both ↑ and ↓, and each has × (a Group of two keeps both its apps).
+            niri("action", "focus-window", "--id", fillers[2]["id"])
+            niri("action", "consume-or-expel-window-left")  # "Space 4" joins "Space 2" and "Space 3"
             niri("action", "focus-window", "--id", fillers[0]["id"])
             wait_for(lambda: (read("focused-window") or {}).get("id") == fillers[0]["id"], "the stacked space to take focus")
             spaces = subprocess.run(["flow-spaces", "create-group"], env=env, text=True, stdout=subprocess.PIPE, timeout=60)
             if spaces.returncode or "error" in json.loads(spaces.stdout or "{}"):
                 raise RuntimeError(f"flow-spaces create-group: {spaces.stdout}")
             ipc("switcher")
-            wait_for(lambda: any(c["text"] == "Rename" for c in controls("switcher")), "the switcher with a Group card")
-            frame = keyboard_on("switcher")
+            wait_for(lambda: any(c["text"] == "Rename" for c in controls("switcher"))
+                     and any(c["text"] in ("↑", "↓") and c["enabled"] for c in controls("switcher")),
+                     "the switcher with a Group card, its move buttons enabled")
+            keyboard_on("switcher")
+            check_semantics("Spaces switcher with a Group")
+            check_columns(controls("switcher"))
+            frame = walk("switcher")
             for _ in range(80):
                 node = focused(frame)
                 if node is not None and node.name.startswith("Rename Group "):
@@ -832,15 +894,16 @@ def run(shell, bus, steps, problems):
             for press in ("Right", "End", "Down", "Up", "Home", "Left"):
                 stays(frame, ["-k", press], "Group name", f"{press} in the Group's name field")
             key("-M", "ctrl", "a", "-m", "ctrl")
-            key("Pair")
+            key("Trio")
             key("-k", "Return")
-            wait_for(lambda: any(c["text"] == "Pair" and c["card"] for c in controls("switcher")), "the Group renamed Pair")
-            switcher_lands(frame, None, "Switch to Pair", "Save, its card rebuilt")
+            wait_for(lambda: any(c["text"] == "Trio" and c["card"] for c in controls("switcher")), "the Group renamed Trio")
+            switcher_lands(frame, None, "Switch to Trio", "Save, its card rebuilt")
             key("-k", "Escape")
             wait_for(lambda: not controls("switcher"), "the switcher to close")
             niri("action", "focus-window", "--id", sink_window["id"])
             wait_for(lambda: (read("focused-window") or {}).get("app_id") == app_id, "the test's Foot window to take focus again")
-            steps.append("Spaces switcher with a Group: Down stayed on Rename; in the name field the arrows, Home and End "
+            steps.append("Spaces switcher with a Group of three: Tab went down each app's column, its enabled ↑ ↓ and its × "
+                         "after the app; Down stayed on Rename; in the name field the arrows, Home and End "
                          "stayed in it; Return saved the name and focus went to the rebuilt card")
 
             ipc("quick_open")

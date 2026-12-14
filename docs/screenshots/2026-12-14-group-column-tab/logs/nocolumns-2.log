@@ -1,0 +1,8 @@
+dbus-daemon[251534]: [session uid=1000 pid=251534 pidfd=5] Activating service name='org.a11y.Bus' requested by ':1.1' (uid=1000 pid=251535 comm="/nix/store/2ksxm6caayb9mrjc67zdrs1lq1rprz3g-python")
+dbus-daemon[251534]: [session uid=1000 pid=251534 pidfd=5] Successfully activated service 'org.a11y.Bus'
+dbus-daemon[251534]: [session uid=1000 pid=251534 pidfd=5] Activating service name='ca.desrt.dconf' requested by ':1.2' (uid=1000 pid=251636 comm="/nix/store/6zmvmwr08gr5ac4k2k9s885sc9677zc5-at-spi")
+dbus-daemon[251534]: [session uid=1000 pid=251534 pidfd=5] Successfully activated service 'ca.desrt.dconf'
+dbus-daemon[251656]: Activating service name='org.a11y.atspi.Registry' requested by ':1.1' (uid=1000 pid=251647 comm="quickshell -p /home/floe/work-groupcolumns-2026121")
+dbus-daemon[251656]: Successfully activated service 'org.a11y.atspi.Registry'
+SpiRegistry daemon is running with well-known name - org.a11y.atspi.Registry
+Focus walk test failed: switcher: 0 app columns in its cards, not the Group's three
