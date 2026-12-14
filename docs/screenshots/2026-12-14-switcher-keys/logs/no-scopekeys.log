@@ -1,9 +1,0 @@
-Focus walk test failed: switcher: 'Space 7' has no whole focus ring while focused, ring at [1278, 134, 200, 84, -3] in a [1280, 316] window; see /tmp/flow-focus-walk-failure-r0azbyls/screenshot.png
-Screen-reader semantics found before that:
-  desk: accessible name 'Accent colour: Sea glass' does not contain the label ''
-  desk: accessible name 'Accent colour: Fjord' does not contain the label ''
-  desk: accessible name 'Accent colour: Lichen' does not contain the label ''
-  desk: accessible name 'Accent colour: Aurora' does not contain the label ''
-  desk: accessible name 'Accent colour: Heather' does not contain the label ''
-  desk: accessible name 'Accent colour: Cloudberry' does not contain the label ''
-  desk: accessible name 'Accent colour: Slate' does not contain the label ''

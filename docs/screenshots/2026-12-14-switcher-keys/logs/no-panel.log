@@ -1,9 +1,0 @@
-Focus walk test failed: Quick settings opened with 'Close quick settings' focused, which Enter would activate
-Screen-reader semantics found before that:
-  desk: accessible name 'Accent colour: Sea glass' does not contain the label ''
-  desk: accessible name 'Accent colour: Fjord' does not contain the label ''
-  desk: accessible name 'Accent colour: Lichen' does not contain the label ''
-  desk: accessible name 'Accent colour: Aurora' does not contain the label ''
-  desk: accessible name 'Accent colour: Heather' does not contain the label ''
-  desk: accessible name 'Accent colour: Cloudberry' does not contain the label ''
-  desk: accessible name 'Accent colour: Slate' does not contain the label ''

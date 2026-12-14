@@ -1,3 +1,10 @@
+dbus-daemon[214124]: [session uid=1000 pid=214124 pidfd=5] Activating service name='org.a11y.Bus' requested by ':1.1' (uid=1000 pid=214125 comm="/nix/store/2ksxm6caayb9mrjc67zdrs1lq1rprz3g-python")
+dbus-daemon[214124]: [session uid=1000 pid=214124 pidfd=5] Successfully activated service 'org.a11y.Bus'
+dbus-daemon[214124]: [session uid=1000 pid=214124 pidfd=5] Activating service name='ca.desrt.dconf' requested by ':1.2' (uid=1000 pid=214226 comm="/nix/store/6zmvmwr08gr5ac4k2k9s885sc9677zc5-at-spi")
+dbus-daemon[214124]: [session uid=1000 pid=214124 pidfd=5] Successfully activated service 'ca.desrt.dconf'
+dbus-daemon[214246]: Activating service name='org.a11y.atspi.Registry' requested by ':1.1' (uid=1000 pid=214237 comm="quickshell -p /home/floe/work-switcherkeys-2026121")
+dbus-daemon[214246]: Successfully activated service 'org.a11y.atspi.Registry'
+SpiRegistry daemon is running with well-known name - org.a11y.atspi.Registry
 {
  "result": "pass",
  "niri": "Compositor version: 26.04 (Nixpkgs)\nCLI version:        26.04 (Nixpkgs)",
@@ -8,6 +15,7 @@
   "Desk with settings: checked the names and states of 19 controls in view",
   "Desk: Return opened Settings; Return and keypad Enter toggled Reduce motion off and on",
   "Desk: Escape closed it and keys reached the app again; none leaked while it was open",
+  "Desk, opened again after closing with Reduce motion focused: no control had focus",
   "Overview: checked the names and states of 10 controls in view",
   "overview: Tab and Shift+Tab went round all 9 enabled controls in reading order, each with its focus ring and no other",
   "Overview: Return on Next space moved the selection; Escape closed it and keys reached the app",
@@ -23,10 +31,12 @@
   "Spaces switcher with a Layer: checked the names and states of 16 controls in view",
   "switcher: Tab and Shift+Tab went round all 15 enabled controls in reading order, each with its focus ring and no other",
   "Spaces switcher: Escape, and Return on Close, each closed it and returned keys to the app",
+  "Spaces switcher with a Group: Down stayed on Rename; in the name field the arrows, Home and End stayed in it; Return saved the name and focus went to the rebuilt card",
   "Quick settings: checked the names and states of 14 controls in view",
   "quick: Tab and Shift+Tab went round all 11 enabled controls in reading order, each with its focus ring and no other",
   "Quick settings: Escape, and keypad Enter on Close, each closed it and returned keys to the app",
   "Quick settings, opened again: no control had focus",
+  "Island, opened again after closing with a control focused: no control had focus",
   "Notifications: checked the names and states of 17 controls in view",
   "notifications: Tab and Shift+Tab went round all 26 enabled controls in reading order, each with its focus ring and no other",
   "Notifications: Return dismissed the focused notification",
