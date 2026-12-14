@@ -233,6 +233,52 @@ def reading_order(controls, depth=0):
     return [c for _, members in rows_of(units, lambda u: u[0]) for c in members]
 
 
+def check_columns(listed, apps=3):
+    """The blocks the shell declares inside the switcher's cards (``groups`` past the card) are a Group card's app
+    columns, so the walk's order is not the shell's say. Each holds one app button, then only its move and remove
+    buttons, under it and no wider. The Group's ``apps`` apps have one each, side by side, inside their card, further
+    apart than the buttons inside one column (by 3 times), so each app's buttons read as its own. With ``apps=0`` (a
+    stacked card's apps, read along its row) there are none. Raises RuntimeError."""
+    columns = {}
+    for c in listed:
+        if len(c["groups"]) > 2:
+            raise RuntimeError(f"switcher: {c['text']!r} is in a block that is not an app's column in a card: {c['groups']}")
+        if len(c["groups"]) == 2:
+            columns.setdefault(tuple(c["groups"][1]), []).append(c)
+    if len(columns) != apps:
+        raise RuntimeError(f"switcher: {len(columns)} app columns in its cards, not {apps}")
+    if not columns:
+        return
+
+    def inside(inner, outer):
+        x, y, w, h = inner
+        ox, oy, ow, oh = outer
+        return ox - 0.5 <= x and oy - 0.5 <= y and x + w <= ox + ow + 0.5 and y + h <= oy + oh + 0.5
+
+    inner_gap = 0
+    for box, members in columns.items():
+        app, *below = rows_of(members, lambda c: c["rect"])
+        x, y, w, h = app["rect"]
+        under = lambda c: c["rect"][1] >= y + h and x <= c["rect"][0] and c["rect"][0] + c["rect"][2] <= x + w
+        if (app["kind"] != "button" or not app["text"] or not below
+                or any(c["kind"] != "glyph" or c["text"] not in ("↑", "↓", "‹", "›", "×") or not under(c) for c in below)):
+            raise RuntimeError(f"switcher: the column at {box} is not an app with its move buttons under it: "
+                               f"{[(c['kind'], c['text'], c['rect']) for c in members]}")
+        card = members[0]["groups"][0]
+        if not inside(box, card) or any(not inside(c["rect"], box) for c in members):
+            raise RuntimeError(f"switcher: the column at {box} is not inside its card {card}: "
+                               f"{[(c['text'], c['rect']) for c in members]}")
+        buttons = sorted((c["rect"] for c in below), key=lambda r: r[0])
+        inner_gap = max([inner_gap] + [b[0] - (a[0] + a[2]) for a, b in zip(buttons, buttons[1:])])
+    if len({box[1] for box in columns}) != 1:
+        raise RuntimeError(f"switcher: the Group's app columns are not side by side: {list(columns)}")
+    boxes = sorted(columns, key=lambda b: b[0])
+    gaps = [b[0] - (a[0] + a[2]) for a, b in zip(boxes, boxes[1:])]
+    if min(gaps) + 0.5 < 3 * inner_gap:
+        raise RuntimeError(f"switcher: the Group's app columns are {min(gaps)} px apart, not 3 times the {inner_gap} px "
+                           f"between the buttons in one, so their buttons do not read as each app's own: {boxes}")
+
+
 def cycle_of(listed):
     """The walk's expected order: indices into the shell's controls (``controls()``), in reading order."""
     return [c["at"] for c in reading_order([dict(c, start=c["rect"], at=i) for i, c in enumerate(listed)])]
@@ -612,29 +658,6 @@ def run(shell, bus, steps, problems):
                 raise RuntimeError(f"{surface} opened again with {held.name!r} focused, which Enter would activate")
             return close_and_type(surface, lambda: key("-k", "Escape"), marker, expected)
 
-        def check_columns():
-            """The blocks the shell declares inside the switcher's cards (``groups`` past the card) are a Group card's app
-            columns, so the walk's order is not the shell's say: each has one app button, then only its move and remove
-            buttons, under it and no wider; the Group's three apps have one each, side by side."""
-            columns = {}
-            for c in controls("switcher"):
-                if len(c["groups"]) > 2 or len(c["groups"]) == 2 and not c["card"]:
-                    raise RuntimeError(f"switcher: {c['text']!r} is in a block that is not an app's column in a card: {c['groups']}")
-                if len(c["groups"]) == 2:
-                    columns.setdefault(tuple(c["groups"][1]), []).append(c)
-            if len(columns) != 3:
-                raise RuntimeError(f"switcher: {len(columns)} app columns in its cards, not the Group's three")
-            for box, members in columns.items():
-                app, *below = rows_of(members, lambda c: c["rect"])
-                x, y, w, h = app["rect"]
-                under = lambda c: c["rect"][1] >= y + h and x <= c["rect"][0] and c["rect"][0] + c["rect"][2] <= x + w
-                if (app["kind"] != "button" or not app["text"] or not below
-                        or any(c["kind"] != "glyph" or c["text"] not in ("↑", "↓", "‹", "›", "×") or not under(c) for c in below)):
-                    raise RuntimeError(f"switcher: the column at {box} is not an app with its move buttons under it: "
-                                       f"{[(c['kind'], c['text'], c['rect']) for c in members]}")
-            if len({box[1] for box in columns}) != 1:
-                raise RuntimeError(f"switcher: the Group's app columns are not side by side: {list(columns)}")
-
         def focus_on(frame, name):
             for _ in range(60):
                 node = focused(frame)
@@ -809,6 +832,7 @@ def run(shell, bus, steps, problems):
                      lambda: f"the switcher with {SPACES} space cards")
             frame = keyboard_on("switcher")
             check_semantics("Spaces switcher")
+            check_columns(controls("switcher"), apps=0)  # a stacked card, its apps read along its row
             switcher_arrows(frame)
             walk("switcher")
             expected = close_and_type("switcher", lambda: key("-k", "Escape"), "2", expected)
@@ -855,7 +879,7 @@ def run(shell, bus, steps, problems):
                      "the switcher with a Group card, its move buttons enabled")
             keyboard_on("switcher")
             check_semantics("Spaces switcher with a Group")
-            check_columns()
+            check_columns(controls("switcher"))
             frame = walk("switcher")
             for _ in range(80):
                 node = focused(frame)

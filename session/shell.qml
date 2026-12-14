@@ -5758,9 +5758,10 @@ ShellRoot {
                                                 property var space: spaceCard.modelData
                                                 property bool grouped: !!space.group_id
                                                 readonly property string switcherKey: "member:" + modelData.id
-                                                // Tab goes down this column (the app, then its own ↑ ↓ ×), then on to the
-                                                // next app's (WCAG 2.4.3): readingGroup tells the focus-walk smoke so.
-                                                readonly property bool readingGroup: true
+                                                // In a Group, Tab goes down this column (the app, then its own ↑ ↓ ×), then
+                                                // on to the next app's (WCAG 2.4.3): readingGroup tells the focus-walk
+                                                // smoke so. A Stack's column is its app alone, read along the card's row.
+                                                readonly property bool readingGroup: grouped
                                                 spacing: 2
                                                 function focusApp(reason): void { memberButton.forceActiveFocus(reason) }
                                                 FlowButton {
