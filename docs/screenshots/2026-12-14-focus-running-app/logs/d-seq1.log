@@ -1,0 +1,10 @@
+{
+ "result": "pass",
+ "steps": [
+  "with a Foot window open, typing Foot, then Shift+Enter, opened a second Foot window (app ID foot) in its own scope app-flow-foot-7e2c3492.scope",
+  "with a Foot window open and the second row chosen, a Shift+click on the first (Foot) opened a second, tiled Foot window in app-flow-foot-5a83e711.scope, not the Layer",
+  "searching the pinned app (its pin) and the unpinned one (its window), then Return, focused each window; every test window kept its column, size and workspace",
+  "with the pinned app closed, its pin launched it on Return, in its own scope app-flow-flow\\x2df008\\x2db5e7b282\\x2dpinned-6dec1445.scope, and focused it; the other windows kept their order, sizes and floating state",
+  "Flow Settings, then Return, opened Desk with its Settings section expanded and its switches shown (Reduce motion, Experimental application menu, Automatically save and restore session\u2026); both were closed again"
+ ]
+}

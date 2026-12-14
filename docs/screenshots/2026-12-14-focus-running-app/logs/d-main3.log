@@ -1,0 +1,12 @@
+{
+ "result": "pass",
+ "steps": [
+  "typing Foot, then Return, opened a Foot window (app ID foot) in its own scope app-flow-foot-600916c8.scope",
+  "with the second row chosen, a click on the first (Foot) opened a tiled Foot window in app-flow-foot-642ce8d3.scope, not the Layer",
+  "searching the pinned app (its pin) and the unpinned one (its window), then Return, focused each window; every test window kept its column, size and workspace",
+  "with the pinned app closed, its pin launched it on Return, in its own scope app-flow-flow\\x2df008\\x2d7927768b\\x2dpinned-07d77273.scope, and focused it; the other windows kept their order, sizes and floating state",
+  "Flow Settings, then Return, opened Desk with its Settings section expanded and its switches shown (Reduce motion, Experimental application menu, Automatically save and restore session\u2026); both were closed again",
+  "Quick Settings, then Return, opened the panel with 14 controls; it was closed again",
+  "Mousepad opened a disposable note and wrote it to recently-used.xbel itself; search found f008-note-7927768b.txt as a recent file only, and Return opened it in Mousepad, in its own scope run-p285066-i285067.scope"
+ ]
+}

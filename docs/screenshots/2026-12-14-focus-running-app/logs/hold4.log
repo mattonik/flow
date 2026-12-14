@@ -1,0 +1,15 @@
+rc=0
+/nix/store/2nh065vchhqa2ynvdriirpbbsxa13879-nixos-system-floe-test-26.11.20261107.f4a03c0
+2026-12-14T14:16:32Z lock taken; current /nix/store/xilrss6djpim0qhzr538qp2vxl71z67j-nixos-system-floe-test-26.11.20261107.f4a03c0
+2026-12-14T14:16:34Z focus-running-app: branch focus-running-app@e32fa9e running /nix/store/2nh065vchhqa2ynvdriirpbbsxa13879-nixos-system-floe-test-26.11.20261107.f4a03c0 (switch-to-configuration test rc 0, boot default unchanged)
+installed flow-search has focus_app (/nix/store/0dx5h9yi9393bq77knpr543kgqnjc0v7-flow-session-python)
+windows: []
+2026-12-14T14:17:28Z smoke run 1 rc=0
+2026-12-14T14:17:51Z smoke run 2 rc=1
+2026-12-14T14:18:13Z smoke run 3 rc=1
+2026-12-14T14:18:53Z real-apps rc=0
+2026-12-14T14:19:21Z mutants rc=1
+2026-12-14T14:19:22Z focus-running-app: main@f9cb103 running /nix/store/xilrss6djpim0qhzr538qp2vxl71z67j-nixos-system-floe-test-26.11.20261107.f4a03c0 (switch-to-configuration test rc 0, boot default unchanged)
+2026-12-14T14:19:28Z done
+
+[exited with code 0]

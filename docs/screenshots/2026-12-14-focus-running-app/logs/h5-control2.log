@@ -1,0 +1,10 @@
+{
+ "result": "pass",
+ "steps": [
+  "with a Foot window open, typing Foot, then Shift+Enter, opened a second Foot window (app ID foot) in its own scope app-flow-foot-4d9a1132.scope",
+  "with a Foot window open and the second row chosen, a Shift+click on the first (Foot) opened a second, tiled Foot window in app-flow-foot-776f9995.scope, not the Layer",
+  "F008 App 66a3bc9f (app ID flow-f008-66a3bc9f-wm, its StartupWMClass) started on Return; chosen again its row said Running and the footer Shift+Enter, Return went to its window and opened none; Shift+Enter opened a second; with the first moved to the next workspace and focused last, Return went there; with the second focused last, Return went to the second",
+  "Figma (flow-figma) started on Return; chosen again, Return went to its window and opened none; Shift+Enter opened a second window",
+  "ChatGPT (chrome-chatgpt.com__-Default) started on Return; chosen again, Return went to its window and opened none; Shift+Enter opened a second window"
+ ]
+}

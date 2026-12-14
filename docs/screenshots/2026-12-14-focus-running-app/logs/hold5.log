@@ -1,0 +1,13 @@
+2026-12-14T14:22:11Z lock; current /nix/store/xilrss6djpim0qhzr538qp2vxl71z67j-nixos-system-floe-test-26.11.20261107.f4a03c0
+2026-12-14T14:22:12Z focus-running-app: branch focus-running-app@e32fa9e running /nix/store/2nh065vchhqa2ynvdriirpbbsxa13879-nixos-system-floe-test-26.11.20261107.f4a03c0 (switch-to-configuration test rc 0, boot default unchanged)
+2026-12-14T14:23:25Z control 1 (apps, click, focus-open, real-apps) rc=0
+2026-12-14T14:24:32Z control 2 (apps, click, focus-open, real-apps) rc=0
+2026-12-14T14:25:10Z mutants apps rc=0
+2026-12-14T14:26:01Z mutants click rc=0
+2026-12-14T14:29:03Z mutants focus-open rc=0
+2026-12-14T14:29:40Z mutants real-apps rc=0
+2026-12-14T14:29:41Z focus-running-app: main@f9cb103 running /nix/store/xilrss6djpim0qhzr538qp2vxl71z67j-nixos-system-floe-test-26.11.20261107.f4a03c0 (switch-to-configuration test rc 0, boot default unchanged)
+2026-12-14T14:29:47Z windows after: []
+2026-12-14T14:29:47Z done
+
+[exited with code 0]

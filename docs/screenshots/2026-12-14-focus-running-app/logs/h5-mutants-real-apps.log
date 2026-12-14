@@ -1,0 +1,2 @@
+(control skipped: ONLY=real-apps)
+killed    [real-apps] Figma and ChatGPT are started again (flow-search --open app as app-new): Installed search test failed: RuntimeError('Timed out waiting for Figma: focus on its window 1129')
