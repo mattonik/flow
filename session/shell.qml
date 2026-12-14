@@ -1096,9 +1096,12 @@ ShellRoot {
     onAutoRecoveryBlockedChanged: if (!autoRecoveryBlocked) recoveryPauseReason = ""
     property string renameGroupId: ""
     property bool switcherOpen: false
-    // The switcher's keyboard focus: "current" when it opens (the current space's card takes it), then the
-    // card or app that has it ("space:<id>", "member:<id>"), so a card rebuilt by a refresh takes it back.
+    // Where the switcher's keyboard focus belongs. "current" from opening until the person moves it: the current
+    // space's card, after every refresh too (the first one can be from before the switch that opened it). Then
+    // the card or app they moved to ("space:<id>", "member:<id>"), which a refresh rebuilds and gives focus back
+    // to; "" once another control has it, which a refresh leaves alone.
     property string switcherFocusKey: ""
+    property bool switcherRestoring: false
     onSwitcherOpenChanged: if (!switcherOpen) renameGroupId = ""
     property var windows: []
     property var displaySpaces: []
@@ -2484,6 +2487,13 @@ ShellRoot {
     readonly property real focusRoom: 8
     // Scroll every Flickable around a control (Desk, the switcher and its row of cards, the panels' scroll
     // views) so the control shows whole, with room for its focus ring. Controls call it when they take focus.
+    // A surface that opens takes the keyboard itself. Its FocusScope remembers the control that had focus when it
+    // last closed (the Island's Quick settings after a click, Clear all in Notifications), and would hand it Enter.
+    function takeKeys(scope) {
+        scope.forceActiveFocus()
+        const held = scope.Window.activeFocusItem
+        if (held && held !== scope) held.focus = false
+    }
     function reveal(item) {
         for (let view = item.parent; view; view = view.parent) {
             if (view.flickableDirection === undefined) continue
@@ -2991,6 +3001,8 @@ ShellRoot {
     component SystemPanel: PanelWindow {
         id: systemPanel
         property bool shown: false
+        // Opened, the keys are the panel's, not a control's left from last time (Clear all, a switch): takeKeys.
+        onShownChanged: if (shown) Qt.callLater(function() { if (systemPanel.shown) root.takeKeys(panelFocus) })
         property string title
         property alias tools: panelTools.data
         default property alias content: panelBody.data
@@ -3030,6 +3042,7 @@ ShellRoot {
             width: parent.width; height: parent.height; radius: 19
             color: floeTheme.surface; border.width: 1; border.color: Qt.alpha(floeTheme.border, 0.5)
             FocusScope {
+                id: panelFocus
                 anchors.fill: parent; focus: systemPanel.shown
                 Keys.onEscapePressed: systemPanel.closeRequested()
                 Item {
@@ -3842,7 +3855,11 @@ ShellRoot {
         exclusionMode: ExclusionMode.Ignore
         WlrLayershell.layer: WlrLayer.Overlay
         WlrLayershell.keyboardFocus: root.notificationsOpen || root.quickSettingsOpen || root.searchOpen ? WlrKeyboardFocus.None : WlrKeyboardFocus.Exclusive
-        onVisibleChanged: { if (!visible) root.deskDrawn = false; else if (root.motionQuick) deskEnter.restart() }
+        onVisibleChanged: {
+            if (!visible) { root.deskDrawn = false; return }
+            root.takeKeys(deskFocus)
+            if (root.motionQuick) deskEnter.restart()
+        }
         Connections {
             target: deskContent.Window.window
             function onFrameSwapped() { if (deskWindow.visible && !root.deskDrawn) root.deskDrawn = true }
@@ -3891,6 +3908,7 @@ ShellRoot {
             }
         }
         FocusScope {
+            id: deskFocus
             anchors.fill: parent
             focus: true
             Keys.onEscapePressed: root.deskOpen = false
@@ -4160,7 +4178,12 @@ ShellRoot {
                                             const tool = modelData.label
                                             if (tool === "Settings") {
                                                 root.settingsOpen = !root.settingsOpen
-                                                if (root.settingsOpen) Qt.callLater(function() { root.reveal(menuSwitch) })
+                                                // From the keyboard, focus goes to the page it scrolls to, not stay on this button above it.
+                                                const keyboard = toolButton.activeFocus && toolButton.focusReason !== Qt.MouseFocusReason
+                                                if (root.settingsOpen) Qt.callLater(function() {
+                                                    root.reveal(menuSwitch)
+                                                    if (keyboard) { const first = appearanceChoices.itemAt(0); if (first) first.forceActiveFocus(Qt.TabFocusReason) }
+                                                })
                                             } else if (tool === "Search") root.openSearch()
                                             else if (tool === "Apps") root.openApps()
                                             else { root.deskOpen = false; root.launchApp(["nautilus"], "org.gnome.Nautilus") }
@@ -4707,14 +4730,11 @@ ShellRoot {
         readonly property real bandTop: 44
         readonly property real bandBottom: 44
         readonly property real cardHeight: cardWidth * Math.max(0.3, (height - bandTop - bandBottom) / Math.max(1, width))
-        // Overview opens with its own keys (the arrows, Enter on the selected card), not a control's: a control that had
-        // focus when it last closed, such as the Island's Quick settings after a click, would take Enter and open its panel.
+        // Overview opens with its own keys (the arrows, Enter on the selected card), not a control's (takeKeys).
         onVisibleChanged: {
             if (!visible) { root.overviewDrawn = false; return }
             overviewRow.positionViewAtIndex(root.overviewIndex, ListView.Center)
-            overviewFocus.forceActiveFocus()
-            const held = overviewFocus.Window.activeFocusItem
-            if (held && held !== overviewFocus) held.focus = false
+            root.takeKeys(overviewFocus)
         }
         FocusScope {
             id: overviewFocus
@@ -5138,6 +5158,7 @@ ShellRoot {
         implicitHeight: Math.min(screen.height - 16, Math.max(300, switcherContent.implicitHeight + 40)); color: "transparent"; exclusionMode: ExclusionMode.Ignore
         WlrLayershell.layer: WlrLayer.Overlay
         WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
+        onVisibleChanged: if (visible) { root.takeKeys(switcherScope); Qt.callLater(switcherScope.restoreFocus) }
         Rectangle {
             // A bottom sheet: radius 20 on top, square where it meets the screen edge.
             anchors.fill: parent; anchors.bottomMargin: -20; radius: 20
@@ -5149,9 +5170,50 @@ ShellRoot {
             Keys.onEscapePressed: root.switcherOpen = false
             // The arrow keys move between the cards, and in a card between its apps: Left and Right along the row,
             // Down from a card to its first app, Up back to the card. Home and End go to the first and last card.
+            // From anywhere else (the tools, a Layer, nothing focused) they go to the cards: the current one, or
+            // the first.
             function focusCard(index: int): void {
                 const card = switcherCards.itemAt(Math.max(0, Math.min(switcherCards.count - 1, index)))
                 if (card) card.focusSpace()
+            }
+            Keys.onPressed: event => {
+                if (![Qt.Key_Left, Qt.Key_Right, Qt.Key_Down, Qt.Key_Home, Qt.Key_End].includes(event.key)) return
+                if ((event.modifiers & ~Qt.KeypadModifier) !== Qt.NoModifier || !switcherCards.count) return
+                let at = 0
+                for (let i = 0; i < switcherCards.count; i++) { const card = switcherCards.itemAt(i); if (card && card.modelData.active) at = i }
+                focusCard(event.key === Qt.Key_Home ? 0 : event.key === Qt.Key_End ? switcherCards.count - 1 : at)
+                event.accepted = true
+            }
+            // Who has focus decides where it goes back to after a refresh rebuilds the cards (switcherFocusKey).
+            readonly property Item focusedItem: switcherScope.Window.activeFocusItem
+            onFocusedItemChanged: {
+                const item = focusedItem
+                if (!item || !root.switcherOpen) return
+                // A rebuild destroyed the control that had focus, and the scope has it: put it back.
+                if (item === switcherScope) { Qt.callLater(switcherScope.restoreFocus); return }
+                if (!root.switcherRestoring) root.switcherFocusKey = item.switcherKey !== undefined ? item.switcherKey : ""
+            }
+            function restoreFocus(): void {
+                const key = root.switcherFocusKey
+                if (!root.switcherOpen || key === "" || switcherScope.Window.activeFocusItem !== switcherScope) return
+                root.switcherRestoring = key === "current"
+                let currentCard = null
+                for (let i = 0; i < switcherCards.count; i++) {
+                    const card = switcherCards.itemAt(i)
+                    if (!card) continue
+                    if (key === "space:" + card.modelData.id) { card.focusSpace(); root.switcherRestoring = false; return }
+                    const app = card.apps ? card.modelData.members.findIndex(m => key === "member:" + m.id) : -1
+                    if (app >= 0) { card.focusApp(app); root.switcherRestoring = false; return }
+                    if (!currentCard && card.modelData.active) currentCard = card
+                }
+                // "current"; or a card or app that is gone: its window closed, or a stack's card, named by its
+                // selected app, renamed when another app was selected.
+                if (currentCard) currentCard.focusSpace()
+                else for (let i = 0; i < switcherLayers.count; i++) {
+                    const layer = switcherLayers.itemAt(i)
+                    if (layer && layer.modelData.active) { layer.focusLayer(); break }
+                }
+                root.switcherRestoring = false
             }
             Flickable {
                 id: switcherScroller
@@ -5232,9 +5294,11 @@ ShellRoot {
                     width: parent.width; spacing: 8
                     SectionLabel { width: 72; height: 44; verticalAlignment: Text.AlignVCenter; text: "LAYERS" }
                     Repeater {
+                        id: switcherLayers
                         model: switcherWindow.visible ? root.layers : []  // hidden, it rebuilds nothing
                         Flow {
                             required property var modelData
+                            function focusLayer(): void { switcherContent.forceLayout(); layerButton.forceActiveFocus(Qt.TabFocusReason) }
                             // Room for one Layer's four controls; narrower screens wrap them.
                             width: Math.min(parent.width, 540); spacing: 4
                             FlowButton {
@@ -5284,32 +5348,30 @@ ShellRoot {
                                 required property var modelData
                                 required property int index
                                 readonly property int apps: modelData.members.length > 1 ? modelData.members.length : 0
-                                function focusSpace(): void { spaceButton.forceActiveFocus(Qt.TabFocusReason) }
+                                // Laid out first: a card the Repeater has just made sits at x 0 until the Row places it,
+                                // and reveal() would scroll to that.
+                                function layOut(): void { switcherContent.forceLayout(); windowRow.forceLayout(); cardColumn.forceLayout(); memberRow.forceLayout() }
+                                function focusSpace(): void { layOut(); spaceButton.forceActiveFocus(Qt.TabFocusReason) }
                                 function focusApp(i: int): void {
                                     const app = memberApps.itemAt(i)
-                                    if (app) app.focusApp(); else focusSpace()
+                                    if (!app) { focusSpace(); return }
+                                    layOut(); app.focusApp()
                                 }
                                 // Moving along the row from this card: an app at the end of its card goes on to the next card.
+                                // Its other controls (Rename, the move and remove buttons) hand their arrows on here too.
                                 function arrowKeys(event, app: int): void {
+                                    if ((event.modifiers & ~Qt.KeypadModifier) !== Qt.NoModifier) return
                                     if (event.key === Qt.Key_Left) {
                                         if (app > 0) focusApp(app - 1); else switcherScope.focusCard(index - 1)
                                     } else if (event.key === Qt.Key_Right) {
                                         if (app >= 0 && app < apps - 1) focusApp(app + 1); else switcherScope.focusCard(index + 1)
-                                    } else if (event.key === Qt.Key_Down && app < 0 && apps) focusApp(0)
+                                    } else if (event.key === Qt.Key_Down && app < 0) { if (apps) focusApp(0) }
+                                    else if (event.key === Qt.Key_Down) {}  // already among the apps
                                     else if (event.key === Qt.Key_Up && app >= 0) focusSpace()
                                     else if (event.key === Qt.Key_Home) switcherScope.focusCard(0)
                                     else if (event.key === Qt.Key_End) switcherScope.focusCard(switcherCards.count - 1)
                                     else return
                                     event.accepted = true
-                                }
-                                readonly property bool spaceFocused: spaceButton.activeFocus
-                                onSpaceFocusedChanged: if (spaceFocused) root.switcherFocusKey = "space:" + modelData.id
-                                // The switcher opens on the current space's card. A card rebuilt by a refresh while it had
-                                // focus takes it back, unless another control has it by then.
-                                Component.onCompleted: {
-                                    const held = spaceCard.Window.activeFocusItem
-                                    if (root.switcherFocusKey === "current" ? modelData.active
-                                            : root.switcherFocusKey === "space:" + modelData.id && (!held || held === switcherScope)) focusSpace()
                                 }
                                 property var groupPin: root.pins.find(p => p.kind === "group" && p.group_id === modelData.group_id) || null
                                 // Its controls are read, and reached by Tab, as one block: the card, then the next.
@@ -5322,6 +5384,7 @@ ShellRoot {
                                 border.color: modelData.active ? floeTheme.borderStrong : floeTheme.border
                                 Column {
                                     id: cardColumn
+                                    Keys.onPressed: event => spaceCard.arrowKeys(event, -1)
                                     x: 10; y: 10
                                     width: spaceCard.modelData.members.length > 1 ? spaceCard.modelData.members.length * 144 - 4 : 200
                                     spacing: 6
@@ -5355,10 +5418,11 @@ ShellRoot {
                                         Accessible.name: "Switch to " + modelData.label + (spaceCard.groupPin ? ", pinned Group" : "")
                                             + root.unreadPhrase(modelData.members)
                                         onClicked: root.spaceAction("focus-window", String(modelData.id))
-                                        Keys.onPressed: event => spaceCard.arrowKeys(event, -1)
+                                        readonly property string switcherKey: "space:" + modelData.id
                                         UnreadDot { x: spaceButton.width - width - 6; y: 6; count: root.unreadCount(spaceCard.modelData.members.map(m => m.id)) }
                                     }
                                     Row {
+                                        id: memberRow
                                         visible: modelData.members.length > 1; spacing: 4
                                         Repeater {
                                             id: memberApps
@@ -5371,18 +5435,13 @@ ShellRoot {
                                                 property bool grouped: !!space.group_id
                                                 spacing: 2
                                                 function focusApp(): void { memberButton.forceActiveFocus(Qt.TabFocusReason) }
-                                                readonly property bool appFocused: memberButton.activeFocus
-                                                onAppFocusedChanged: if (appFocused) root.switcherFocusKey = "member:" + modelData.id
-                                                Component.onCompleted: {
-                                                    const held = memberColumn.Window.activeFocusItem
-                                                    if (root.switcherFocusKey === "member:" + modelData.id && (!held || held === switcherScope)) focusApp()
-                                                }
                                                 FlowButton {
                                                     id: memberButton
                                                     width: 140; implicitHeight: 44; radius: 10; selected: memberColumn.modelData.active
                                                     text: memberColumn.modelData.label.slice(0, 14)
                                                     Accessible.name: "Focus " + memberColumn.modelData.label + " in group" + root.unreadPhrase([memberColumn.modelData])
                                                     onClicked: root.spaceAction("focus-window", String(memberColumn.modelData.id))
+                                                    readonly property string switcherKey: "member:" + memberColumn.modelData.id
                                                     Keys.onPressed: event => spaceCard.arrowKeys(event, memberColumn.index)
                                                     UnreadDot { x: memberButton.width - width - 4; y: 4; count: root.unreadCount([memberColumn.modelData.id]) }
                                                 }
@@ -6384,7 +6443,7 @@ ShellRoot {
             root.islandShownAt = 0
             islandAway.entered = !modal
             islandAway.reached = false
-            if (visible && modal) islandFocus.forceActiveFocus()
+            if (visible && modal) root.takeKeys(islandFocus)
         }
         Connections {
             target: islandCard.Window.window

@@ -23,7 +23,7 @@ binds {
     Super+I { spawn "@shell@" "ipc" "-p" "@shellConfig@" "call" "desk" "quick"; }
     Super+M { spawn "@shell@" "ipc" "-p" "@shellConfig@" "call" "desk" "menu"; }
     Super+K { spawn "@shell@" "ipc" "-p" "@shellConfig@" "call" "desk" "search"; }
-    // The same Search, where hands from macOS and GNOME look for it.
+    // Search on Super+Space too, as macOS's Cmd+Space. GNOME switches keyboard layouts there; Flow binds no layout switch.
     Super+Space { spawn "@shell@" "ipc" "-p" "@shellConfig@" "call" "desk" "search"; }
     Super+N { spawn "@shell@" "ipc" "-p" "@shellConfig@" "call" "desk" "notifications"; }
     Super+Shift+K { spawn "@keyboard@"; }
