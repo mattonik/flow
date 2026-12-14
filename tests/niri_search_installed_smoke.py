@@ -518,7 +518,7 @@ class Run:
         name, wm = f"F008 App {t}", f"flow-f008-{t}-wm"
         desktop = self.applications() / f"flow-f008-{t}-app.desktop"
         desktop.write_text(f"[Desktop Entry]\nType=Application\nName={name}\nStartupWMClass={wm}\n"
-                           f"Exec=foot --app-id {wm} -T \"{name}\" sleep 3600\n")
+                           f"Exec=foot --app-id {wm} -T \"F008 window {t}\" sleep 3600\n")  # not the app's name: its window row would rank first
         self.cleanups.append(lambda: desktop.unlink(missing_ok=True))
         ws = focused_workspace()["id"]
         # Not running: Return starts it.
