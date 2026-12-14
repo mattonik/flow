@@ -195,5 +195,24 @@ class ScreenTest(unittest.TestCase):
         self.assertIn('result.value === "overview"))) deskOpen = false', search)
 
 
+class KeyboardEntryTest(unittest.TestCase):
+    """The keys a person reaches for first. The switcher's arrows and focus, and what each surface has focused when
+    it opens, are QML behaviour this suite cannot run: tests/niri_focus_walk_smoke.py presses the keys in the guest."""
+
+    def test_super_space_opens_search_as_super_k_does(self):
+        search = [line for line in active_binds() if line.endswith('"call" "desk" "search"; }')]
+        self.assertEqual(sorted(line.split(" ", 1)[0] for line in search), ["Super+K", "Super+Space"])
+        self.assertEqual(len({line.split(" ", 1)[1] for line in search}), 1)
+
+    def test_every_surface_with_the_keyboard_has_a_key_sink(self):
+        # A surface's FocusScope remembers the control that had focus when it last closed, and hands it Enter when
+        # it opens again; its KeySink, its first child, takes focus instead. One sink per exclusive-keyboard scope.
+        for scope, sink in (("overviewFocus", "overviewKeys"), ("deskFocus", "deskKeys"), ("islandFocus", "islandKeys"),
+                            ("panelFocus", "panelKeys"), ("switcherScope", "switcherKeys"), ("appMenuFocus", "appMenuKeys")):
+            with self.subTest(scope=scope):
+                self.assertRegex(SHELL, r"id: " + scope + r"\n(?:.*\n){1,3}\s*KeySink \{ id: " + sink + r" \}")
+                self.assertIn(f"root.takeKeys({sink})", SHELL)
+
+
 if __name__ == "__main__":
     unittest.main()
