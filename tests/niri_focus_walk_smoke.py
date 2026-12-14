@@ -176,9 +176,15 @@ def other_shells(own=None):
 
 
 def focus_token():
-    """The dark appearance's focus colour, from the generated theme the shell itself uses."""
+    """The dark appearance's focus colour, from the generated theme the shell itself uses. Since ADR-0024 it is the
+    accent's: the default swatch's dark colour, as the test's own state chooses no accent."""
     theme = (CODE / "FloeTheme.qml").read_text()
-    match = re.search(r'property color focus: light \? "#[0-9A-Fa-f]{6}" : "#([0-9A-Fa-f]{6})"', theme)
+    if "readonly property color focus: light ? swatch.light : swatch.dark" not in theme:
+        raise RuntimeError("FloeTheme.qml's focus is no longer the accent swatch's: read it the new way")
+    default = re.search(r'property string accentName: "([a-z-]+)"', theme).group(1)
+    match = re.search(r'"' + re.escape(default) + r'": \{ label: "[^"]+", dark: "#([0-9A-Fa-f]{6})"', theme)
+    if not match:
+        raise RuntimeError(f"No dark colour for the default accent {default!r} in FloeTheme.qml")
     return tuple(int(match.group(1)[i:i + 2], 16) for i in (0, 2, 4))
 
 
