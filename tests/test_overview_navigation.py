@@ -208,11 +208,13 @@ class KeyboardEntryTest(unittest.TestCase):
         self.assertEqual(len({line.split(" ", 1)[1] for line in search}), 1)
 
     def test_every_surface_takes_the_keys_when_it_opens(self):
-        helper = block_after("function takeKeys(scope) {")
-        self.assertLess(helper.index("scope.forceActiveFocus()"), helper.index("held.focus = false"))
-        for scope in ("overviewFocus", "deskFocus", "islandFocus", "panelFocus", "switcherScope"):
-            self.assertIn(f"root.takeKeys({scope})", SHELL, scope)
-        self.assertNotIn("islandFocus.forceActiveFocus() }", SHELL.split("onVisibleChanged: {\n            root.islandShownAt")[1][:400])
+        self.assertIn("function takeKeys(sink) { sink.forceActiveFocus() }", SHELL)
+        for scope, sink in (("overviewFocus", "overviewKeys"), ("deskFocus", "deskKeys"), ("islandFocus", "islandKeys"),
+                            ("panelFocus", "panelKeys"), ("switcherScope", "switcherKeys")):
+            with self.subTest(scope=scope):
+                # The sink is the scope's own child, so its keys reach the scope's handlers.
+                self.assertRegex(SHELL, r"id: " + scope + r"\n(?:.*\n){1,3}\s*KeySink \{ id: " + sink + r" \}")
+                self.assertIn(f"root.takeKeys({sink})", SHELL)
 
     def test_desk_settings_from_the_keyboard_take_focus_with_them(self):
         tool = block_after("if (tool === \"Settings\") {")
@@ -223,14 +225,15 @@ class KeyboardEntryTest(unittest.TestCase):
         toggle = block_after("function toggleSwitcher() {")
         self.assertLess(toggle.index('switcherFocusKey = "current"'), toggle.index("switcherOpen = true"))
         restore = block_after("function restoreFocus(): void {")
-        self.assertIn('root.switcherRestoring = key === "current"', restore)
         self.assertIn("card.modelData.active) currentCard = card", restore)
         self.assertIn("layer.focusLayer()", restore)
+        self.assertNotIn("Qt.TabFocusReason", restore)  # its own focus does not move the key
+        self.assertEqual(SHELL.count("onItemAdded: Qt.callLater(switcherScope.restoreFocus)"), 2)  # cards and Layers
         tracking = block_after("onFocusedItemChanged: {\n                const item = focusedItem")
-        self.assertIn("Qt.callLater(switcherScope.restoreFocus)", tracking)
+        self.assertIn("item.focusReason === Qt.OtherFocusReason || item.focusReason === Qt.ActiveWindowFocusReason", tracking)
         self.assertIn('item.switcherKey !== undefined ? item.switcherKey : ""', tracking)
         # Laid out before focus, or reveal() scrolls to where the Row has not yet placed the card.
-        self.assertIn("function focusSpace(): void { layOut(); spaceButton.forceActiveFocus", SHELL)
+        self.assertIn("function focusSpace(reason): void { layOut(); spaceButton.forceActiveFocus(reason) }", SHELL)
 
     def test_the_switcher_arrows_reach_every_card_and_app(self):
         card = block_after("Rectangle {\n                                id: spaceCard")
