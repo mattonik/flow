@@ -82,6 +82,8 @@ let
   shellFiles = pkgs.linkFarm "flow-shell" ([
     { name = "shell.qml"; path = ../session/shell.qml; }
     { name = "FloeTheme.qml"; path = ../session/FloeTheme.qml; }
+    # The keyboard shortcuts sheet's list (Super+Shift+/), which tests/test_shortcuts.py holds to niri.kdl's binds.
+    { name = "shortcuts.json"; path = ../session/shortcuts.json; }
     { name = "niri-dark.kdl"; path = ../design/generated/niri-dark.kdl; }
     { name = "niri-light.kdl"; path = ../design/generated/niri-light.kdl; }
     { name = "niri-still.kdl"; path = ../session/niri-still.kdl; }
@@ -252,6 +254,13 @@ let
     asked=$(${pkgs.coreutils}/bin/timeout 2 ${lib.getExe pkgs.quickshell} ipc -p /etc/flow/shell.qml call desk logout 2>/dev/null)
     [ "$asked" = asked ] || exec ${lib.getExe config.programs.niri.package} msg action quit
   '';
+  # Super+Shift+/ (session/niri.kdl): Floe's shortcuts sheet. The shell answers "toggled"; a shell that is not running, or
+  # one started before it knew the call (Niri reloads its binds before a switch restarts the shell), does not, and Niri's
+  # hotkey overlay shows instead, so the keys can always be looked up.
+  shortcutsAsk = pkgs.writeShellScript "flow-shortcuts-ask" ''
+    shown=$(${pkgs.coreutils}/bin/timeout 2 ${lib.getExe pkgs.quickshell} ipc -p /etc/flow/shell.qml call desk shortcuts 2>/dev/null)
+    [ "$shown" = toggled ] || exec ${lib.getExe config.programs.niri.package} msg action show-hotkey-overlay
+  '';
   flowCli = pkgs.writeShellScriptBin "flow" ''
     export PYTHONPATH="${sessionPython}"
     export GI_TYPELIB_PATH="${apiTypelibs}"
@@ -392,7 +401,7 @@ let
     shellConfig = "/etc/flow/shell.qml";
     spaces = lib.getExe spaces;
     keyboard = lib.getExe keyboard;
-    inherit logoutAsk;
+    inherit logoutAsk shortcutsAsk;
   };
   # The trial's Chromium reads the camera through the camera portal and PipeWire (WebRtcPipeWireCamera), so the in-use
   # capsule sees it (ADR-0023); the portal asks once, for every unsandboxed app. The flag is the wrapper's, so every
