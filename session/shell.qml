@@ -3437,11 +3437,13 @@ ShellRoot {
                     }
                 return views
             }
-            const visit = (item, surface, size, card) => {
+            // groups: the reading groups a control is in, outermost first (a switcher card, then an app's column in a
+            // Group card); each is read, and reached by Tab, as one block. card: the outermost.
+            const visit = (item, surface, size, groups) => {
                 if (!item || !item.visible) return
                 if (item.readingGroup === true) {
                     const corner = item.mapToItem(null, 0, 0)
-                    card = [corner.x, corner.y, item.width, item.height]
+                    groups = groups.concat([[corner.x, corner.y, item.width, item.height]])
                 }
                 const isSwitch = item.checkable === true && item.indicator !== undefined
                 // A text field shows what was typed, not a label; its focus ring is its own border.
@@ -3449,7 +3451,7 @@ ShellRoot {
                     const corner = item.mapToItem(null, 0, 0)
                     found.push({ surface: surface, window: size, kind: "field", text: "", icon: false, words: [],
                                  enabled: item.enabled, tabbable: (item.focusPolicy & Qt.TabFocus) !== 0,
-                                 selected: false, open: false, card: card || null,
+                                 selected: false, open: false, card: groups[0] || null, groups: groups,
                                  rect: [corner.x, corner.y, item.width, item.height], views: viewsOf(item),
                                  ring: [corner.x, corner.y, item.width, item.height, 0] })
                     return
@@ -3463,7 +3465,7 @@ ShellRoot {
                     const corner = item.mapToItem(null, 0, 0)
                     found.push({ surface: surface, window: size, kind: "row", text: item.text, icon: false, words: words,
                                  enabled: item.enabled, tabbable: (item.focusPolicy & Qt.TabFocus) !== 0,
-                                 selected: false, open: false, card: card || null,
+                                 selected: false, open: false, card: groups[0] || null, groups: groups,
                                  rect: [corner.x, corner.y, item.width, item.height], views: viewsOf(item),
                                  ring: [corner.x - 13, corner.y - 1, item.width + 26, item.height + 2, 0] })
                     return
@@ -3472,7 +3474,7 @@ ShellRoot {
                     const corner = item.mapToItem(null, 0, 0), knob = item.handle.mapToItem(null, 0, 0)
                     found.push({ surface: surface, window: size, kind: "slider", text: "", icon: true, words: [],
                                  enabled: item.enabled, tabbable: (item.focusPolicy & Qt.TabFocus) !== 0,
-                                 selected: false, open: false, card: card || null,
+                                 selected: false, open: false, card: groups[0] || null, groups: groups,
                                  rect: [corner.x, corner.y, item.width, item.height], views: viewsOf(item),
                                  ring: [knob.x, knob.y, item.handle.width, item.handle.height, -4] })
                     return
@@ -3493,11 +3495,11 @@ ShellRoot {
                     found.push({ surface: surface, window: size, kind: isSwitch ? "switch" : item.capsule ? "capsule" : item.glyph ? "glyph" : "button",
                                  text: item.text, icon: !!item.glyph, words: words, enabled: item.enabled,
                                  tabbable: (item.focusPolicy & Qt.TabFocus) !== 0, selected: item.selected === true, open: item.open === true,
-                                 rect: [at.x, at.y, item.width, item.height], card: card || null, views: viewsOf(item),
+                                 rect: [at.x, at.y, item.width, item.height], card: groups[0] || null, groups: groups, views: viewsOf(item),
                                  ring: [ring.x, ring.y, host.width, host.height, item.focusRingInset] })
                     return
                 }
-                for (const child of item.children) visit(child, surface, size, card)
+                for (const child of item.children) visit(child, surface, size, groups)
             }
             for (const [surface, window] of [["desk", deskWindow], ["switcher", switcherWindow],
                                              ["quick", quickSettingsWindow], ["notifications", notificationPanel],
@@ -3505,7 +3507,7 @@ ShellRoot {
                                              ["island", workIsland], ["indicator", workIndicatorWindow]])
                 if (window.visible) {
                     const first = found.length
-                    visit(window.contentItem, surface, [window.width, window.height], null)
+                    visit(window.contentItem, surface, [window.width, window.height], [])
                     // Where the layer sits on its screen follows from its anchors and margins.
                     const place = { anchors: [window.anchors.top, window.anchors.bottom, window.anchors.left, window.anchors.right],
                                     margins: [window.margins.top, window.margins.bottom, window.margins.left, window.margins.right] }
@@ -5413,7 +5415,7 @@ ShellRoot {
                                     id: cardColumn
                                     Keys.onPressed: event => spaceCard.arrowKeys(event, -2)
                                     x: 10; y: 10
-                                    width: spaceCard.modelData.members.length > 1 ? spaceCard.modelData.members.length * 144 - 4 : 200
+                                    width: spaceCard.modelData.members.length > 1 ? spaceCard.modelData.members.length * 152 - 12 : 200
                                     spacing: 6
                                     FlowButton {
                                         id: spaceButton
@@ -5448,9 +5450,11 @@ ShellRoot {
                                         Keys.onPressed: event => spaceCard.arrowKeys(event, -1)
                                         UnreadDot { x: spaceButton.width - width - 6; y: 6; count: root.unreadCount(spaceCard.modelData.members.map(m => m.id)) }
                                     }
+                                    // 12 px between the apps' columns, three times the 4 px inside one: each app's ↑ ↓ ×
+                                    // read as its own, under it.
                                     Row {
                                         id: memberRow
-                                        visible: modelData.members.length > 1; spacing: 4
+                                        visible: modelData.members.length > 1; spacing: 12
                                         Repeater {
                                             id: memberApps
                                             model: spaceCard.modelData.members
@@ -5461,6 +5465,9 @@ ShellRoot {
                                                 property var space: spaceCard.modelData
                                                 property bool grouped: !!space.group_id
                                                 readonly property string switcherKey: "member:" + modelData.id
+                                                // Tab goes down this column (the app, then its own ↑ ↓ ×), then on to the
+                                                // next app's (WCAG 2.4.3): readingGroup tells the focus-walk smoke so.
+                                                readonly property bool readingGroup: true
                                                 spacing: 2
                                                 function focusApp(reason): void { memberButton.forceActiveFocus(reason) }
                                                 FlowButton {

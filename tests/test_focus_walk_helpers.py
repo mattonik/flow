@@ -52,6 +52,25 @@ class ReadingOrderTest(unittest.TestCase):
                     control("A1", 10, 190, 90, 44, first)]
         self.assertEqual([c["name"] for c in smoke.reading_order(controls)], ["header", "A", "A1", "A2", "B"])
 
+    def test_a_group_cards_apps_are_each_read_with_their_own_buttons(self):
+        # The switcher's Group of three as the shell lays it out: the card's button, a column per app 12 px apart (the
+        # app, then its ↑ ↓ × below it), then Rename's row. Each column is a block in the card (``groups``, outermost
+        # first), so its buttons follow their app, not the row across all three apps.
+        card, after = [10, 0, 464, 240], [484, 0, 220, 240]
+        columns = [[20 + 152 * i, 68, 140, 90] for i in range(3)]
+
+        def c(name, x, y, w=44, h=44, groups=(card,)):
+            return {"name": name, "start": [x, y, w, h], "card": groups[0], "groups": [list(g) for g in groups]}
+
+        controls = [c("Space 2 + Space 3 + Space 4", 20, 10, 444, 52)]
+        for i, column in enumerate(columns):
+            x = column[0]
+            controls += [c(f"Space {i + 2}", x, 68, 140, groups=(card, column)), c(f"↑ {i}", x, 114, groups=(card, column)),
+                         c(f"↓ {i}", x + 48, 114, groups=(card, column)), c(f"× {i}", x + 96, 114, groups=(card, column))]
+        controls += [c("Rename", 20, 164, 90), c("Side by side", 114, 164, 120), c("Space 5", 494, 10, 200, 84, (after,))]
+        self.assertEqual([x["name"] for x in smoke.reading_order(list(reversed(controls)))],
+                         [x["name"] for x in controls])
+
 
 
 class ScrolledReadingOrderTest(unittest.TestCase):
