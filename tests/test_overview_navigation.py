@@ -232,8 +232,9 @@ class KeyboardEntryTest(unittest.TestCase):
         tracking = block_after("onFocusedItemChanged: {\n                const item = focusedItem")
         self.assertIn("item.focusReason === Qt.OtherFocusReason || item.focusReason === Qt.ActiveWindowFocusReason", tracking)
         self.assertIn('item.switcherKey !== undefined ? item.switcherKey : ""', tracking)
-        # Laid out before focus, or reveal() scrolls to where the Row has not yet placed the card.
-        self.assertIn("function focusSpace(reason): void { layOut(); spaceButton.forceActiveFocus(reason) }", SHELL)
+        # Into view again once the Row places the cards: focus can come while a new card still sits at x 0.
+        self.assertIn("onXChanged: Qt.callLater(switcherScope.revealFocus)", block_after("Rectangle {\n                                id: spaceCard"))
+        self.assertIn("function onWidthChanged() { Qt.callLater(switcherScope.revealFocus) }", SHELL)
 
     def test_the_switcher_arrows_reach_every_card_and_app(self):
         card = block_after("Rectangle {\n                                id: spaceCard")

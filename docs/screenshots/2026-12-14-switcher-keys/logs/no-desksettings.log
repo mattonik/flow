@@ -1,0 +1,1 @@
+Focus walk test failed: desk: 'Settings' has no whole focus ring while focused (sides found: {'top': False, 'bottom': True, 'left': False, 'right': False}), ring at [1008, -5.5, 84, 80, -3] in a [1280, 800] window; see /tmp/flow-focus-walk-failure-becqescg/screenshot.png

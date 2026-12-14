@@ -5197,9 +5197,19 @@ ShellRoot {
                 if (item.focusReason === Qt.OtherFocusReason || item.focusReason === Qt.ActiveWindowFocusReason) return
                 root.switcherFocusKey = item.switcherKey !== undefined ? item.switcherKey : ""
             }
+            // A turn of the event loop after the Repeater has made them (callLater). The Row may place the cards later
+            // still: revealFocus scrolls again when it does. (forceLayout() before focus instead changed the window's
+            // height under the opening, and the guest's switcher then took no focus.)
             // On opening and after every rebuild of the cards or Layers: the card or app the key names, else (the
             // key "current", or a card or app gone: its window closed, or a stack's card renamed because another of
             // its apps was selected) the current card, else the active Layer. Not when another control has focus.
+            // The focused card or app into view again once the Row has placed it: focus can come first, with the card
+            // still at x 0 (guest: opened on the seventh space, its card focused and off screen).
+            function revealFocus(): void {
+                const item = switcherScope.Window.activeFocusItem
+                if (root.switcherOpen && item && item !== switcherScope && item !== switcherKeys) root.reveal(item)
+            }
+            Connections { target: windowRow; function onWidthChanged() { Qt.callLater(switcherScope.revealFocus) } }
             function restoreFocus(): void {
                 const key = root.switcherFocusKey
                 if (!root.switcherOpen || key === "") return
@@ -5302,7 +5312,7 @@ ShellRoot {
                         onItemAdded: Qt.callLater(switcherScope.restoreFocus)
                         Flow {
                             required property var modelData
-                            function focusLayer(): void { switcherContent.forceLayout(); layerButton.forceActiveFocus(Qt.OtherFocusReason) }
+                            function focusLayer(): void { layerButton.forceActiveFocus(Qt.OtherFocusReason) }
                             // Room for one Layer's four controls; narrower screens wrap them.
                             width: Math.min(parent.width, 540); spacing: 4
                             FlowButton {
@@ -5353,14 +5363,12 @@ ShellRoot {
                                 required property var modelData
                                 required property int index
                                 readonly property int apps: modelData.members.length > 1 ? modelData.members.length : 0
-                                // Laid out first: a card the Repeater has just made sits at x 0 until the Row places it,
-                                // and reveal() would scroll to that.
-                                function layOut(): void { switcherContent.forceLayout(); windowRow.forceLayout(); cardColumn.forceLayout(); memberRow.forceLayout() }
-                                function focusSpace(reason): void { layOut(); spaceButton.forceActiveFocus(reason) }
+                                onXChanged: Qt.callLater(switcherScope.revealFocus)  // placed by the Row
+                                function focusSpace(reason): void { spaceButton.forceActiveFocus(reason) }
                                 function focusApp(i: int, reason): void {
                                     const app = memberApps.itemAt(i)
                                     if (!app) { focusSpace(reason); return }
-                                    layOut(); app.focusApp(reason)
+                                    app.focusApp(reason)
                                 }
                                 // Moving along the row from this card: an app at the end of its card goes on to the next card.
                                 // Its other controls (Rename, the move and remove buttons) hand their arrows on here too.

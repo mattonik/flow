@@ -437,9 +437,10 @@ def run(shell, bus, steps, problems):
                 problem = f"a {c['kind']} at {c['rect']} has no accessible name"
             elif c["kind"] == "field":
                 problem = None
-            elif not c["icon"] and not any(c["text"] and c["text"] in shown for shown in c["words"]):
+            # A control that shows no text (an accent swatch, a colour) has no label for its name to hold: it is named above.
+            elif not c["icon"] and c["text"] and not any(c["text"] in shown for shown in c["words"]):
                 problem = f"{name!r} does not show its text {c['text']!r} ({c['words']})"
-            elif not c["icon"] and not contains(name, c["text"]):
+            elif not c["icon"] and c["text"] and not contains(name, c["text"]):
                 problem = f"accessible name {name!r} does not contain the label {c['text']!r}"
             else:
                 # A card's meta line ("Current  ·  Group  ·  2 apps") marks the current choice in words.
@@ -757,6 +758,17 @@ def run(shell, bus, steps, problems):
             switcher_arrows(frame)
             walk("switcher")
             expected = close_and_type("switcher", lambda: key("-k", "Escape"), "2", expected)
+            # Opened with the last space current, past the first screen of cards: its card has focus, in view.
+            niri("action", "focus-window", "--id", fillers[-1]["id"])
+            wait_for(lambda: (read("focused-window") or {}).get("id") == fillers[-1]["id"], "the last space to take focus")
+            ipc("switcher")
+            frame = keyboard_on("switcher")
+            switcher_lands(frame, None, "Switch to " + fillers[-1]["title"], "opening the switcher on the last space")
+            key("-k", "Escape")
+            wait_for(lambda: not controls("switcher"), "the switcher to close")
+            niri("action", "focus-window", "--id", sink_window["id"])
+            wait_for(lambda: (read("focused-window") or {}).get("app_id") == app_id, "the test's Foot window to take focus again")
+            steps.append("Spaces switcher: opened with the last space current, its card focused and in view")
             spaces = subprocess.run(["flow-spaces", "make-layer"], env=env, text=True, stdout=subprocess.PIPE, timeout=60)
             if spaces.returncode or "error" in json.loads(spaces.stdout or "{}"):
                 raise RuntimeError(f"flow-spaces make-layer: {spaces.stdout}")
