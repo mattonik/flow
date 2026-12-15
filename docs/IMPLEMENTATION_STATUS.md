@@ -3152,6 +3152,31 @@ Neutralised, each on the same build (the logs are in the screenshots folder). Ea
 
 Screenshots and logs: [2026-12-13-check-4-suspend](screenshots/2026-12-13-check-4-suspend).
 
+## The trial's third web app is Google Chat (2026-12-15)
+
+The usability audit's F4 (`docs/engineering/USABILITY_AUDIT_2026-12.md`, PR 167): Google Messages for web pairs only with
+an Android phone, and the user has an iPhone. On 15 December 2026 the user chose Google Chat in its place (ADR-0022,
+ADR-0020 check 2).
+
+- `modules/flow.nix`: `webApp "Chat" "https://chat.google.com/"`, an entry named `chrome-chat.google.com__-Default.desktop`
+  (Chromium's `--app` ID for that URL); `flake.nix`'s module check asserts the entry's URL and ID, and that no web app
+  still names messages.google.com. Notifications need no code: `session/notify_sender.py` maps a window by its host, and
+  chat.google.com is a host of its own (its unit tests use it).
+- **Saved Groups and pins.** `groups.RENAMED_APPS` maps the old ID to the new one; `groups.load` and `pin_store.read` swap
+  it in the Groups' `members` and `last_focused_app` and in the pins' `app_id` and `members`, so a Group pinned before
+  keeps its place with Chat in the old member's position (written back at the next save). A saved *session* file
+  (recovery's) keeps the old ID until the next automatic save rewrites it from the live windows; recovery from one older
+  than this change shows the old window as not installed, as for any removed app (not tried).
+- **Tested.** The unit suite (1450 tests, 16 skipped) passes; `RenamedAppTest` fails with `renamed()` returning its argument
+  and passes again. In the guest (the VM on this Mac, signed out, on this branch's build): `niri_trial_apps_smoke.py prepare`
+  opened the five apps from the installed entries, Chat's `chrome-chat.google.com__-Default.desktop` in 0.3 s, and made
+  Teams, ChatGPT and Google Chat a side-by-side Group (553, 300 and 426 px) with three pins (`docs/screenshots/2026-12-15-google-chat/`);
+  the installed `groups.py` read an old-form `groups.json` with the new ID (`pin-migration-guest.txt`).
+- **Not tested.** Chat's page: signed out it goes to accounts.google.com, which the guest's network answers with a
+  certificate error, so what the page shows is for the Air. A notification from Chat (the guest has none to send; the
+  mapping is the host's, as for Teams and ChatGPT, and the unit tests cover it). The notify-to-place and trial-apps smokes' reboot and log-out phases
+  with the renamed app (their code was changed, only `prepare` was run).
+
 ## What needs bare metal (2026-11-22)
 
 The UTM guest can test what reaches it as software or as a USB device: a simulated Wi-Fi network, and USB
