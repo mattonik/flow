@@ -28,11 +28,11 @@ class OneComponentTest(unittest.TestCase):
     def test_only_the_component_asks_niri_for_the_keyboard(self):
         # Every surface that takes the keyboard does so through FloeSurface's one binding; no surface has its own.
         surface = component("FloeSurface")
-        self.assertIn("WlrLayershell.keyboardFocus: !takesKeys ? WlrKeyboardFocus.None : onDemand ? WlrKeyboardFocus.OnDemand "
-                      ": WlrKeyboardFocus.Exclusive", surface)
+        self.assertIn("WlrLayershell.keyboardFocus: takesKeys ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None", surface)
         self.assertEqual(SHELL.count("WlrKeyboardFocus.Exclusive"), 1)
-        self.assertEqual(SHELL.count("WlrKeyboardFocus.OnDemand"), 1)
-        self.assertIn("readonly property bool takesKeys: visible && open && !covered", surface)
+        # Niri gives an on-demand layer the keyboard as it maps: no surface asks for it that way.
+        self.assertNotIn("WlrKeyboardFocus.OnDemand", SHELL)
+        self.assertIn("readonly property bool takesKeys: visible && open && !covered && asksKeys", surface)
 
     def test_each_surface_is_a_floe_surface_with_its_registry_name(self):
         self.assertIn('readonly property var surfaceNames: ["' + '", "'.join(NAMES) + '"]', SHELL)
@@ -47,8 +47,11 @@ class OneComponentTest(unittest.TestCase):
     def test_the_component_carries_the_rule(self):
         surface = component("FloeSurface")
         # Rule 1: opening calls the registry, whatever opened it; closing gives the keys and focus back.
-        self.assertIn("function onOpenChanged() { if (floeSurface.open) root.surfaceOpened(floeSurface.surfaceName); "
-                      "else root.surfaceClosed(floeSurface.surfaceName) }", surface)
+        self.assertIn("if (floeSurface.open) root.surfaceOpened(floeSurface.surfaceName); "
+                      "else root.surfaceClosed(floeSurface.surfaceName)", surface)
+        # Fresh focus on whichever of open and visible changes second (Desk's change together).
+        self.assertIn("if (floeSurface.open && floeSurface.visible) root.takeKeys(floeSurface.entry)", surface)
+        self.assertIn("function onVisibleChanged() { if (floeSurface.visible && floeSurface.open) root.takeKeys(floeSurface.entry) }", surface)
         # Rule 3: fresh focus each time it shows.
         self.assertIn("function onVisibleChanged() { if (floeSurface.visible && floeSurface.open) root.takeKeys(floeSurface.entry) }", surface)
         self.assertIn("property Item entry: surfaceKeys", surface)
@@ -124,11 +127,22 @@ class RegistryTest(unittest.TestCase):
 
 
 class IslandTest(unittest.TestCase):
-    def test_a_click_opens_it_with_the_keys_and_the_edge_on_demand(self):
+    def test_a_click_opens_it_with_the_keys_and_a_press_gives_the_edges_the_keys(self):
         island = SHELL[SHELL.index("        id: workIsland"):][:900]
-        self.assertIn('onDemand: root.islandOpenedBy === "edge"', island)
+        self.assertIn('asksKeys: root.islandOpenedBy !== "edge"', island)
+        surface = SHELL[SHELL.index("        id: workIsland"):SHELL.index("id: islandCard")]
+        self.assertIn('PointHandler { onActiveChanged: if (active && root.islandOpenedBy === "edge") root.islandOpenedBy = "press" }', surface)
         self.assertIn("catchWhenCovered: false", island)
         self.assertIn('else if (root.islandOpenedBy === "edge") root.islandOpenedBy = "press"', SHELL)
+
+
+class ArrowsTest(unittest.TestCase):
+    def test_a_scroll_view_in_a_surface_hands_the_arrows_on(self):
+        # A ScrollView scrolls on the arrows itself, so they never reach the surface's scope: each one in a surface that
+        # moves by place takes them first (found in the guest: Down did nothing in Quick settings).
+        scrollers = [m.start() for m in re.finditer(r"\bScrollView \{", SHELL)]
+        self.assertEqual(len(scrollers), 1)
+        self.assertIn("Keys.onPressed: event => root.arrowFocus(event, panelScroller)", SHELL[scrollers[0]:][:900])
 
 
 class NotificationsTest(unittest.TestCase):

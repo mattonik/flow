@@ -71,10 +71,10 @@ class PlainScreenTest(unittest.TestCase):
         self.assertIn("function island(): void { root.toggleIsland() }", CODE)
         self.assertIn('openIsland(name, "shortcut")', function("toggleIsland"))
         island = window("workIsland")
-        # Opened by the shortcut, a press or the pill it holds the keyboard; at the edge it takes the keys on a click
+        # Opened by the shortcut, a press or the pill it holds the keyboard; at the edge it takes it on a press
         # (ADR-0025 rule 2, amending ADR-0014). A click elsewhere lands on the screen's catcher, which closes it.
         self.assertIn('surfaceName: "island"', island)
-        self.assertIn('onDemand: root.islandOpenedBy === "edge"', island)
+        self.assertIn('asksKeys: root.islandOpenedBy !== "edge"', island)
         self.assertIn('islandOpen && islandOpenedBy !== "edge"', CODE[CODE.index("readonly property bool surfaceCatching:"):][:300])
         self.assertIn("onPressed: root.closeAllSurfaces()", CODE[CODE.index("id: surfaceCatchers"):][:2500])
         self.assertIn('case "island": closeIsland(); break', CODE)

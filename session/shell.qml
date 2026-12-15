@@ -2738,8 +2738,9 @@ ShellRoot {
     // A shell surface that takes the keyboard (ADR-0025). Declare it with surfaceName, open bound to the surface's flag
     // (its registry name's, as surfaceIsOpen reads it) and visible; its content goes into its focus scope. It:
     // - asks the registry, when it opens, to close every other surface (rule 1);
-    // - takes the keyboard while open and not covered by a surface stacked over it: Exclusive, or OnDemand for the
-    //   Island opened from the edge (rule 2); a covered base catches clicks itself and closes what is over it;
+    // - takes the keyboard (Exclusive) while open and not covered by a surface stacked over it, unless asksKeys is off
+    //   (the Island opened at the edge, until it is pressed; rule 2); a covered base catches clicks itself and closes
+    //   what is over it;
     // - puts focus on its KeySink, or on entry (a text field), each time it shows (rule 3; takeKeys);
     // - closes on Escape, whatever control has focus, or steps back a page when it shows one (hasPage; rule 4);
     // - moves focus with the arrows by place unless arrows is off (rule 4; arrowFocus);
@@ -2750,7 +2751,8 @@ ShellRoot {
         required property string surfaceName
         property bool open: false
         property Item entry: surfaceKeys
-        property bool onDemand: false
+        // Off for a surface that is open without the keys: the Island opened by the pointer resting at the edge.
+        property bool asksKeys: true
         property bool arrows: true
         // A covered base catches clicks (the Desk under a panel); the Island lets them reach its buttons.
         property bool catchWhenCovered: true
@@ -2759,8 +2761,8 @@ ShellRoot {
         property bool hasPage: false
         signal stepBackRequested()
         readonly property bool covered: root.surfaceCovered(surfaceName)
-        readonly property bool takesKeys: visible && open && !covered
-        readonly property string keyboard: !takesKeys ? "none" : onDemand ? "on-demand" : "exclusive"
+        readonly property bool takesKeys: visible && open && !covered && asksKeys
+        readonly property string keyboard: takesKeys ? "exclusive" : "none"
         // The control with focus in this window now, if any (not the scope or the sink).
         readonly property Item focusedControl: {
             const item = surfaceScope.Window.activeFocusItem
@@ -2772,7 +2774,7 @@ ShellRoot {
         WlrLayershell.layer: WlrLayer.Overlay
         readonly property string layerNamespace: "flow-" + surfaceName
         WlrLayershell.namespace: layerNamespace
-        WlrLayershell.keyboardFocus: !takesKeys ? WlrKeyboardFocus.None : onDemand ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.Exclusive
+        WlrLayershell.keyboardFocus: takesKeys ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
         Component.onCompleted: root.floeSurfaces = root.floeSurfaces.concat([floeSurface])
         Component.onDestruction: root.floeSurfaces = root.floeSurfaces.filter(s => s !== floeSurface)
         Connections {
@@ -3392,6 +3394,9 @@ ShellRoot {
                     // A focus scope, so it holds active focus with the control inside and would be announced
                     // as an unnamed focused panel. Its controls are exposed without it.
                     Accessible.ignored: true
+                    // A ScrollView scrolls on the arrow keys itself, so they would never reach the surface: rule 4's arrows
+                    // are taken here first (a row's own use of an arrow, a slider's, comes before even this).
+                    Keys.onPressed: event => root.arrowFocus(event, panelScroller)
                     anchors { fill: parent; topMargin: 63; leftMargin: 10; rightMargin: 10; bottomMargin: 19 }
                     clip: true
                     contentWidth: availableWidth; contentHeight: panelBody.implicitHeight
@@ -7157,13 +7162,14 @@ ShellRoot {
     // A FloeSurface (ADR-0025). Opened by Super+B, a press on the strip or the clock pill, it takes the keyboard (Escape
     // closes it, the arrows move along and between its rows) and a click anywhere else closes it and goes no further:
     // the keyboard is never left with an Island the user has stopped looking at. Opened by the pointer resting at the
-    // edge it takes the keyboard on demand, when it is clicked, so brushing the edge never takes typing from the app.
+    // edge it asks for no keys, so brushing the edge never takes typing from the app, until a press on it: that is a
+    // click, and it takes the keyboard as above. (Not Niri's on-demand keyboard: Niri gives that to a layer as it maps.)
     property double islandShownAt: 0
     FloeSurface {
         id: workIsland
         surfaceName: "island"
         open: root.islandOpen
-        onDemand: root.islandOpenedBy === "edge"
+        asksKeys: root.islandOpenedBy !== "edge"
         // Its buttons open the panels, Search and the app menu over it; a click on them switches directly.
         catchWhenCovered: false
         screen: root.islandScreen || root.workScreen
@@ -7187,6 +7193,9 @@ ShellRoot {
             // over a button this handler sees nothing. islandAway counts the card's own handler too (their ancestor).
             anchors.fill: parent
             HoverHandler { id: islandSurfaceHover }
+            // Pointer handlers see a press before the items under it do, its buttons' included, and this one takes no
+            // grab: the press still reaches the button.
+            PointHandler { onActiveChanged: if (active && root.islandOpenedBy === "edge") root.islandOpenedBy = "press" }
         }
         Rectangle {
             id: islandCard

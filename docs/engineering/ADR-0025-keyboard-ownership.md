@@ -55,8 +55,9 @@ The surface below a stack gives up the keyboard while something is over it, and 
 
 - **Taking the keyboard.**
   - A surface opened by a key, a click or the IPC takes the keyboard (`Exclusive`).
-  - The Island opened by the pointer resting at the top edge takes it only on demand (`OnDemand`): when a click goes to
-    it. So brushing the edge never takes typing away from the app.
+  - The Island opened by the pointer resting at the top edge asks for no keyboard, so brushing the edge never takes
+    typing away from the app. A press on it is a click: from then on it takes the keyboard as Super+B's does. Not
+    Niri's `OnDemand`: Niri gives an on-demand layer the keyboard as soon as it maps, which the guest showed.
   - A press on the edge strip or the clock pill is a click. It opens the Island the way Super+B does: with the
     keyboard, and with click-away.
 - **Closing.** A surface closes on:
@@ -142,7 +143,8 @@ The surface below a stack gives up the keyboard while something is over it, and 
    - A base under a stacked surface is above the catcher, so the base catches clicks itself (rule 2).
 3. **"A surface opened by a click takes the keyboard."**
    - *The code:* the click-opened Island took none (ADR-0014). Only an edge rest is a hover.
-   - *Now:* a press on the edge strip and a click on the clock pill count as clicks, and the edge rest is on demand.
+   - *Now:* a press on the edge strip, on the clock pill or on the edge-opened Island counts as a click. The edge rest
+     itself asks for no keys (`OnDemand` was tried: Niri gives such a layer the keyboard when it maps).
 4. **Rule 7's IPC.**
    - *The draft:* the shell's IPC lists every open layer surface that has the keyboard.
    - *The problem:* the shell can't see what Niri gives the keyboard to, nor another process's surfaces.

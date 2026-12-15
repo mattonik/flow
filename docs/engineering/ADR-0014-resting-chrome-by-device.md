@@ -6,7 +6,7 @@ MacBook.
 Amended 12 December 2026 by [ADR-0023](ADR-0023-camera-microphone-screen-in-use.md): a capsule that takes no clicks
 rests at the top centre while an app uses the camera, the microphone or the screen (*Amended by ADR-0023*, below).
 Amended 15 December 2026 by [ADR-0025](ADR-0025-keyboard-ownership.md): the Island opened by a press on the strip or
-the clock pill takes the keyboard as Super+B's does, the edge-opened one takes it on demand, and click-away is one
+the clock pill takes the keyboard as Super+B's does, the edge-opened one takes it once pressed, and click-away is one
 catcher on every screen (*Amended by ADR-0025*, below).
 
 ## Context
@@ -149,8 +149,8 @@ band instead, so no exception is needed there.
 plain screen:
 - **A press on the edge strip, or a click on the clock pill,** opens it the way Super+B does. It takes the keyboard,
   Escape closes it, and a click anywhere else closes it and goes no further.
-- **The pointer resting at the edge** opens it without the keyboard. It takes the keyboard on demand: Niri gives it the
-  keys when it is clicked. So brushing the edge never takes typing away from the app.
+- **The pointer resting at the edge** opens it without the keyboard, so brushing the edge never takes typing away from
+  the app. A press on it is a click, and from then on it has the keyboard as Super+B's does.
 - **Click-away is one catcher on every screen,** shared by all of Floe's surfaces. It is mapped when the shell starts,
   is 1 × 1 px with no input at rest, and grows to the screen while a surface is open. It replaces the Super+B Island's
   full-screen surface and the catchers on the other screens.
