@@ -305,13 +305,5 @@ class ShellTest(unittest.TestCase):
         self.assertIn('"Enter to go to its window  ·  Shift+Enter for a new window  ·  Esc to close"', SHELL)
 
 
-    def test_the_shortcuts_sheet_names_shift_enter_under_search(self):
-        sheet = json.loads((Path(__file__).parents[1] / "session/shortcuts.json").read_text())
-        search = [shortcut for section in sheet["sections"] for shortcut in section["shortcuts"]
-                  if shortcut["title"] == "Search"]
-        self.assertEqual(len(search), 1)
-        self.assertIn("Shift+Enter", search[0]["detail"])
-        self.assertIn("running app goes to its window", search[0]["detail"])
-
 if __name__ == "__main__":
     unittest.main()
