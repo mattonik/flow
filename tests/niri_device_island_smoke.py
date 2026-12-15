@@ -9,7 +9,8 @@ real (uinput) keyboard, so they go through Niri's bindings; the pointer is tests
 
 Checks (``--only NAME``, repeatable):
 - ``rest``: over an app, nothing of the shell is on screen at rest: no Island, clock pill, work indicator, home
-  line or banner, and the only shell layer surfaces over the work view are the 1 px edge strips.
+  line or banner, and the only shell layer surfaces over the work view are the 1 px edge strips and the 1 px
+  click-away catchers (ADR-0025), neither asking for the keyboard.
 - ``row``: on a full-window page with buttons from its top edge down, a click on row 1 (and rows 2 and 3) at the
   left, middle and right reaches the page; a press on row 0, the strip, opens the Island instead.
 - ``edge``: the pointer resting against the top edge for 60 or 120 ms opens nothing; resting longer opens the Island,
