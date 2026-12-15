@@ -395,9 +395,9 @@ class RenamedAppTest(unittest.TestCase):
         self.assertEqual(groups.rename_deep(session)["windows"][0],
                          {"app_id": self.NEW, "label": self.OLD, "title": self.OLD})
 
-    def test_two_pins_of_the_old_and_new_app_both_stay(self):
+    def test_a_pin_of_the_old_app_next_to_one_of_the_new_app_is_dropped(self):
         pins = groups.migrate([{"id": "x", "app_id": self.OLD}, {"id": "y", "app_id": self.NEW}])
-        self.assertEqual([p["app_id"] for p in pins], [self.NEW, self.NEW])  # kept: a user who pinned both sees both
+        self.assertEqual(pins, [{"id": "y", "app_id": self.NEW}])  # one pin per app: the new app's stays
 
     def test_a_snapshot_listing_both_apps_is_checked_as_one_app(self):
         import snapshot
@@ -408,6 +408,26 @@ class RenamedAppTest(unittest.TestCase):
         raw = json.dumps({"format": snapshot.FORMAT, "version": 1, "spaces": [space]}).encode()
         with self.assertRaises(ValueError):  # two shares for the one app that is left
             snapshot.parse(raw)
+
+    def test_a_snapshot_listing_an_app_twice_is_still_refused(self):
+        import snapshot
+        raw = json.dumps({"format": snapshot.FORMAT, "version": 1, "spaces": [
+            {"apps": ["a.desktop", "a.desktop"], "group": {"name": "Talk", "layout": "stack"}}]}).encode()
+        with self.assertRaisesRegex(ValueError, "already in the snapshot"):
+            snapshot.parse(raw)
+
+    def test_members_that_are_not_names_are_refused_not_a_crash(self):
+        for members in ([["a"], self.OLD], [{"x": 1}, self.OLD]):
+            with self.subTest(members=members), self.assertRaises(ValueError):
+                self.load_one({"id": "g", "label": "Talk", "members": members})
+
+    def test_saved_groups_follow_the_app(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "groups.json"
+            path.write_text(json.dumps({"groups": [{"id": "g", "label": "T", "members": ["a", self.OLD]},
+                                                   {"id": "h", "label": "U", "members": [self.OLD, self.NEW, "b"]}]}))
+            saved = spaces.saved_groups(path)
+        self.assertEqual([g["members"] for g in saved], [["a", self.NEW], [self.NEW, "b"]])
 
     def test_snapshot_parse_follows_the_app(self):
         import snapshot

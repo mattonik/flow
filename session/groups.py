@@ -2,6 +2,7 @@
 """Persistent Group identities, separate from explicit session snapshots."""
 import json
 import os
+import sys
 
 
 def sync_directory(directory):
@@ -151,21 +152,30 @@ def rename_deep(value, field=None):
                 if not (keyed and renamed(key) != key and renamed(key) in value)}
     if isinstance(value, list):
         items = [rename_deep(item, field if isinstance(item, str) else None) for item in value]
-        return list(dict.fromkeys(items)) if field in APP_FIELDS and all(isinstance(i, str) for i in items) else items
+        # Only a collision the rename makes is collapsed: a list that held an app twice stays for validate to refuse.
+        if field in APP_FIELDS and all(isinstance(i, str) for i in items) and items != value:
+            return list(dict.fromkeys(items))
+        return items
     return renamed(value) if field in APP_FIELDS else value
 
 
 def migrate(entries):
     """The saved Groups or pins with their app IDs swapped for the apps' current ones, in place. A Group that held
     both IDs keeps the new one once, with even proportions (the saved ones named an app more); one left with a single
-    member is dropped, and a Group that cannot be read stays for ``validate`` to refuse."""
+    member is dropped (and named on stderr), as is an app pin of the old ID next to a pin of the new one (one pin per
+    app); a Group that cannot be read stays for ``validate`` to refuse."""
     if isinstance(entries, list):
+        current = {e.get("app_id") for e in entries if isinstance(e, dict) and "members" not in e}
         kept = []
         for entry in entries:
             before = entry.get("members") if isinstance(entry, dict) else None
+            if (isinstance(entry, dict) and "members" not in entry and entry.get("app_id") in RENAMED_APPS
+                    and RENAMED_APPS[entry["app_id"]] in current):
+                continue
             entry = rename_deep(entry)
             if isinstance(before, list) and isinstance(entry.get("members"), list) and len(entry["members"]) < len(before):
                 if len(entry["members"]) < 2:
+                    print(f"flow: a saved Group or pin of {before} is dropped: one app is left", file=sys.stderr)
                     continue
                 for key in ("side_ratio", "side_ratios", "stack_ratios"):
                     entry.pop(key, None)
