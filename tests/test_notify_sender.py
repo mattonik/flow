@@ -24,7 +24,7 @@ from test_system_panels import SHELL, block_at, component, function_body, own, p
 
 TEAMS = "chrome-teams.microsoft.com__-Default"
 CHATGPT = "chrome-chatgpt.com__-Default"
-MESSAGES = "chrome-messages.google.com__web_-Default"
+GCHAT = "chrome-chat.google.com__-Default"
 CHROMIUM_PID = 500  # one process for Chromium's three web apps and its browser windows (ADR-0022)
 
 
@@ -49,12 +49,12 @@ TRIAL = [window(1, "flow-figma", 300, column=1, focused=True, stamp=50),
          window(2, "firefox", 200, column=2, stamp=40),
          window(3, TEAMS, CHROMIUM_PID, column=3, stamp=30),
          window(4, CHATGPT, CHROMIUM_PID, column=4, stamp=20),
-         window(5, MESSAGES, CHROMIUM_PID, column=5, stamp=10)]
+         window(5, GCHAT, CHROMIUM_PID, column=5, stamp=10)]
 
 
 class ResolveTest(unittest.TestCase):
     def test_a_web_app_is_found_by_its_pages_origin_though_it_shares_chromiums_process_and_entry(self):
-        for host, ident in (("teams.microsoft.com", 3), ("chatgpt.com", 4), ("messages.google.com", 5)):
+        for host, ident in (("teams.microsoft.com", 3), ("chatgpt.com", 4), ("chat.google.com", 5)):
             with self.subTest(host=host):
                 self.assertEqual(notify_sender.resolve(chromium(host), TRIAL), (TRIAL[ident - 1], "found"))
         # A host is the whole host: chat.com isn't chatgpt.com, nor chat.com.au.
@@ -116,7 +116,7 @@ class UnreadTest(unittest.TestCase):
     def test_new_notifications_are_unread_by_their_window_until_the_app_is_focused(self):
         unread = notify_sender.Unread()
         changed = unread.sync([chromium("teams.microsoft.com", ident=1), chromium("teams.microsoft.com", ident=2),
-                               chromium("messages.google.com", ident=3)], windows=TRIAL)
+                               chromium("chat.google.com", ident=3)], windows=TRIAL)
         self.assertTrue(changed)
         self.assertEqual(unread.counts(TRIAL), {"3": 2, "5": 1})
         focused = [{**w, "is_focused": w["id"] == 3} for w in TRIAL]
@@ -136,7 +136,7 @@ class UnreadTest(unittest.TestCase):
 
     def test_dismissed_ones_go_seen_ones_stay_seen_and_a_replaced_one_is_unread_again(self):
         unread = notify_sender.Unread()
-        rows = [chromium("teams.microsoft.com", ident=1), chromium("messages.google.com", ident=2)]
+        rows = [chromium("teams.microsoft.com", ident=1), chromium("chat.google.com", ident=2)]
         unread.sync(rows, windows=TRIAL)
         unread.sync(rows[1:], windows=TRIAL)  # 1 dismissed
         self.assertEqual(unread.counts(TRIAL), {"5": 1})
@@ -144,7 +144,7 @@ class UnreadTest(unittest.TestCase):
         unread.seen(focused)
         unread.sync(rows[1:], windows=TRIAL)  # sent again unchanged (another one went): still seen
         self.assertEqual(unread.counts(TRIAL), {})
-        unread.sync([chromium("messages.google.com", "Bo: and now?", ident=2)], renewed=[2], windows=TRIAL)
+        unread.sync([chromium("chat.google.com", "Bo: and now?", ident=2)], renewed=[2], windows=TRIAL)
         self.assertEqual(unread.counts(TRIAL), {"5": 1})
 
     def test_one_with_no_window_shows_nowhere_until_its_window_opens(self):
@@ -194,10 +194,10 @@ class ControllerUnreadTest(ControllerCase):
     def test_only_the_app_the_focus_rests_on_is_seen(self):
         # A notification from each of the Group's apps; a Flow action focuses its ends, then ChatGPT.
         self.niri.windows += [{**controller_window(9, "ChatGPT", 2), "app_id": CHATGPT, "is_focused": False},
-                              {**controller_window(10, "Messages", 2), "app_id": MESSAGES, "is_focused": False}]
+                              {**controller_window(10, "Chat", 2), "app_id": GCHAT, "is_focused": False}]
         self.watching()
         self.ask({"notifications": [chromium("teams.microsoft.com", ident=1), chromium("chatgpt.com", ident=2),
-                                    chromium("messages.google.com", ident=3)]})
+                                    chromium("chat.google.com", ident=3)]})
         self.wait_until(lambda seen: {"8": 1, "9": 1, "10": 1} in self.unread(seen))
         for ident in (8, 10, 9):
             self.niri.send({"WindowFocusChanged": {"id": ident}})
@@ -252,7 +252,7 @@ class ControllerUnreadTest(ControllerCase):
 class FocusSenderTest(unittest.TestCase):
     """flow-spaces focus-sender: Figma's place on workspace 1, a side-by-side Group of the three web apps on 2."""
 
-    GROUP = {"id": "g", "label": "Chat", "members": [TEAMS, CHATGPT, MESSAGES], "layout": "side-by-side",
+    GROUP = {"id": "g", "label": "Chat", "members": [TEAMS, CHATGPT, GCHAT], "layout": "side-by-side",
              "ratios": [0.43, 0.24, 0.33]}
 
     def setUp(self):
@@ -268,7 +268,7 @@ class FocusSenderTest(unittest.TestCase):
         self.windows = [window(1, "flow-figma", 300, workspace=1, column=1, focused=True),
                         window(3, TEAMS, CHROMIUM_PID, workspace=2, column=1),
                         window(4, CHATGPT, CHROMIUM_PID, workspace=2, column=2),
-                        window(5, MESSAGES, CHROMIUM_PID, workspace=2, column=3)]
+                        window(5, GCHAT, CHROMIUM_PID, workspace=2, column=3)]
         self.actions = []
 
     def focused(self):
@@ -316,11 +316,11 @@ class FocusSenderTest(unittest.TestCase):
         self.workspaces[1]["is_focused"] = self.workspaces[1]["is_active"] = True
         self.invoke("focus-sender", json.dumps(chromium("teams.microsoft.com")))
         self.assertEqual(self.focus_calls(), [5, 3])  # the far end, then Teams (the near end) last
-        # From Teams, Messages: the Group remembers Messages, though Niri's active window was Teams when it began.
+        # From Teams, Chat: the Group remembers Chat, though Niri's active window was Teams when it began.
         self.actions.clear()
-        self.invoke("focus-sender", json.dumps(chromium("messages.google.com")))
+        self.invoke("focus-sender", json.dumps(chromium("chat.google.com")))
         self.assertEqual(self.focus_calls(), [3, 5])
-        self.assertEqual(json.loads((self.state / "groups.json").read_text())["groups"][0]["last_focused_app"], MESSAGES)
+        self.assertEqual(json.loads((self.state / "groups.json").read_text())["groups"][0]["last_focused_app"], GCHAT)
 
     def test_focus_taken_elsewhere_on_the_way_stops_it(self):
         moves = self.niri

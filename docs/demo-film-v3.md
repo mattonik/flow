@@ -17,7 +17,7 @@ shows only what main does today. Each claim names the record or ADR it rests on.
   end card.
 - **About 2:30**, all 14 shots.
 - **Generic stand-ins** named Chat, Assistant and Messages, with one caption in shot 5 saying that in the trial they are
-  Teams, ChatGPT and Google Messages. No logos.
+  Teams, ChatGPT and Google Chat. No logos.
 
 **Changed the same day: the real apps.** The user wants the trial's own apps on film, so the recording moves to a Floe
 VM whose network shows the real pages, not this guest's. The user signs in there to their own accounts; Claude never
@@ -25,7 +25,7 @@ types a password. What that puts on screen is under *What's on screen*. The mess
 a message from their phone, and Teams' *Meet now* with the film's virtual microphone. **Google Chat replaces Google
 Messages** (14 December): Messages pairs only with an Android phone, and the user's is an iPhone. The film adds Chat as
 a Chromium app the way the trial adds its web apps (`film.py add-chat`), the user signs in a demo Google account there,
-and sends shot 9's message from Google Chat on the iPhone, from a second account. The trial itself keeps Messages. `film.py` does this with
+and sends shot 9's message from Google Chat on the iPhone, from a second account. The trial itself has Google Chat in that place (since 15 December 2026; it was Google Messages). `film.py` does this with
 `FILM_APPS=real`; the stand-ins stay as the fallback, and the edit drops the "in the trial" small print when the apps
 are real. The article in the browser becomes Wikipedia's *Tiling window manager*.
 
@@ -44,7 +44,7 @@ sight until you reach for it. After a restart your places come back.
     *Design* in Floe, and carries no Figma name or logo.
   - **Browser:** Firefox's own window, with a local article page.
   - **Chat, Assistant, Messages:** three Chromium `--app` pages with made-up names and conversations. In the trial these
-    are Teams, ChatGPT and Google Messages. They sit side by side as one pinned Group.
+    are Teams, ChatGPT and Google Chat. They sit side by side as one pinned Group.
   - **Call:** for the in-use shot, the Chat stand-in starts a voice call: it opens the microphone, a virtual
     PipeWire source made for the film. No camera: the guest has none, and a fake one shows only test bars.
   - All five come from desktop entries the film writes and removes afterwards, served from loopback addresses by a
@@ -74,7 +74,7 @@ left corner, added in the edit (see *Recording*). Floe draws none itself, since 
 | # | Time | Purpose | On screen | Caption |
 |---|---|---|---|---|
 | 4 | 0:24–0:36 (12 s) | A swipe lands on a place (ADR-0021) | Three-finger swipe from the design place to the browser. Pause. Swipe again to the chat Group. Keycap: a touchpad glyph with three dots. | *Every app has a place. One swipe moves one place.* |
-| 5 | 0:36–0:48 (12 s) | Groups: related apps share one place | Chat, Assistant and Messages side by side, filling the screen. The pointer clicks into Messages. Then a swipe back lands on the browser, and a swipe forward lands on the whole Group again, not on one of its apps. | *Three apps, one place: a Group. It moves as one.* Then, smaller: *In the trial: Teams, ChatGPT and Google Messages.* |
+| 5 | 0:36–0:48 (12 s) | Groups: related apps share one place | Chat, Assistant and Messages side by side, filling the screen. The pointer clicks into Messages. Then a swipe back lands on the browser, and a swipe forward lands on the whole Group again, not on one of its apps. | *Three apps, one place: a Group. It moves as one.* Then, smaller: *In the trial: Teams, ChatGPT and Google Chat.* |
 | 6 | 0:48–0:58 (10 s) | Pinned places keep their number | Keycaps **Super 1**, **Super 3**, **Super 2**: the view jumps to design, chat, browser. | *Pinned places keep their number. Super+1 is always design.* |
 | 7 | 0:58–1:08 (10 s) | Overview: every place in its row | **Super O**. The work shrinks into a row of three cards: *01 Design*, *02 Browser* and *03 Talk*, all pinned, the third marked as a Group of Chat, Assistant and Messages. The arrows move the selection; **Enter** returns to the chat Group. | *Overview: every place in its row.* |
 | 8 | 1:08–1:20 (12 s) | The Desk: work moves aside, untouched | **Super O** twice: the cards move aside and the Desk shows *Everything in its place.*, search, the three pinned places and the tools. Typing *des* in search; **Enter** returns to the design place, the shape where it was. | *The Desk: search, pins and tools. Your work waits behind it.* |

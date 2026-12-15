@@ -8,14 +8,14 @@ checkout, with ``flow-pointer`` on PATH. ``tests/run_notify_to_place_smoke.sh`` 
 
 The apps are the trial's (ADR-0022), opened as the trial opens them, on local pages the smoke serves (the guest's network
 breaks the real ones): three Chromium ``--app`` windows (``--ozone-platform=wayland``, one process, one profile), stand-ins
-for Teams, ChatGPT and Messages, made a side-by-side Group and pinned; a Firefox page (its own profile and ``--name``, as
+for Teams, ChatGPT and Google Chat, made a side-by-side Group and pinned; a Firefox page (its own profile and ``--name``, as
 Figma's Firefox), the browser place; and a Foot window, the Figma place, in the first column, all on a workspace of
 their own. Each page has a colour of its own, so a screenshot's middle row tells which apps the view shows.
 
 Checked, from the Figma place: a notification from ChatGPT's page shows a dot on the Group's space, its ChatGPT member
 and its pin (``unread_view``), and a click on it in the notifications panel runs the page's click handler, focuses
 ChatGPT and shows the whole Group (all three colours on screen, nothing else), and the dot goes; one from Firefox's page
-goes to the browser place; one from Messages loses its dot when Messages is focused another way, and stays in the panel;
+goes to the browser place; one from Google Chat loses its dot when Google Chat is focused another way, and stays in the panel;
 one from Teams, dismissed with x, takes its dot with it; one from ChatGPT while ChatGPT has the focus shows no dot, and its click leaves the focus there. Screenshots: the banner, the dot in Overview, the
 switcher and Desk, and each place after its click.
 
@@ -45,12 +45,12 @@ from pointer import Pointer, center
 
 HERE = Path(__file__).resolve().parent
 SESSION = HERE.parent / "session"
-APPS = {"teams": ("Teams", (200, 60, 60)), "chat": ("ChatGPT", (60, 170, 90)), "messages": ("Messages", (60, 90, 210)),
+APPS = {"teams": ("Teams", (200, 60, 60)), "chat": ("ChatGPT", (60, 170, 90)), "gchat": ("Google Chat", (60, 90, 210)),
         "firefox": ("Browser", (230, 190, 40))}
-GROUP = ["teams", "chat", "messages"]
-# A host of its own for each page, as the real apps have (teams.microsoft.com, chatgpt.com, messages.google.com): a
+GROUP = ["teams", "chat", "gchat"]
+# A host of its own for each page, as the real apps have (teams.microsoft.com, chatgpt.com, chat.google.com): a
 # notification names its page's origin, not its path, so two web apps on one host cannot be told apart.
-HOSTS = {"teams": "127.0.0.2", "chat": "127.0.0.3", "messages": "127.0.0.4", "firefox": "127.0.0.5"}
+HOSTS = {"teams": "127.0.0.2", "chat": "127.0.0.3", "gchat": "127.0.0.4", "firefox": "127.0.0.5"}
 NEUTRALISE = {
     "route": ("shell.qml", '        spaceAction("focus-sender", sender)\n', "        // neutralised: no focus-sender\n"),
     "in-view": ("spaces.py", '    for ident in [*ends, member["id"]]:\n', '    for ident in [member["id"]]:\n'),
@@ -456,7 +456,7 @@ class Smoke:
         self.check("a dot on the Group's space, on ChatGPT in it, and on the Group's pin",
                    view.get("windows") == {str(self.ids["chat"]): 1} and space.get("unread") == 1 and member.get("unread") == 1
                    and pin.get("unread") == 1, json.dumps(view.get("windows")) + f", space {space.get('unread')}, pin {pin}")
-        self.check("the space's name says it", space.get("name") == "Return to Teams + ChatGPT + Messages, ChatGPT 1 unread",
+        self.check("the space's name says it", space.get("name") == "Return to Teams + ChatGPT + Google Chat, ChatGPT 1 unread",
                    space.get("name", ""))
         for surface, toggle, close in (("overview", "overview", "overview_close"), ("switcher", "switcher", "switcher"),
                                        ("desk", "toggle", "leave")):
@@ -480,7 +480,7 @@ class Smoke:
         view = self.unread()
         self.check("ChatGPT's dot went (the click dismissed it)", not view.get("windows"), json.dumps(view.get("windows")))
         space = self.group_space(view) or {}
-        self.check("and the space's name no longer says it", space.get("name") == "Return to Teams + ChatGPT + Messages",
+        self.check("and the space's name no longer says it", space.get("name") == "Return to Teams + ChatGPT + Google Chat",
                    space.get("name", ""))
 
         # 2. From Figma's place, a notification from the browser's page.
@@ -495,15 +495,15 @@ class Smoke:
                    f"focused {focused}, browser {self.ids['firefox']}")
         self.check("the browser fills the screen", row["firefox"] >= 0.9, json.dumps(row))
 
-        # 3. One from Messages, then Messages focused another way (as Super+number or the switcher do): its dot goes,
+        # 3. One from Google Chat, then Google Chat focused another way (as Super+number or the switcher do): its dot goes,
         # though the notification stays in the panel.
         self.focus(self.ids["figma"])
-        self.notify("messages", "Messages one")
-        self.wait_dot("messages")
-        self.focus(self.ids["messages"])
+        self.notify("gchat", "Google Chat one")
+        self.wait_dot("gchat")
+        self.focus(self.ids["gchat"])
         time.sleep(1)
-        self.check("Messages' dot went when it took the focus, the notification still waiting",
-                   not self.unread().get("windows") and "Messages one" in (self.json("inbox") or []),
+        self.check("Google Chat's dot went when it took the focus, the notification still waiting",
+                   not self.unread().get("windows") and "Google Chat one" in (self.json("inbox") or []),
                    json.dumps(self.unread().get("windows")))
 
         # One from Teams, dismissed with x: its dot goes, and nothing moves.
@@ -534,20 +534,20 @@ class Smoke:
         self.check("its click leaves ChatGPT focused and the Group in view",
                    focused == self.ids["chat"] and all(row[a] >= 0.15 for a in GROUP) and row["firefox"] <= 0.01, json.dumps(row))
 
-        # 5. One each from Teams and Messages, then ChatGPT's clicked from Figma's place: the way to ChatGPT focuses the
+        # 5. One each from Teams and Google Chat, then ChatGPT's clicked from Figma's place: the way to ChatGPT focuses the
         # Group's ends, and their dots stay, as the user never stopped at them.
         self.focus(self.ids["figma"])
-        for app, title in (("teams", "Teams two"), ("messages", "Messages two"), ("chat", "Chat three")):
+        for app, title in (("teams", "Teams two"), ("gchat", "Google Chat two"), ("chat", "Chat three")):
             self.notify(app, title)
-        three = {str(self.ids[app]): 1 for app in ("teams", "messages", "chat")}
+        three = {str(self.ids[app]): 1 for app in ("teams", "gchat", "chat")}
         if not self.measure:
             wait_for(lambda: self.unread().get("windows") == three, lambda: f"three dots ({self.unread().get('windows')})",
                      timeout=5)
         clicked = self.click("Chat three")
         handled, focused, row = self.after_click("chat", "Chat three", clicked, "after-third-click.png")
         windows = self.unread().get("windows")
-        self.check("going to ChatGPT through the Group's ends left Teams' and Messages' dots",
-                   focused == self.ids["chat"] and windows == {str(self.ids["teams"]): 1, str(self.ids["messages"]): 1},
+        self.check("going to ChatGPT through the Group's ends left Teams' and Google Chat's dots",
+                   focused == self.ids["chat"] and windows == {str(self.ids["teams"]): 1, str(self.ids["gchat"]): 1},
                    f"focused {focused}, dots {json.dumps(windows)}")
 
     def finish(self):

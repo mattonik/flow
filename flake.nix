@@ -75,7 +75,7 @@
       # XWayland every one is Chromium-browser); Figma a Firefox of its own name, whose profile reopens its tabs.
       trialApp = name: (lib.findFirst (p: lib.getName p == "trial-app-${name}") (throw "no trial-app-${name}")
         config.environment.systemPackages).text;
-      webApps = map trialApp [ "teams" "chatgpt" "messages" ];
+      webApps = map trialApp [ "teams" "chatgpt" "chat" ];
       logout = lib.findFirst (p: lib.getName p == "flow-logout") (throw "no flow-logout") config.environment.systemPackages;
       power = lib.findFirst (p: lib.getName p == "flow-power") (throw "no flow-power") config.environment.systemPackages;
       # Switched off, the option takes them all away, Chromium too.
@@ -94,6 +94,11 @@
         figmaFontsConfig.environment.systemPackages).text;
     in assert wrappers != [ ];
       assert builtins.all (text: lib.hasInfix "/bin/chromium --ozone-platform=wayland --app=https://" text) webApps;
+      # The talk place's third app is Google Chat, whose window ID the Groups, pins and notifications go by (ADR-0022); not
+      # Google Messages for web, which pairs only with an Android phone.
+      assert lib.hasInfix "--app=https://chat.google.com/" (trialApp "chat")
+        && lib.hasInfix "StartupWMClass=chrome-chat.google.com__-Default" (trialApp "chat");
+      assert !(lib.any (text: lib.hasInfix "messages.google.com" text) webApps);
       assert lib.hasInfix "/bin/firefox --name flow-figma --profile \"$profile\"" (trialApp "figma");
       assert lib.hasInfix "user_pref(\"browser.startup.page\", 3);" (trialApp "figma");
       # The browser place's Firefox reopens its tabs by default, a default the user's own setting overrides.

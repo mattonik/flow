@@ -496,7 +496,7 @@ let
     chromium figma figmaEntry
     (webApp "Teams" "https://teams.microsoft.com/")
     (webApp "ChatGPT" "https://chatgpt.com/")
-    (webApp "Messages" "https://messages.google.com/web/")
+    (webApp "Chat" "https://chat.google.com/")
   ];
 in {
   options.services.flow.enable = lib.mkEnableOption "the experimental Flow session";
@@ -559,7 +559,7 @@ in {
     default = true;
     description = ''
       Whether to install the apps of the Floe or Omarchy trial (docs/engineering/ADR-0020-floe-or-omarchy-trial.md,
-      ADR-0022-trial-apps.md): Chromium, with Teams, ChatGPT and Google Messages as web apps, each with an app ID and a
+      ADR-0022-trial-apps.md): Chromium, with Teams, ChatGPT and Google Chat as web apps, each with an app ID and a
       desktop entry of its own, and Figma (`flow-figma`), Firefox in a profile of its own. Firefox reopens its last
       windows and tabs by default (`browser.startup.page` 3, as a policy's default, which the user's own setting
       overrides), so the browser comes back with its tabs after a log out (of several windows, only one). On

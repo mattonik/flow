@@ -10,7 +10,7 @@ A sender is a dict: ``app_name``, ``desktop_entry``, ``pid`` (or None) and ``bod
 import re
 
 # Chromium names an ``--app=URL`` window after the URL: ``chrome-teams.microsoft.com__-Default`` for
-# https://teams.microsoft.com/, and ``chrome-messages.google.com__web_-Default`` for .../web/ (ADR-0022): the host,
+# https://teams.microsoft.com/, and ``chrome-chat.google.com__-Default`` for https://chat.google.com/ (ADR-0022): the host,
 # then "_". Other browsers built on Chromium are thought to use a prefix of their own; add one once it is seen.
 WEB_APP_PREFIXES = ("chrome",)
 # A notification from a web page carries the page's origin as the first line of its body, then a blank line
