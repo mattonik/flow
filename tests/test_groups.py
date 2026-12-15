@@ -342,6 +342,33 @@ class RenamedAppTest(unittest.TestCase):
         self.assertEqual(saved["members"], group["members"])
         self.assertEqual(saved["app_id"], members[0])
 
+    def test_a_stacked_group_keeps_its_heights_and_bindings(self):
+        teams = "chrome-teams.microsoft.com__-Default"
+        group = {"id": "g", "label": "Talk", "members": [teams, self.OLD], "layout": "stack",
+                 "stack_ratios": {teams: 0.6, self.OLD: 0.4},
+                 "bound": {"session": "s", "windows": {teams: 1, self.OLD: 2}}}
+        with tempfile.TemporaryDirectory() as directory:
+            state = Path(directory)
+            (state / "groups.json").write_text(json.dumps({"version": 1, "groups": [group]}))
+            (state / "groups.initialized").write_text("")
+            loaded = groups.load(state)[0]
+        self.assertEqual(groups.stack_ratios(loaded), {teams: 0.6, self.NEW: 0.4})
+        self.assertEqual(loaded["bound"]["windows"], {teams: 1, self.NEW: 2})
+
+    def test_a_group_holding_both_ids_keeps_the_new_one_once(self):
+        self.assertEqual(groups.migrate([{"id": "g", "members": ["a", self.OLD, self.NEW]}])[0]["members"],
+                         ["a", self.NEW])
+
+    def test_a_saved_session_and_a_snapshot_follow_the_app(self):
+        session = {"windows": [{"app_id": self.OLD, "column": 3}], "groups": [{"id": "g", "members": [self.OLD]}]}
+        self.assertEqual(groups.rename_deep(session)["windows"][0]["app_id"], self.NEW)
+        self.assertEqual(groups.rename_deep({"apps": [self.OLD + ".desktop", "other.desktop"]}),
+                         {"apps": [self.NEW + ".desktop", "other.desktop"]})
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "groups.json"
+            path.write_text(json.dumps({"groups": [{"id": "g", "label": "T", "members": ["a", self.OLD]}]}))
+            self.assertEqual(spaces.saved_groups(path)[0]["members"], ["a", self.NEW])
+
     def test_a_single_app_pin_of_the_old_app_follows_it(self):
         self.assertEqual(groups.migrate([{"id": "x", "app_id": self.OLD}]), [{"id": "x", "app_id": self.NEW}])
 

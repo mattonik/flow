@@ -3162,11 +3162,14 @@ ADR-0020 check 2).
   (Chromium's `--app` ID for that URL); `flake.nix`'s module check asserts the entry's URL and ID, and that no web app
   still names messages.google.com. Notifications need no code: `session/notify_sender.py` maps a window by its host, and
   chat.google.com is a host of its own (its unit tests use it).
-- **Saved Groups and pins.** `groups.RENAMED_APPS` maps the old ID to the new one; `groups.load` and `pin_store.read` swap
-  it in the Groups' `members` and `last_focused_app` and in the pins' `app_id` and `members`, so a Group pinned before
-  keeps its place with Chat in the old member's position (written back at the next save). A saved *session* file
-  (recovery's) keeps the old ID until the next automatic save rewrites it from the live windows; recovery from one older
-  than this change shows the old window as not installed, as for any removed app (not tried).
+- **Saved Groups, pins, sessions and snapshots.** `groups.RENAMED_APPS` maps the old ID to the new one, and
+  `groups.rename_deep` swaps it wherever it stands in saved JSON, as a string or a dict key (`members`, `stack_ratios`,
+  `bound.windows`, `app_id`, a snapshot's `….desktop` names). It runs when `groups.load`, `pin_store.read`,
+  `spaces.saved_groups`, recovery's reads of `session.json` (and of a set-aside session), `trial_log.saved_apps` and
+  `snapshot.parse` read. A Group pinned before keeps its place with Chat in the old member's position, and a Group that
+  held both IDs keeps one. The files change on disk only at the next write, so an idle registry keeps the old ID until
+  then. Recovery of a side-by-side Group from a `session.json` the old build wrote is covered by the unit tests of the
+  swap, not run in the guest. Delete the map once no saved file of the trial can hold the old ID.
 - **Tested.** The unit suite (1450 tests, 16 skipped) passes; `RenamedAppTest` fails with `renamed()` returning its argument
   and passes again. In the guest (the VM on this Mac, signed out, on this branch's build): `niri_trial_apps_smoke.py prepare`
   opened the five apps from the installed entries, Chat's `chrome-chat.google.com__-Default.desktop` in 0.3 s, and made

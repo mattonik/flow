@@ -126,19 +126,32 @@ RENAMED_APPS = {"chrome-messages.google.com__web_-Default": "chrome-chat.google.
 
 
 def renamed(app_id):
-    return RENAMED_APPS.get(app_id, app_id) if isinstance(app_id, str) else app_id
+    if not isinstance(app_id, str):
+        return app_id
+    stem, dot, suffix = app_id.partition(".desktop")
+    if dot and not suffix and stem in RENAMED_APPS:  # an entry's file name, as a snapshot's apps list it
+        return RENAMED_APPS[stem] + ".desktop"
+    return RENAMED_APPS.get(app_id, app_id)
+
+
+def rename_deep(value):
+    """``value`` (saved JSON) with the old app ID swapped wherever it stands, as a string or as a dict key: a Group's
+    ``members``, ``stack_ratios`` and ``bound.windows``, a pin's ``app_id``, a saved session's windows."""
+    if isinstance(value, dict):
+        return {renamed(key): rename_deep(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [rename_deep(item) for item in value]
+    return renamed(value)
 
 
 def migrate(entries):
-    """The saved Groups or pins, their app IDs swapped for the apps' current ones (in place; the entries)."""
-    for entry in entries if isinstance(entries, list) else []:
-        if not isinstance(entry, dict):
-            continue
-        for key in ("app_id", "last_focused_app"):
-            if key in entry:
-                entry[key] = renamed(entry[key])
-        if isinstance(entry.get("members"), list):
-            entry["members"] = [renamed(app) for app in entry["members"]]
+    """The saved Groups or pins with their app IDs swapped for the apps' current ones, in place. A Group that held both
+    IDs keeps the new one once."""
+    if isinstance(entries, list):
+        for index, entry in enumerate(entries):
+            entries[index] = entry = rename_deep(entry)
+            if isinstance(entry, dict) and isinstance(entry.get("members"), list):
+                entry["members"] = list(dict.fromkeys(entry["members"]))
     return entries
 
 
