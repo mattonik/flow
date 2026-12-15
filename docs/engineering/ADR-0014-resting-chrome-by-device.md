@@ -148,8 +148,7 @@ band instead, so no exception is needed there.
 [ADR-0025](ADR-0025-keyboard-ownership.md) gives every surface that takes the keyboard one rule. For the Island on a
 plain screen:
 - **A press on the edge strip, or a click on the clock pill,** opens it with the keyboard: Escape closes
-  it, and a click anywhere else closes it and goes no further. Like the edge's, it closes when the pointer leaves;
-  resting where it pressed counts as on the edge, though the strip is hidden while the Island has the keys.
+  it, and a click anywhere else closes it and goes no further. Like the edge's, it closes when the pointer leaves.
 - **The pointer resting at the edge** opens it without the keyboard, so brushing the edge never takes typing away from
   the app. A press on it is a click, and from then on it has the keyboard and closes on a click away.
 - **Click-away is one catcher on every screen,** shared by all of Floe's surfaces. It is mapped when the shell starts,

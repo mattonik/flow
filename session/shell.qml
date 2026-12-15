@@ -2678,6 +2678,7 @@ ShellRoot {
     // Rule 2's click-away: on with any surface open, but the Island opened by the pointer resting at the edge (it has no
     // keys until it is clicked, and closes when the pointer leaves).
     readonly property bool surfaceCatching: surfaceNames.some(name => name === "island" ? islandOpen && islandOpenedBy !== "edge" : surfaceIsOpen(name))
+    readonly property bool catchingBesideIsland: surfaceNames.some(name => name !== "island" && surfaceIsOpen(name))
     // Rule 4: Up and Down move to the nearest row above or below, Left and Right along the row, by where the controls
     // are drawn, among the controls Tab reaches in the surface's window. From no control, Down and Right go to the
     // first, Up and Left to the last. A control that uses an arrow itself (a slider, a text field, a choice) has
@@ -2838,29 +2839,12 @@ ShellRoot {
                     if (mouse.y < 1) root.edgeDisarmedScreen = surfaceCatcher.modelData.name
                     root.closeAllSurfaces()
                 }
-                // Over the hidden strip's row the catcher stands in for it (edgeHiddenUnderPointer); the pointer's first
-                // move tells where it is (Niri sends no enter to a surface that grows under a still pointer).
-                hoverEnabled: true
-                onPositionChanged: mouse => root.catcherOnEdge(surfaceCatcher.modelData.name, mouse.y < 1)
-                onExited: root.catcherOnEdge(surfaceCatcher.modelData.name, false)
-                onEnabledChanged: if (!enabled) root.catcherOnEdge(surfaceCatcher.modelData.name, false)
             }
         }
     }
     property string edgeDisarmedScreen: ""
-    // The screen whose top row the pointer rests on while its strip is hidden (a surface has the keys): for the Island,
-    // that is still the edge, so an Island opened by a press there stays open until the pointer leaves.
-    property string catcherEdgeScreen: ""
-    // The strip hid under the pointer: it comes back disarmed (the pointer resting there since is no new rest, and
-    // Escape on an Island it opened must not open another), and the catcher stands in for its row meanwhile.
-    function edgeHiddenUnderPointer(name: string): void {
-        edgeDisarmedScreen = name
-        if (surfaceCatching) catcherEdgeScreen = name
-    }
-    function catcherOnEdge(name: string, on: bool): void {
-        if (on) catcherEdgeScreen = name
-        else if (catcherEdgeScreen === name) catcherEdgeScreen = ""
-    }
+    // The strip hid under the pointer: it comes back disarmed, so the pointer resting there since is no new rest.
+    function edgeHiddenUnderPointer(name: string): void { edgeDisarmedScreen = name }
     // A strip that comes back disarmed but not under the pointer saw no leave: a second after, the disarm lapses.
     Timer { id: edgeDisarmCheck; interval: 1000; onTriggered: if (root.edgeHoveredScreen !== root.edgeDisarmedScreen) root.edgeDisarmedScreen = "" }
     function reveal(item) {
@@ -4228,6 +4212,7 @@ ShellRoot {
         function island_state(): string {
             const on = variants => variants.instances.filter(w => w.visible).map(w => w.screen ? w.screen.name : "")
             return JSON.stringify({ open: workIsland.visible, asked_open: root.islandOpen, screen: root.islandScreenName, by: root.islandOpenedBy,
+                                    edge_hovered: root.edgeHoveredScreen, edge_disarmed: root.edgeDisarmedScreen,
                                     asked_at: root.islandAskedAt, shown_at: root.islandShownAt, dwell_ms: root.islandDwell,
                                     edges: on(edgeStrips), pills: on(clockPills), clock_pill: pillPreferences.clockPill,
                                     main: root.mainDisplayName,
@@ -7147,11 +7132,12 @@ ShellRoot {
             required property var modelData
             readonly property bool hovered: edgeArea.containsMouse
             screen: modelData
-            // Not while a surface is open (ADR-0025 rule 2): the strip is mapped again after the screen's catcher each
-            // time it shows, so it is above it, and a rest or a press there would open the Island over the surface
-            // instead of the press closing it.
+            // Not while a surface other than the Island is open (ADR-0025 rule 2): the strip is mapped again after the
+            // screen's catcher each time it shows, so it is above it, and a rest or a press there would open the Island
+            // over the surface instead of the press closing it. Over the Island alone it stays: a rest or a press there
+            // does nothing to an open Island, and the pointer resting on it keeps one it opened open, as before.
             visible: !root.bandFor(modelData) && !root.workCovered && !root.switcherOpen && !root.searchOpen && !root.overviewOpen
-                && !root.surfaceCatching
+                && !root.catchingBesideIsland
             onVisibleChanged: {
                 if (!visible && root.edgeHoveredScreen === modelData.name) {
                     root.edgeHiddenUnderPointer(modelData.name)
@@ -7375,7 +7361,7 @@ ShellRoot {
             // The card counts as well as the surface: over the card's buttons only the card's handler sees the pointer.
             const onIsland = islandHover.hovered || islandSurfaceHover.hovered
             const here = onIsland || appMenuButton.hovered
-                || (!!root.islandScreenName && [root.edgeHoveredScreen, root.catcherEdgeScreen, root.pillHoveredScreen].includes(root.islandScreenName))
+                || (!!root.islandScreenName && (root.edgeHoveredScreen === root.islandScreenName || root.pillHoveredScreen === root.islandScreenName))
             if (onIsland) reached = true
             if (here) { away = 0; entered = true; return }
             if (!entered) return

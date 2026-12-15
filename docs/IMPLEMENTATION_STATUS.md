@@ -1481,7 +1481,7 @@ surface repeats them.
   - Escape repeating while held: *Timed out waiting for Escape to step back from the Network page* (it closed the panel);
   - a dismiss by mouse handing focus on: *A dismiss by mouse left the focus ring on 'Open Focus test: Backup 6 finished'*;
   - the name field not claiming Escape: *Escape in the Group's name field moved focus from 'Rename Group ' to None*;
-  - the catcher not standing in for the strip hidden under the pointer: CATCHER.
+  - the edge strip hidden over the Island too: ISLANDSTRIP.
 
   On the branch's installed build: INSTALLED. Screenshots (development shells of main 4d7fdf5 and the branch at 0f9374e):
   `docs/screenshots/2026-12-15-keyboard-ownership/`.
