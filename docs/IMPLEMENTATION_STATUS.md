@@ -347,7 +347,7 @@ Flow used Niri's own Overview (a vertical zoom of workspaces), fuzzel for search
 - **Overview** (Super+O, the home indicator, Desk's *Overview*, the Platform API's `ShowOverview`):
   - **Header:** "YOUR WORK / MAIN DISPLAY", **Overview.** and "Every space in its place."
   - **The row:** this display's spaces in one row, the selected one centred with a 2 px ring. Each card has a caption with its pin number or a dot, its name, and PINNED, GROUP or SPACE.
-  - **Navigation:** half-pill rails at the screen's edges. A tool bar: *Open selected*, *Pin space* or *Unpin*, ← →, and *Your desk*. *Shortcuts* opens Niri's hotkey overlay.
+  - **Navigation:** half-pill rails at the screen's edges. A tool bar: *Open selected*, *Pin space* or *Unpin*, ← →, and *Your desk*. *Shortcuts* opens Floe's shortcuts sheet.
   - **Keys:** Left/Right, Home/End and the wheel choose; Enter or a click returns; Up, or the home indicator again, goes on to Desk; Escape returns unchanged.
   - **The selection** is a space, not a position, so it stays put when a refresh replaces the list, for example when a title changes or a window opens.
   - **Card images:** Niri offers no capture of one window, but a space fills its display while focused. So each card shows the snapshot taken the last time its space was on screen, as a phone's app switcher does: `grim`, at the display's own resolution (scaling in `grim` cost more than the capture), decoded at 640 px wide, cropped exactly to below the Island and above the home indicator.
@@ -396,7 +396,7 @@ The Island and Desk now follow the prototype (`docs/Flow_v1.0_Contextual_Menus.h
   - **Search field:** "Search anything, start anywhere…" with *Super K*, 59 px tall with a 15 px radius.
   - **Pinned spaces:** cards, two to a row (one per row in *Edit pins*, with its arrows and ×), with the pin number in the accent. A long display name in the section label is cut short with an ellipsis.
   - **Tools:** four tiles, 80 px tall: *Search*, *Apps*, *Files* and *Settings*. On a screen narrower than about 750 px (content under 700 px), the pins and tools stack.
-  - **The foot:** what is on this display ("3 spaces · 2 pinned · 1 Group"), then the ways on: *Overview*, *Spaces* (the switcher), *? Shortcuts* (Niri's hotkey overlay) and *Return to work*. They are quiet, link-like 44 px buttons that hover and focus reveal. On a narrow screen (content under 560 px) the summary takes a line of its own above them.
+  - **The foot:** what is on this display ("3 spaces · 2 pinned · 1 Group"), then the ways on: *Overview*, *Spaces* (the switcher), *? Shortcuts* (Floe's shortcuts sheet) and *Return to work*. They are quiet, link-like 44 px buttons that hover and focus reveal. On a narrow screen (content under 560 px) the summary takes a line of its own above them.
   - **Notifications** left Desk's tools: the Island's bell, which Desk also shows, opens them.
   - **No overlaps:** Desk's content stays between the Island's 44 px band and the home indicator's 44 px band, and never scrolls under either one. Their input would otherwise take the foot's clicks.
   - **Glass:** the field, cards and tiles share a new `glass` button variant: a 4% wash of the text colour (8% under the pointer), and an edge at half the border's strength that turns to the accent under the pointer. See the accessibility audit for why the edge may be faint.
@@ -1494,12 +1494,12 @@ A NEMESIS review of the first version found these problems, which the second ver
 - Desk, without and then with its settings;
 - Overview, where Tab goes through the Island and the tools (the cards are chosen with the arrow keys);
 - search, where focus starts in the field;
-- the Spaces switcher, first with the test's window as the current space, then with it as a Layer;
+- the Spaces switcher, first with the test's window as the current space, then with it as a Layer, then with a Group of three apps current;
 - Quick settings;
 - Notifications.
 
 **What it checks on each surface:**
-- **Tab and Shift+Tab** go round every enabled control. The test decides which controls Tab must reach, not the shell: every enabled control, except a list the test names (Overview's edge rails), which must stay out of the Tab order. Each step must land on the next control in reading order that is enabled at that moment: rows top to bottom, with a switcher card's controls as one block. Once the card row scrolls, its "‹" button becomes enabled. If the controls change during a walk, the walk fails.
+- **Tab and Shift+Tab** go round every enabled control. The test decides which controls Tab must reach, not the shell: every enabled control, except a list the test names (Overview's edge rails), which must stay out of the Tab order. Each step must land on the next control in reading order that is enabled at that moment: rows top to bottom, with a switcher card's controls as one block, and in a Group card each app's column (the app, then its own ↑ ↓ × below it) as a block of its own. That is the accessibility tree's order (Qt's item order), and it keeps each move button next to the app it moves (WCAG 2.4.3); the columns stand 12 px apart, three times the gap inside one, so they show as columns. The smoke checks each such block against the layout: one app with only its move and remove buttons under it, inside its card, the columns side by side and at least three times as far apart as the buttons inside one. It also checks that a stacked card's apps are not such blocks: they are read along the card's row. Once the card row scrolls, its "‹" button becomes enabled. If the controls change during a walk, the walk fails.
 - **The focus ring** surrounds the focused control in the `focus` token, and no other control has one. Screenshot pixels are sampled where the design puts the ring, which the test holds: 3 px outside a button, 1 px inside an Island pill, 1 px outside a switch's indicator, at a text field's edge. Surfaces are placed from the anchors and margins the shell reports.
 - **Return and keypad Enter** activate the focused control: they open Desk settings, toggle a switch both ways, move Overview's selection, close the switcher, search and Quick settings, and dismiss a notification.
 - **Escape, or Return or Enter on Close,** shuts the surface. Keys then reach the app and focus is back on it, and no key reached it while the surface was open.
@@ -1536,7 +1536,8 @@ The shell's read-only `controls` IPC call reports what each control shows. Qt ex
   Names in states the smoke does not reach were fixed the same way but are not checked:
   - Pin here and Make this the main display;
   - a Group's window buttons, now named by the app they show;
-  - the Group card and repair actions.
+  - a side-by-side Group's ‹ › and Stack buttons, and Keep new app order;
+  - repair actions.
 
   Add to Group on a card now shows the whole app name, elided, instead of a 24-character cut that the name could not contain.
 - **"Current" missing.** The current space's card showed "Current" but did not report it to assistive technology.
@@ -1598,7 +1599,8 @@ The `checks.module` assert was built in the guest (aarch64). It passed on this b
 
 Not verified:
 - **A running screen reader:** the accessibility tree was checked, but Orca was not run, so speech and focus announcements were not heard.
-- **The opt-in app menu** and Group card controls: the smoke does not open them.
+- **The opt-in app menu:** the smoke does not open it.
+- **A Group card's other states:** the smoke's Group is stacked, so a side-by-side Group's ‹ › and Stack buttons are never shown. It presses no ↑, ↓ or ×, so the order never changes and Keep new app order never appears.
 - **Focus lost when content is rebuilt or a control disables itself:**
   - A window title that changes rebuilds the switcher's cards.
   - A space action started from the keyboard disables the cards until it ends. On Desk, Pin current space, Make this the main display, Pin here and the pin edit buttons disable themselves while their own action runs, and the pins are rebuilt, so reordering pins from the keyboard loses focus at every step.

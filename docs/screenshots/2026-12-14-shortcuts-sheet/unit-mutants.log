@@ -1,0 +1,34 @@
+killed bind missing from the list
+killed new bind in niri.kdl
+killed bind listed twice
+killed Super+K rebound to apps
+killed Super+Shift+Right to the workspace below
+killed Super+Shift+Right to the next monitor
+killed Super+Equal shorter, not wider
+killed Super+Alt+3 to display 7
+killed Super+Down focuses up
+killed mixed modifiers
+killed section renamed
+killed reader keeps the IPC prefix
+killed reader drops quoted properties
+killed Niri's overlay bound directly
+killed no fallback without a shell
+killed shell answers nothing
+killed list not installed
+killed Desk button opens Niri's overlay
+killed Desk button opens Niri's overlay (desk layout test)
+killed Overview button closes only
+killed Island left open
+killed Niri's overview left open
+killed Desk keeps the keyboard
+killed Search leaves the sheet open
+killed snapshot with the sheet up
+killed auto layout under the sheet
+killed app menu follows the sheet
+killed no digit runs
+killed no arrows
+killed filter keeps everything
+killed filter misses what binds do
+killed filter misses the binds
+killed spoken keys without modifiers
+all killed

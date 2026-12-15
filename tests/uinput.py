@@ -33,8 +33,9 @@ BTN_TOOL_DOUBLETAP, BTN_TOOL_TRIPLETAP, BTN_TOOL_QUADTAP, BTN_TOOL_QUINTTAP = 0x
 INPUT_PROP_POINTER, INPUT_PROP_DIRECT, INPUT_PROP_BUTTONPAD = 0x00, 0x01, 0x02
 TOOLS = {1: BTN_TOOL_FINGER, 2: BTN_TOOL_DOUBLETAP, 3: BTN_TOOL_TRIPLETAP, 4: BTN_TOOL_QUADTAP, 5: BTN_TOOL_QUINTTAP}
 
-KEYS = {"esc": 1, "minus": 12, "equal": 13, "tab": 15, "enter": 28, "leftctrl": 29, "leftshift": 42, "leftalt": 56, "home": 102, "up": 103,
-        "left": 105, "right": 106, "end": 107, "down": 108, "leftmeta": 125, "super": 125}
+KEYS = {"esc": 1, "minus": 12, "equal": 13, "backspace": 14, "tab": 15, "enter": 28, "leftctrl": 29, "leftshift": 42, "slash": 53,
+        "leftalt": 56, "home": 102, "up": 103, "pageup": 104, "left": 105, "right": 106, "end": 107, "down": 108, "pagedown": 109,
+        "leftmeta": 125, "super": 125}
 KEYS.update({str(n): 1 + n for n in range(1, 10)}, **{"0": 11})
 KEYS.update({c: code for c, code in zip("qwertyuiop", range(16, 26))})
 KEYS.update({c: code for c, code in zip("asdfghjkl", range(30, 39))})

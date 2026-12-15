@@ -1,0 +1,8 @@
+hold 2026-12-14T13:47:33Z system /nix/store/xilrss6djpim0qhzr538qp2vxl71z67j-nixos-system-floe-test-26.11.20261107.f4a03c0
+=== nocheck 1 13:47:33
+rc=1
+Focus walk test failed: switcher: Tab from Space 2 went to ↓, not Space 3, in reading order ['Stack with next', 'Separate stack', 'Live overview', 'Make Layer', 'Close', 'foot', 'Make space', 'Add to Group', 'Close', 'Space 2 + Space 3 + Space 4', 'Space 2', 'Space 3', 'Space 4', '↑', '↓', '×', '↑', '↓', '×', '↑', '↓', '×', 'Add Space 5 to Group', 'Rename', 'Tabs / stack', 'Side by side', 'Auto layout: off', 'Pin Group', 'Dissolve', 'Space 5', 'Space 6', 'Space 7']
+=== flat 1 13:50:10
+rc=1
+Focus walk test failed: switcher: Tab from Space 2 went to ↓, not Space 3, in reading order ['Stack with next', 'Separate stack', 'Live overview', 'Make Layer', 'Close', 'foot', 'Make space', 'Add to Group', 'Close', 'Space 2 + Space 3 + Space 4', 'Space 2', 'Space 3', 'Space 4', '↑', '↓', '×', '↑', '↓', '×', '↑', '↓', '×', 'Add Space 5 to Group', 'Rename', 'Tabs / stack', 'Side by side', 'Auto layout: off', 'Pin Group', 'Dissolve', 'Space 5', 'Space 6', 'Space 7']
+done 13:52:45 flow-shell active
