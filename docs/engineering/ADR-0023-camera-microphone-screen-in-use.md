@@ -147,7 +147,7 @@ Each entry carries a process ID: the stream's `application.process.id`, the devi
 `pid`. Walking up the parent processes to one that Niri knows as a window's (`niri msg -j windows` has each window's
 `pid`) gives the app and its windows, and Floe's app names (`spaces.app_name`).
 
-A limit: the trial's three web apps (Teams, ChatGPT and Messages) are one Chromium browser process with one profile
+A limit: the trial's three web apps (Teams, ChatGPT and Chat) are one Chromium browser process with one profile
 (ADR-0022). Their capture stream and camera belong to that process. So Floe can say *Chromium*, or name the place that
 holds those windows, but not which of the three is in the call. A portal cast has no `pid`, so the screen's row says what
 is shared, not who shares it. A window share's target names the window that is shared, not the one sharing it.
@@ -241,7 +241,7 @@ the same. Neither is the trial's machine.
 
 **In the opened Island (every option).** The top row shows the glyphs left of the clock. A press on them opens a small
 panel below the Island, like the others. It has one row per device: *Microphone: Chromium (Teams · ChatGPT ·
-Messages)*, *Screen: whole screen* or *Screen: window "…"*, with **Stop sharing** for a portal share (Niri's
+Chat)*, *Screen: whole screen* or *Screen: window "…"*, with **Stop sharing** for a portal share (Niri's
 `stop-cast`). There is no Stop for the camera or the microphone: Floe can't safely take a device back from an app, and
 muting the microphone is already Quick settings' job.
 
@@ -398,7 +398,7 @@ the same moment, behind the portal's dialog. The smoke checks *before the call* 
 
 **Naming, as seen.** Chromium's streams carry nothing that names the web app or the tab. All three web apps share one
 browser process, so the sign names all three: in the guest, by their app IDs (the run's entries aren't installed). With
-the trial's entries installed, it reads *Teams · ChatGPT · Messages*.
+the trial's entries installed, it reads *Teams · ChatGPT · Chat*.
 
 **What was built** (branch `claude/in-use-sign`):
 - `session/in_use.py`: the PipeWire graph from `pw-dump --monitor`, the rules for the microphone and the camera, Niri's

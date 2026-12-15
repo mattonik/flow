@@ -10,7 +10,7 @@ and Omarchy isn't tested on the Air, by the user's decision; where it is tested 
 ## Context
 
 **The workflow.** macOS Spaces: swipe between a full-screen Figma place, a full-screen browser place, and one place
-holding several smaller apps, such as Teams, Messages and ChatGPT
+holding several smaller apps, such as Teams, Chat and ChatGPT
 ([desktop options](DESKTOP_OPTIONS_WORKFLOW_REVIEW_2026-12.md)). No constant window management, and not every app
 tiled onto one screen. Touch is a later goal. The spec also names external monitors, docks, suspend and battery
 (§1, *Mobility*).
@@ -112,8 +112,9 @@ Fixes and features the MVP bar needs are on the path.
    10 December 2026; how Floe installs them is [ADR-0022](ADR-0022-trial-apps.md).
    - Teams and ChatGPT have no native Linux apps, so they run as web apps: Chromium `--app` windows, as Omarchy's web
      apps are.
-   - **Messages:** Apple's Messages doesn't exist on Linux under either system. Google Messages for web
-     (messages.google.com) stands in for it, as a third web app.
+   - **Chat:** Apple's Messages doesn't exist on Linux under either system. Google Chat (chat.google.com) stands in
+     for it, as a third web app. Google Messages for web (messages.google.com) was chosen on 10 December 2026; on
+     15 December the user replaced it, because it pairs only with an Android phone and the user has an iPhone.
    - **The browser:** Firefox. Figma runs in a Firefox profile of its own (`flow-figma` on Floe), so the Figma place
      and the browser place are two apps, not two windows of one.
    - **Figma's browser.** The [browser research](BROWSER_RESEARCH_2026-12.md) finds Figma needs WebGL and only its
@@ -130,7 +131,7 @@ workspaces). Each line passes or fails; the log says which, and why.
 | # | Check | How it's shown | Floe today |
 |---|---|---|---|
 | 1 | Installs and boots to the session, with a fallback | The install log; for Floe `readlink /run/current-system`, and `flow-air-check` reports the booted generation, an earlier one to fall back to, and the EFI fallback loader | Guest only. The Air's profile is evaluated and built in CI (`nixosModules.intel-mac`); the install and boot are **new work** |
-| 2 | Three places: Figma, the browser, the three communication apps together | A screenshot of each | In the guest with the trial's apps since 11 December 2026 (ADR-0022): Teams, ChatGPT and Google Messages as a pinned side-by-side Group, beside pinned Figma and Firefox. Signed out: the guest's network breaks their pages, so signing in is checked on the Air |
+| 2 | Three places: Figma, the browser, the three communication apps together | A screenshot of each | In the guest with the trial's apps since 11 December 2026 (ADR-0022): Teams, ChatGPT and Google Chat (Google Messages until 15 December 2026) as a pinned side-by-side Group, beside pinned Figma and Firefox. Signed out: the guest's network breaks their pages, so signing in is checked on the Air |
 | 3 | One touchpad swipe lands on the next place, and a side-by-side Group isn't stopped in the middle of; a key goes straight to place N | Ten swipes each way, counting landings off target | Shown in the guest ([ADR-0021](ADR-0021-swipe-lands-on-a-place.md)): Floe reads the three-finger swipe and lands it on the next place. A uinput touchpad's 52 swipe landings (slow, quick, half, short, several in a row, from a Layer, and on a second display without focus) and 29 Super+N presses over Figma-like, browser and three-app side-by-side places all landed where expected; with the landing switched off, 35 didn't. The Air's touchpad and a real dock monitor are **untested**. With two displays, a half swipe that Niri snaps back stays where it was, and a swipe on the display without focus while a Layer is its active window keeps Niri's own snap, as Niri's IPC doesn't say which display the pointer is on |
 | 4 | Lock and unlock, lid-close suspend and resume, and a reboot each bring all three places back, the Group in its layout and sizes | The places before and after, for a stacked and a side-by-side Group; for Floe `flow-air-check` reports logind's lid and suspend settings and swayidle's hold on sleep for the lock | In the guest: lock and reboot of a stacked Group, and since 11 December 2026 lock, a real reboot and a log out and back in with the trial's apps, a side-by-side Group with unequal widths (ADR-0022), logged out through Search and by Super+Shift+E. Since 13 December 2026 the trial's apps stacked too, with unequal heights: their order, heights (within 32 px) and focused member came back after the lock, the reboot and both log outs. The lid in the guest: a uinput lid switch closed, logind saw it and suspended, swayidle's before-sleep started Flow's lock before the kernel's suspend entry, systemd-suspend ran, and the kernel froze and thawed the tasks (its freezer test, `pm_test`, both in the journal); with the lid open, the unlock brought the places back and the daily log recorded *unlock*. The guest can't wake itself (its RTC takes no alarm), so a real sleep with the clocks stopped, and the daily log's *resume*, are **new work** for the Air |
 | 5 | Real Wi-Fi joins; the battery level and the low-battery warning are right | Quick Settings or the bar, at a known battery level; for Floe `flow-air-check` reports wl, the Wi-Fi device and connection, UPower's battery level and the thresholds Floe's running shell warns at | Simulated Wi-Fi and a mock battery only: **new work** |

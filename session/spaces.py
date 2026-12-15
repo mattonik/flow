@@ -1845,7 +1845,7 @@ def live_order(group, workspace, windows, pins, groups):
 def saved_groups(path):
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-        groups = data.get("groups", []) if isinstance(data, dict) else []
+        groups = group_store.migrate(data.get("groups", [])) if isinstance(data, dict) else []
         if not isinstance(groups, list):
             return []
         return [g for g in groups if isinstance(g, dict) and isinstance(g.get("id"), str)

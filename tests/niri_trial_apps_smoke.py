@@ -3,7 +3,7 @@
 real reboot, and a log out and back in.
 
 The places: Figma (``flow-figma``, Firefox in a profile of its own) pinned first, the browser (Firefox) pinned second,
-and Teams, ChatGPT and Google Messages, Chromium web apps from the installed entries, as a pinned Group: side by side
+and Teams, ChatGPT and Google Chat, Chromium web apps from the installed entries, as a pinned Group: side by side
 with unequal widths (Teams one step wider), or with ``prepare --layout stack`` stacked in one column, Teams on top,
 with unequal heights (Teams one step taller). Either way ChatGPT has focus. Every app opens from the desktop entry the
 installed system has for it. A stacked Group must come back in its order, each app at its saved share of the column's
@@ -85,10 +85,10 @@ import niri_reboot_pins_smoke as base  # noqa: E402
 from niri_reboot_pins_smoke import Failed, check, wait_for, niri, read, ipc, load  # noqa: E402
 
 APPS = {"figma": "flow-figma", "browser": "firefox", "teams": "chrome-teams.microsoft.com__-Default",
-        "chatgpt": "chrome-chatgpt.com__-Default", "messages": "chrome-messages.google.com__web_-Default"}
+        "chatgpt": "chrome-chatgpt.com__-Default", "gchat": "chrome-chat.google.com__-Default"}
 NAMES = {app: name for name, app in APPS.items()}
-GROUP = ["teams", "chatgpt", "messages"]
-COLUMNS = [["figma"], ["browser"], ["teams"], ["chatgpt"], ["messages"]]  # side by side
+GROUP = ["teams", "chatgpt", "gchat"]
+COLUMNS = [["figma"], ["browser"], ["teams"], ["chatgpt"], ["gchat"]]  # side by side
 STACK_COLUMNS = [["figma"], ["browser"], GROUP]  # stacked: one column, Teams on top
 LAYOUTS = ("side-by-side", "stack")
 # How far a stacked app's height may be from its saved share of the column and count as restored, in logical pixels:
@@ -294,7 +294,7 @@ def verify(how, record, session):
     want_columns = expected_columns(record)
     wait_for(lambda: columns() == want_columns, lambda: f"{how}: columns {want_columns}, have {columns()}", timeout=30)
     order = "stacked in one column, Teams on top" if stacked(record) else "side by side"
-    check(f"{how}: Figma, the browser, then Teams, ChatGPT and Messages {order}, and no other window",
+    check(f"{how}: Figma, the browser, then Teams, ChatGPT and Google Chat {order}, and no other window",
           columns() == want_columns and not floating(), f"{columns()}; floating: {floating()}")
     ids = {name: window(name)["id"] for name in APPS}
     check(f"{how}: one window per app, from the installed entries' app IDs", True,
@@ -303,7 +303,7 @@ def verify(how, record, session):
 
     group_id = record["group"]["id"]
     mine = [g for g in load("groups.json")["groups"] if set(g["members"]) & {APPS[n] for n in GROUP}]
-    check(f"{how}: one Group holds Teams, ChatGPT and Messages", len(mine) == 1 and mine[0]["id"] == group_id,
+    check(f"{how}: one Group holds Teams, ChatGPT and Google Chat", len(mine) == 1 and mine[0]["id"] == group_id,
           json.dumps(mine))
     if base.group_identity(mine[0]) != record["group"]:
         group_diagnosis(how)
@@ -690,13 +690,13 @@ def prepare(run, what=None, layout="side-by-side"):
     members = record["group"].get("members") == [APPS[n] for n in GROUP]
     if layout == "stack":
         shares = record["group"].get("stack_ratios") or {}
-        check("prepare: the Group is Teams, ChatGPT and Messages stacked, Teams on top and one step taller, ChatGPT "
+        check("prepare: the Group is Teams, ChatGPT and Google Chat stacked, Teams on top and one step taller, ChatGPT "
               "focused", members and record["group"].get("layout", "stack") == "stack" and columns() == STACK_COLUMNS
               and shares.get(APPS["teams"], 0) > shares.get(APPS["chatgpt"], 1) and not height_misses(record)
               and record["heights"]["teams"] - record["heights"]["chatgpt"] > 2 * HEIGHT_SLACK
               and focused_name() == FOCUS, json.dumps([record["group"], record["heights"], focused_name()]))
     else:
-        check("prepare: the Group is Teams, ChatGPT and Messages side by side, Teams one step wider",
+        check("prepare: the Group is Teams, ChatGPT and Google Chat side by side, Teams one step wider",
               members and record["group"].get("layout") == "side-by-side"
               and record["widths"]["teams"] > record["widths"]["chatgpt"], json.dumps([record["group"], record["widths"]]))
     check("prepare: three pins, Figma, the browser, then the Group",

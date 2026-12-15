@@ -119,6 +119,42 @@ def remap_ratios(group, members):
         group.pop("stack_ratios", None)
 
 
+# Apps that changed their desktop ID, old to new. Saved Groups and pins keep the old ID until they are next written, so
+# reading them swaps it: a pin for the app that was replaced would otherwise stay as a member nothing can open.
+# Google Messages for web (an Android phone only) became Google Chat on 15 December 2026 (ADR-0022).
+RENAMED_APPS = {"chrome-messages.google.com__web_-Default": "chrome-chat.google.com__-Default"}
+
+
+def renamed(app_id):
+    if not isinstance(app_id, str):
+        return app_id
+    stem, dot, suffix = app_id.partition(".desktop")
+    if dot and not suffix and stem in RENAMED_APPS:  # an entry's file name, as a snapshot's apps list it
+        return RENAMED_APPS[stem] + ".desktop"
+    return RENAMED_APPS.get(app_id, app_id)
+
+
+def rename_deep(value):
+    """``value`` (saved JSON) with the old app ID swapped wherever it stands, as a string or as a dict key: a Group's
+    ``members``, ``stack_ratios`` and ``bound.windows``, a pin's ``app_id``, a saved session's windows."""
+    if isinstance(value, dict):
+        return {renamed(key): rename_deep(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [rename_deep(item) for item in value]
+    return renamed(value)
+
+
+def migrate(entries):
+    """The saved Groups or pins with their app IDs swapped for the apps' current ones, in place. A Group that held both
+    IDs keeps the new one once."""
+    if isinstance(entries, list):
+        for index, entry in enumerate(entries):
+            entries[index] = entry = rename_deep(entry)
+            if isinstance(entry, dict) and isinstance(entry.get("members"), list):
+                entry["members"] = list(dict.fromkeys(entry["members"]))
+    return entries
+
+
 def validate(data):
     if not isinstance(data, dict) or data.get("version") != 1 or not isinstance(data.get("groups"), list):
         raise ValueError("Invalid saved Groups; state was not changed")
@@ -155,7 +191,10 @@ def load(directory, create=True):
     path = directory / "groups.json"
     marker = directory / "groups.initialized"
     if path.exists():
-        result = validate(json.loads(path.read_text(encoding="utf-8")))
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(data, dict):
+            migrate(data.get("groups"))
+        result = validate(data)
         if create and not marker.exists():
             mark_initialized(directory)
         return result

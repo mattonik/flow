@@ -109,7 +109,7 @@ def parse(raw):
         data = json.loads(raw.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError, RecursionError) as exc:
         raise ValueError("Not a Flow workspace snapshot: it is not JSON") from exc
-    return validate(data)
+    return group_store.rename_deep(validate(data))  # after validate, which bounds the depth
 
 
 def dump(snapshot):
