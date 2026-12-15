@@ -52,6 +52,91 @@ class ReadingOrderTest(unittest.TestCase):
                     control("A1", 10, 190, 90, 44, first)]
         self.assertEqual([c["name"] for c in smoke.reading_order(controls)], ["header", "A", "A1", "A2", "B"])
 
+    def test_a_group_cards_apps_are_each_read_with_their_own_buttons(self):
+        # The switcher's Group of three as the shell lays it out: the card's button, a column per app 12 px apart (the
+        # app, then its ↑ ↓ × below it), then Rename's row. Each column is a block in the card (``groups``, outermost
+        # first), so its buttons follow their app, not the row across all three apps. The cards sit in the switcher's
+        # scrolling row (``views``), so a column is three blocks deep.
+        card, after = [10, 0, 464, 240], [484, 0, 220, 240]
+        columns = [[20 + 152 * i, 68, 140, 90] for i in range(3)]
+
+        def c(name, x, y, w=44, h=44, groups=(card,)):
+            return {"name": name, "start": [x, y, w, h], "card": groups[0], "groups": [list(g) for g in groups],
+                    "views": [[0, 0, 1280, 300]]}
+
+        controls = [c("Space 2 + Space 3 + Space 4", 20, 10, 444, 52)]
+        for i, column in enumerate(columns):
+            x = column[0]
+            controls += [c(f"Space {i + 2}", x, 68, 140, groups=(card, column)), c(f"↑ {i}", x, 114, groups=(card, column)),
+                         c(f"↓ {i}", x + 48, 114, groups=(card, column)), c(f"× {i}", x + 96, 114, groups=(card, column))]
+        controls += [c("Rename", 20, 164, 90), c("Side by side", 114, 164, 120), c("Space 5", 494, 10, 200, 84, (after,))]
+        self.assertEqual([x["name"] for x in smoke.reading_order(list(reversed(controls)))],
+                         [x["name"] for x in controls])
+
+
+
+class ColumnCheckTest(unittest.TestCase):
+    """``check_columns``: the switcher's Group step holds the shell's declared app columns to the card's layout."""
+
+    @staticmethod
+    def group(apps=3, step=152, inner=None, gap=4, layout=("↑", "↓", "×")):
+        """A Group card as ``controls("switcher")`` gives it. step: from one app column (140 px wide) to the next;
+        inner: the card's column's width, as the shell sizes it (``members.length * 152 - 12``); gap: between the
+        buttons in a column."""
+        inner = apps * 152 - 12 if inner is None else inner
+        card = [10, 0, inner + 20, 300]
+        listed = [{"kind": "button", "text": "Trio", "rect": [20, 10, inner, 52], "groups": [card]}]
+        for i in range(apps):
+            x = 20 + step * i
+            column = [x, 68, 140, 90]
+            listed.append({"kind": "button", "text": f"Space {i + 2}", "rect": [x, 68, 140, 44], "groups": [card, column]})
+            for j, glyph in enumerate(layout):
+                listed.append({"kind": "glyph", "text": glyph, "rect": [x + (44 + gap) * j, 114, 44, 44],
+                               "groups": [card, column]})
+        listed.append({"kind": "button", "text": "Rename", "rect": [20, 164, 90, 44], "groups": [card]})
+        return listed
+
+    def fails(self, listed, message):
+        with self.assertRaisesRegex(RuntimeError, message):
+            smoke.check_columns(listed)
+
+    def test_the_shells_group_card_passes(self):
+        smoke.check_columns(self.group())
+        smoke.check_columns(self.group(layout=("‹", "›")))
+
+    def test_columns_spilling_out_of_their_card_fail(self):
+        # 12 px between the columns in a card still sized for 4 px (n × 144 − 4): the last × ends 6 px past the card.
+        self.fails(self.group(inner=3 * 144 - 4), "not inside its card")
+
+    def test_columns_as_close_as_the_buttons_inside_one_fail(self):
+        self.fails(self.group(step=144, inner=3 * 144 - 4), "4 px apart, not 3 times the 4 px")
+
+    def test_a_column_that_is_not_an_app_over_its_buttons_fails(self):
+        self.fails(self.group(layout=()), "not an app with its move buttons")
+        listed = self.group()
+        rename = listed[-1]
+        listed[-1] = dict(rename, groups=listed[1]["groups"])
+        self.fails(listed, "not an app with its move buttons")
+        listed = self.group()
+        listed[2] = dict(listed[2], rect=[200, 114, 44, 44])
+        self.fails(listed, "not an app with its move buttons|not inside its card")
+
+    def test_columns_stacked_or_too_deep_or_missing_fail(self):
+        listed = self.group()
+        for c in listed[1 + 4:1 + 8]:
+            c["rect"] = [c["rect"][0] - 152, c["rect"][1] + 100, *c["rect"][2:]]
+            c["groups"] = [c["groups"][0], [20, 168, 140, 90]]
+        self.fails(listed, "not side by side")
+        listed = self.group()
+        listed[3] = dict(listed[3], groups=listed[3]["groups"] + [[0, 0, 1, 1]])
+        self.fails(listed, "not an app's column in a card")
+        self.fails(self.group(apps=2), "2 app columns in its cards, not 3")
+
+    def test_a_stacked_cards_apps_are_not_columns(self):
+        stack = [dict(c, groups=c["groups"][:1]) for c in self.group(layout=())]
+        smoke.check_columns(stack, apps=0)
+        with self.assertRaisesRegex(RuntimeError, "3 app columns in its cards, not 0"):
+            smoke.check_columns(self.group(layout=()), apps=0)
 
 
 class ScrolledReadingOrderTest(unittest.TestCase):
