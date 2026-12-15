@@ -460,8 +460,9 @@ def work_under_way():
 
 def pins_for_login(path):
     """At a login whose saved session was set aside as out of date: session.json becomes the pinned spaces alone
-    (pinned_session), so the login reopens them. None when it did not; else the pins it left out, each with why.
-    Not into work already open, as for a saved session; an error reading what is there reopens nothing, as before."""
+    (pinned_session), so the login reopens them. Whether it did, and the pins it left out, each with why; None when it
+    did not look at them. Not into work already open, as for a saved session; an error reading what is there reopens
+    nothing, as before."""
     try:
         if under_way_long_enough() and work_under_way() != []:
             return None
@@ -469,10 +470,9 @@ def pins_for_login(path):
         with flow_locks(path.parent, True):  # pins, Groups and session.json read and written as one
             workspace, _ = spaces.snapshot()
             data = pinned_session(path.parent, focused_display(workspace, path.parent)[0], left=left)
-            if not data:
-                return None
-            write_snapshot(path, data)
-            return left
+            if data:
+                write_snapshot(path, data)
+            return bool(data), left
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
         print(f"flow-recovery: the pinned spaces were not reopened: {exc}", file=sys.stderr)
         return None
@@ -548,10 +548,10 @@ def automatic(op, path, wait=True, pause=True):
                                          "be out of date; it was not reopened.", path)
                 # The pinned spaces are the user's places whatever the saved session missed: they are reopened,
                 # as a login with saving on reopens them.
-                left = pins_for_login(path)
-                if left is None:
+                opened, left = pins_for_login(path) or (False, [])
+                if not opened:  # nothing pinned, or nothing of it could open: said why, for Settings
                     marker.write_text("ready")
-                    return aside
+                    return {**aside, **({"notices": left} if left else {})}
                 aside = {**aside, "pinned": True, **({"complete": False, "left": left} if left else {}),
                          "message": aside["message"].replace("it was not reopened.", "only the pinned spaces were reopened.")}
             else:

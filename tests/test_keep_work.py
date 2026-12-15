@@ -281,9 +281,12 @@ class PinnedSessionTest(unittest.TestCase):
                     "display": "main"}
         with tempfile.TemporaryDirectory() as directory, installed():
             state = self.state(directory, [main, ext, talk, pair_pin], [TALK, pair])
-            data = restore.pinned_session(state, "main")
-            # Another display's pin stays there; the stacked Group after a side-by-side one waits (one kind at once).
+            left = []
+            data = restore.pinned_session(state, "main", left=left)
+            # Another display's pin stays there; the stacked Group after a side-by-side one waits (one kind at once),
+            # and says so.
             self.assertEqual([e["app_id"] for e in data["windows"]], ["mail", *TALK["members"]])
+            self.assertEqual(left, ["Pair: Its Group is of the other layout; open it with its pin"])
             self.assertEqual(data["display"], "main")
             with self.assertRaisesRegex(ValueError, "pinned on another display"):
                 restore.pinned_session(state, "ext", "talk")
@@ -411,10 +414,13 @@ class LoginTest(unittest.TestCase):
         for restored, code in (('{"message":"Restored 3 windows. teams: did not open","complete":false}', 0),
                                ('{"error":"Workspace changed; session recovery stopped"}', 1), ("Traceback", 1)):
             with self.subTest(restored=restored), tempfile.TemporaryDirectory() as directory:
-                answer, run, path, stale, aside = self.login(directory, [MAIL_PIN, TALK_PIN], restored=restored, code=code)
+                # Mail is gone too: what was left out before the restore is said with what it did not open.
+                answer, run, path, stale, aside = self.login(directory, [MAIL_PIN, TALK_PIN], restored=restored, code=code,
+                                                             gone=("mail",))
                 self.assertNotIn("error", answer)
                 self.assertEqual((answer["pinned"], answer["complete"]), (True, False))
                 self.assertIn("Not every pinned space opened", answer["notices"][0])
+                self.assertEqual(answer["notices"][1:], ["Mail: Not installed"])
                 marker = next(p for p in Path(directory).glob("flow-recovery-*") if p.suffix != ".lock")
                 self.assertEqual(marker.read_text(), "ready")
                 self.assertEqual([p.read_text() for p in aside], [stale])
@@ -429,6 +435,15 @@ class LoginTest(unittest.TestCase):
             self.assertEqual(answer["notices"], ["Mail: Not installed"])
             marker = next(p for p in Path(directory).glob("flow-recovery-*") if p.suffix != ".lock")
             self.assertEqual(marker.read_text(), "ready")
+
+    def test_pins_none_of_which_can_open_are_said(self):
+        # The one pinned app uninstalled: nothing opens, the session is set aside as before, and Settings says why.
+        with tempfile.TemporaryDirectory() as directory:
+            answer, run, path, stale, aside = self.login(directory, [MAIL_PIN], gone=("mail",))
+            run.assert_not_called()
+            self.assertNotIn("pinned", answer)
+            self.assertEqual((answer["notices"], [p.read_text() for p in aside]), (["Mail: Not installed"], [stale]))
+            self.assertIn("it was not reopened", answer["message"])
 
     def test_the_pinned_spaces_are_written_under_flows_locks_and_saving_is_on_while_they_open(self):
         # The pins and Groups read, and session.json written, as one: an action running meanwhile waits. And a
@@ -481,8 +496,8 @@ class SpacesTest(unittest.TestCase):
             with self.assertRaises(spaces.GroupClosed) as raised:
                 spaces.run([pin], "focus", "talk-pin", self.ws, self.windows, "now", self.groups)
             # One app of it open, even on another workspace: Open all would take that window into the Group (a
-            # one-record app's restore adopts any window of it), so it stays unavailable (Open missing app instead).
-            with self.assertRaisesRegex(ValueError, "unavailable or no longer one stack"):
+            # one-record app's restore adopts any window of it), so its apps open one at a time.
+            with self.assertRaisesRegex(ValueError, r"closed; open it from Spaces \(Open missing app\)"):
                 spaces.run([pin], "focus", "talk-pin", self.ws, self.windows + [window(3, "chatgpt", 2)], "now", self.groups)
             command.assert_not_called()
         self.assertEqual(spaces.error_answer(raised.exception),
@@ -531,6 +546,7 @@ class SpacesTest(unittest.TestCase):
         with installed(), patch.object(spaces, "SESSION", "now"):
             (entry,) = spaces.incomplete_groups(self.ws, self.windows + [window(3, "chatgpt", 2)], bound, [TALK_PIN])
         self.assertEqual((entry["can_open_all"], entry["can_forget_group"]), (False, False))
+        self.assertEqual(entry["status"], "A window of a Group app is open outside the Group; open the others one at a time.")
 
     def test_forget_group_removes_the_group_and_its_pin_only_with_its_apps_closed(self):
         pins = [dict(MAIL_PIN), dict(TALK_PIN)]
@@ -605,6 +621,10 @@ class ShellTest(unittest.TestCase):
         # Space actions held back while it ran are drained after it too, not dropped when a pin is to be focused.
         self.assertIn("            if (root.pendingSpaceActions.length) Qt.callLater(root.drainSpaceActions)\n        }", SHELL)
         self.assertIn("if (!openGroupFocus || recoveryProcess.running) return", SHELL)
+        # A Super+number chosen while the Group opened wins: the pin is not focused over it, and the focus that does
+        # run starts at once, so the answer read next is its own (else another's answer would clear openGroupOpened).
+        self.assertIn("        if (pendingSpaceActions.length || spacesProcess.running) return\n"
+                      "        openGroupOpened = pin\n        spaceAction(\"focus\", pin)", SHELL)
 
     def test_a_group_still_closed_after_open_all_is_said_and_never_opened_again(self):
         # An app whose window never came: focusing the pin finds the Group closed again. That is said; opening it

@@ -1738,6 +1738,8 @@ def run(pins, op, arg, workspace, windows, socket, groups=(), display=None, swip
                     raise ValueError("An app of this pinned Group is not installed; unpin it from the Desk")
                 if closed and all_closed(group, windows):
                     raise GroupClosed(group["id"], pin["id"])  # every app of it is closed: all are opened
+                if closed:  # some of it open: Open all would take those windows in, so one at a time
+                    raise ValueError("An app of this pinned Group is closed; open it from Spaces (Open missing app)")
                 if not window:
                     raise ValueError("This pinned Group is unavailable or no longer one stack")
                 found = group_windows(pin, workspace, windows, socket, groups)
@@ -2151,7 +2153,11 @@ def incomplete_groups(workspace, windows, groups, pins):
         elif missing and not installed(missing):
             status = "Not installed: " + ", ".join(app_name(app) or app for app in missing if not installed([app])) + "."
         elif missing:
-            status = ("Every Group app is closed." if len(missing) == len(group["members"])
+            # Every member closed, yet a window of one is open (opened apart since its bound window closed): Open
+            # all would take it in, so the apps open one at a time.
+            status = (("Every Group app is closed." if all_closed(group, windows) else
+                       "A window of a Group app is open outside the Group; open the others one at a time.")
+                      if len(missing) == len(group["members"])
                       else "A Group app is closed." if len(missing) == 1
                       else f"{len(missing)} Group apps are closed.")
         elif group.get("layout") == "side-by-side":

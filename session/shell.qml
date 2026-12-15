@@ -1114,9 +1114,13 @@ ShellRoot {
     property string openGroupOpened: ""
     function focusOpenedGroup() {
         if (!openGroupFocus || recoveryProcess.running) return
-        openGroupOpened = openGroupFocus
+        const pin = openGroupFocus
         openGroupFocus = ""
-        spaceAction("focus", openGroupOpened)
+        // An action chosen while the Group opened (another Super+number) is the later choice: it runs, and the
+        // Group's pin is not focused over it. Else the focus runs at once, so the next answer is its own.
+        if (pendingSpaceActions.length || spacesProcess.running) return
+        openGroupOpened = pin
+        spaceAction("focus", pin)
     }
     function openGroup(groupId, pinId) {
         if (recoveryProcess.running) { spacesError = "Wait for session recovery to finish"; return }
@@ -1782,8 +1786,8 @@ ShellRoot {
     }
     Process {
         id: recoveryProcess
-        // Ended, answer read or not: the marker now says what saving does, and space actions held back run after
-        // the opened Group's pin is focused.
+        // Ended, answer read or not: the marker now says what saving does. Space actions held back meanwhile run;
+        // the opened Group's pin is focused only when none was.
         onRunningChanged: if (!running) {
             if (["auto-start", "auto-seen"].includes(recoveryProcess.command[1])) root.recoveryAnswered = true
             if (root.openGroupFocus) Qt.callLater(root.focusOpenedGroup)
