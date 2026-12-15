@@ -1,0 +1,32 @@
+<!doctype html>
+<!-- The film's messages stand-in (the trial's Google Messages). Its server can send a notification and add the message. -->
+<html lang="en"><head><meta charset="utf-8"><title>Messages</title>
+<link rel="stylesheet" href="/style.css">
+<style>
+  .app { grid-template-rows: 52px 1fr auto; }
+  .feed { gap: 8px; }
+  .day { align-self: center; color: var(--muted); font-size: 12px; margin: 8px 0; }
+</style></head>
+<body><div class="app">
+  <div class="bar"><span class="dot" style="background:#c2410c">M</span>Mira <span class="dim">· mobile</span></div>
+  <div class="feed" id="feed">
+    <div class="day">Today</div>
+    <div class="bubble them">Are we still on for the talk on Thursday?</div>
+    <div class="bubble me">Yes! Poster's nearly done.</div>
+    <div class="bubble them">Can't wait to see it!</div>
+  </div>
+  <div class="compose">Text message</div>
+</div>
+<script src="/control.js"></script>
+<script>
+  control(c => {
+    if (c.do !== "notify") return
+    const n = new Notification(c.title, { body: c.body, tag: "film" + c.seq })
+    n.onshow = () => report("shown", c.title)
+    n.onerror = () => report("error", Notification.permission)
+    n.onclick = () => { report("clicked", c.title); window.focus() }
+    const b = document.createElement("div"); b.className = "bubble them"; b.textContent = c.body
+    document.getElementById("feed").appendChild(b)
+  })
+</script>
+</body></html>
