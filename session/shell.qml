@@ -1059,7 +1059,7 @@ ShellRoot {
     property string recoveryLoginNotes: ""
     function sayLoginNotes(command, result) {
         root.recoveryLoginNotes = command === "auto-start" && !result.error && result.notices ? result.notices.join("; ") : ""
-        if (root.recoveryLoginNotes) root.showToast("Every saved window is back. Settings says what recovery left alone")
+        if (root.recoveryLoginNotes && !result.set_aside) root.showToast("Every saved window is back. Settings says what recovery left alone")
     }
     // A saved session recovery set aside instead of reopening it, shown in Settings (the first automatic save soon
     // replaces recoveryMessage), with Reopen, which restores from that file itself: a copy put back as session.json
@@ -1096,7 +1096,7 @@ ShellRoot {
     onAutoRecoveryBlockedChanged: if (!autoRecoveryBlocked) recoveryPauseReason = ""
     // Automatic saving stopped with the setting on (paused, or waiting for Save session), once this start's recovery
     // answered: what is open now would not come back after a log out. Kept in view, in the opened Island and at the
-    // top of Quick settings, and said at Log out, Restart and Power off (USABILITY_AUDIT_2026-12, F1).
+    // top of Quick settings, and said at Log out, Restart and Power off.
     property bool recoveryAnswered: false
     readonly property bool savingPaused: recoveryAnswered && recoveryPreferences.sessionRecovery && autoRecoveryBlocked
         && !recoveryWorking
@@ -1106,8 +1106,18 @@ ShellRoot {
         Qt.callLater(function() { root.reveal(autoRecoverySwitch) })
     }
     // Open all: a Group's apps opened at once, as a login reopens a pinned Group (flow-recovery open-group), then its
-    // pin focused when one was chosen (Super+number, its Desk card, Search). Not one click per app (F1, F15).
+    // pin focused when one was chosen (Super+number, its Desk card, Search). Not one click per app.
     property string openGroupPin: ""
+    // The pin to focus once open-group has ended, and the pin just focused after one: a Group still closed then is
+    // said, never opened again (an app whose window never came would open again and again).
+    property string openGroupFocus: ""
+    property string openGroupOpened: ""
+    function focusOpenedGroup() {
+        if (!openGroupFocus || recoveryProcess.running) return
+        openGroupOpened = openGroupFocus
+        openGroupFocus = ""
+        spaceAction("focus", openGroupOpened)
+    }
     function openGroup(groupId, pinId) {
         if (recoveryProcess.running) { spacesError = "Wait for session recovery to finish"; return }
         openGroupPin = pinId || ""
@@ -1741,7 +1751,11 @@ ShellRoot {
             onStreamFinished: {
                 try {
                     const result = JSON.parse(this.text)
-                    if (result.error && result.open_group) {
+                    const opened = root.openGroupOpened
+                    root.openGroupOpened = ""
+                    if (result.error && result.open_group && opened && result.pin === opened) {
+                        root.showToast("Not every app of this Group opened")
+                    } else if (result.error && result.open_group) {
                         // A pinned Group with an app closed: all of them open, then the pin is focused.
                         Qt.callLater(function() { root.openGroup(result.open_group, result.pin) })
                     } else if (result.error && spacesProcess.command[1] === "resize") {
@@ -1768,7 +1782,7 @@ ShellRoot {
     }
     Process {
         id: recoveryProcess
-        onRunningChanged: if (!running && root.pendingSpaceActions.length) Qt.callLater(root.drainSpaceActions)
+        onRunningChanged: if (!running) { if (root.openGroupFocus) Qt.callLater(root.focusOpenedGroup); else if (root.pendingSpaceActions.length) Qt.callLater(root.drainSpaceActions) }
         stderr: SplitParser { onRead: line => console.warn("flow-recovery: " + line) }
         stdout: StdioCollector {
             onStreamFinished: {
@@ -1781,7 +1795,7 @@ ShellRoot {
                         const pin = root.openGroupPin
                         root.openGroupPin = ""
                         if (result.error || !result.complete) root.showToast(result.error || result.message)
-                        if (!result.error && pin) Qt.callLater(function() { root.spaceAction("focus", pin) })
+                        if (!result.error && result.complete && pin) { root.openGroupFocus = pin; Qt.callLater(root.focusOpenedGroup) }
                     }
                     if (recoveryProcess.command[1] === "auto-start" || recoveryProcess.command[1] === "auto-ready") {
                         root.autoSaveLifts = !!result.error && !!result.lifts  // first: autoSaveWanted stays as it is
@@ -1790,7 +1804,8 @@ ShellRoot {
                         root.sayLoginNotes(recoveryProcess.command[1], result)
                         if (result.error) root.recoveryPauseReason = result.error
                         // Nothing was reopened, and the saved session was moved aside: said, as the user expected it back.
-                        if (result.set_aside && result.pinned) root.showToast("Your pinned spaces are back; the rest of the saved session was kept aside. See Settings")
+                        if (result.set_aside && result.pinned && result.complete === false) root.showToast("Not every pinned space opened; the saved session was kept aside. See Settings")
+                        else if (result.set_aside && result.pinned) root.showToast("Your pinned spaces are back; the rest of the saved session was kept aside. See Settings")
                         else if (result.set_aside) root.showToast("Nothing was reopened; the saved session was kept aside. See Settings")
                         // A pause from earlier in this session (a shell restart since): said, as when it came.
                         // A recovery that ran and could not finish opens Settings: it runs only at a Niri instance's first
@@ -2406,7 +2421,7 @@ ShellRoot {
     function closeSearch() { searchOpen = false }
     // The footer's keys. On a running app (search.py's "running": it has a window open), Enter goes to its window,
     // the one focused last, and Shift+Enter (or Shift+click) opens a new one.
-    // Log out, Restart or Power off chosen while saving is paused: the footer says what would be lost (F1).
+    // Log out, Restart or Power off chosen while saving is paused: the footer says what would be lost.
     readonly property bool searchEndsSession: savingPaused && !searchChoiceWaits
         && ["logout", "restart", "poweroff"].includes((searchMatches[searchIndex] || {}).value) && (searchMatches[searchIndex] || {}).kind === "command"
     readonly property string searchFooterText: searchEndsSession ? "Saving is paused: what is open now won’t come back. Choose Save session first."
@@ -4202,7 +4217,7 @@ ShellRoot {
                                             text: modelData.label
                                             // Not installed: an app of it is gone (Unpin beside it); a closed Group opens all its apps.
                                             property string detail: !modelData.available ? (modelData.installed === false ? "Not installed"
-                                                    : modelData.kind === "group" ? "Closed · Open all" : "Open")
+                                                    : modelData.closed ? "Closed · Open all" : modelData.kind === "group" ? "Unavailable" : "Open")
                                                 : modelData.kind === "group" ? modelData.size + " apps in this space" : "Always here"
                                             contentItem: Row {
                                                 spacing: 12; leftPadding: 4
@@ -4221,7 +4236,7 @@ ShellRoot {
                                             enabled: !root.spacesWorking && modelData.installed !== false
                                             readonly property int unread: root.unreadCount(modelData.window_ids)
                                             Accessible.name: (modelData.available ? "Focus " : modelData.installed === false ? "Not installed: "
-                                                    : modelData.kind === "group" ? "Open all of Group " : "Open ") + modelData.label + ", pinned space " + (index + 1)
+                                                    : modelData.closed ? "Open all of Group " : modelData.kind === "group" ? "Unavailable: Group " : "Open ") + modelData.label + ", pinned space " + (index + 1)
                                                 + (unread ? ", " + unread + " unread" : "")
                                             onClicked: root.spaceAction("focus", modelData.id)
                                             UnreadDot { x: pinnedSpaceButton.width - width - 8; y: 8; count: pinnedSpaceButton.unread; ring: floeTheme.canvas }

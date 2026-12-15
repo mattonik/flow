@@ -15,7 +15,7 @@ import tempfile
 repo = Path(__file__).parents[1]
 R, S, Q, H = "session/restore.py", "session/spaces.py", "session/search.py", "session/shell.qml"
 B = "tests/niri_reboot_pins_smoke.py"
-TESTS = ["test_keep_work", "test_search"]
+TESTS = ["test_keep_work", "test_search", "test_shell_autosave"]
 M = [
     # Saving with a Group's app closed (restore.save).
     (R, "side-group-app-closed-refuses", [("        return not any(spaces.member_candidates(group, app, tiled))\n",
@@ -26,8 +26,8 @@ M = [
                                                  '        made = {} if True else {')]),
     # A login with a stale saved session.
     (R, "stale-login-never-reopens-pins", [("                if not pins_for_login(path):\n", "                if True:\n")]),
-    (R, "pins-for-login-writes-nothing", [("        if data:\n            write_snapshot(path, data)\n        return bool(data)\n",
-                                           "        return False\n")]),
+    (R, "pins-for-login-writes-nothing", [("            if data:\n                write_snapshot(path, data)\n            return bool(data)\n",
+                                           "            return False\n")]),
     (R, "pins-for-login-into-open-work", [("        if under_way_long_enough() and work_under_way() != []:\n            return False\n",
                                            "")]),
     (R, "pinned-session-empty", [("    if not entries:\n        return None\n    return {", "    if True:\n        return None\n    return {")]),
@@ -47,9 +47,7 @@ M = [
     (S, "forget-group-keeps-it", [("        groups.remove(group)\n        pins[:] = [p for p in pins if p.get(\"group_id\") != arg]\n",
                                    "        pass\n")]),
     (S, "forget-group-with-apps-open", [('            raise ValueError("An app of this Group is open; dissolve it instead")', "            pass")]),
-    (Q, "search-says-unavailable", [('''        status = ("Pinned space" if pin.get("available") else "Pinned space · Not installed" if not pin.get("installed", True)
-                  else "Pinned Group · Open all" if pin.get("kind") == "group" else "Pinned space · Open")''',
-                                     '''        status = "Pinned space" if pin.get("available") else "Pinned Group · Unavailable" if pin.get("kind") == "group" else "Pinned space · Open"''')]),
+    (Q, "search-says-unavailable", [('"Pinned space · Not installed" if not pin.get("installed", True)', '"Pinned space · Open" if False')]),
     # The shell (read from its source: test_keep_work.ShellTest).
     (H, "island-mark-hidden", [("                                id: islandSavingPaused\n                                visible: root.savingPaused",
                                 "                                id: islandSavingPaused\n                                visible: false")]),
@@ -57,9 +55,27 @@ M = [
                                        "                id: savingPausedRow\n                visible: false")]),
     (H, "log-out-says-nothing", [("    readonly property string searchFooterText: searchEndsSession ? ",
                                   "    readonly property string searchFooterText: false ? ")]),
-    (H, "closed-group-error-shown", [("                    if (result.error && result.open_group) {", "                    if (false) {")]),
+    (H, "closed-group-error-shown", [("} else if (result.error && result.open_group) {", "} else if (false) {")]),
     (H, "stale-pin-no-unpin", [("                                            visible: !root.editPins && modelData.installed === false",
                                 "                                            visible: false")]),
+    (R, "side-group-moved-to-the-end", [("            runs[first[0]] = records\n", "            tail.append(records)\n")]),
+    (R, "kept-record-takes-the-first", [("        return found[0] if len(found) == 1 else None\n", "        return found[0] if found else None\n")]),
+    (R, "made-ignores-the-last-save", [("for app in missing if len(saved_member(app)) != 1}", "for app in missing}")]),
+    (R, "pins-of-every-display", [("        chosen = spaces.local_pins(pins, display)\n", "        chosen = list(pins)\n")]),
+    (R, "open-group-on-another-display", [('        if display is not None and chosen[0].get("display") != display:\n',
+                                           "        if False:\n")]),
+    (R, "pinned-group-mid-change", [('        if group.get("pending_layout"):\n', "        if False:\n")]),
+    (R, "pinned-groups-of-both-kinds", [('        if side is not None and side != (group.get("layout") == "side-by-side"):\n            continue\n', "")]),
+    (R, "pins-into-unreadable-niri", [("        if under_way_long_enough() and work_under_way() != []:\n",
+                                       "        if under_way_long_enough() and work_under_way():\n")]),
+    (R, "pins-incomplete-pauses", [('                if not complete and told.get("pinned"):\n', "                if False:\n")]),
+    (S, "group-pin-closed-when-apart", [('"closed": not live and "members" in p and closed(p),', '"closed": not live and "members" in p,')]),
+    (Q, "search-open-all-when-apart", [('"Pinned Group · Open all" if pin.get("closed")', '"Pinned Group · Open all" if pin.get("kind") == "group"')]),
+    (H, "desk-open-all-when-apart", [(': modelData.closed ? "Closed · Open all"', ': modelData.kind === "group" ? "Closed · Open all"')]),
+    (H, "open-all-focus-when-incomplete", [("if (!result.error && result.complete && pin)", "if (!result.error && pin)")]),
+    (H, "open-all-again-and-again", [("if (result.error && result.open_group && opened && result.pin === opened) {", "if (false) {")]),
+    (H, "open-all-focus-while-running", [("if (!openGroupFocus || recoveryProcess.running) return", "if (!openGroupFocus) return")]),
+    (H, "pinned-toast-when-incomplete", [("if (result.set_aside && result.pinned && result.complete === false)", "if (false)")]),
     # The guest smokes' put-back.
     (B, "put-back-unmarks-the-session", [('            write_marker("blocked\\n" + PUT_BACK_PAUSE)\n',
                                           '            write_marker("blocked\\n" + PUT_BACK_PAUSE)\n            (state / CURRENT).unlink(missing_ok=True)\n')]),

@@ -10,8 +10,8 @@ checked before the next:
 1. ``closed``: Notes, an app of the pinned Group, closed. Automatic saving goes on (it used to pause here, which
    made the next login set the session aside, F1): session.json is saved again with Scratch focused, and still holds
    the whole Group.
-2. ``paused``: Notes opened again, then put in a column of its own: the pinned Group is separated, and automatic
-   saving pauses (a pause the user did not ask for, as the audit's was). The shell says so: ``saving_paused``, the
+2. ``paused``: Notes opened for the Group again (the switcher's Open missing app), beside Studio, not stacked:
+   the pinned Group is separated, and automatic saving pauses (a pause the user did not ask for, as the audit's was). The shell says so: ``saving_paused``, the
    Island's *Saving paused*, Quick settings' row, and Log out's footer (screenshots 2–4).
 3. ``login``: Niri quits and the display manager logs in again. The saved session is stale, so it is set aside, and
    the pinned spaces open: Mail, and Studio over Notes, nothing else (screenshot 5).
@@ -101,10 +101,11 @@ def closed(run):
           (base.state_folder() / base.CURRENT).exists())
 
 
-def paused(run):
-    base.open_app("notes")
-    if any("studio" in c and "notes" in c for c in columns()):
-        niri("action", "expel-window-from-column")
+def paused(run, record):
+    # The switcher's Open missing app opens Notes for the Group, in a column of its own beside Studio until it is
+    # stacked: the pinned Group is separated, which a save cannot keep, so saving pauses as for any refusal.
+    base.focus("studio")
+    base.spaces("open-group-member", record["group"]["id"])
     wait_for(lambda: ["notes"] in columns() and ["studio"] in columns(),
              lambda: f"Notes in a column of its own: {columns()}")
     base.spaces("refresh")
@@ -184,8 +185,7 @@ def not_installed(run):
     wait_for(lambda: json.loads(ipc("spaces_view"))["pins"][0]["installed"] is False,
              lambda: f"Mail's pin to say not installed: {ipc('spaces_view')}", timeout=20)
     check("not-installed: Mail's pin, its app gone, says Not installed", True)
-    ipc("toggle")
-    wait_for(lambda: ipc("desk_open") == "true", "the Desk to open")
+    wait_for(lambda: ipc("desk_open") == "open", "the Desk to open")  # it opens the Desk, then says it is open
     time.sleep(1)
     screenshot(run, "7-not-installed-unpin.png")
     ipc("leave")
@@ -238,7 +238,7 @@ def run_test(run, mail):
     record = base.read_record(run)
     screenshot(run, "1-before.png")
     closed(run)
-    paused(run)
+    paused(run, record)
     logout(run, record)
     login(run)
     open_all(run)

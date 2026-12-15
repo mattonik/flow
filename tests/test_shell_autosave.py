@@ -139,8 +139,10 @@ class ShellAutoSaveTest(unittest.TestCase):
         handler = handler[:handler.index("\n                    }\n")]
         self.assertIn('\n                        else if (result.set_aside) root.showToast("Nothing was reopened; the saved session was kept aside. See Settings")\n', handler)
         # The pinned spaces reopened from it (restore.pins_for_login) are said instead.
-        self.assertIn('\n                        if (result.set_aside && result.pinned) root.showToast("Your pinned spaces are back; '
+        self.assertIn('\n                        else if (result.set_aside && result.pinned) root.showToast("Your pinned spaces are back; '
                       'the rest of the saved session was kept aside. See Settings")\n', handler)
+        self.assertIn('\n                        if (result.set_aside && result.pinned && result.complete === false) '
+                      'root.showToast("Not every pinned space opened; the saved session was kept aside. See Settings")\n', handler)
         # Kept in Settings, as the first automatic save soon replaces recoveryMessage.
         self.assertRegex(SHELL, r'Text \{ id: recoveryAside; visible: root\.recoverySetAside !== ""; text: [^;]*root\.recoverySetAside')
 

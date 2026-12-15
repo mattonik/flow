@@ -1141,12 +1141,18 @@ def run(pins, op, arg, workspace, windows, socket, groups=(), display=None, swip
     sync_group_pins(pins, groups)
     here = local_pins(pins, display)
 
+    def closed(p):
+        """A Group pin with an app that has no window anywhere: focusing it opens all its apps (GroupClosed)."""
+        group = next((g for g in groups if g.get("id") == p.get("group_id")), None)
+        return bool(group) and any(not any(member_candidates(group, app, windows)) for app in group["members"])
+
     def describe(p):
         live = bool(pin_window(p, workspace, windows, socket, groups))
         # Not installed: an app of it has no desktop entry, so it cannot be opened (the Desk offers Unpin).
         return {"id": p["id"], "label": p.get("label", ""), "kind": "group" if "members" in p else "app",
                 "group_id": p.get("group_id"), "display": p.get("display"), "size": len(p.get("members") or [1]),
                 "available": live, "installed": live or installed(p.get("members") or [p.get("app_id")]),
+                "closed": not live and "members" in p and closed(p),
                 "window_ids": live_pin_windows(p, workspace, windows, socket, groups)}
 
     if op == "repair-side-group":
@@ -2167,7 +2173,7 @@ def incomplete_groups(workspace, windows, groups, pins):
         can_open = bool(missing) and installed(missing) and not any(len(found) > 1 or
                        (found and found[0].get("workspace_id") != workspace["id"]) for found in candidates)
         # Every app closed: Open all opens them at once (flow-recovery open-group), and Forget Group removes the
-        # Group and its pin without opening anything (USABILITY_AUDIT_2026-12, F15).
+        # Group and its pin without opening anything.
         every_closed = len(missing) == len(group["members"])
         # Several windows of a member app: the user says which one, never Flow.
         choices = [{"app": app, "app_name": app_name(app) or app,
