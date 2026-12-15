@@ -167,7 +167,8 @@ class SpacesTest(unittest.TestCase):
         self.assertIsNone(shown["group_id"])
         self.assertNotIn(shown["label"], {"Work", "Other"})
 
-    def test_incomplete_groups_report_missing_split_ambiguous_and_other_workspace(self):
+    @patch.object(spaces, "desktop_file", return_value=Path("/apps/app.desktop"))
+    def test_incomplete_groups_report_missing_split_ambiguous_and_other_workspace(self, _installed):
         group = {"id": "g", "label": "Work", "members": ["terminal", "files"]}
         only_one = [self.windows[0]]
         entry = spaces.incomplete_groups(self.ws, only_one, [group], [])[0]
@@ -596,7 +597,7 @@ class SpacesTest(unittest.TestCase):
         pin = {"id": "pin", "app_id": "missing", "window_id": 9, "session": "old", "label": "Missing"}
         with tempfile.TemporaryDirectory() as directory, \
              patch.dict(spaces.os.environ, {"XDG_DATA_HOME": directory, "XDG_DATA_DIRS": directory}):
-            with self.assertRaisesRegex(ValueError, "No matching installed application"):
+            with self.assertRaisesRegex(ValueError, "not installed; unpin it"):
                 spaces.run([pin], "focus", "pin", self.ws, self.windows, "session")
         launch.assert_not_called()
 

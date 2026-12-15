@@ -1415,15 +1415,19 @@ class RecoveryTest(unittest.TestCase):
             self.assertEqual(restore.recovery_warnings([{"app_id": "known", "column": 1}], [directory]), [])
 
     def test_save_preserves_existing_snapshot_for_side_by_side_or_pending_group(self):
+        # A Group mid-change, or a side-by-side Group whose open apps are apart: the saved session is kept. A
+        # side-by-side Group with an app closed no longer refuses (test_keep_work: it paused saving).
         ws = {"id": 1, "active_window_id": 1}
-        for group in ({"id": "g", "members": ["one", "two"], "layout": "side-by-side"},
-                      {"id": "g", "members": ["one", "two"], "layout": "stack", "pending_layout": "side-by-side"}):
+        for group, windows in (({"id": "g", "members": ["one", "two", "three"], "layout": "side-by-side"},
+                                [window(1, "one", 1), window(2, "other", 2), window(3, "two", 3)]),
+                               ({"id": "g", "members": ["one", "two"], "layout": "stack", "pending_layout": "side-by-side"},
+                                [window(1, "one", 1)])):
             with self.subTest(group=group), tempfile.TemporaryDirectory() as directory:
                 path = Path(directory) / "state.json"
                 path.write_text('{"version":1,"windows":[]}')
                 before = path.read_bytes()
                 with self.assertRaisesRegex(ValueError, "snapshot was not replaced"):
-                    restore.save(path, ws, [window(1, "one", 1)], registered=[group])
+                    restore.save(path, ws, windows, registered=[group], pins=[{"group_id": "g", "members": group["members"]}])
                 self.assertEqual(path.read_bytes(), before)
 
     def test_a_layer_of_a_group_app_does_not_block_saving_the_group(self):

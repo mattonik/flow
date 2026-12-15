@@ -279,7 +279,9 @@ def results(snapshot, apps, files=()):
     result = [("Flow Settings", "Settings", "settings", "settings", ""),
               ("Quick Settings", "Audio and network", "settings", "quick_open", "")]
     for pin in snapshot.get("pins", []):
-        status = "Pinned space" if pin.get("available") else "Pinned Group · Unavailable" if pin.get("kind") == "group" else "Pinned space · Open"
+        # A pin whose app is gone says so (choosing it can only fail); a closed Group opens all its apps.
+        status = ("Pinned space" if pin.get("available") else "Pinned space · Not installed" if not pin.get("installed", True)
+                  else "Pinned Group · Open all" if pin.get("kind") == "group" else "Pinned space · Open")
         result.append((pin["label"], status, "pin", pin["id"], ""))
     for pin in snapshot.get("other_pins", []):
         # Pins of a disconnected display are listed only while their window is open somewhere.

@@ -495,17 +495,12 @@ def put_back(run, store=None):
                 if (backup / name).exists():
                     shutil.copy2(backup / name, base.runtime() / name)
         switched_off = settings.exists() and re.search(r"(?m)^sessionRecovery=false$", settings.read_text())
-        unmarked = False
         if not switched_off and not same_session:
-            # A new Niri session with no marker would restore the real saved session now: paused instead, and the
-            # mark removed as any pause removes it (as tests/niri_reboot_pins_smoke.py's put-back does).
-            base.write_marker("blocked")
-            if (state / base.CURRENT).exists():
-                (state / base.CURRENT).unlink()
-                unmarked = True
+            # A new Niri session with no marker would restore the real saved session now: paused instead, with why,
+            # and the real mark kept, as tests/niri_reboot_pins_smoke.py's put-back does.
+            base.write_marker("blocked\n" + base.PUT_BACK_PAUSE)
         files = sorted(p.relative_to(state) for p in state.rglob("*")) if state.exists() else None
-        saved = sorted(p.relative_to(backup / "flow") for p in (backup / "flow").rglob("*")
-                       if not (unmarked and p.name == base.CURRENT and p.parent == backup / "flow")) \
+        saved = sorted(p.relative_to(backup / "flow") for p in (backup / "flow").rglob("*")) \
             if record["state_existed"] else None
         restored = (files == saved
                     and all((state / p).read_bytes() == (backup / "flow" / p).read_bytes()

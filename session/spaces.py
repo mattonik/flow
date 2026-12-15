@@ -86,10 +86,27 @@ class WindowNotShown(ValueError):
     again (main says ``"found": true``). Any other error leaves it free to start the app."""
 
 
+class GroupClosed(ValueError):
+    """A pinned Group chosen (Super+number, its Desk card, Search) with an app of it closed: the shell opens them all
+    (``flow-recovery open-group``, as a login reopens a pinned Group), then focuses the pin. main says which Group
+    and pin (``"open_group"``, ``"pin"``)."""
+
+    def __init__(self, group_id, pin_id):
+        super().__init__("Opening the Group's apps")
+        self.group_id, self.pin_id = group_id, pin_id
+
+
+def installed(apps, dirs=None):
+    """Whether every app has an installed desktop entry, so a pin or a Group of them can be opened."""
+    dirs = dirs or data_dirs()
+    return all(desktop_file(app, dirs) for app in apps)
+
+
 def error_answer(exc):
     """What flow-spaces prints when an action fails: its reason, and ``"found": true`` when focus-app found the app's
-    window and could not show it (WindowNotShown)."""
-    return {"error": str(exc), **({"found": True} if isinstance(exc, WindowNotShown) else {})}
+    window and could not show it (WindowNotShown), or the Group to open (GroupClosed)."""
+    return {"error": str(exc), **({"found": True} if isinstance(exc, WindowNotShown) else {}),
+            **({"open_group": exc.group_id, "pin": exc.pin_id} if isinstance(exc, GroupClosed) else {})}
 
 
 def entry_window(arg, windows):
@@ -1125,9 +1142,11 @@ def run(pins, op, arg, workspace, windows, socket, groups=(), display=None, swip
     here = local_pins(pins, display)
 
     def describe(p):
+        live = bool(pin_window(p, workspace, windows, socket, groups))
+        # Not installed: an app of it has no desktop entry, so it cannot be opened (the Desk offers Unpin).
         return {"id": p["id"], "label": p.get("label", ""), "kind": "group" if "members" in p else "app",
                 "group_id": p.get("group_id"), "display": p.get("display"), "size": len(p.get("members") or [1]),
-                "available": bool(pin_window(p, workspace, windows, socket, groups)),
+                "available": live, "installed": live or installed(p.get("members") or [p.get("app_id")]),
                 "window_ids": live_pin_windows(p, workspace, windows, socket, groups)}
 
     if op == "repair-side-group":
@@ -1234,6 +1253,13 @@ def run(pins, op, arg, workspace, windows, socket, groups=(), display=None, swip
                 break
         else:
             raise ValueError("The Group app did not appear; it may still open later, so check before retrying")
+    elif op == "forget-group":
+        # A Group whose apps are all closed: it and its pin go, and nothing opens (Dissolve needs its apps open).
+        group = find_group(groups, arg)
+        if any(any(member_candidates(group, app, windows)) for app in group["members"]):
+            raise ValueError("An app of this Group is open; dissolve it instead")
+        groups.remove(group)
+        pins[:] = [p for p in pins if p.get("group_id") != arg]
     elif op in ("create-group", "dissolve-group"):
         active = next((space for space in display_spaces(workspace, windows, groups) if space["active"]), None)
         if not active or not 2 <= len(active["members"]) <= MAX_MEMBERS:
@@ -1693,6 +1719,13 @@ def run(pins, op, arg, workspace, windows, socket, groups=(), display=None, swip
             pin = pins[index]
             window = pin_window(pin, workspace, windows, socket, groups)
             if "members" in pin:
+                group = next((g for g in groups if g.get("id") == pin.get("group_id")), None)
+                closed = [app for app in group["members"] if not any(member_candidates(group, app, windows))] \
+                    if not window and group else []
+                if closed and not installed(closed):
+                    raise ValueError("An app of this pinned Group is not installed; unpin it from the Desk")
+                if closed:
+                    raise GroupClosed(group["id"], pin["id"])  # an app of it is closed: all are opened
                 if not window:
                     raise ValueError("This pinned Group is unavailable or no longer one stack")
                 found = group_windows(pin, workspace, windows, socket, groups)
@@ -1702,7 +1735,7 @@ def run(pins, op, arg, workspace, windows, socket, groups=(), display=None, swip
             elif not window and not any(w.get("app_id") == pin["app_id"] for w in windows):
                 desktop = desktop_file(pin["app_id"], data_dirs())
                 if not desktop:
-                    raise ValueError("No matching installed application for this pin")
+                    raise ValueError("This pinned app is not installed; unpin it from the Desk")
                 try:
                     subprocess.run(app_command(["gio", "launch", str(desktop)]), check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 except (OSError, subprocess.SubprocessError) as exc:
@@ -2103,6 +2136,8 @@ def incomplete_groups(workspace, windows, groups, pins):
                       else "Several windows of a Group app are on another workspace; choose them there.")
         elif any(found and found[0].get("workspace_id") != workspace["id"] for found in candidates):
             status = "A Group app is on another workspace."
+        elif missing and not installed(missing):
+            status = "Not installed: " + ", ".join(app_name(app) or app for app in missing if not installed([app])) + "."
         elif missing:
             status = ("Every Group app is closed." if len(missing) == len(group["members"])
                       else "A Group app is closed." if len(missing) == 1
@@ -2129,8 +2164,11 @@ def incomplete_groups(workspace, windows, groups, pins):
                 status = "Every Group app is open; rejoin them as a Group."
             except ValueError as exc:
                 status = str(exc) + "."
-        can_open = bool(missing) and not any(len(found) > 1 or
+        can_open = bool(missing) and installed(missing) and not any(len(found) > 1 or
                        (found and found[0].get("workspace_id") != workspace["id"]) for found in candidates)
+        # Every app closed: Open all opens them at once (flow-recovery open-group), and Forget Group removes the
+        # Group and its pin without opening anything (USABILITY_AUDIT_2026-12, F15).
+        every_closed = len(missing) == len(group["members"])
         # Several windows of a member app: the user says which one, never Flow.
         choices = [{"app": app, "app_name": app_name(app) or app,
                     "windows": [{"id": w["id"], "label": w.get("title") or app} for w in found
@@ -2144,6 +2182,7 @@ def incomplete_groups(workspace, windows, groups, pins):
                        "can_open": can_open, "can_rejoin": can_rejoin, "can_resume_layout": can_resume,
                        "can_repair": can_repair, "can_adopt_order": can_adopt, "choices": choices,
                        "can_forget_choice": can_forget,
+                       "can_open_all": can_open and every_closed, "can_forget_group": every_closed,
                        "missing_app": missing[0] if can_open else ""})
     return result
 

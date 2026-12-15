@@ -21,8 +21,8 @@ recovery after it is the default's, which the shell then writes back.
   window put between the pins ends up after them.
 - ``put-back RUN``: closes the windows the test opened and puts the real state, settings, desktop entries and
   markers back byte for byte, with the shell stopped meanwhile; starts it again whatever happens. In a Niri session
-  after a restart it pauses recovery, which removes the real ``session.json.current`` as any pause does. Once a run
-  is put back, it does nothing more.
+  after a restart it pauses automatic saving for the rest of that session, saying why, and keeps the real
+  ``session.json.current``, so the next login reopens the user's session. Once a run is put back, it does nothing more.
 
 ``tests/run_reboot_pins_smoke.sh`` runs the phases from the host. Each phase runs in the guest as the session's
 user, over ssh or not: it reads the Niri session's environment from ``systemctl --user show-environment``. With
@@ -711,6 +711,11 @@ def test_windows(run):
             or (w.get("app_id") == APPS["files"] and len(files) == 1)]
 
 
+# Why a put-back in a new Niri session paused automatic saving: shown to the user as the pause's reason.
+PUT_BACK_PAUSE = ("A test run put your saved session back; Save session to turn automatic saving on again. "
+                  "Your session is reopened at the next login.")
+
+
 def write_marker(state):
     """Automatic recovery's marker for this Niri session (session/restore.py automatic)."""
     name = "flow-recovery-" + hashlib.sha256(niri_session().encode()).hexdigest()
@@ -723,7 +728,6 @@ def put_back(run):
     if record["phase"] == "put back":
         return {"result": "already put back"}  # a second put-back must not restore an old backup over newer state
     restored = False
-    unmarked = False  # the real mark, removed by the pause below: everything else comes back byte for byte
     try:
         for w in test_windows(run):
             niri("action", "close-window", "--id", w["id"])
@@ -757,33 +761,25 @@ def put_back(run):
         paused = not switched_off and niri_session() != record["session"]
         if paused:
             # With the real setting on, a shell starting in this new Niri session with no marker would restore the
-            # real saved session now. Paused instead: the user reviews it, as after any recovery that needs review.
-            write_marker("blocked")
-            # A pause removes the mark, durably, as restore.pause_marker does: the next login then sets the real
-            # session.json aside instead of reopening it as what is open, however long the user works on paused.
-            if (state / CURRENT).exists():
-                (state / CURRENT).unlink()
-                folder = os.open(state, os.O_RDONLY)
-                try:
-                    os.fsync(folder)
-                finally:
-                    os.close(folder)
-                unmarked = True
+            # real saved session now, into the screen the run used. Paused instead, for the rest of this Niri session,
+            # saying why (Settings, the Island and Quick settings show it). The real mark stays: the session put back
+            # is the user's own last one, and the next login reopens it as it would have without the run. Removing
+            # the mark, as a pause the user's work makes does, set the user's session aside at the next login, and
+            # their places did not come back (docs/engineering/USABILITY_AUDIT_2026-12.md, F1).
+            write_marker("blocked\n" + PUT_BACK_PAUSE)
         files = sorted(p.relative_to(state) for p in state.rglob("*")) if state.exists() else None
-        saved = sorted(p.relative_to(backup / "flow") for p in (backup / "flow").rglob("*")
-                       if not (unmarked and p.name == CURRENT and p.parent == backup / "flow")) \
+        saved = sorted(p.relative_to(backup / "flow") for p in (backup / "flow").rglob("*")) \
             if record["state_existed"] else None
         restored = (files == saved
                     and all((state / p).read_bytes() == (backup / "flow" / p).read_bytes()
                             for p in files or () if (state / p).is_file())
                     and (settings.read_bytes() == (backup / "flow-settings.ini").read_bytes()
                          if record["settings_existed"] else not settings.exists())
-                    and not any(Path(e).exists() for e in record["entries"])
-                    and not (paused and (state / CURRENT).exists()))
+                    and not any(Path(e).exists() for e in record["entries"]))
     finally:
         subprocess.run(["systemctl", "--user", "start", "flow-shell"], check=False, timeout=60)
         check("put-back: the real state, settings and desktop entries back byte for byte (the real "
-              f"{CURRENT} removed if recovery is paused); the shell started",
+              f"{CURRENT} too); the shell started",
               restored or record["phase"] == "backing up")
     if restored:
         record["phase"] = "put back"

@@ -1,0 +1,393 @@
+"""Don't lose the work: the usability audit's batch 2 (docs/engineering/USABILITY_AUDIT_2026-12.md, F1, F13, F15).
+
+- Closing an app of a pinned Group, or of a side-by-side Group, no longer makes automatic saving refuse and pause:
+  the Group is saved whole, its closed apps as records with no window (restore.save).
+- A login whose saved session is out of date still reopens the pinned spaces (restore.pins_for_login,
+  restore.pinned_session).
+- One action opens every app of a closed Group (flow-recovery open-group; spaces.GroupClosed from its pin).
+- A pin whose app is gone says *Not installed*; a closed Group offers *Open all* and *Forget Group*.
+- A guest smoke's put-back keeps the user's session.json.current (the pause behind F1 came from one).
+- The shell keeps a pause in view: the opened Island, Quick settings, and Log out, Restart and Power off.
+
+``tests/keep_work_unit_mutants.py`` neutralises each of these in a copy of the tree and checks that a test here fails.
+"""
+import contextlib
+import importlib.util
+import io
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import Mock, patch
+
+sys.path.insert(0, str(Path(__file__).parents[1] / "session"))
+spec = importlib.util.spec_from_file_location("restore", Path(__file__).parents[1] / "session/restore.py")
+restore = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(restore)
+spaces = restore.spaces
+spec = importlib.util.spec_from_file_location("reboot_smoke", Path(__file__).parents[1] / "tests/niri_reboot_pins_smoke.py")
+smoke = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(smoke)
+SHELL = (Path(__file__).parents[1] / "session/shell.qml").read_text()
+
+
+def window(ident, app, column, row=1):
+    return {"id": ident, "app_id": app, "workspace_id": 1, "title": app, "is_floating": False,
+            "layout": {"pos_in_scrolling_layout": [column, row]}}
+
+
+TALK = {"id": "talk", "label": "Talk", "members": ["teams", "chatgpt", "chat"], "layout": "side-by-side",
+        "side_ratios": [0.3, 0.4, 0.3]}
+TALK_PIN = {"id": "talk-pin", "label": "Talk", "group_id": "talk", "app_id": "teams", "members": TALK["members"],
+            "display": None}
+MAIL_PIN = {"id": "mail-pin", "label": "Mail", "app_id": "mail", "display": None}
+
+
+def installed(*gone):
+    """Every app has a desktop entry, but ``gone``."""
+    return patch.object(spaces, "desktop_file",
+                        side_effect=lambda app, dirs: None if app in gone else Path(f"/apps/{app}.desktop"))
+
+
+class SavingTest(unittest.TestCase):
+    """A closed app of a Group never pauses automatic saving."""
+
+    def saved(self, windows, groups, pins, old=None):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "session.json"
+            if old is not None:
+                path.write_text(json.dumps(old))
+            restore.save(path, {"id": 1, "active_window_id": windows[0]["id"]}, windows, "now", pins=pins,
+                         registered=json.loads(json.dumps(groups)))
+            return json.loads(path.read_text())
+
+    def rows(self, data):
+        return [(e["app_id"], e["column"], e["window_id"], e.get("group")) for e in data["windows"]]
+
+    def test_a_pinned_side_by_side_group_with_an_app_closed_is_saved_whole(self):
+        # Teams closed, ChatGPT and Chat still side by side after Firefox: before, every save refused ("Check
+        # side-by-side Groups and pins"), which paused automatic saving until Teams was open again.
+        with installed():
+            data = self.saved([window(1, "firefox", 1), window(3, "chatgpt", 2), window(4, "chat", 3)], [TALK], [TALK_PIN])
+        self.assertEqual(self.rows(data), [("firefox", 1, 1, None), ("teams", 2, None, "talk"),
+                                           ("chatgpt", 3, 3, "talk"), ("chat", 4, 4, "talk")])
+        self.assertEqual(data["groups"], [TALK])
+        # Every app closed: the Group after the rest, so the next login reopens it.
+        with installed():
+            data = self.saved([window(1, "firefox", 1)], [TALK], [TALK_PIN])
+        self.assertEqual(self.rows(data), [("firefox", 1, 1, None), ("teams", 2, None, "talk"),
+                                           ("chatgpt", 3, None, "talk"), ("chat", 4, None, "talk")])
+
+    def test_the_saved_group_with_an_app_closed_comes_back_whole_at_the_next_login(self):
+        # What save keeps is what restore takes: at the next login, nothing open, every app opens in saved order,
+        # the closed one too, and the Group is one Group again with its widths asked for.
+        with installed():
+            data = self.saved([window(1, "firefox", 1), window(3, "chatgpt", 2), window(4, "chat", 3)], [TALK], [TALK_PIN])
+        ws, live = {"id": 1, "active_window_id": None}, []
+
+        def launch(desktop):
+            live.append(window(10 + len(live), desktop.stem, len(live) + 1))
+        with installed():
+            report, count = restore.restore(data, ws, [], [], launch, lambda: (ws, live), restore_actions(ws, live),
+                                            wait=lambda _: None, pinned={"teams", "chatgpt", "chat"},
+                                            pinned_groups=[TALK_PIN], session="later", registered=[TALK])
+        self.assertEqual((report, count), ([], 4))
+        group = spaces.group_windows({"group_id": "talk", "members": TALK["members"], "session": None}, ws, live, "later", [TALK])
+        self.assertEqual([w["app_id"] for w in group or []], TALK["members"])
+
+    def test_an_unpinned_side_by_side_group_never_saved_with_its_closed_app_is_saved_without_it(self):
+        group = {**TALK, "id": "other"}
+        with installed():
+            data = self.saved([window(3, "chatgpt", 1), window(4, "chat", 2)], [group], [])
+        self.assertEqual(self.rows(data), [("chatgpt", 1, 3, None), ("chat", 2, 4, None)])
+        # Saved in it before: the last save's record of the closed app keeps the Group whole.
+        old = {"version": 1, "windows": [{"app_id": "teams", "label": "Teams — chat", "column": 1, "window_id": 7,
+                                          "focused": False, "group": "other"}]}
+        with installed():
+            data = self.saved([window(3, "chatgpt", 1), window(4, "chat", 2)], [group], [], old)
+        self.assertEqual(self.rows(data), [("teams", 1, None, "other"), ("chatgpt", 2, 3, "other"), ("chat", 3, 4, "other")])
+        self.assertEqual(data["windows"][0]["label"], "Teams — chat")
+
+    def test_a_pinned_stacked_group_never_saved_with_an_app_closed_is_saved_from_the_group(self):
+        group = {"id": "pair", "label": "Pair", "members": ["one", "two"]}
+        pin = {"id": "p", "group_id": "pair", "app_id": "one", "members": ["one", "two"]}
+        with installed():
+            data = self.saved([window(1, "one", 1), window(2, "other", 2)], [group], [pin])
+        self.assertEqual(self.rows(data), [("one", 1, 1, "pair"), ("two", 1, None, "pair"), ("other", 2, 2, None)])
+
+    def test_an_automatic_save_with_an_app_of_the_pinned_group_closed_does_not_pause(self):
+        windows = [window(1, "firefox", 1), window(3, "chatgpt", 2), window(4, "chat", 3)]
+        with tempfile.TemporaryDirectory() as directory, installed(), \
+                patch.dict("os.environ", {"XDG_RUNTIME_DIR": directory}), \
+                patch.object(spaces, "session_id", return_value="now"), \
+                patch.object(spaces, "snapshot", return_value=({"id": 1, "active_window_id": 1}, windows)), \
+                patch.object(restore, "focused_display", return_value=(None, set())):
+            state = Path(directory) / "flow"
+            state.mkdir()
+            restore.group_store.write(state / "groups.json", [TALK])
+            (state / "groups.initialized").touch()
+            restore.pin_store.write(state / "spaces.json", [TALK_PIN], {})
+            path = state / "session.json"
+            restore.automatic("auto-ready", path)
+            answer = restore.automatic("auto-save", path, wait=False)
+            self.assertNotIn("error", answer)
+            self.assertTrue(answer["written"])
+            marker = next(p for p in Path(directory).glob("flow-recovery-*") if p.suffix != ".lock")
+            self.assertEqual(marker.read_text(), "ready")
+            self.assertTrue(restore.current_mark(path).exists())
+
+
+def restore_actions(ws, windows):
+    """Niri's focus, move and width actions on ``windows``, as test_restore's NiriActions does them."""
+    from test_restore import NiriActions
+    return NiriActions(ws, windows)
+
+
+class PinnedSessionTest(unittest.TestCase):
+    def state(self, directory, pins, groups):
+        state = Path(directory) / "flow"
+        state.mkdir()
+        restore.group_store.write(state / "groups.json", groups)
+        (state / "groups.initialized").touch()
+        restore.pin_store.write(state / "spaces.json", pins, {})
+        return state
+
+    def test_the_pinned_spaces_as_a_session_in_pin_order_leaving_out_what_is_not_installed(self):
+        gone = {"id": "gone-pin", "label": "Gone", "app_id": "gone", "display": None}
+        with tempfile.TemporaryDirectory() as directory, installed("gone"):
+            state = self.state(directory, [MAIL_PIN, gone, TALK_PIN], [{**TALK, "bound": {"session": "old", "windows": {}}}])
+            data = restore.pinned_session(state, None)
+            self.assertEqual([(e["app_id"], e["column"], e.get("group"), e.get("pin"), e["window_id"]) for e in data["windows"]],
+                             [("mail", 1, None, "mail-pin", None), ("teams", 2, "talk", None, None),
+                              ("chatgpt", 3, "talk", None, None), ("chat", 4, "talk", None, None)])
+            self.assertEqual(data["groups"], [TALK])  # this Niri session's binding is no part of it
+            # Open all: the Group alone.
+            only = restore.pinned_session(state, None, "talk")
+            self.assertEqual([e["app_id"] for e in only["windows"]], TALK["members"])
+            with self.assertRaisesRegex(ValueError, "no longer exists"):
+                restore.pinned_session(state, None, "dissolved")
+        with tempfile.TemporaryDirectory() as directory, installed("mail", "teams"):
+            self.assertIsNone(restore.pinned_session(self.state(directory, [MAIL_PIN, TALK_PIN], [TALK]), None))
+
+    def test_one_restore_of_a_closed_pinned_group_opens_every_app_as_the_group(self):
+        ws = {"id": 1, "active_window_id": 1}
+        live = [window(1, "firefox", 1)]
+        launched = []
+
+        def launch(desktop):
+            launched.append(desktop.stem)
+            live.append(window(10 + len(live), desktop.stem, 1 + max(w["layout"]["pos_in_scrolling_layout"][0] for w in live)))
+        with tempfile.TemporaryDirectory() as directory, installed():
+            data = restore.pinned_session(self.state(directory, [TALK_PIN], [TALK]), None, "talk")
+            report, count = restore.restore(data, ws, list(live), [], launch, lambda: (ws, live),
+                                            restore_actions(ws, live), wait=lambda _: None,
+                                            pinned={"teams", "chatgpt", "chat"}, pinned_groups=[TALK_PIN],
+                                            session="now", registered=[TALK])
+        self.assertEqual((launched, count), (TALK["members"], 3))
+        self.assertNotIn("manual recovery", " ".join(report))
+        group = spaces.group_windows({"group_id": "talk", "members": TALK["members"], "session": None}, ws, live, "now", [TALK])
+        self.assertEqual([w["app_id"] for w in group or []], TALK["members"])
+
+    def test_the_open_group_command_opens_every_closed_app_in_one_run(self):
+        # flow-recovery open-group, as the shell runs it for Open all, Super+number, the Desk card and Search:
+        # under Flow's locks, the Group alone, beside the work that is open, and bound to its pin.
+        ws = {"id": 1, "active_window_id": 1, "is_focused": True, "output": "eDP-1"}
+        live = [window(1, "firefox", 1)]
+        launched = []
+
+        def run(args, **_kwargs):
+            if "launch" in args:
+                app = Path(args[-1]).stem
+                launched.append(app)
+                live.append(window(10 + len(live), app, 1 + max(w["layout"]["pos_in_scrolling_layout"][0] for w in live)))
+            return Mock(returncode=0)
+        with tempfile.TemporaryDirectory() as directory, installed():
+            state = self.state(directory, [MAIL_PIN, TALK_PIN], [TALK])
+            with patch.object(restore, "state_path", return_value=state / "session.json"), \
+                    patch.object(sys, "argv", ["flow-recovery", "open-group", "talk"]), \
+                    patch.object(spaces, "snapshot", side_effect=lambda: (ws, live)), \
+                    patch.object(spaces, "command", side_effect=restore_actions(ws, live)), \
+                    patch.object(spaces, "session_id", return_value="now"), \
+                    patch.object(restore.subprocess, "run", side_effect=run), \
+                    patch.object(restore, "focused_display", return_value=(None, set())), \
+                    patch.object(restore.time, "sleep"), contextlib.redirect_stdout(io.StringIO()) as out:
+                restore.main()
+            answer = json.loads(out.getvalue())
+            pins = restore.pin_store.read(state / "spaces.json")[0]
+            self.assertFalse((state / "session.json").exists())  # the saved session is neither read nor written
+        self.assertEqual(launched, TALK["members"])  # Mail, pinned too, is not opened
+        self.assertEqual((answer["message"], answer["complete"]), ("Opened 3 of 3 apps.", True))
+        talk = next(p for p in pins if p["id"] == "talk-pin")
+        self.assertEqual((talk["session"], [next(w["app_id"] for w in live if w["id"] == i) for i in talk["window_ids"]]),
+                         ("now", TALK["members"]))
+
+
+class LoginTest(unittest.TestCase):
+    """A login whose saved session is out of date: set aside, and the pinned spaces reopened."""
+
+    def login(self, directory, pins, work=()):
+        state = Path(directory) / "flow"
+        state.mkdir()
+        restore.group_store.write(state / "groups.json", [TALK])
+        (state / "groups.initialized").touch()
+        restore.pin_store.write(state / "spaces.json", pins, {})
+        path = state / "session.json"
+        stale = json.dumps({"version": 1, "windows": [{"app_id": "firefox", "column": 1}]})
+        path.write_text(stale)  # no session.json.current: saving stopped after it was written
+        run = Mock(return_value=Mock(returncode=0, stdout='{"message":"Restored 4 windows.","complete":true}'))
+        with patch.dict("os.environ", {"XDG_RUNTIME_DIR": directory}), installed(), \
+                patch.object(spaces, "session_id", return_value="login"), \
+                patch.object(spaces, "snapshot", return_value=({"id": 1, "output": "eDP-1"}, [])), \
+                patch.object(restore, "focused_display", return_value=(None, set())), \
+                patch.object(restore, "under_way_long_enough", return_value=bool(work)), \
+                patch.object(restore, "work_under_way", return_value=list(work)), \
+                patch.object(restore.subprocess, "run", run):
+            answer = restore.automatic("auto-start", path)
+        aside = sorted(state.glob("session-before-automatic-recovery-*.json"))
+        return answer, run, path, stale, aside
+
+    def test_a_stale_session_is_set_aside_and_the_pinned_spaces_are_reopened(self):
+        with tempfile.TemporaryDirectory() as directory:
+            answer, run, path, stale, aside = self.login(directory, [MAIL_PIN, TALK_PIN])
+            self.assertNotIn("error", answer)
+            self.assertEqual([p.read_text() for p in aside], [stale])  # the session itself is kept
+            self.assertEqual((answer["set_aside"], answer["pinned"]), (str(aside[0]), True))
+            self.assertIn("only the pinned spaces were reopened", answer["message"])
+            run.assert_called_once()  # the restore, of the pinned spaces
+            self.assertEqual([e["app_id"] for e in json.loads(path.read_text())["windows"]], ["mail", *TALK["members"]])
+            self.assertTrue(restore.current_mark(path).exists())
+
+    def test_with_no_pins_or_with_work_open_nothing_is_reopened_as_before(self):
+        for pins, work in (([], ()), ([MAIL_PIN, TALK_PIN], ("foot",))):
+            with self.subTest(pins=len(pins), work=work), tempfile.TemporaryDirectory() as directory:
+                answer, run, path, stale, aside = self.login(directory, pins, work)
+                run.assert_not_called()
+                self.assertNotIn("pinned", answer)
+                self.assertEqual(([p.read_text() for p in aside], path.exists()), ([stale], False))
+                self.assertIn("it was not reopened", answer["message"])
+
+
+class SpacesTest(unittest.TestCase):
+    def setUp(self):
+        self.ws = {"id": 1, "active_window_id": 1}
+        self.windows = [window(1, "firefox", 1)]
+        self.groups = [json.loads(json.dumps(TALK))]
+
+    def test_a_closed_pinned_group_asks_for_all_its_apps_to_open(self):
+        # Super+number, its Desk card, Search: before, "This pinned Group is unavailable", then one click per app.
+        pin = dict(TALK_PIN)
+        with installed(), patch.object(spaces, "command") as command:
+            with self.assertRaises(spaces.GroupClosed) as raised:
+                spaces.run([pin], "focus", "talk-pin", self.ws, self.windows + [window(3, "chatgpt", 2)], "now", self.groups)
+            command.assert_not_called()
+        self.assertEqual(spaces.error_answer(raised.exception),
+                         {"error": "Opening the Group's apps", "open_group": "talk", "pin": "talk-pin"})
+        with installed("chat"), self.assertRaisesRegex(ValueError, "not installed; unpin it"):
+            spaces.run([pin], "focus", "talk-pin", self.ws, self.windows, "now", self.groups)
+
+    def test_a_pin_whose_app_is_gone_says_not_installed(self):
+        with installed("gone"):
+            pins = spaces.run([dict(MAIL_PIN), {"id": "g", "label": "Gone", "app_id": "gone"}, dict(TALK_PIN)],
+                              "refresh", None, self.ws, self.windows, "now", self.groups)
+        self.assertEqual([(p["id"], p["available"], p["installed"]) for p in pins],
+                         [("mail-pin", False, True), ("g", False, False), ("talk-pin", False, True)])
+        with installed():  # open is installed, whatever the desktop entry says
+            pins = spaces.run([{"id": "f", "app_id": "firefox"}], "refresh", None, self.ws, self.windows, "now", [])
+        self.assertEqual((pins[0]["available"], pins[0]["installed"]), (True, True))
+
+    def test_a_group_with_every_app_closed_offers_open_all_and_forget(self):
+        with installed():
+            (entry,) = spaces.incomplete_groups(self.ws, self.windows, self.groups, [TALK_PIN])
+            self.assertEqual((entry["can_open_all"], entry["can_forget_group"], entry["can_open"]), (True, True, True))
+            (entry,) = spaces.incomplete_groups(self.ws, self.windows + [window(3, "chatgpt", 2)], self.groups, [])
+            self.assertEqual((entry["can_open_all"], entry["can_forget_group"], entry["can_open"]), (False, False, True))
+        with installed("chat"):
+            (entry,) = spaces.incomplete_groups(self.ws, self.windows, self.groups, [])
+        self.assertEqual((entry["can_open_all"], entry["can_open"], entry["status"]), (False, False, "Not installed: chat."))
+
+    def test_forget_group_removes_the_group_and_its_pin_only_with_its_apps_closed(self):
+        pins = [dict(MAIL_PIN), dict(TALK_PIN)]
+        with installed(), patch.object(spaces, "command"):
+            with self.assertRaisesRegex(ValueError, "dissolve it instead"):
+                spaces.run(pins, "forget-group", "talk", self.ws, self.windows + [window(3, "chat", 2)], "now", self.groups)
+            self.assertEqual((len(self.groups), len(pins)), (1, 2))
+            spaces.run(pins, "forget-group", "talk", self.ws, self.windows, "now", self.groups)
+        self.assertEqual((self.groups, [p["id"] for p in pins]), ([], ["mail-pin"]))
+
+
+class PutBackTest(unittest.TestCase):
+    """A guest smoke's put-back after a reboot keeps the user's mark, so their next login reopens their session."""
+
+    def test_a_put_back_in_a_new_niri_session_keeps_the_mark_and_says_why_saving_is_paused(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home, run_dir, runtime = (Path(directory) / name for name in ("state", "run", "runtime"))
+            for folder in (home, run_dir / "backup" / "flow", runtime):
+                folder.mkdir(parents=True)
+            for folder in (home, run_dir / "backup" / "flow"):
+                (folder / "session.json").write_text('{"version": 1, "windows": []}')
+                (folder / smoke.CURRENT).write_text("")
+            (run_dir / "backup" / "flow-settings.ini").write_text("[General]\n")
+            settings = Path(directory) / "flow-settings.ini"
+            settings.write_text("[General]\n")
+            smoke.write_record(run_dir, {"phase": "checked", "state": str(home), "state_existed": True,
+                                         "settings": str(settings), "settings_existed": True, "entries": [],
+                                         "markers": [], "boot": "before", "session": "before the reboot"})
+            with patch.object(smoke, "test_windows", return_value=[]), patch.object(smoke, "stop_shell"), \
+                    patch.object(smoke, "runtime", return_value=runtime), \
+                    patch.object(smoke, "boot_id", return_value="after"), \
+                    patch.object(smoke, "niri_session", return_value="after the reboot"), \
+                    patch.object(smoke.subprocess, "run"), contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(smoke.put_back(run_dir), {"result": "put back"})
+            self.assertTrue((home / smoke.CURRENT).exists())
+            marker = next(runtime.glob("flow-recovery-*"))
+            self.assertEqual(marker.read_text(), "blocked\n" + smoke.PUT_BACK_PAUSE)
+
+
+class ShellTest(unittest.TestCase):
+    """The shell's side, read from its source (there is no QML harness; see test_shell_autosave). The guest run
+    shows each on screen: docs/screenshots/2026-12-15-keep-work."""
+
+    def test_a_pause_is_kept_in_view_in_the_island_and_quick_settings_with_the_way_back(self):
+        self.assertIn("readonly property bool savingPaused: recoveryAnswered && recoveryPreferences.sessionRecovery && autoRecoveryBlocked", SHELL)
+        island = SHELL[SHELL.index("id: islandSavingPaused"):][:900]
+        self.assertIn("visible: root.savingPaused", island)
+        self.assertIn("onClicked: root.quickSettingsOpen = true", island)
+        quick = SHELL[SHELL.index("id: savingPausedRow"):][:1800]
+        self.assertIn("visible: root.savingPaused", quick)
+        self.assertIn("onClicked: root.startSaveSession(true)", quick)
+        self.assertIn("onClicked: root.showSavingPause()", quick)
+        quick_settings = SHELL.index("id: quickSettingsWindow")
+        self.assertLess(SHELL.index("id: savingPausedRow"), SHELL.index("id: networkRow", quick_settings))  # at the top
+        # Known only once this start's recovery answered: before it, autoRecoveryBlocked is true by default.
+        self.assertIn('=== "auto-seen") root.recoveryAnswered = true', SHELL)
+
+    def test_log_out_restart_and_power_off_say_a_pause_in_the_confirmation(self):
+        self.assertIn('readonly property bool searchEndsSession: savingPaused && !searchChoiceWaits\n'
+                      '        && ["logout", "restart", "poweroff"].includes((searchMatches[searchIndex] || {}).value)', SHELL)
+        self.assertIn('readonly property string searchFooterText: searchEndsSession ? "Saving is paused: what is open now '
+                      'won’t come back. Choose Save session first."', SHELL)
+
+    def test_a_closed_pinned_group_opens_all_its_apps_then_its_pin(self):
+        self.assertIn("if (result.error && result.open_group) {\n"
+                      "                        // A pinned Group with an app closed: all of them open, then the pin is focused.\n"
+                      "                        Qt.callLater(function() { root.openGroup(result.open_group, result.pin) })", SHELL)
+        self.assertIn('recoveryProcess.command = ["flow-recovery", "open-group", groupId]', SHELL)
+        self.assertIn('if (!result.error && pin) Qt.callLater(function() { root.spaceAction("focus", pin) })', SHELL)
+        card = SHELL[SHELL.index("id: openGroupAll"):][:700]
+        self.assertIn("visible: !!modelData.can_open_all", card)
+        self.assertIn('onClicked: root.openGroup(modelData.id, "")', card)
+        forget = SHELL[SHELL.index("id: forgetGroup\n"):][:700]
+        self.assertIn("visible: !!modelData.can_forget_group", forget)
+        self.assertIn('onClicked: root.spaceAction("forget-group", modelData.id)', forget)
+
+    def test_a_stale_pin_says_not_installed_with_unpin_beside_it(self):
+        self.assertIn('modelData.installed === false ? "Not installed"', SHELL)
+        unpin = SHELL[SHELL.index("id: staleUnpinButton"):][:500]
+        self.assertIn("visible: !root.editPins && modelData.installed === false", unpin)
+        self.assertIn('onClicked: root.spaceAction("unpin", modelData.id)', unpin)
+
+
+if __name__ == "__main__":
+    unittest.main()
