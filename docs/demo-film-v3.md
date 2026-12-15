@@ -52,8 +52,8 @@ sight until you reach for it. After a restart your places come back.
 - **No personal data** with the stand-ins: no user names, home paths, real notifications, sign-ins or certificate
   pages. The guest's host name and user don't show in any shot.
 - **With the real apps** (`FILM_APPS=real`, as the film was recorded), the user's own accounts show: their name, photo
-  and messages in Google Chat (shots 5 to 12), and the names of their Teams organisations in Teams' account picker
-  (shot 12). The user agreed to their name on film. Their email address is blurred in the edit (*Edit and delivery*).
+  and messages in Google Chat (shots 5 to 12), and Teams' account picker in shot 12. The user agreed to their name on
+  film. Their email address and their Teams organisations' names are blurred in the edit (*Edit and delivery*).
 - **One disclaimer** on the first card and the last: *Recorded live in a virtual machine. Floe is in development.*
 
 ## Shot list
@@ -158,6 +158,8 @@ whose network shows the real pages), running main@f9cb103, with the trial's own 
   second, and prints `BLURS`: one band per app column, as tall as every place the address was read there, which the
   edit blurs. Two frames a second miss an address that moves for a moment (Chat's header re-lays out as a message
   arrives), so after the render `edit.py --check` reads every frame of those shots around each band and exits 1 if
-  an address is still readable. After a retake, run both again.
+  an address is still readable. The Teams organisations' names in shot 12 are blurred by hand (`NAMES`, as OCR
+  doesn't look for them), and `--check` reads no word inside those boxes. After a retake, run both again and measure
+  `NAMES` again.
 - **In git:** this script, the shot and edit scripts, and five stills in `docs/screenshots/<date>-demo-film/`. The film
   stays out of git unless the user agrees, once its size is known.

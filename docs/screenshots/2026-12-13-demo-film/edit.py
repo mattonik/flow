@@ -58,6 +58,11 @@ BLURS = {
     '11-look': [(2071, 592, 176, 44, 0.0, 17.0)],
     '12-restart-a': [(453, 666, 207, 46, 0.0, 9.5)],
 }
+# Blurred by hand, as BLURS is: what --find-blurs doesn't look for. The names of the user's Teams organisations in
+# its account picker after the restart (one of them is the address's domain). ``--check`` reads no word inside these.
+NAMES = {
+    '12-restart-a': [(423, 889, 130, 100, 0.0, 9.5)],
+}
 
 
 class Fonts:
@@ -231,14 +236,19 @@ def find_blurs(takes, step=0.5, pad=14, gap=30.0, margin=1.0):
 
 
 def check_blurs(takes, out, around=160):
-    """Read every frame of the rendered shots that ``BLURS`` covers, cropped to each band and ``around`` pixels on
-    every side, both ways round, and return each time and place an address is still readable (never its text)."""
+    """Read every frame of the rendered shots that ``BLURS`` and ``NAMES`` cover, both ways round, and return each time
+    and place something is still readable (never its text): an address within ``around`` pixels of a ``BLURS`` band,
+    or any word inside a ``NAMES`` box."""
     from concurrent.futures import ThreadPoolExecutor
     import csv
     import os
     import tempfile
-    segments = [(name, source) for name, source, *_ in SHOTS if source in BLURS]
-    segments += [(take, take) for take in ("12-restart-a", "12-restart-b") if take in BLURS]
+    # Broader than find_blurs' match: any name, @ and any domain, or a domain alone.
+    address = re.compile(r"\w{2,}@\w{2,}|@\w{3,}|\w{3,}\.(sk|com|org|net)\b", re.IGNORECASE)
+    word = re.compile(r"[A-Za-z]{3,}")
+    covered = set(BLURS) | set(NAMES)
+    segments = [(name, source) for name, source, *_ in SHOTS if source in covered]
+    segments += [(take, take) for take in ("12-restart-a", "12-restart-b") if take in covered]
     readable = []
     for name, source in segments:
         video = out / f"{name}.mp4"
@@ -246,9 +256,11 @@ def check_blurs(takes, out, around=160):
                                     "stream=width", "-of", "csv=p=0", takes / f"{source}.mkv"],
                                    text=True, stdout=subprocess.PIPE).stdout)
         k = W / width
-        for x, y, w, h, *_ in BLURS[source]:
-            x0, y0 = max(0, round(x * k) - around), max(0, round(y * k) - around)
-            x1, y1 = min(W, round((x + w) * k) + around), min(H, round((y + h) * k) + around)
+        regions = [(box, around, address) for box in BLURS.get(source, [])]
+        regions += [(box, 0, word) for box in NAMES.get(source, [])]
+        for (x, y, w, h, *_), margin, pattern in regions:
+            x0, y0 = max(0, round(x * k) - margin), max(0, round(y * k) - margin)
+            x1, y1 = min(W, round((x + w) * k) + margin), min(H, round((y + h) * k) + margin)
             with tempfile.TemporaryDirectory() as tmp:
                 for polarity in ("", ",negate"):
                     run("-i", video, "-vf", f"crop={x1 - x0}:{y1 - y0}:{x0}:{y0},scale=iw*2:-1:flags=lanczos,"
@@ -260,9 +272,7 @@ def check_blurs(takes, out, around=160):
                                                              stderr=subprocess.DEVNULL).stdout, frames)
                 for frame, tsv in zip(frames, read):
                     for row in csv.DictReader(tsv.splitlines(), delimiter="\t", quoting=csv.QUOTE_NONE):
-                        # Broader than find_blurs' match: any name, @ and any domain, or a domain alone.
-                        if re.search(r"\w{2,}@\w{2,}|@\w{3,}|\w{3,}\.(sk|com|org|net)\b", row.get("text") or "",
-                                     re.IGNORECASE):
+                        if pattern.search(row.get("text") or ""):
                             t = (int(frame.stem.split("-")[1]) - 1) / FPS
                             readable.append((name, round(t, 3), x0 + int(row["left"]) // 2,
                                              y0 + int(row["top"]) // 2))
@@ -270,10 +280,11 @@ def check_blurs(takes, out, around=160):
 
 
 def blur_filters(source, start, end, label):
-    """Filters that blur ``BLURS[source]`` over the cut ``start``..``end`` of the take, from ``[label]``, and the
-    label they end in. The radii stay under half a box's height in the half-size chroma planes, or boxblur fails."""
+    """Filters that blur ``BLURS[source]`` and ``NAMES[source]`` over the cut ``start``..``end`` of the take, from
+    ``[label]``, and the label they end in. The radii stay under half a box's height in the half-size chroma planes,
+    or boxblur fails."""
     filters = []
-    for i, (x, y, w, h, a, b) in enumerate(BLURS.get(source, [])):
+    for i, (x, y, w, h, a, b) in enumerate(BLURS.get(source, []) + NAMES.get(source, [])):
         if b < start or a > end:
             continue
         a, b = max(a, start) - start, min(b, end) - start
