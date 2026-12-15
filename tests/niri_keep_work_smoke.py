@@ -194,9 +194,10 @@ def not_installed(run):
 # Neutralising ----------------------------------------------------------------------------------------------------
 
 def installed_path(what):
-    """The store file the change goes into: the session Python every Flow wrapper names, or the shell."""
+    """What the copy is mounted over: the session Python's folder every Flow wrapper names, or the shell's store
+    file itself (/etc/flow/shell.qml links to a store path of its own)."""
     if NEUTRALISE[what][0] == "shell.qml":
-        return Path(os.path.realpath(base.SHELL)).parent
+        return Path(os.path.realpath(base.SHELL))
     wrapper = Path(shutil.which("flow-recovery")).resolve().read_text()
     found = re.search(r'(/nix/store/[^":]*-flow-session-python)', wrapper)
     if not found:
@@ -209,15 +210,20 @@ def neutralise(run, what):
     store = installed_path(what)
     copy = run / "neutralised"
     shutil.rmtree(copy, ignore_errors=True)
-    shutil.copytree(store, copy, symlinks=True)
-    subprocess.run(["chmod", "-R", "u+w", str(copy)], check=True)
-    shutil.rmtree(copy / "__pycache__", ignore_errors=True)  # Nix's .pyc are unchecked: the edit would not run
-    text = (copy / name).read_text()
+    if store.is_dir():
+        shutil.copytree(store, copy, symlinks=True)
+        subprocess.run(["chmod", "-R", "u+w", str(copy)], check=True)
+        shutil.rmtree(copy / "__pycache__", ignore_errors=True)  # Nix's .pyc are unchecked: the edit would not run
+        source, mounted = copy / name, store / name
+    else:
+        shutil.copyfile(store, copy)
+        source, mounted = copy, store
+    text = source.read_text()
     if text.count(old) != 1:
-        raise Failed(f"neutralise {what}: {old.strip()!r} is not once in {copy / name}")
-    (copy / name).write_text(text.replace(old, new))
+        raise Failed(f"neutralise {what}: {old.strip()!r} is not once in {source}")
+    source.write_text(text.replace(old, new))
     subprocess.run(["sudo", "-n", "mount", "--bind", str(copy), str(store)], check=True, timeout=30)
-    check(f"neutralise {what}: {store} is the changed copy", new in (store / name).read_text())
+    check(f"neutralise {what}: {store} is the changed copy", new in mounted.read_text())
     return store
 
 
