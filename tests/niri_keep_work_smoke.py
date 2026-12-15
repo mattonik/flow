@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Usability audit batch 2 on the installed system (docs/engineering/USABILITY_AUDIT_2026-12.md, F1, F13, F15):
+"""Usability audit batch 2 on the installed system (docs/engineering/USABILITY_AUDIT_2026-12.md):
 saving that pauses is seen, a pinned Group comes back after a log out with saving paused, and a pin whose app is
 gone says so.
 
@@ -7,12 +7,13 @@ gone says so.
 up into RUN; Mail pinned, then the Group Studio + Notes pinned, Files and Scratch open, saved). Then, each step
 checked before the next:
 
-1. ``closed``: Notes, an app of the pinned Group, closed. Automatic saving goes on (it used to pause here, which
-   made the next login set the session aside, F1): session.json is saved again with Scratch focused, and still holds
-   the whole Group.
-2. ``paused``: Notes opened for the Group again (the switcher's Open missing app), beside Studio, not stacked:
-   the pinned Group is separated, and automatic saving pauses (a pause the user did not ask for, as the audit's was). The shell says so: ``saving_paused``, the
-   Island's *Saving paused*, Quick settings' row, Log out's footer and the Desk's tagline (screenshots 2–5).
+1. ``closed``: the pinned Group made side by side, and Notes closed. Automatic saving goes on (every save refused
+   this, so saving paused, and the next login set the session aside): session.json is saved again with Scratch
+   focused, and still holds the whole Group, side by side. Then Notes opens for the Group again (the switcher's Open
+   missing app) and the Group is a stack again.
+2. ``paused``: Notes taken out of the stack by hand: the pinned Group is separated, and automatic saving pauses (a
+   pause the user did not ask for, as the audit's was). The shell says so: ``saving_paused``, the Island's *Saving
+   paused*, Quick settings' row, Log out's footer and the Desk's tagline (screenshots 2–5).
 3. ``login``: Niri quits and the display manager logs in again. The saved session is stale, so it is set aside, and
    the pinned spaces open: Mail, and Studio over Notes, nothing else (screenshot 6).
 4. ``open-all``: Studio and Notes closed; Super+2, one action, opens both in their stack again (screenshot 7).
@@ -51,8 +52,8 @@ LOG_OUT_TEXT = "Saving is paused: what is open now won’t come back. Choose Sav
 PINNED = [["mail"], ["studio", "notes"]]
 # What each neutralisation changes, and in which file: the session Python's or the shell's.
 NEUTRALISE = {
-    "save-whole": ("restore.py", '        made = {} if group["id"] not in pinned_ids else {',
-                   '        made = {} if True else {'),
+    "save-whole": ("restore.py", "        return not any(spaces.member_candidates(group, app, tiled))\n",
+                   "        return False\n"),
     "sign": ("shell.qml", "    readonly property bool savingPaused: recoveryAnswered && ",
              "    readonly property bool savingPaused: false && "),
     "pins-at-login": ("restore.py", "                if not pins_for_login(path):\n", "                if True:\n"),
@@ -88,24 +89,42 @@ def saved(step, focused):
                     f"{json.dumps(base.session_shape(base.load('session.json')))}", timeout=120, step=0.5)
 
 
-def closed(run):
-    base.window("notes")
+def layout(group_id):
+    return next(g for g in base.load("groups.json")["groups"] if g["id"] == group_id).get("layout", "stack")
+
+
+def closed(run, record):
+    """Notes closed while the pinned Group is side by side, which every save refused, so saving paused. Then Notes
+    back for the Group (Open missing app) and the Group a stack again, as it started."""
+    group = record["group"]["id"]
+    base.focus("studio")
+    base.spaces("group-layout", group)
+    wait_for(lambda: layout(group) == "side-by-side" and columns()[1:3] == [["studio"], ["notes"]],
+             lambda: f"the Group side by side: {columns()}", timeout=30)
     niri("action", "close-window", "--id", base.window("notes")["id"])
     wait_for(lambda: not [w for w in read("windows") if w.get("app_id") == APPS["notes"]], "Notes to close")
     base.focus("scratch")
     base.spaces("refresh")
     data = saved("closed", "scratch")
-    check("closed: with Notes, an app of the pinned Group, closed, automatic saving went on and kept the Group whole",
-          True, json.dumps(base.session_shape(data)))
+    check("closed: with Notes, an app of the pinned side-by-side Group, closed, automatic saving went on and kept "
+          "the Group whole", [g.get("layout") for g in data["groups"]] == ["side-by-side"],
+          json.dumps(base.session_shape(data)))
     check("closed: the saved session is what is open (session.json.current)",
           (base.state_folder() / base.CURRENT).exists())
-
-
-def paused(run, record):
-    # The switcher's Open missing app opens Notes for the Group, in a column of its own beside Studio until it is
-    # stacked: the pinned Group is separated, which a save cannot keep, so saving pauses as for any refusal.
     base.focus("studio")
-    base.spaces("open-group-member", record["group"]["id"])
+    base.spaces("open-group-member", group)
+    wait_for(lambda: columns()[1:3] == [["studio"], ["notes"]], lambda: f"Notes back beside Studio: {columns()}")
+    base.spaces("group-layout", group)
+    wait_for(lambda: layout(group) == "stack" and columns()[1] == ["studio", "notes"],
+             lambda: f"the Group a stack again: {columns()}", timeout=30)
+    not_paused("closed")
+
+
+def paused(run):
+    # Notes taken out of the stack by hand: the pinned Group is separated, which a save cannot keep, so saving
+    # pauses, as for any refusal.
+    base.focus("notes")
+    niri("action", "expel-window-from-column")
     wait_for(lambda: ["notes"] in columns() and ["studio"] in columns(),
              lambda: f"Notes in a column of its own: {columns()}")
     base.spaces("refresh")
@@ -241,8 +260,8 @@ def run_test(run, mail):
     base.prepare(run, mail)
     record = base.read_record(run)
     screenshot(run, "1-before.png")
-    closed(run)
-    paused(run, record)
+    closed(run, record)
+    paused(run)
     logout(run, record)
     login(run)
     open_all(run)
