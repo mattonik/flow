@@ -82,7 +82,7 @@ def keyboard_owner(flags):
     shown = {"desk": flags["desk"], "overview": flags["overview"], "search": flags["search"], "switcher": flags["switcher"],
              "quick": flags["quick"], "notifications": flags["notifications"], "shortcuts": flags["shortcuts"],
              "appmenu": flags["appmenu"], "island": flags["island"] and flags.get("island_by") != "edge"}
-    covered = lambda name: any(shown.get(over) or (over == "island" and flags["island"]) for over in STACKS.get(name, []))
+    covered = lambda name: any(shown.get(over) for over in STACKS.get(name, []))
     return sorted(name for name, on in shown.items() if on and not covered(name))
 
 
@@ -690,6 +690,21 @@ def run(shell, bus, steps, problems):
                          "Down into a stacked card's apps, Right and Left between them and on to the cards beside, Up back to "
                          "the card, each focus ring whole; a title change rebuilt the cards and the far card kept focus")
 
+        def click_named(surface, frame, name, mouse):
+            """Click, with the pointer, the first of the surface's controls whose accessible name starts with ``name``."""
+            frame.clear_cache()
+            listed = controls(surface)
+            for node in nodes(frame):
+                if not (node.name or "").startswith(name):
+                    continue
+                at = rect(node)
+                control = next((c for c in listed if all(abs(a - b) <= 1 for a, b in zip(at, c["rect"]))), None)
+                if control is not None:
+                    x, y = origin(control)
+                    mouse.click((screen["x"] + x + at[0] + at[2] // 2, screen["y"] + y + at[1] + at[3] // 2))
+                    return node.name
+            raise RuntimeError(f"{surface} has no control named {name!r}…")
+
         def stays(frame, keys, want, name):
             """Press ``keys``; focus stays on a control named ``want…`` (half a second after, nothing moved it)."""
             key(*keys)
@@ -814,14 +829,15 @@ def run(shell, bus, steps, problems):
                                         ("overview", "desk", ["desk"]), ("desk", "search", ["desk", "search"]),
                                         ("desk", "quick", ["desk", "quick"]), ("desk", "shortcuts", ["desk", "shortcuts"]),
                                         ("island", "quick", ["island", "quick"]), ("island", "search", ["island", "search"]),
-                                        ("desk", "overview", ["overview"]), ("island", "switcher", ["switcher"])):
+                                        ("desk", "overview", ["overview"]), ("island", "switcher", ["switcher"]),
+                                        ("quick", "island", ["island"])):
                 ipc("surface_open", first)
                 owned(f"{first} open", [first])
                 ipc("surface_open", second)
                 owned(f"{second} opened over {first}", want)
                 close_all()
                 owned(f"after {first} then {second}, Escape", [])
-            steps.append("One at a time: 14 pairs, each leaving the second surface open alone or on its base (Desk or the "
+            steps.append("One at a time: 15 pairs, each leaving the second surface open alone or on its base (Desk or the "
                          "Island), the registry and Niri's layers agreeing at each step (rule 7)")
 
             # Rule 2: a click away, on the work, closes the surface, goes no further, and the app has the keys again.
@@ -845,17 +861,22 @@ def run(shell, bus, steps, problems):
                 time.sleep(0.6)
                 owned(f"the pointer resting at the top edge with {surface} open", [surface])
                 expected = close_and_type(surface, lambda: pointer.click(top), "uv"[n], expected)
-                # The press closed the surface; the pointer still resting there may then open the Island as a rest does,
-                # with no keys (the typing above reached the app). A press that reached the edge strip opens it by press.
-                now = owned(f"a press at the top edge with {surface} open")
-                by = json.loads(ipc("surfaces") or "{}").get("island_by")
-                if now["open"] not in ([], ["island"]) or ("island" in now["open"] and by != "edge"):
-                    raise RuntimeError(f"a press at the top edge with {surface} open left {now['open']} open "
-                                       f"(the Island by {by!r}); it should only close {surface}")
+                # The pointer still rests there, on the strip mapped again under it: that is no new rest.
+                time.sleep(0.6)
+                owned(f"the pointer still at the top edge after a press closed {surface}", [])
                 pointer.park()
-                owned(f"the pointer away from the top edge after closing {surface}", [])
-            steps.append("Top edge: with Quick settings, and with the sheet, open, a rest there opened no Island and a press "
-                         "closed the surface and went no further (the rest after it may open the Island, without the keys)")
+            steps.append("Top edge: with Quick settings, and with the sheet, open, a rest there opened no Island, and a "
+                         "press closed the surface, went no further, and opened no Island while the pointer stayed")
+            # A press at the edge far to one side opens the Island, which stays open while the pointer rests there.
+            side = (screen["x"] + 20, screen["y"])
+            pointer.click(side)
+            wait_for(lambda: "island" in registry()["open"], "a press at the top edge to open the Island")
+            time.sleep(2.5)
+            owned("the pointer resting at the top edge after its press opened the Island", ["island"])
+            pointer.park()
+            owned("the pointer gone from the top edge and the Island", [])
+            steps.append("Top edge: a press far to one side opened the Island, which stayed open 2.5 s while the pointer "
+                         "rested there and closed once it left")
             # A click on Desk with a panel over it closes the panel only; Desk keeps the keys.
             ipc("toggle")
             desk = keyboard_on("desk")
@@ -865,6 +886,14 @@ def run(shell, bus, steps, problems):
             owned("a click on Desk under Quick settings", ["desk"])
             wait_for(lambda: (desk.clear_cache(), desk.getState().contains(pyatspi.STATE_ACTIVE))[1], "Desk to have the keys again", timeout=5)
             steps.append("A click on Desk under Quick settings closed Quick settings only, and Desk had the keys again")
+            ipc("surface_open", "quick")
+            keyboard_on("quick")
+            clicked = click_named("desk", desk, "Notifications", pointer)
+            owned(f"a click on Desk's own {clicked!r} under Quick settings", ["desk", "notifications"])
+            steps.append("A click on Desk's own Island under Quick settings reached it: Notifications opened over Desk")
+            ipc("toggle")
+            owned("Desk closed with Notifications over it", [])
+            steps.append("Closing Desk closed Notifications stacked over it")
 
             # Rule 3: focus back to the control on Desk that opened a panel.
             close_all()
@@ -899,11 +928,13 @@ def run(shell, bus, steps, problems):
             focus_where(quick, lambda name: name.startswith("Network"), "the Network row")
             key("-k", "Return")
             wait_for(lambda: not any(c["text"] == "Network" for c in controls("quick")), "Return on Network to open its page")
-            key("-k", "Escape")
+            key("-P", "Escape", "-s", "1200", "-p", "Escape")  # held past the keyboard's repeat delay
             wait_for(lambda: any(c["text"] == "Network" for c in controls("quick")), "Escape to step back from the Network page")
+            time.sleep(0.4)
+            owned("Escape held on the Network page", ["quick"])
             expected = close_and_type("quick", lambda: key("-k", "Escape"), "r", expected)
-            steps.append("Arrows: Down went to Quick settings' first row, Down again to one below it, Up back; Escape on the "
-                         "Network page stepped back to the panel, and again closed it")
+            steps.append("Arrows: Down went to Quick settings' first row, Down again to one below it, Up back; Escape held "
+                         "1.2 s on the Network page stepped back once and left the panel open, and again closed it")
 
             # The Island opened at the edge asks for no keys, so typing stays with the app; a click on it gives it the
             # keys, Left and Right move along its row, and Escape closes it.
@@ -1125,6 +1156,12 @@ def run(shell, bus, steps, problems):
             wait_for(lambda: getattr(focused(frame), "name", None) == "Group name", "Return on Rename to focus the name field")
             for press in ("Right", "End", "Down", "Up", "Home", "Left"):
                 stays(frame, ["-k", press], "Group name", f"{press} in the Group's name field")
+            # Escape in the field cancels the rename, before the switcher's own Escape.
+            stays(frame, ["-k", "Escape"], "Rename Group ", "Escape in the Group's name field")
+            if not controls("switcher"):
+                raise RuntimeError("Escape in the Group's name field closed the switcher")
+            key("-k", "Return")
+            wait_for(lambda: getattr(focused(frame), "name", None) == "Group name", "Return on Rename to focus the name field again")
             key("-M", "ctrl", "a", "-m", "ctrl")
             key("Trio")
             key("-k", "Return")
@@ -1136,7 +1173,7 @@ def run(shell, bus, steps, problems):
             wait_for(lambda: (read("focused-window") or {}).get("app_id") == app_id, "the test's Foot window to take focus again")
             steps.append("Spaces switcher with a Group of three: Tab went down each app's column, its enabled ↑ ↓ and its × "
                          "after the app; Down stayed on Rename; in the name field the arrows, Home and End "
-                         "stayed in it; Return saved the name and focus went to the rebuilt card")
+                         "stayed in it, and Escape cancelled the rename with the switcher open; Return saved the name and focus went to the rebuilt card")
 
             ipc("quick_open")
             keyboard_on("quick")
@@ -1204,6 +1241,15 @@ def run(shell, bus, steps, problems):
             wait_for(lambda: following in (focused_name(frame) or ""), lambda: f"focus to go on to {following!r} after the "
                      f"dismiss (it is on {focused_name(frame)!r})", timeout=3)
             steps.append("Notifications: Tab started on the newest; Return dismissed it and focus went on to the next")
+            mouse = Pointer(env)
+            click_named("notifications", frame, "Dismiss notification", mouse)
+            wait_for(lambda: sum(c["text"] == "Open folder" for c in controls("notifications")) == NOTIFICATIONS - 2,
+                     "a click to dismiss a notification")
+            time.sleep(0.5)
+            if focused(frame) is not None:
+                raise RuntimeError(f"A dismiss by mouse left the focus ring on {focused_name(frame)!r}")
+            mouse.park()
+            steps.append("Notifications: a click on a dismiss left no control focused (no focus ring)")
             expected = close_and_type("notifications", lambda: key("-k", "Escape"), "6", expected)
             steps.append("Notifications: Escape closed it and keys reached the app again")
             expected = keyboard_ownership(expected)

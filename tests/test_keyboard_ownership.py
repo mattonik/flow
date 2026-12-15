@@ -116,7 +116,7 @@ class RegistryTest(unittest.TestCase):
         self.assertIn("implicitWidth: root.surfaceCatching ? modelData.width : 1", catchers)
         self.assertIn("mask: Region { width: root.surfaceCatching ? surfaceCatcher.width : 0", catchers)
         self.assertIn("WlrLayershell.layer: WlrLayer.Overlay", catchers)
-        self.assertIn("onPressed: root.closeAllSurfaces()", catchers)
+        self.assertIn("root.closeAllSurfaces()", catchers)
         # The edge-opened Island takes no keys until clicked, so it needs no catcher; the edge strip, mapped after the
         # catcher and so above it, is hidden while it catches.
         self.assertIn("&& !root.surfaceCatching", SHELL[SHELL.index("            id: edgeStrip"):][:900])

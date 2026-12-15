@@ -2731,7 +2731,8 @@ ShellRoot {
     // - puts focus on its KeySink, or on entry (a text field), each time it shows (rule 3; takeKeys);
     // - closes on Escape, whatever control has focus, or steps back a page when it shows one (hasPage; rule 4);
     // - moves focus with the arrows by place unless arrows is off (rule 4; arrowFocus);
-    // - gives what it stacks over the keys back, and focus to the control that opened it (rule 3; surfaceClosed).
+    // - gives what it stacks over the keys back, and closes what is stacked over it (surfaceClosed); the base below
+    //   keeps its focused control, so focus is back on the one that opened it (rule 3).
     // Its layer namespace is "flow-" + surfaceName, which the IPC's surface_registry lists for the focus-walk smoke.
     component FloeSurface: PanelWindow {
         id: floeSurface
@@ -2813,8 +2814,8 @@ ShellRoot {
     }
     // Rule 2's click-away (ADR-0025): one catcher on each screen. Niri draws the layer surfaces of one layer in the order
     // they were mapped, the latest on top, so the catcher is mapped once, when the shell starts (or the screen comes),
-    // and every surface, mapped as it opens, is above it. So is other chrome mapped later (the edge strip hides itself). At rest it is 1 × 1 px and takes no input;
-    // while a surface is open it is the whole screen, and a press on it closes every surface and goes no further, as a
+    // and every surface, mapped as it opens, is above it. So is other chrome mapped later (the edge strip hides itself).
+    // At rest it is 1 × 1 px and takes no input; while a surface is open it is the whole screen, and a press on it closes every surface and goes no further, as a
     // menu's does. Not the top layer: Niri draws a fullscreen window over that one, and the click would reach the app.
     Variants {
         id: surfaceCatchers
@@ -2834,10 +2835,27 @@ ShellRoot {
             MouseArea {
                 anchors.fill: parent
                 enabled: root.surfaceCatching
-                onPressed: root.closeAllSurfaces()
+                hoverEnabled: true
+                // The edge strip hides while the catcher catches, so the catcher stands in for its row: a pointer there
+                // keeps an Island opened by a press at the edge open, as the strip did.
+                readonly property bool onEdge: containsMouse && mouseY < 1
+                onOnEdgeChanged: {
+                    if (onEdge) root.catcherEdgeScreen = surfaceCatcher.modelData.name
+                    else if (root.catcherEdgeScreen === surfaceCatcher.modelData.name) root.catcherEdgeScreen = ""
+                }
+                onPressed: mouse => {
+                    // A press at the edge only closes: the strip, mapped again under the pointer, waits for it to leave
+                    // the edge before a rest there opens the Island.
+                    if (mouse.y < 1) { root.edgeDisarmedScreen = surfaceCatcher.modelData.name; edgeDisarmCheck.restart() }
+                    root.closeAllSurfaces()
+                }
             }
         }
     }
+    property string catcherEdgeScreen: ""
+    property string edgeDisarmedScreen: ""
+    // If the pointer left the edge before the strip came back, the strip saw no leave: the disarm lapses.
+    Timer { id: edgeDisarmCheck; interval: 1000; onTriggered: if (root.edgeHoveredScreen !== root.edgeDisarmedScreen) root.edgeDisarmedScreen = "" }
     function reveal(item) {
         for (let view = item.parent; view; view = view.parent) {
             if (view.flickableDirection === undefined) continue
@@ -3344,7 +3362,7 @@ ShellRoot {
     }
     // A system panel, after the prototype's: it hangs 12 px below the Island, 370 px wide (less on a
     // narrow screen), radius 19 with 23 px inside, a title, any tools, a close button, then its rows. It
-    // drops in over 220 ms, or at once when motion is reduced. Escape and the close button ask to close.
+    // drops in over 220 ms, or at once when motion is reduced. The close button asks to close.
     // A FloeSurface (ADR-0025): its keys, Escape, click-away and one-at-a-time are the component's. In Tab order its
     // rows come first, then the title bar's tools and Close (rule 4).
     component SystemPanel: FloeSurface {
@@ -3387,6 +3405,14 @@ ShellRoot {
             Item {
                 id: panelFocus
                 anchors.fill: parent
+                // The title is read first; the title bar's tools and Close come after the rows (panelHeader).
+                Text {
+                    x: 23; y: 13; width: Math.max(0, panelHeader.width - panelTools.width - panelClose.width - 8)
+                    height: 44; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight
+                    text: systemPanel.title; textFormat: Text.PlainText; color: floeTheme.textPrimary
+                    font.pixelSize: 18; font.weight: Font.DemiBold; font.letterSpacing: -0.4; font.family: floeTheme.interfaceFont
+                    Accessible.role: Accessible.Heading; Accessible.name: text
+                }
                 ScrollView {
                     // 13 px between the clip and the rows, so their tints and focus rings stay whole.
                     id: panelScroller
@@ -3401,20 +3427,13 @@ ShellRoot {
                     contentWidth: availableWidth; contentHeight: panelBody.implicitHeight
                     Column { id: panelBody; x: 13; width: parent.width - 26; topPadding: 4; bottomPadding: 4 }
                 }
-                // After the rows in Tab order: the first Tab lands on the first row (the newest notification), and the
-                // title bar's tools (Clear all) and Close come last. Drawn above the rows, which it never meets.
+                // After the rows in Tab order and reading: the first Tab lands on the first row (the newest
+                // notification), and the title bar's tools (Clear all) and Close come last. Drawn beside the title.
                 Item {
                     id: panelHeader
                     readonly property bool readingTail: true
                     // Its right edge is the rows' right edge, so the close glyph lines up with each dismiss glyph.
                     x: 23; y: 13; width: parent.width - 46; height: 44
-                    Text {
-                        anchors { left: parent.left; right: panelTools.left; rightMargin: 8 }
-                        height: 44; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight
-                        text: systemPanel.title; textFormat: Text.PlainText; color: floeTheme.textPrimary
-                        font.pixelSize: 18; font.weight: Font.DemiBold; font.letterSpacing: -0.4; font.family: floeTheme.interfaceFont
-                        Accessible.role: Accessible.Heading; Accessible.name: text
-                    }
                     Row { id: panelTools; anchors.right: panelClose.left; height: 44; spacing: 4 }
                     FlowButton {
                         id: panelClose
@@ -7138,8 +7157,14 @@ ShellRoot {
                 id: edgeArea
                 anchors.fill: parent; hoverEnabled: true
                 onContainsMouseChanged: {
-                    if (containsMouse) { root.edgeHoveredScreen = edgeStrip.modelData.name; edgeDwell.restart() }
-                    else { edgeDwell.stop(); if (root.edgeHoveredScreen === edgeStrip.modelData.name) root.edgeHoveredScreen = "" }
+                    if (containsMouse) {
+                        root.edgeHoveredScreen = edgeStrip.modelData.name
+                        if (root.edgeDisarmedScreen !== edgeStrip.modelData.name) edgeDwell.restart()
+                    } else {
+                        edgeDwell.stop()
+                        if (root.edgeHoveredScreen === edgeStrip.modelData.name) root.edgeHoveredScreen = ""
+                        if (root.edgeDisarmedScreen === edgeStrip.modelData.name) root.edgeDisarmedScreen = ""
+                    }
                 }
                 // A press is a click: the Island takes the keyboard (ADR-0025), also when the edge had opened it already.
                 onPressed: {
@@ -7335,7 +7360,7 @@ ShellRoot {
             // The card counts as well as the surface: over the card's buttons only the card's handler sees the pointer.
             const onIsland = islandHover.hovered || islandSurfaceHover.hovered
             const here = onIsland || appMenuButton.hovered
-                || (!!root.islandScreenName && (root.edgeHoveredScreen === root.islandScreenName || root.pillHoveredScreen === root.islandScreenName))
+                || (!!root.islandScreenName && [root.edgeHoveredScreen, root.catcherEdgeScreen, root.pillHoveredScreen].includes(root.islandScreenName))
             if (onIsland) reached = true
             if (here) { away = 0; entered = true; return }
             if (!entered) return

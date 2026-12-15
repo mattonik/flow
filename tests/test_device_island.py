@@ -76,7 +76,7 @@ class PlainScreenTest(unittest.TestCase):
         self.assertIn('surfaceName: "island"', island)
         self.assertIn('asksKeys: root.islandOpenedBy !== "edge"', island)
         self.assertIn('islandOpen && islandOpenedBy !== "edge"', CODE[CODE.index("readonly property bool surfaceCatching:"):][:300])
-        self.assertIn("onPressed: root.closeAllSurfaces()", CODE[CODE.index("id: surfaceCatchers"):][:2500])
+        self.assertIn("root.closeAllSurfaces()", CODE[CODE.index("id: surfaceCatchers"):][:2500])
         self.assertIn('case "island": closeIsland(); break', CODE)
         # Escape is FloeSurface's, which closes it through the registry.
         self.assertNotIn("Keys.onEscapePressed", island)
