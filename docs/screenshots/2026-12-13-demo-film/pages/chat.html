@@ -1,0 +1,71 @@
+<!doctype html>
+<!-- The film's team chat stand-in (the trial's Teams). Its server can start a voice call: the page then asks for the
+     microphone (getUserMedia), which Floe's in-use sign shows, until the call ends. -->
+<html lang="en"><head><meta charset="utf-8"><title>Chat · Studio</title>
+<link rel="stylesheet" href="/style.css">
+<style>
+  .app { grid-template-columns: 210px 1fr; grid-template-rows: 52px 1fr auto; }
+  .side { grid-row: 1 / 4; }
+  .call { display: none; grid-column: 2; grid-row: 2 / 4; background: #1f2a33; color: #eef3f6; place-items: center; }
+  .in-call .call { display: grid; }
+  .in-call .feed, .in-call .compose { display: none; }
+  .people { display: flex; gap: 34px; }
+  .person { text-align: center; }
+  .person .dot { width: 96px; height: 96px; font-size: 30px; margin: 0 auto 12px; box-shadow: 0 0 0 0 #6fd39a; }
+  .person.talking .dot { animation: talk 1.2s infinite; }
+  @keyframes talk { 50% { box-shadow: 0 0 0 9px #6fd39a55; } }
+  .timer { color: #9fb3c0; margin-top: 30px; text-align: center; font-variant-numeric: tabular-nums; }
+  .hang { margin: 24px auto 0; display: block; background: #d8453b; color: #fff; padding: 9px 22px; }
+</style></head>
+<body><div class="app" id="app">
+  <div class="side">
+    <div class="row" style="font-weight:700;font-size:16px">Studio</div>
+    <h4>Channels</h4>
+    <div class="row on"># poster</div>
+    <div class="row"># launch <span class="badge">3</span></div>
+    <div class="row"># random</div>
+    <h4>People</h4>
+    <div class="row"><span class="dot" style="background:#d9822b">A</span>Ada</div>
+    <div class="row"><span class="dot" style="background:#3f9b6e">B</span>Ben</div>
+    <div class="row"><span class="dot" style="background:#7a5cc4">C</span>Chloe</div>
+  </div>
+  <div class="bar"># poster <span class="dim">· 4 people</span><button style="margin-left:auto">Call</button></div>
+  <div class="feed">
+    <div class="msg"><span class="dot" style="background:#d9822b">A</span><div><span class="who">Ada</span><span class="when">9:12</span>
+      <div>Moon's too big on the tall story. Can we try it at a quarter?</div></div></div>
+    <div class="msg"><span class="dot" style="background:#3f9b6e">B</span><div><span class="who">Ben</span><span class="when">9:15</span>
+      <div>Agreed. Also the title wraps oddly on the square one.</div></div></div>
+    <div class="msg"><span class="dot" style="background:#7a5cc4">C</span><div><span class="who">Chloe</span><span class="when">9:21</span>
+      <div>I'll sort the title. Quick call at half past?</div></div></div>
+  </div>
+  <div class="compose">Message #poster</div>
+  <div class="call">
+    <div>
+      <div class="people">
+        <div class="person talking"><span class="dot" style="background:#7a5cc4">C</span>Chloe</div>
+        <div class="person"><span class="dot" style="background:#3b7dd8">Y</span>You</div>
+      </div>
+      <div class="timer" id="timer">00:00</div>
+      <button class="hang">Leave</button>
+    </div>
+  </div>
+</div>
+<script src="/control.js"></script>
+<script>
+  let stream = null, started = 0
+  setInterval(() => { if (!started) return
+    const s = Math.floor((Date.now() - started) / 1000)
+    document.getElementById("timer").textContent = String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0") }, 250)
+  control(async c => {
+    if (c.do === "call" && !stream) {
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+        started = Date.now(); document.getElementById("app").classList.add("in-call"); report("call", "on")
+      } catch (e) { report("call-error", String(e)) }
+    } else if (c.do === "hang-up" && stream) {
+      stream.getTracks().forEach(t => t.stop()); stream = null; started = 0
+      document.getElementById("app").classList.remove("in-call"); report("call", "off")
+    }
+  })
+</script>
+</body></html>
