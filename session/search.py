@@ -280,7 +280,8 @@ def results(snapshot, apps, files=()):
               ("Quick Settings", "Audio and network", "settings", "quick_open", "")]
     for pin in snapshot.get("pins", []):
         # A pin whose app is gone says so (choosing it can only fail); a closed Group opens all its apps.
-        status = ("Pinned space" if pin.get("available") else "Pinned space · Not installed" if not pin.get("installed", True)
+        kind = "Pinned Group" if pin.get("kind") == "group" else "Pinned space"
+        status = ("Pinned space" if pin.get("available") else kind + " · Not installed" if not pin.get("installed", True)
                   else "Pinned Group · Open all" if pin.get("closed") else "Pinned Group · Unavailable" if pin.get("kind") == "group"
                   else "Pinned space · Open")
         result.append((pin["label"], status, "pin", pin["id"], ""))

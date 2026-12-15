@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""Usability audit batch 2 on the installed system (docs/engineering/USABILITY_AUDIT_2026-12.md):
-saving that pauses is seen, a pinned Group comes back after a log out with saving paused, and a pin whose app is
+"""Keeping the work, on the installed system: saving that pauses is seen, a pinned Group comes back after a log out with saving paused, and a pin whose app is
 gone says so.
 
 ``run RUN --mail THUNDERBIRD`` starts as tests/niri_reboot_pins_smoke.py's ``prepare`` does (the real state backed
@@ -12,7 +11,7 @@ checked before the next:
    focused, and still holds the whole Group, side by side. Then Notes opens for the Group again (the switcher's Open
    missing app) and the Group is a stack again.
 2. ``paused``: Notes taken out of the stack by hand: the pinned Group is separated, and automatic saving pauses (a
-   pause the user did not ask for, as the audit's was). The shell says so: ``saving_paused``, the Island's *Saving
+   pause the user did not ask for). The shell says so: ``saving_paused``, the Island's *Saving
    paused*, Quick settings' row, Log out's footer and the Desk's tagline (screenshots 2–5).
 3. ``login``: Niri quits and the display manager logs in again. The saved session is stale, so it is set aside, and
    the pinned spaces open: Mail, and Studio over Notes, nothing else (screenshot 6).

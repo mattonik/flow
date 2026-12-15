@@ -460,20 +460,22 @@ def work_under_way():
 
 def pins_for_login(path):
     """At a login whose saved session was set aside as out of date: session.json becomes the pinned spaces alone
-    (pinned_session), so the login reopens them; whether it did. Not into work already open, as for a saved session;
-    an error reading what is there reopens nothing, as before."""
+    (pinned_session), so the login reopens them. None when it did not; else the pins it left out, each with why.
+    Not into work already open, as for a saved session; an error reading what is there reopens nothing, as before."""
     try:
         if under_way_long_enough() and work_under_way() != []:
-            return False
+            return None
+        left = []
         with flow_locks(path.parent, True):  # pins, Groups and session.json read and written as one
             workspace, _ = spaces.snapshot()
-            data = pinned_session(path.parent, focused_display(workspace, path.parent)[0])
-            if data:
-                write_snapshot(path, data)
-            return bool(data)
+            data = pinned_session(path.parent, focused_display(workspace, path.parent)[0], left=left)
+            if not data:
+                return None
+            write_snapshot(path, data)
+            return left
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
         print(f"flow-recovery: the pinned spaces were not reopened: {exc}", file=sys.stderr)
-        return False
+        return None
 
 
 def recovery_marker():
@@ -546,10 +548,11 @@ def automatic(op, path, wait=True, pause=True):
                                          "be out of date; it was not reopened.", path)
                 # The pinned spaces are the user's places whatever the saved session missed: they are reopened,
                 # as a login with saving on reopens them.
-                if not pins_for_login(path):
+                left = pins_for_login(path)
+                if left is None:
                     marker.write_text("ready")
                     return aside
-                aside = {**aside, "pinned": True,
+                aside = {**aside, "pinned": True, **({"complete": False, "left": left} if left else {}),
                          "message": aside["message"].replace("it was not reopened.", "only the pinned spaces were reopened.")}
             else:
                 open_apps = work_under_way() if path.exists() and under_way_long_enough() else []
@@ -564,8 +567,13 @@ def automatic(op, path, wait=True, pause=True):
                                               + "), so nothing was reopened into it.", path)
                     marker.write_text("ready")
                     return answer
-            told = {k: v for k, v in aside.items() if k in ("set_aside", "pinned")}
-            pause_marker(marker, path)  # until it is known how the restore went: killed or hung, it stays paused
+            told = {k: v for k, v in aside.items() if k in ("set_aside", "pinned", "complete")}
+            left = aside.get("left", [])  # pins a stale login's reopening left out, and why
+            if told.get("pinned"):
+                # Only the pins reopen, the saved session kept aside: a pause would protect nothing, killed or not.
+                marker.write_text("ready")
+            else:
+                pause_marker(marker, path)  # until it is known how the restore went: killed or hung, it stays paused
             if path.exists():
                 result = subprocess.run([sys.executable, __file__, "restore"], capture_output=True, text=True)
                 try:
@@ -580,17 +588,17 @@ def automatic(op, path, wait=True, pause=True):
                     # a pause would protect nothing, and saving goes on from what is open.
                     marker.write_text("ready")
                     said = (output or {}).get("error") or message or "Automatic recovery failed"
-                    return {"message": aside["message"], "complete": False,
-                            "notices": [f"Not every pinned space opened: {said}"], **told}
+                    return {"message": aside["message"], **told, "complete": False,
+                            "notices": [f"Not every pinned space opened: {said}", *left]}
                 if output is None:
                     pause_marker(marker, path, "Automatic recovery failed; the saved session was preserved.")
-                    return {"error": "Automatic recovery failed; the saved session was preserved.", **told}
+                    return {"error": "Automatic recovery failed; the saved session was preserved."}
                 if not complete:
                     error = (output.get("error") or message or "Automatic recovery failed") + " " + PAUSED
                     pause_marker(marker, path, error)
-                    return {"error": error, **told}
+                    return {"error": error}
                 mark_current(path)  # every saved window is back: what is open again
-                notes = [line for line in output.get("notices") or [] if isinstance(line, str)]
+                notes = [line for line in output.get("notices") or [] if isinstance(line, str)] + left
                 if notes:  # nobody reads the restore's answer at a login: what it noted is the shell's to show
                     marker.write_text("ready")
                     return {"message": aside.get("message", "Automatic session recovery is ready."), "notices": notes, **told}
@@ -725,12 +733,12 @@ def with_closed_members(entries, side_closed, kept_record):
     return result + loose, members_of
 
 
-def pinned_session(state, display, group_id=None):
+def pinned_session(state, display, group_id=None, left=None):
     """A saved session of the pinned spaces alone, as a login reopens them, or of the Group ``group_id`` (its pin's,
     if it has one): what recovery reopens at a login whose saved session is out of date, and what Open all reopens.
     Every pin of ``display`` in pin order, a column each (a side-by-side Group's apps one each), as records with no
     window. A pin whose apps are not all installed is left out, as is a Group of the other layout than the first
-    pinned Group's (recovery reopens one kind at a time). None when nothing is left."""
+    pinned Group's (recovery reopens one kind at a time); their labels go in ``left``. None when nothing is left."""
     pins = pin_store.read(state / "spaces.json")[0]
     registered = group_store.load(state)
     dirs = spaces.data_dirs()
@@ -745,14 +753,16 @@ def pinned_session(state, display, group_id=None):
     else:
         chosen = spaces.local_pins(pins, display)
     entries, groups, side = [], [], None
-    def left_out(reason):
-        """Open all says why it opens nothing; a login leaves the pin out and opens the rest."""
-        if group_id is not None:
-            raise ValueError(reason + "; nothing was opened")
     for pin in chosen:
+        def left_out(reason):
+            """Open all says why it opens nothing; a login leaves the pin out, says so, and opens the rest."""
+            if group_id is not None:
+                raise ValueError(reason + "; nothing was opened")
+            if left is not None:
+                left.append(f"{pin.get('label') or pin.get('app_id') or 'A pinned space'}: {reason}")
         apps = pin.get("members") or [pin.get("app_id")]
         if not all(isinstance(app, str) and spaces.desktop_file(app, dirs) for app in apps):
-            left_out("Not every app of this Group is installed")
+            left_out("Not every app of this Group is installed" if "members" in pin else "Not installed")
             continue
         column = max((e["column"] for e in entries), default=0) + 1
         if "members" not in pin:
@@ -766,6 +776,7 @@ def pinned_session(state, display, group_id=None):
             left_out("Finish the Group's layout change first")
             continue
         if side is not None and side != (group.get("layout") == "side-by-side"):
+            left_out("Its Group is of the other layout; open it with its pin")
             continue
         side = group.get("layout") == "side-by-side"
         entries += [closed_record(app, column + index if side else column, group=group["id"])
@@ -805,7 +816,7 @@ def save_windows(path, workspace, windows, session, pins, registered, display, i
     side_groups = [g for g in registered or [] if g.get("layout") == "side-by-side" and not unknown(g)]
     if any(g.get("pending_layout") for g in registered or []):
         raise ValueError("Finish Group layout changes before saving; the snapshot was not replaced")
-    pinned_ids = {pin.get("group_id") for pin in pins if "members" in pin}
+    pinned_ids = {pin.get("group_id") for pin in spaces.local_pins(pins, display) if "members" in pin}
     old_windows = []
     if path.exists() and registered:
         try:
@@ -1814,6 +1825,10 @@ def main():
                         data = pinned_session(path.parent, display, sys.argv[2])
                         if not data:
                             raise ValueError("Not every app of this Group is installed; nothing was opened")
+                        # Opened only with none of its apps open anywhere: an open window of one would be taken
+                        # into the Group, though the user opened it for something else.
+                        if any(w.get("app_id") in {e["app_id"] for e in data["windows"]} for w in windows):
+                            raise ValueError("An app of this Group is open; open its other apps from Spaces")
                     if data.get("display") and data["display"] != display and data["display"] in connected:
                         raise ValueError("This session was saved on another connected display; "
                                          "focus that display to restore it")

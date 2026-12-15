@@ -765,7 +765,7 @@ def put_back(run):
             # saying why (Settings, the Island and Quick settings show it). The real mark stays: the session put back
             # is the user's own last one, and the next login reopens it as it would have without the run. Removing
             # the mark, as a pause the user's work makes does, set the user's session aside at the next login, and
-            # their places did not come back (docs/engineering/USABILITY_AUDIT_2026-12.md, F1).
+            # their places did not come back.
             write_marker("blocked\n" + PUT_BACK_PAUSE)
         files = sorted(p.relative_to(state) for p in state.rglob("*")) if state.exists() else None
         saved = sorted(p.relative_to(backup / "flow") for p in (backup / "flow").rglob("*")) \

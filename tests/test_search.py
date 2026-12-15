@@ -52,7 +52,7 @@ class SearchTest(unittest.TestCase):
                                          "closed": False}]}, [])
         self.assertEqual(rows[2:6], [("Work", "Pinned Group · Open all", "pin", "g", ""),
                                      ("Old", "Pinned space · Not installed", "pin", "o", ""),
-                                     ("Gone", "Pinned space · Not installed", "pin", "x", ""),
+                                     ("Gone", "Pinned Group · Not installed", "pin", "x", ""),
                                      ("Apart", "Pinned Group · Unavailable", "pin", "a", "")])
 
     def test_other_display_pins_are_labeled_and_closed_disconnected_pins_hidden(self):

@@ -102,6 +102,12 @@ def installed(apps, dirs=None):
     return all(desktop_file(app, dirs) for app in apps)
 
 
+def all_closed(group, windows):
+    """No window of any app of ``group`` is open, anywhere: Open all (flow-recovery open-group) then opens every app
+    and can take no window the user opened for something else."""
+    return not any(w.get("app_id") in group["members"] for w in windows)
+
+
 def error_answer(exc):
     """What flow-spaces prints when an action fails: its reason, and ``"found": true`` when focus-app found the app's
     window and could not show it (WindowNotShown), or the Group to open (GroupClosed)."""
@@ -1142,9 +1148,9 @@ def run(pins, op, arg, workspace, windows, socket, groups=(), display=None, swip
     here = local_pins(pins, display)
 
     def closed(p):
-        """A Group pin with an app that has no window anywhere: focusing it opens all its apps (GroupClosed)."""
+        """A Group pin whose apps have no window anywhere: focusing it opens all its apps (GroupClosed)."""
         group = next((g for g in groups if g.get("id") == p.get("group_id")), None)
-        return bool(group) and any(not any(member_candidates(group, app, windows)) for app in group["members"])
+        return bool(group) and all_closed(group, windows)
 
     def describe(p):
         live = bool(pin_window(p, workspace, windows, socket, groups))
@@ -1730,8 +1736,8 @@ def run(pins, op, arg, workspace, windows, socket, groups=(), display=None, swip
                     if not window and group else []
                 if closed and not installed(closed):
                     raise ValueError("An app of this pinned Group is not installed; unpin it from the Desk")
-                if closed:
-                    raise GroupClosed(group["id"], pin["id"])  # an app of it is closed: all are opened
+                if closed and all_closed(group, windows):
+                    raise GroupClosed(group["id"], pin["id"])  # every app of it is closed: all are opened
                 if not window:
                     raise ValueError("This pinned Group is unavailable or no longer one stack")
                 found = group_windows(pin, workspace, windows, socket, groups)
@@ -2174,7 +2180,7 @@ def incomplete_groups(workspace, windows, groups, pins):
                        (found and found[0].get("workspace_id") != workspace["id"]) for found in candidates)
         # Every app closed: Open all opens them at once (flow-recovery open-group), and Forget Group removes the
         # Group and its pin without opening anything.
-        every_closed = len(missing) == len(group["members"])
+        every_closed = len(missing) == len(group["members"]) and all_closed(group, windows)
         # Several windows of a member app: the user says which one, never Flow.
         choices = [{"app": app, "app_name": app_name(app) or app,
                     "windows": [{"id": w["id"], "label": w.get("title") or app} for w in found

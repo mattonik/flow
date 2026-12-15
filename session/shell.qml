@@ -1782,7 +1782,13 @@ ShellRoot {
     }
     Process {
         id: recoveryProcess
-        onRunningChanged: if (!running) { if (root.openGroupFocus) Qt.callLater(root.focusOpenedGroup); else if (root.pendingSpaceActions.length) Qt.callLater(root.drainSpaceActions) }
+        // Ended, answer read or not: the marker now says what saving does, and space actions held back run after
+        // the opened Group's pin is focused.
+        onRunningChanged: if (!running) {
+            if (["auto-start", "auto-seen"].includes(recoveryProcess.command[1])) root.recoveryAnswered = true
+            if (root.openGroupFocus) Qt.callLater(root.focusOpenedGroup)
+            if (root.pendingSpaceActions.length) Qt.callLater(root.drainSpaceActions)
+        }
         stderr: SplitParser { onRead: line => console.warn("flow-recovery: " + line) }
         stdout: StdioCollector {
             onStreamFinished: {
@@ -1790,7 +1796,6 @@ ShellRoot {
                     const result = JSON.parse(this.text)
                     root.recoveryMessage = result.error || result.message || "Recovery unavailable"
                     if (recoveryProcess.command[1] === "save" && root.recoveryToast) { root.recoveryToast = false; root.showToast(root.recoveryMessage) }
-                    if (recoveryProcess.command[1] === "auto-start" || recoveryProcess.command[1] === "auto-seen") root.recoveryAnswered = true
                     if (recoveryProcess.command[1] === "open-group") {
                         const pin = root.openGroupPin
                         root.openGroupPin = ""
