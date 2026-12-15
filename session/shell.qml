@@ -2742,10 +2742,9 @@ ShellRoot {
         // Off for a surface that is open without the keys: the Island opened by the pointer resting at the edge.
         property bool asksKeys: true
         property bool arrows: true
-        // A covered base catches clicks (the Desk under a panel); the Island lets them reach its buttons, and the Desk
-        // lets them reach its own Island's (catchSkips): a click there switches straight to what it opens.
+        // A covered base catches clicks (the Desk under a panel); the Island lets them reach its buttons, so a click
+        // there switches straight to what it opens. (A panel over the Desk covers the Desk's own Island.)
         property bool catchWhenCovered: true
-        property Item catchSkips: null
         // Escape's first say: while the surface shows a page past its first (Quick settings' Wi-Fi, a submenu), Escape
         // asks it to step back one (stepBackRequested) instead of closing.
         property bool hasPage: false
@@ -2804,9 +2803,7 @@ ShellRoot {
                 z: 1000
                 anchors.fill: parent
                 enabled: floeSurface.covered && floeSurface.catchWhenCovered
-                onPressed: mouse => {
-                    const skip = floeSurface.catchSkips
-                    if (skip && skip.visible && skip.contains(skip.mapFromItem(this, mouse.x, mouse.y))) { mouse.accepted = false; return }
+                onPressed: {
                     for (const over of root.surfaceStacks[floeSurface.surfaceName] || []) root.closeSurface(over)
                 }
             }
@@ -4265,7 +4262,6 @@ ShellRoot {
     FloeSurface {
         id: deskWindow
         surfaceName: "desk"
-        catchSkips: deskIsland
         open: root.deskOpen
         visible: root.deskOpen || root.deskHeld
         anchors { top: true; bottom: true; left: true; right: true }
