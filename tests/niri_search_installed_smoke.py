@@ -6,13 +6,14 @@ takes the guest's screen lock and does the rest). The installed shell (``/etc/fl
 by ``FLOW_SHELL``) must be running; its IPC reads what is on screen and ``flow-pointer`` clicks. Keys are typed
 with wtype into the search panel, which has the keyboard while open. ``--only NAME`` runs one check (names below),
 which the mutation runner uses. ``--shots DIR`` saves screenshots (grim) of the recent file found, Flow Settings
-expanded and Quick Settings open.
+expanded, Quick Settings open, and a running app chosen, then opened again with Shift+Enter.
 
 Each check opens search, types, and presses Return or clicks; what it asserts is the effect on the system:
 
-- ``apps``: "Foot" then Return opens a real Foot window, in an app scope of its own, not in the shell's unit;
-- ``click``: with the second row chosen (Down), a click on the first row (pointer, ``pointer_target``) opens that
-  row, a tiled Foot window, and not the chosen Layer;
+- ``apps``: with a Foot window of the test's open, "Foot" then Shift+Enter opens a second real Foot window, in an
+  app scope of its own, not in the shell's unit;
+- ``click``: with a Foot window of the test's open and the second row chosen (Down), a Shift+click on the first row
+  (pointer, ``pointer_target``) opens that row, a second tiled Foot window, and not the chosen Layer;
 - ``spaces``: a pinned app and an unpinned one, each searched by name and chosen with Return, are focused, and the
   windows' columns, sizes and workspace stay as they were; ``closed-pin``: the pinned app, closed, is launched
   again by Return on its row, in an app scope, and the other windows keep their order and sizes;
@@ -20,7 +21,14 @@ Each check opens search, types, and presses Return or clicks; what it asserts is
   that panel. Both are closed again, and Settings is left collapsed;
 - ``recent``: Mousepad opens a disposable file outside the user folders, so Mousepad itself records it in
   ``recently-used.xbel``, with no hand-written history. Search then finds it by name, as a recent file and not as
-  a found one, and Return opens it, in an app scope, in Mousepad.
+  a found one, and Return opens it, in an app scope, in Mousepad;
+- ``focus-open``: an app whose window's app ID is its entry's StartupWMClass, not its desktop id, chosen with
+  Return, opens its window; chosen again it is "Running", the footer names Shift+Enter, and Return goes to that
+  window and opens no other; Shift+Enter opens a second one. With the first window moved to another workspace and
+  focused after the second, Return goes there, to the one focused last; with the second focused after it, Return
+  goes to the second (so neither the oldest nor the newest window passes for the one focused last);
+- ``real-apps`` (not run unless named): the same with Figma (its Firefox profile, flow-figma) and the ChatGPT web
+  app (Chromium, chrome-chatgpt.com__-Default), the apps the change is for. Neither may have a window open first.
 
 A SIGTERM (``timeout``) leaves through the same cleanup.
 
@@ -44,7 +52,9 @@ import uuid
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from pointer import Pointer, center  # noqa: E402
 
-CHECKS = ["apps", "click", "spaces", "closed-pin", "settings", "quick", "recent"]
+CHECKS = ["apps", "click", "spaces", "closed-pin", "settings", "quick", "recent", "focus-open"]
+OPTIONAL = ["real-apps"]  # run only when named with --only
+CHATGPT = "chrome-chatgpt.com__-Default"
 INSTALLED_SHELL = "/etc/flow/shell.qml"
 NO_SCOPE = re.compile(r"flow-shell\.service|session-\d+\.scope|init\.scope")
 
@@ -186,23 +196,67 @@ class Run:
     def step(self, text):
         self.steps.append(text)
 
+    def no_window_of(self, app_id):
+        if any(w["app_id"] == app_id for w in windows().values()):
+            raise RuntimeError(f"A {app_id} window is open: close it first (choosing the app would go to it)")
+
+    def shift_return(self):
+        self.type_keys("-M", "shift", "-k", "Return", "-m", "shift")
+
+    def shift_click(self, at):
+        """A click with Shift held: wtype holds Shift for a while in the background, and the pointer clicks in it."""
+        self.keys += 1
+        holder = subprocess.Popen(["wtype", "-k", ("Shift_L", "Control_L")[self.keys % 2], "-M", "shift", "-s", "1500",
+                                   "-m", "shift"])
+        try:
+            time.sleep(0.6)
+            self.pointer.click(at)
+        finally:
+            holder.wait(timeout=10)
+
+    def own_foot(self):
+        """A Foot window (app ID foot) of the test's, so choosing Foot without Shift would go to it."""
+        return self.spawn("foot", f"F008 foot {self.token}")["id"]
+
+    def app_row(self, view, name, label):
+        """The app's row among the results (an open window of it may be listed, and rank, before it)."""
+        rows = [r for r in view["rows"] if (r["kind"], r["title"]) == ("app", name)]
+        if not rows:
+            raise RuntimeError(f"{label}: no app row {name!r} in {[(r['kind'], r['title']) for r in view['rows'][:4]]}")
+        return rows[0], view["rows"].index(rows[0])
+
+    def no_new_window(self, before, seconds=4):
+        """No window opens within ``seconds`` of a choice (an app starting again takes less in the guest)."""
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            fresh = set(windows()) - before
+            if fresh:
+                self.opened.extend(fresh)
+                raise RuntimeError(f"Choosing a running app opened a second window: {[windows().get(i) for i in fresh]}")
+            time.sleep(0.2)
+
     # --- checks ---
     def check_apps(self):
+        own = self.own_foot()
         ws = focused_workspace()["id"]
+        self.focus(self.base)
         before = set(windows())
         rows = self.search("Foot")["rows"]
         if (rows[0]["kind"], rows[0]["title"]) != ("app", "Foot"):
             raise RuntimeError(f"Foot did not rank first: {[(r['kind'], r['title']) for r in rows[:3]]}")
-        self.type_keys("-k", "Return")
+        self.shift_return()
         self.chosen_closed()
         window = self.new_window(before, "foot")
         if window["workspace_id"] != ws or window["is_floating"]:
             raise RuntimeError(f"Foot opened as {window}, not tiled on the focused workspace")
         scope = own_scope(window["pid"])
         self.close_window(window["id"])
-        self.step(f"typing Foot, then Return, opened a Foot window (app ID foot) in its own scope {scope}")
+        self.close_window(own)
+        self.step(f"with a Foot window open, typing Foot, then Shift+Enter, opened a second Foot window (app ID foot) in its own scope {scope}")
 
     def check_click(self):
+        own = self.own_foot()
+        self.focus(self.base)
         before = set(windows())
         rows = self.search("Foot")["rows"]
         if (rows[0]["kind"], rows[1]["kind"], rows[1]["title"]) != ("app", "layer", "Foot"):
@@ -212,15 +266,17 @@ class Run:
         row = pointer.hover(lambda: self.json("pointer_target", "search_row:0"), "the first row")
         if (self.json("pointer_target", "search_row:1") or {}).get("hovered"):
             raise RuntimeError("The row the pointer is not on was tinted")
-        pointer.click(row)
+        self.shift_click(row)
         self.chosen_closed()
         window = self.new_window(before, "foot")
         if window["is_floating"]:
             raise RuntimeError("The click opened Foot as a Layer, the chosen row, not the row it clicked")
         scope = own_scope(window["pid"])
         self.close_window(window["id"])
+        self.close_window(own)
         pointer.park()
-        self.step(f"with the second row chosen, a click on the first (Foot) opened a tiled Foot window in {scope}, not the Layer")
+        self.step(f"with a Foot window open and the second row chosen, a Shift+click on the first (Foot) opened a second, "
+                  f"tiled Foot window in {scope}, not the Layer")
 
     def spaces_setup(self):
         """A pinned app, an unpinned one and a neutral one, side by side, with the neutral one focused."""
@@ -459,6 +515,111 @@ class Run:
         self.step(f"Mousepad opened a disposable note and wrote it to recently-used.xbel itself; search found {note.name} "
                   f"as a recent file only, and Return opened it in Mousepad, in its own scope {scope}")
 
+    def running_row(self, name, label):
+        """Search for ``name``; its first row must be the app, Running, with the footer naming Shift+Enter."""
+        view = self.search(name)
+        row, index = self.app_row(view, name, label)
+        if index:  # the chosen row is the first: choose the app's (an open window of it is listed before it)
+            self.type_keys(*["-k", "Down"] * index)
+            wait_for(lambda: "Shift+Enter" in ((self.view() or {}).get("footer") or ""), f"{label}: the app's row chosen")
+            view = self.view()
+        if not row.get("running") or row.get("detail") != "Application · Running":
+            raise RuntimeError(f"{label}: the app's row does not say it is running: {row}")
+        if "Shift+Enter for a new window" not in (view.get("footer") or ""):
+            raise RuntimeError(f"{label}: the footer does not name Shift+Enter: {view.get('footer')!r}")
+        return row
+
+    def choose_running(self, name, label, first, shot=None):
+        """With ``first`` open and another window focused, Return on the app goes to ``first`` and opens nothing."""
+        self.focus(self.base)
+        before = set(windows())
+        self.running_row(name, label)
+        if shot:
+            self.shot(shot)
+        self.type_keys("-k", "Return")
+        self.chosen_closed()
+        wait_for(lambda: focused_workspace()["active_window_id"] == first, lambda: f"{label}: focus on its window {first}",
+                 timeout=15)
+        self.no_new_window(before)
+
+    def check_focus_open(self):
+        t = self.token
+        name, wm = f"F008 App {t}", f"flow-f008-{t}-wm"
+        desktop = self.applications() / f"flow-f008-{t}-app.desktop"
+        desktop.write_text(f"[Desktop Entry]\nType=Application\nName={name}\nStartupWMClass={wm}\n"
+                           f"Exec=foot --app-id {wm} -T \"F008 window {t}\" sleep 3600\n")  # not the app's name: its window row would rank first
+        self.cleanups.append(lambda: desktop.unlink(missing_ok=True))
+        ws = focused_workspace()["id"]
+        # Not running: Return starts it.
+        before = set(windows())
+        view = self.search(name)
+        row, _ = self.app_row(view, name, "before it ran")
+        if view["rows"][0] is not row or (row.get("running"), row.get("detail")) != (False, "Application"):
+            raise RuntimeError(f"Before it ran, the first row was {view['rows'][0]}, not the app, not running")
+        self.type_keys("-k", "Return")
+        self.chosen_closed()
+        first = self.new_window(before, wm)["id"]
+        # Running: Return goes to its window.
+        self.choose_running(name, "running", first, shot="4-running-app-row")
+        self.shot("5-went-to-its-window")
+        # Shift+Enter: a second window.
+        self.focus(self.base)
+        before = set(windows())
+        self.running_row(name, "Shift+Enter")
+        self.shift_return()
+        self.chosen_closed()
+        second = self.new_window(before, wm)["id"]
+        wait_for(lambda: focused_workspace()["active_window_id"] == second, "focus on the second window")
+        self.shot("6-shift-enter-second-window")
+        # Two windows: the one focused last, on another workspace.
+        self.focus(first)
+        niri("action", "move-window-to-workspace-down")
+        wait_for(lambda: windows()[first]["workspace_id"] != ws, "the first window on the next workspace")
+        self.focus(first)
+        time.sleep(2)  # Niri records a window's focus time once it has held the focus for a moment
+        self.focus(self.base)
+        self.choose_running(name, "focused last", first)
+        if focused_workspace()["id"] == ws:
+            raise RuntimeError("Return did not go to the workspace of the window focused last")
+        # The mirror: the second (newer, on this workspace) focused after the first.
+        self.focus(second)
+        time.sleep(2)
+        self.focus(self.base)
+        self.choose_running(name, "second focused last", second)
+        self.step(f"{name} (app ID {wm}, its StartupWMClass) started on Return; chosen again its row said Running and "
+                  "the footer Shift+Enter, Return went to its window and opened none; Shift+Enter opened a second; with "
+                  "the first moved to the next workspace and focused last, Return went there; with the second focused "
+                  "last, Return went to the second")
+
+    def check_real_apps(self):
+        for name, app_id in (("Figma", "flow-figma"), ("ChatGPT", CHATGPT)):
+            self.no_window_of(app_id)
+            before = set(windows())
+            view = self.search(name)
+            row, _ = self.app_row(view, name, name)
+            if view["rows"][0] is not row or row.get("running"):
+                raise RuntimeError(f"{name}: before it ran, the first row was {view['rows'][0]}, not the app, not running")
+            self.type_keys("-k", "Return")
+            self.chosen_closed()
+            first = self.new_window(before, app_id, timeout=90)["id"]
+            time.sleep(5)  # a browser's first window settles (session restore, its first page) before the next choice
+            slug = name.lower()
+            self.choose_running(name, name, first, shot=f"7-{slug}-running-row")
+            self.shot(f"8-{slug}-went-to-its-window")
+            self.focus(self.base)
+            before = set(windows())
+            self.running_row(name, f"{name} Shift+Enter")
+            self.shift_return()
+            self.chosen_closed()
+            second = self.new_window(before, app_id, timeout=60)["id"]
+            time.sleep(3)
+            self.shot(f"9-{slug}-shift-enter-second-window")
+            # The new window first: closing the browser's last window keeps that one's tabs for its next start.
+            self.close_window(second)
+            self.close_window(first)
+            self.step(f"{name} ({app_id}) started on Return; chosen again, Return went to its window and opened none; "
+                      "Shift+Enter opened a second window")
+
     # --- running ---
     def run(self, names):
         if subprocess.run(["systemctl", "--user", "is-active", "--quiet", "flow-shell"]).returncode and self.shell == INSTALLED_SHELL:
@@ -479,6 +640,7 @@ class Run:
         if not target:
             raise RuntimeError("No empty workspace to work on")
         failure = None
+        self.found = set(windows())  # windows open before the run: cleanup never closes them
         try:
             niri("action", "focus-workspace", target["idx"])
             wait_for(lambda: focused_workspace()["id"] == target["id"], "the empty workspace")
@@ -507,7 +669,15 @@ class Run:
             self.close_search()
         except (RuntimeError, subprocess.SubprocessError, TypeError):
             pass
-        for window_id in reversed(self.opened):
+        # Windows a failed check left untracked (an app started again when it should have been focused): the test's
+        # own apps, and the real apps' windows that were not open before the run.
+        try:
+            mine = (f"flow-f008-{self.token}", "flow-figma", CHATGPT)
+            stray = [i for i, w in windows().items() if i not in getattr(self, "found", windows())
+                     and i not in self.opened and (w["app_id"] or "").startswith(mine)]
+        except (RuntimeError, subprocess.SubprocessError, ValueError):
+            stray = []
+        for window_id in [*stray, *reversed(self.opened)]:
             try:
                 self.close_window(window_id)
             except (RuntimeError, subprocess.SubprocessError):
@@ -536,10 +706,10 @@ def main():
     # timeout(1) sends SIGTERM: leave through the cleanup, as an exception does.
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     parser = argparse.ArgumentParser()
-    parser.add_argument("--only", action="append", choices=CHECKS, help="run only this check (repeatable)")
+    parser.add_argument("--only", action="append", choices=CHECKS + OPTIONAL, help="run only this check (repeatable)")
     parser.add_argument("--shots", help="a folder for screenshots of the recent file found, Flow Settings and Quick Settings")
     args = parser.parse_args()
-    names = [n for n in CHECKS if n in (args.only or CHECKS)]
+    names = [n for n in CHECKS + OPTIONAL if n in (args.only or CHECKS)]
     run = Run(os.environ.get("FLOW_SHELL", INSTALLED_SHELL))
     run.shots = args.shots
     print(json.dumps(run.run(names), indent=1))

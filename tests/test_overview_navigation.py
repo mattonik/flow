@@ -191,7 +191,7 @@ class ScreenTest(unittest.TestCase):
         self.assertIn("else toggleDesk()", block_after("function revealDeskFromOverview() {", CODE))
         self.assertNotIn("Held = true", CODE.replace("function holdDesk() { deskHeld = true", "").replace(
             "function holdOverview() { overviewHeld = true", ""))
-        search = block_after("function runSearchResult(result) {", CODE)
+        search = block_after("function runSearchResult(result, newWindow) {", CODE)
         self.assertIn('result.value === "overview"))) deskOpen = false', search)
 
 

@@ -13,7 +13,7 @@ import time
 from urllib.parse import quote, unquote, urlsplit
 import xml.etree.ElementTree as ET
 
-from launching import app_command
+from launching import app_command, app_window, entry_app_ids
 
 
 def xbel_entries(history):
@@ -269,8 +269,13 @@ SYSTEM_COMMANDS = {"lock": ["flow-lock", "-f"], "suspend": ["systemctl", "suspen
                    "restart": ["flow-power", "reboot"], "poweroff": ["flow-power", "poweroff"]}
 
 
+# An app with a window open: choosing it goes to that window, Shift+Enter or Shift+click starts a new one.
+RUNNING = "Application · Running"
+
+
 def results(snapshot, apps, files=()):
-    """Everything search offers, in order: (title, detail, kind, value, icon)."""
+    """Everything search offers, in order: (title, detail, kind, value, icon). An app with a window open on any
+    workspace (the snapshot's all_windows) says so in its detail (RUNNING)."""
     result = [("Flow Settings", "Settings", "settings", "settings", ""),
               ("Quick Settings", "Audio and network", "settings", "quick_open", "")]
     for pin in snapshot.get("pins", []):
@@ -289,8 +294,19 @@ def results(snapshot, apps, files=()):
     def icon(app):
         found = app.get_icon()
         return found.to_string() if found is not None else ""
+    every = snapshot.get("all_windows", [])
+    def running(app):
+        """Whether the app has a window, matched from its entry file as ``flow-spaces focus-app`` matches it, so
+        the row and the choice agree."""
+        path = app.get_filename() if every else None
+        if not isinstance(path, str) or not path:
+            return False
+        try:
+            return app_window(entry_app_ids(path), every) is not None
+        except OSError:
+            return False
     for app in shown:
-        result.append((app.get_display_name(), "Application", "app", app, icon(app)))
+        result.append((app.get_display_name(), RUNNING if running(app) else "Application", "app", app, icon(app)))
     result.extend((title, detail, kind, value, "") for title, detail, kind, value in COMMANDS)
     # After every ordinary entry: the same apps opened as a Layer over the current space.
     for app in shown:
@@ -308,13 +324,56 @@ def as_json(found):
             if not value:
                 continue
         rows.append({"title": title, "detail": detail, "kind": kind, "value": value, "icon": glyph,
-                     **({"confirm": True} if kind == "command" and value in ASKS_FIRST else {})})
+                     **({"confirm": True} if kind == "command" and value in ASKS_FIRST else {}),
+                     **({"running": True} if kind == "app" and detail == RUNNING else {})})
     return json.dumps(rows)
+
+
+FOCUS_WAIT = 10  # seconds flow-spaces may wait for Flow's session lock before choosing an app gives up
+
+
+def focus_app(desktop):
+    """Goes to the window of the app at ``desktop`` (its entry's path), if it has one open, through ``flow-spaces
+    focus-app``: True when it did, False when the app has no window, and also when flow-spaces cannot look (it
+    cannot run, gives no answer, or fails for any reason of its own, such as broken saved spaces): the app is then
+    started, so a fault in Flow's state never stops apps opening. Raises ValueError when flow-spaces found the
+    window but could not show it (``"found": true``: starting the app would open the second window the user did not
+    ask for), or when it waited FOCUS_WAIT seconds for Flow's lock (an action is running; the app may have a window)."""
+    try:
+        done = subprocess.run(["flow-spaces", "focus-app", desktop], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL, text=True, timeout=FOCUS_WAIT)
+        answer = json.loads(done.stdout)
+    except subprocess.TimeoutExpired:
+        raise ValueError("Flow is busy; try again") from None
+    except (OSError, ValueError) as exc:
+        print(f"Flow search: could not look for the app's window ({exc}); starting it", file=sys.stderr)
+        return False
+    if not isinstance(answer, dict):
+        print("Flow search: flow-spaces gave no answer; starting the app", file=sys.stderr)
+        return False
+    if "error" in answer:
+        if answer.get("found") is True:
+            raise ValueError(answer["error"])
+        print(f"Flow search: could not look for the app's window ({answer['error']}); starting it", file=sys.stderr)
+        return False
+    return isinstance(answer.get("focused"), int)
 
 
 def open_result(kind, value):
     """Opens an app (by its desktop file) or a file (by its URI) for the shell, in an app scope of its own when
-    the installed shell asks for one. The installed wrapper puts gio on PATH; the shell's own PATH lacks it."""
+    the installed shell asks for one. The installed wrapper puts gio on PATH; the shell's own PATH lacks it.
+
+    ``app`` goes to the app's window when one is open (focus_app) and starts the app only when none is;
+    ``app-new`` always starts it, which opens a new window of an app that is running (Shift+Enter in search)."""
+    if kind == "app":
+        try:
+            if focus_app(value):
+                return 0
+        except ValueError as exc:
+            print(f"Flow search: {exc}", file=sys.stderr)
+            return 1
+    elif kind == "app-new":
+        kind = "app"
     if kind == "command":
         if value not in SYSTEM_COMMANDS:
             print(f"Flow search: no command {value!r}", file=sys.stderr)
@@ -340,7 +399,8 @@ def open_result(kind, value):
 
 def main(args):
     """``--json`` lists every result for the shell's search panel; ``--files`` finds files by name in the user
-    folders, for the query on its first line of input; ``--open KIND VALUE`` opens an app or file."""
+    folders, for the query on its first line of input; ``--open KIND VALUE`` opens an app or file: ``app`` goes to
+    the app's open window if it has one, ``app-new`` always starts it."""
     if len(args) == 3 and args[0] == "--open":
         return open_result(args[1], args[2])
     if args == ["--files"]:
@@ -351,7 +411,7 @@ def main(args):
         print(file_rows(find_files(query, user_folders(home, config), mounts=mount_points())))
         return 0
     if args != ["--json"]:
-        print("usage: flow-search --json | --files (query on stdin) | --open app|file|command VALUE", file=sys.stderr)
+        print("usage: flow-search --json | --files (query on stdin) | --open app|app-new|file|command VALUE", file=sys.stderr)
         return 2
     from gi.repository import Gio
     try:

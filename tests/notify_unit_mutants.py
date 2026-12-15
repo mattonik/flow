@@ -22,7 +22,7 @@ M = [
     (N, "no-pid-tier", [("        by_pid,\n        by_entry,\n", "        [],\n        by_entry,\n")]),
     (N, "entry-before-pid", [("        by_pid,\n        by_entry,\n", "        by_entry,\n        by_pid,\n")]),
     (N, "no-name-tier", [("(w[\"app_id\"].lower() == name\n", "(False\n")]),
-    (N, "first-window-not-last-focused", [("            return max(found, key=_recency), ", "            return found[0], ")]),
+    (N, "first-window-not-last-focused", [("            return max(found, key=recency), ", "            return found[0], ")]),
     (N, "focused-not-first", [("    return (window.get(\"is_focused\") is True, ", "    return (False, ")]),
     (N, "ambiguous-guesses", [("        if len(apps) == 1:\n", "        if apps:\n")]),
     # Unread.

@@ -170,7 +170,8 @@ class SheetDrawsAndFiltersTest(unittest.TestCase):
         ])
 
     def test_the_filter_narrows_by_title_section_and_keys(self):
-        queries = ["", "resize", "RESIZING", "super+k", "shift+k", "desk", "pinned display", "lock", "nothing like this"]
+        queries = ["", "resize", "RESIZING", "super+k", "shift+k", "desk", "pinned display", "lock", "files", "shift+enter",
+                   "nothing like this"]
         got = run_shell("const rows = shortcutRowsOf(data.sheet.sections);\n"
                         "console.log(JSON.stringify(data.queries.map(q => filterShortcuts(rows, q).map(r => r.title))))",
                         {"sheet": SHEET, "queries": queries})
@@ -184,6 +185,8 @@ class SheetDrawsAndFiltersTest(unittest.TestCase):
             "desk": ["Go to a pinned space", "Overview", "Show or hide the Desk"],   # by what they say, not their desk IPC
             "pinned display": ["A pinned space on an external display"],
             "lock": ["Lock the screen"],
+            "files": ["Search"],   # what Search covers, in its detail line
+            "shift+enter": ["Search"],   # Search's own key for a new window, no bind of Niri's
             "nothing like this": [],
         })
 

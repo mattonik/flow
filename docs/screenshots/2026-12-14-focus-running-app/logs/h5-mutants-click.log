@@ -1,0 +1,3 @@
+(control skipped: ONLY=click)
+killed    [click] a click on a row does nothing: Installed search test failed: RuntimeError('Timed out waiting for search to close after the choice')
+killed    [click] Shift+click is not told from a click: Installed search test failed: RuntimeError('Timed out waiting for a new window (foot)')

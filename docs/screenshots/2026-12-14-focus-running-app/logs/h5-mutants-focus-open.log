@@ -1,0 +1,7 @@
+(control skipped: ONLY=focus-open)
+killed    [focus-open] a running app is started again (flow-search --open app as app-new): Installed search test failed: RuntimeError('Timed out waiting for running: focus on its window 1113')
+killed    [focus-open] Shift+Enter is not told from Enter: Installed search test failed: RuntimeError('Timed out waiting for a new window (flow-f008-245b94a9-wm)')
+killed    [focus-open] a running app's row does not say so: Installed search test failed: RuntimeError("running: the app's row does not say it is running: {'kind': 'app', 'title': 'F008 App b4340a8f', 'icon': '', 'detail
+killed    [focus-open] the window focused least recently, not last: Installed search test failed: RuntimeError('Timed out waiting for focused last: focus on its window 1120')
+killed    [focus-open] the oldest window, not the one focused last: Installed search test failed: RuntimeError('Timed out waiting for second focused last: focus on its window 1124')
+killed    [focus-open] the newest window, not the one focused last: Installed search test failed: RuntimeError('Timed out waiting for focused last: focus on its window 1126')

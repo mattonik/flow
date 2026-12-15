@@ -69,7 +69,9 @@ def tiers(sender, windows, name_of=None):
     ]
 
 
-def _recency(window):
+def recency(window):
+    """How recently a window had the keyboard: the focused one first, then by Niri's focus time; ties go to the
+    older window."""
     stamp = window.get("focus_timestamp") or {}
     return (window.get("is_focused") is True, stamp.get("secs", 0), stamp.get("nanos", 0), -window["id"])
 
@@ -85,7 +87,7 @@ def resolve(sender, windows, name_of=None):
     for found in tiers(sender, windows, name_of):
         apps = {w["app_id"] for w in found}
         if len(apps) == 1:
-            return max(found, key=_recency), "found" if len(found) == 1 else "chosen"
+            return max(found, key=recency), "found" if len(found) == 1 else "chosen"
         ambiguous = ambiguous or len(apps) > 1
     return None, "ambiguous" if ambiguous else "none"
 

@@ -1,0 +1,13 @@
+2026-12-14T14:19:59Z lock; current /nix/store/xilrss6djpim0qhzr538qp2vxl71z67j-nixos-system-floe-test-26.11.20261107.f4a03c0
+2026-12-14T14:20:00Z focus-running-app: branch focus-running-app@e32fa9e running /nix/store/2nh065vchhqa2ynvdriirpbbsxa13879-nixos-system-floe-test-26.11.20261107.f4a03c0 (switch-to-configuration test rc 0, boot default unchanged)
+2026-12-14T14:20:09Z branch settings-only 1 rc=0
+2026-12-14T14:20:12Z branch settings-only 2 rc=0
+2026-12-14T14:20:27Z branch apps..settings 1 rc=0
+2026-12-14T14:20:41Z branch apps..settings 2 rc=0
+2026-12-14T14:20:42Z focus-running-app: main@f9cb103 running /nix/store/xilrss6djpim0qhzr538qp2vxl71z67j-nixos-system-floe-test-26.11.20261107.f4a03c0 (switch-to-configuration test rc 0, boot default unchanged)
+2026-12-14T14:21:09Z main smoke 1 rc=1 Installed search test failed: RuntimeError("Timed out waiting for Desk with its Settings button ({'desk': False, 'overview': False, 'pending': False, 
+2026-12-14T14:21:30Z main smoke 2 rc=1 Installed search test failed: RuntimeError("Timed out waiting for Desk with its Settings button ({'desk': False, 'overview': False, 'pending': False, 
+2026-12-14T14:21:48Z main smoke 3 rc=0 }
+2026-12-14T14:21:48Z done
+
+[exited with code 0]

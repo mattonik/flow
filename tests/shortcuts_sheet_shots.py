@@ -8,7 +8,8 @@ goes through wtype. Checked, through the shell's ``shortcuts_view``
 and ``surfaces`` calls:
 - Super+Shift+/ opens the sheet with every shortcut listed and the filter holding the keys;
 - Down and Page Down move the current row and scroll the list; Up back to the first row scrolls back to the top;
-- typing filters ("resize": the two resizing rows), and a query that matches nothing says so;
+- typing filters ("resize": the two resizing rows; "shift+enter": the Search row, whose detail line names it), and a
+  query that matches nothing says so;
 - Tab goes to Close and back to the filter; Escape closes the sheet;
 - typing makes the first match current again;
 - Desk's Shortcuts way on, clicked, opens the sheet over Desk with the keys; Escape leaves Desk, which has the keys
@@ -124,6 +125,13 @@ def main():
             shot(f"{mode}-filtered")
             if not light:
                 for _ in range(len("resize")):
+                    devices.keys("backspace")
+                # Search's own Shift+Enter is no bind of Niri's: the Search row's detail line names it.
+                text("shift+enter")
+                check([r["title"] for r in view()["rows"]] == ["Search"],
+                      f"typing shift+enter left the Search row ({[r['title'] for r in view()['rows']]})")
+                shot(f"{mode}-search-row")
+                for _ in range(len("shift+enter")):
                     devices.keys("backspace")
                 text("super+shift")
                 chord = view()
