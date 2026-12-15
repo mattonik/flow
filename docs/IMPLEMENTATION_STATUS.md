@@ -3178,7 +3178,9 @@ ADR-0020 check 2).
   and passes again. In the guest (the VM on this Mac, signed out, on this branch's build): `niri_trial_apps_smoke.py prepare`
   opened the five apps from the installed entries, Chat's `chrome-chat.google.com__-Default.desktop` in 0.3 s, and made
   Teams, ChatGPT and Google Chat a side-by-side Group (553, 300 and 426 px) with three pins (`docs/screenshots/2026-12-15-google-chat/`);
-  the installed `groups.py` read an old-form `groups.json` with the new ID (`pin-migration-guest.txt`).
+  the installed `groups.py` read an old-form `groups.json` with the new ID (`pin-migration-guest.txt`). The collision fix (this branch's `groups.py`, run with the guest's Python, not installed): a `groups.json` with a Group of
+  Teams, the old Chat and the new Chat, a Group of only the two, and an unrelated Group loads, with the first reduced to Teams
+  and Chat (the new app's bound window kept), the second dropped and the third unchanged (`both-ids-guest.txt`).
 - **Not tested.** Chat's page: signed out it goes to accounts.google.com, which the guest's network answers with a
   certificate error, so what the page shows is for the Air. A notification from Chat (the guest has none to send; the
   mapping is the host's, as for Teams and ChatGPT, and the unit tests cover it). The notify-to-place and trial-apps smokes' reboot and log-out phases
