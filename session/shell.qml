@@ -2652,21 +2652,11 @@ ShellRoot {
         const open = surfaceNames.filter(name => surfaceIsOpen(name))
         return open.find(name => !surfaceCovered(name)) || ""
     }
-    // Rule 3: the control on a base that opened the surface over it gets focus back when that surface closes.
-    property Item surfaceOpener: null
-    property string surfaceOpenerOn: ""
-    property string surfaceOpenerFor: ""
     // Rule 1, called by a FloeSurface whenever it opens, whatever opened it (a key, a button, Search, the IPC, code
     // that sets deskOpen), and by Overview and the app menu while they wait to open: every other surface closes, but
     // a base the surface stacks over, and what stacks over the Island when the Island opens.
     function surfaceOpened(name: string): void {
         const base = surfaceBase(name)
-        const below = base ? floeSurfaces.find(s => s.surfaceName === base) : null
-        if (below && !surfaceCovered(base)) {
-            surfaceOpener = below.focusedControl
-            surfaceOpenerOn = base
-            surfaceOpenerFor = name
-        }
         const keep = base ? [base] : name === "island" ? surfaceStacks.island : []
         for (const other of surfaceNames) {
             if (other === name || keep.includes(other) || !surfaceIsOpen(other)) continue
@@ -2679,17 +2669,11 @@ ShellRoot {
         }
         if (overviewOpen && name !== "island") Quickshell.execDetached(["niri", "msg", "action", "close-overview"])
     }
-    // Called by a FloeSurface when it closes: what was stacked over it closes too, and the opener on the base that
-    // stays gets focus back.
+    // Called by a FloeSurface when it closes: what was stacked over it closes too. Rule 3's focus back to the opener
+    // needs nothing here: the base's window keeps its focused control while the surface over it has the keyboard, and
+    // the base takes the keys again without moving focus (FloeSurface's active handler).
     function surfaceClosed(name: string): void {
         for (const over of surfaceStacks[name] || []) if (surfaceIsOpen(over)) closeSurface(over)
-        if (surfaceOpenerFor !== name) return
-        const opener = surfaceOpener, base = surfaceOpenerOn
-        surfaceOpener = null; surfaceOpenerOn = ""; surfaceOpenerFor = ""
-        if (!opener || !base) return
-        Qt.callLater(function() {
-            if (root.surfaceIsOpen(base) && !root.surfaceCovered(base) && opener.visible && opener.enabled) opener.forceActiveFocus(Qt.OtherFocusReason)
-        })
     }
     // Rule 2's click-away: on with any surface open, but the Island opened by the pointer resting at the edge (it has no
     // keys until it is clicked, and closes when the pointer leaves).
@@ -2789,7 +2773,8 @@ ShellRoot {
         }
         Connections {
             // The compositor gives the keyboard a moment after the surface maps: focus on the sink or entry then too,
-            // unless a control already has it (focus coming back to a base keeps its control).
+            // unless a control already has it. That unless is rule 3's focus back to the opener: a base under a surface
+            // keeps its focused control (the Desk's Quick settings button) and has it again when the keys come back.
             target: surfaceScope.Window.window
             function onActiveChanged() {
                 if (surfaceScope.Window.window.active && floeSurface.open && !floeSurface.focusedControl) root.takeKeys(floeSurface.entry)
@@ -3761,18 +3746,14 @@ ShellRoot {
         }
         // ADR-0025 rule 7, for tests/niri_focus_walk_smoke.py: every FloeSurface (its layer namespace, whether it is
         // open, shown and covered, and the keyboard it asks Niri for), which surfaces are open, the one with the keys,
-        // whether the catchers are on, and the control that will get focus back when the surface over it closes. The
-        // smoke holds Niri's own list of layer surfaces (niri msg layers) to it.
+        // whether the catchers are on, and each surface's focused control. The smoke holds Niri's own list of layer surfaces (niri msg layers) to it.
         function surface_registry(): string {
-            const opener = root.surfaceOpener
             return JSON.stringify({ surfaces: root.floeSurfaces.map(s => ({ name: s.surfaceName, namespace: s.layerNamespace,
                                                                              open: s.open, visible: s.visible, covered: s.covered,
                                                                              keyboard: s.keyboard,
                                                                              focused: s.focusedControl ? String(s.focusedControl.Accessible.name || s.focusedControl.text || "") : "" })),
                                     open: root.surfaceNames.filter(name => root.surfaceIsOpen(name)),
-                                    top: root.topSurface, catching: root.surfaceCatching,
-                                    opener: opener ? { on: root.surfaceOpenerOn, for: root.surfaceOpenerFor,
-                                                       name: String(opener.Accessible.name || opener.text || "") } : null })
+                                    top: root.topSurface, catching: root.surfaceCatching })
         }
         // For the smoke's one-at-a-time check: open any FloeSurface by its registry name, as its own key or button would.
         function surface_open(name: string): string {

@@ -95,11 +95,12 @@ class RegistryTest(unittest.TestCase):
         # Desk and Overview hand over without the work showing between them.
         self.assertIn('if (other === "overview" && name === "desk" && spacesOverviewOpen) holdOverview()', opened)
         self.assertIn('if (other === "desk" && name === "overview") holdDesk()', opened)
-        # The opener is recorded on the base that stays, and focused again when the surface over it closes.
-        self.assertIn("surfaceOpener = below.focusedControl", opened)
         closed = function("surfaceClosed")
         self.assertIn("for (const over of surfaceStacks[name] || []) if (surfaceIsOpen(over)) closeSurface(over)", closed)
-        self.assertIn("opener.forceActiveFocus(Qt.OtherFocusReason)", closed)
+        # Focus back to the opener: a base takes the keys again without moving focus off its control. The guest's focus
+        # walk proves it (Escape in Quick settings opened from Desk gives focus back to Desk's Quick settings).
+        self.assertIn("if (surfaceScope.Window.window.active && floeSurface.open && !floeSurface.focusedControl) "
+                      "root.takeKeys(floeSurface.entry)", component("FloeSurface"))
 
     def test_waiting_surfaces_count_as_open(self):
         # Overview waits for its snapshot, the app menu for its answer: other surfaces close then, and cancel them.

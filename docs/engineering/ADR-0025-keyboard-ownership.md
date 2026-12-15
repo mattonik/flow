@@ -77,7 +77,10 @@ The surface below a stack gives up the keyboard while something is over it, and 
 - **On open,** a surface puts focus on its `KeySink` (`takeKeys`), or on its text field. Never on a control remembered
   from last time.
 - **On close,** the control that opened it gets focus back, if it is on a surface that stays open. This is the Desk's
-  or the Island's button under a panel. The registry records the opener when the surface opens.
+  or the Island's button under a panel. Nothing records it: each surface is a window of its own, and a window keeps its
+  focused control while another has the keyboard. The surface under a panel only must not move focus to its sink when
+  the keys come back, so it takes them fresh only when no control has focus. A registry that recorded the opener and
+  focused it again was built first and removed: with it neutralised, the guest's focus walk still passed.
 
 ### 4. The same keys everywhere
 
