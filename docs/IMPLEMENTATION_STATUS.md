@@ -1419,6 +1419,54 @@ The put-back now writes `blocked` with its reason (*Paused after a test put back
 
 Not covered: real hardware; a pause from a full disk shown in the Island (the same state, not driven); Teams, ChatGPT and Google Chat as pinned Group apps (the guest's are stand-ins and Thunderbird).
 
+### One owner for the keyboard: ADR-0025 (2026-12-15)
+
+The usability audit's batch 3 (`docs/engineering/USABILITY_AUDIT_2026-12.md`, findings F2, F7, F8, F11, F20, F22 and F30).
+[ADR-0025](engineering/ADR-0025-keyboard-ownership.md) amends ADR-0014: every shell surface that takes the keyboard is a
+`FloeSurface` (`session/shell.qml`), which carries the keyboard, Escape, click-away, one-at-a-time and the arrows, so no
+surface repeats them.
+
+- **Surfaces moved onto it:** the Desk (with Settings), the Overview, Search and Apps, the shortcuts sheet, the Spaces
+  switcher, the app menu, the Island, Quick settings (with its pages) and Notifications. Each had its own
+  `keyboardFocus`, `takeKeys`, sink and Escape; those are gone, as are the Island's modal surface and the toggles' lists
+  of what to close.
+- **Findings.**
+  - F2 (a panel stays open after a click in an app): fixed. One catcher per screen, 1 px at rest, the whole screen while
+    a surface is open; a press on it closes every surface and goes no further.
+  - F7 (two surfaces at once): fixed. Opening a surface closes the others, except the declared stacks over the Desk and
+    the Island.
+  - F8 (the clicked Island takes no keys, and its row no arrows): fixed. A press or a click opens it with the keyboard;
+    the pointer at the edge still opens it without, and a press on it then gives it the keys. Left and Right move along
+    its row.
+  - F11 (Notifications' Tab order and focus after a dismiss): fixed. Tab starts on the newest, *Clear all* and *Close*
+    come last, and a dismiss by key puts focus on the next row. Banners still take no clicks: whether a click on one
+    should open it is an open question in ADR-0025.
+  - F20 (no arrow keys in panels): fixed. Up and Down move between rows and Left and Right within one, by where the
+    controls are drawn; sliders, text fields and the choices keep their own arrows.
+  - F22 (selected looks like focused): fixed. Selected and open are a filled accent tint with a 1 px edge; the 2 px ring
+    is focus only: on the switcher's current card, the Overview's selected card, and the buttons in panels and the Island.
+  - F30 (the lock field out of the Tab chain): the field now takes Tab focus (`activeFocusOnTab`). Not tried on screen.
+- **Kept:** the switcher's `switcherFocusKey`, the Overview's Enter not reaching Quick settings, the Group card's Tab
+  order, and Search's Enter and Shift+Enter (PRs 163 to 165).
+- **Tested.** The unit suite passes; `tests/test_keyboard_ownership.py` pins the source (its docstring says so) and
+  `tests/test_focus_walk_helpers.py` tests the smoke's rule-7 check on hand-made registries. The behaviour is proved in
+  the guest by `tests/niri_focus_walk_smoke.py`, grown with ADR-0025's steps: 14 pairs of surfaces, each checked against
+  Niri's own list of layers (`niri msg -j layers`); click-away on six surfaces, with the test terminal reporting clicks so
+  a click past the catcher fails; a click on the Desk under Quick settings; focus back on the Desk's button after Escape;
+  the pointer at the top edge with a surface open; the arrows in Quick settings and the Island; Notifications' Tab order
+  and dismiss. In the UTM guest on main e911840's installed build (system `zw8dd0xw…`), with a development shell of the
+  branch, it passed; copies with one behaviour neutralised each failed at their own step: click-away off (*Timed out
+  waiting for quick to close*), the registry closing nothing (*notifications opened over quick … 2 surfaces ask for the
+  keyboard*), the shortcuts sheet as a plain layer with its own keyboard (*is not a FloeSurface*), the Desk and the
+  Island moving focus to their sink when the keys come back (*Timed out waiting for focus to go back to Desk's Quick
+  settings*), and the edge strip left up while the catcher catches (*the pointer resting at the top edge with quick
+  open: open ['island']*). Screenshots: `docs/screenshots/2026-12-15-keyboard-ownership/`.
+- **Removed after the guest showed it did nothing:** a registry that recorded each surface's opener and focused it again.
+  With it neutralised the focus walk still passed: each surface is a window of its own and keeps its focused control while
+  another has the keyboard. What focus return needs is that a base not move focus to its sink when the keys come back.
+- **Not covered:** the app menu's click-away and Escape (the IPC can't open it), the lock's Tab chain on screen,
+  multiple screens (the catcher is per screen; one screen in the guest), touch, and real hardware.
+
 ### Under a stream of compositor events (2026-11-22)
 
 The shell coalesces the refreshes Niri's events ask for: 150 ms after the last event, at most 1 s after the first unanswered one, and at least 0.5 s after the previous refresh. A window whose only change is its title is relabelled from the event, with no `flow-spaces` run. The new title shows at once, then at most once a second. `flow-spaces` reads Niri over one socket connection, and the helpers run compiled bytecode from the store, so `refresh` and `observe` dropped from about 66 ms to 22 ms. `flow-search` observes instead of refreshing. The opt-in app menu asks for the focused app's identity when focus moves, not every 1.5 s. Automatic layout runs when a Group does not suit its display's orientation, not every 2 s.
