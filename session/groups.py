@@ -119,6 +119,29 @@ def remap_ratios(group, members):
         group.pop("stack_ratios", None)
 
 
+# Apps that changed their desktop ID, old to new. Saved Groups and pins keep the old ID until they are next written, so
+# reading them swaps it: a pin for the app that was replaced would otherwise stay as a member nothing can open.
+# Google Messages for web (an Android phone only) became Google Chat on 15 December 2026 (ADR-0022).
+RENAMED_APPS = {"chrome-messages.google.com__web_-Default": "chrome-chat.google.com__-Default"}
+
+
+def renamed(app_id):
+    return RENAMED_APPS.get(app_id, app_id) if isinstance(app_id, str) else app_id
+
+
+def migrate(entries):
+    """The saved Groups or pins, their app IDs swapped for the apps' current ones (in place; the entries)."""
+    for entry in entries if isinstance(entries, list) else []:
+        if not isinstance(entry, dict):
+            continue
+        for key in ("app_id", "last_focused_app"):
+            if key in entry:
+                entry[key] = renamed(entry[key])
+        if isinstance(entry.get("members"), list):
+            entry["members"] = [renamed(app) for app in entry["members"]]
+    return entries
+
+
 def validate(data):
     if not isinstance(data, dict) or data.get("version") != 1 or not isinstance(data.get("groups"), list):
         raise ValueError("Invalid saved Groups; state was not changed")
@@ -155,7 +178,10 @@ def load(directory, create=True):
     path = directory / "groups.json"
     marker = directory / "groups.initialized"
     if path.exists():
-        result = validate(json.loads(path.read_text(encoding="utf-8")))
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(data, dict):
+            migrate(data.get("groups"))
+        result = validate(data)
         if create and not marker.exists():
             mark_initialized(directory)
         return result

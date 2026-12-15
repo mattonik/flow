@@ -75,7 +75,7 @@
       # XWayland every one is Chromium-browser); Figma a Firefox of its own name, whose profile reopens its tabs.
       trialApp = name: (lib.findFirst (p: lib.getName p == "trial-app-${name}") (throw "no trial-app-${name}")
         config.environment.systemPackages).text;
-      webApps = map trialApp [ "teams" "chatgpt" "messages" ];
+      webApps = map trialApp [ "teams" "chatgpt" "chat" ];
       logout = lib.findFirst (p: lib.getName p == "flow-logout") (throw "no flow-logout") config.environment.systemPackages;
       power = lib.findFirst (p: lib.getName p == "flow-power") (throw "no flow-power") config.environment.systemPackages;
       # Switched off, the option takes them all away, Chromium too.

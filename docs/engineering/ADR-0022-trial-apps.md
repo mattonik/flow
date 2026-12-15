@@ -5,13 +5,16 @@ the guest part of check 4 (lock, reboot, log out), with the apps the user will u
 
 ## Context
 
-ADR-0020's places: Figma full screen, the browser full screen, and one place with Teams, Messages and ChatGPT side by
-side. The user's choices (10 December 2026):
-- **Messages:** Google Messages for web (messages.google.com) stands in for Apple's Messages.
+ADR-0020's places: Figma full screen, the browser full screen, and one place with Teams, Chat and ChatGPT side by
+side. The user's choices (10 December 2026, the first changed on 15 December):
+- **Chat:** Google Chat (chat.google.com) stands in for Apple's Messages. On 10 December this was Google Messages for web
+  (messages.google.com); on 15 December 2026 the user replaced it, because Google Messages for web pairs only with an
+  Android phone and the user has an iPhone (usability audit F4,
+  [USABILITY_AUDIT_2026-12.md](USABILITY_AUDIT_2026-12.md)). Google Chat signs in with a Google account, on any phone.
 - **The browser:** Firefox, with Figma in a Firefox profile of its own, so the two places are two apps.
 
 Flow recognises, groups, pins and reopens an app by its Wayland app ID, and opens it from the desktop entry of the same
-name (`spaces.desktop_file`). Teams, ChatGPT and Google Messages have no Linux apps, so each needs an app ID and an entry.
+name (`spaces.desktop_file`). Teams, ChatGPT and Google Chat have no Linux apps, so each needs an app ID and an entry.
 
 **Measured in the UTM guest** (Chromium 157, Firefox 159, Niri, on main's build `5bw77m9x…`):
 - **Chromium's web apps.** `chromium --app=URL` names its window `chrome-<host>_<path>-Default`, for example
@@ -43,8 +46,8 @@ name (`spaces.desktop_file`). Teams, ChatGPT and Google Messages have no Linux a
 1. **Flow's module installs the trial's apps**, under `services.flow.trialApps.enable`, on by default while ADR-0020's
    trial runs:
    - Chromium, and an entry for each web app, named by Chromium's app ID: `chrome-teams.microsoft.com__-Default.desktop`
-     (Teams), `chrome-chatgpt.com__-Default.desktop` (ChatGPT) and `chrome-messages.google.com__web_-Default.desktop`
-     (Messages). Each runs `chromium --ozone-platform=wayland --app=URL` in Chromium's default profile, so the three
+     (Teams), `chrome-chatgpt.com__-Default.desktop` (ChatGPT) and `chrome-chat.google.com__-Default.desktop`
+     (Chat; `chrome-messages.google.com__web_-Default.desktop` before 15 December 2026). Each runs `chromium --ozone-platform=wayland --app=URL` in Chromium's default profile, so the three
      share one process and one sign-in store. Since [ADR-0023](ADR-0023-camera-microphone-screen-in-use.md),
      Chromium's wrapper adds `--enable-features=WaylandWindowDecorations,WebRtcPipeWireCamera` to every launch, so
      it reads the camera through the camera portal and PipeWire, whichever entry started it. Omarchy's web apps are Chromium `--app` windows too, so both systems run
@@ -62,7 +65,7 @@ name (`spaces.desktop_file`). Teams, ChatGPT and Google Messages have no Linux a
    (`restore.WIDTH_POLLS`). The smoke below found it after a real reboot, twice: recovery reopened all five windows,
    then paused with *Application size constraints prevented recovery of Group proportions*. Teams, the first
    Chromium window of a cold boot, was still 1280 px wide when recovery gave up, and had its 553 px by the next sample,
-   2 s later; ChatGPT and Messages had theirs. An app that refuses a width can't be told from a late one, so only time
+   2 s later; ChatGPT and Messages (now Chat) had theirs. An app that refuses a width can't be told from a late one, so only time
    decides: 10 s covers the guest's 2 s five times over, for a slower laptop. The cost is that a Group with an app that
    really refuses its width pauses recovery 10 s after it would have. `spaces.settled_ratios` (a resize the user asks
    for) keeps its 1.2 s, and a stack's heights (`spaces.restore_heights`, about 1.1 s) weren't measured here.
@@ -114,7 +117,7 @@ name (`spaces.desktop_file`). Teams, ChatGPT and Google Messages have no Linux a
    shell's stop would have to come from that process. The task was Search's two commands.
 4. **The guest smoke** `tests/niri_trial_apps_smoke.py`, beside the reboot smoke and using its helpers, with
    `tests/run_trial_apps_smoke.sh` to run it from the host:
-   - It opens the five apps from the installed entries, makes Teams, ChatGPT and Messages a side-by-side Group with
+   - It opens the five apps from the installed entries, makes Teams, ChatGPT and Chat a side-by-side Group with
      unequal widths (Teams one step wider), and pins Figma, the browser and the Group, in that order.
    - Then a lock and unlock (the installed `flow-lock` with the lock smoke's test PAM service), a real reboot through
      Search's Restart (since 11 December 2026; before, `sudo systemctl reboot`), a log out and back in through Search's
