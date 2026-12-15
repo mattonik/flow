@@ -184,10 +184,16 @@ class Smoke(m.Smoke):
               f"Something of the shell shows at rest: {s}")
         shell_layers = [layer for layer in layers() if layer.get("layer") in ("Top", "Overlay")
                         and layer.get("output") == OUTPUT]
-        others = [layer for layer in shell_layers if layer.get("namespace") != "flow-edge"]
-        check(not others and len(shell_layers) == 1, f"Over the work view, layer surfaces besides the edge strip: {shell_layers}")
+        # Besides the edge strip, the screen's click-away catcher (ADR-0025 rule 2) is mapped from the start, so every
+        # surface maps above it: 1 x 1 px at the top left, with no input region and no keyboard while nothing is open.
+        others = [layer for layer in shell_layers if layer.get("namespace") not in ("flow-edge", "flow-catcher")]
+        check(not others and sorted(layer["namespace"] for layer in shell_layers) == ["flow-catcher", "flow-edge"]
+              and all(layer["keyboard_interactivity"] == "None" for layer in shell_layers),
+              f"Over the work view, layer surfaces besides the edge strip and the catcher: {shell_layers}")
+        catcher = json.loads(ipc("surface_registry") or "{}")
+        check(catcher.get("catching") is False and catcher.get("open") == [], f"The catcher is on at rest: {catcher}")
         self.shot("rest")
-        self.passed("rest", f"nothing at rest over the page; the only layer surface over it is the edge strip ({shell_layers})")
+        self.passed("rest", f"nothing at rest over the page; over it only the edge strip and the 1 px catcher ({shell_layers})")
 
     def check_row(self):
         page, (width, height) = self.edges_page()

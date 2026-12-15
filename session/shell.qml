@@ -5576,8 +5576,6 @@ ShellRoot {
         anchors { top: true; bottom: true; left: true; right: true }
         mask: Region { item: shortcutsCard }
         onVisibleChanged: if (visible) shortcutsView.positionViewAtBeginning()
-        Item {
-        anchors.fill: parent
         Rectangle {
             anchors.fill: parent; color: Qt.alpha(floeTheme.canvas, 0.72)
         }
@@ -5749,7 +5747,6 @@ ShellRoot {
                     textFormat: Text.PlainText; color: floeTheme.textMuted; font.pixelSize: 12; font.family: floeTheme.interfaceFont
                 }
             }
-        }
         }
     }
     // shortcut: window titles stand in for live previews until compositor capture is available.
