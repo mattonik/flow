@@ -7158,7 +7158,10 @@ ShellRoot {
                     } else {
                         edgeDwell.stop()
                         if (root.edgeHoveredScreen === edgeStrip.modelData.name) root.edgeHoveredScreen = ""
-                        if (root.edgeDisarmedScreen === edgeStrip.modelData.name) root.edgeDisarmedScreen = ""
+                        // A leave because the strip hid under the pointer (Qt sends one as the window hides) disarms it,
+                        // as onVisibleChanged does when it runs first; a real leave ends the disarm.
+                        if (!edgeStrip.visible) root.edgeDisarmedScreen = edgeStrip.modelData.name
+                        else if (root.edgeDisarmedScreen === edgeStrip.modelData.name) root.edgeDisarmedScreen = ""
                     }
                 }
                 // A press is a click: the Island takes the keyboard (ADR-0025), also when the edge had opened it already.
