@@ -290,6 +290,6 @@ asks the helper is what that check shows; the guest shows only the helper, and t
   flag of their own. Chromium's notifications name no app and carry an empty `desktop-entry` hint and no `sender-pid`;
   only the page's origin, as the body's first line, tells the web apps apart, so Flow maps a notification to its window
   by that origin and the window's app ID. That works while each web app is on a host of its own, as Teams, ChatGPT and
-  Messages are; two web apps on one host get no dot and their notifications move nothing. A notification's own default
+  Chat are; two web apps on one host get no dot and their notifications move nothing. A notification's own default
   action doesn't move Niri's focus, for Chromium or Figma's Firefox, so a click in the panel goes through `flow-spaces
   focus-sender`, which shows the whole Group.

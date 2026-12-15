@@ -241,7 +241,7 @@ the same. Neither is the trial's machine.
 
 **In the opened Island (every option).** The top row shows the glyphs left of the clock. A press on them opens a small
 panel below the Island, like the others. It has one row per device: *Microphone: Chromium (Teams · ChatGPT ·
-Messages)*, *Screen: whole screen* or *Screen: window "…"*, with **Stop sharing** for a portal share (Niri's
+Chat)*, *Screen: whole screen* or *Screen: window "…"*, with **Stop sharing** for a portal share (Niri's
 `stop-cast`). There is no Stop for the camera or the microphone: Floe can't safely take a device back from an app, and
 muting the microphone is already Quick settings' job.
 
