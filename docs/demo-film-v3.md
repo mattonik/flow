@@ -106,30 +106,42 @@ left corner, added in the edit (see *Recording*). Floe draws none itself, since 
 | 12 | A side-by-side Group of the trial's web apps comes back after a real reboot |
 | 13 | GNOME's top bar, macOS's menu bar and Dock, Omarchy's Waybar |
 
-What the film doesn't claim: a real MacBook, real touch, Wi-Fi, suspend, multiple displays, signed-in apps or app
-contents restored after a restart (only the windows come back). Nothing in the film says it's faster than anything.
+What the film doesn't claim: a real MacBook, real touch, Wi-Fi, suspend, multiple displays, or app contents restored
+after a restart (only the windows come back, and the apps load their pages again). The apps are signed in because the
+user signed them in on the recording VM, not because Floe did anything. Nothing in the film says it's faster than
+anything.
 
 ## Recording (phase 2)
 
-These are to be measured in the guest before choosing.
+Recorded on 14 and 15 December 2026, on the second Floe VM (a copy of the test VM in UTM on the user's MacBook Pro,
+whose network shows the real pages), running main@f9cb103, with the trial's own apps signed in by the user
+(`FILM_APPS=real`). Runner: `docs/screenshots/2026-12-13-demo-film/record.sh`; shots: `film.py` there.
 
-- **Resolution.** First try `niri msg output <name> mode 2560x1440` on the virtio GPU. If the guest offers no such
-  mode, set UTM's display to a fixed 2560×1440 (or 1920×1080) and turn off resizing with the window. Restore the
-  guest's mode afterwards.
-- **Capture.** Two candidates, chosen by measured dropped frames over a 30 s pan of Overview:
-  - **On the host:** capture UTM's window with macOS's screen capture (ffmpeg's `avfoundation`, or ScreenCaptureKit),
-    with the window shown 1:1 at the film's size.
-  - **In the guest:** `wf-recorder` at the output's size. **Expected problem:** Niri reports wf-recorder as a
-    `WlrScreencopy` cast, and Floe's in-use sign counts an active screencopy cast as the screen in use (ADR-0023,
-    `session/in_use.py`). So the capsule would rest at the top of every shot. That is correct behaviour, so it isn't
-    changed for the film. The host is the likely route for that reason, unless the measurement rules it out.
-- **Input.** Scripted with the uinput tools the smokes use (`tests/uinput.py`, `tests/pointer.py`, and the uinput
-  touchpad of the swipe smoke). Each move is eased over 400 to 700 ms, so the pointer reads well. Each shot is its own
-  script, so it can be taken again.
-- **Keycaps.** The shot scripts write a timeline of keys and gestures. The edit draws them as keycaps in the bottom
-  left corner, drawn with Pillow and laid over the takes with ffmpeg. Nothing is drawn in the guest.
-- **Before the first take:** hold `/tmp/floe-screen.lock` for the whole recording; a fresh login; only the stand-ins
-  open; no notifications other than the scripted one; the clock pill off.
+- **Resolution.** `niri msg output Virtual-1 custom-mode 2560x1440@60` and scale 1.5 work on the virtio GPU. The
+  output goes back to its preferred mode at put-back.
+- **Capture: in the guest, with `wf-recorder -D`.** Measured, not assumed:
+  - The in-use sign stays off. Without damage tracking (`-D`) wf-recorder copies whole frames, which Niri doesn't
+    report as a cast; `in_use` showed no kind during a 13 s test take.
+  - Smoothness while something moves (distinct frames, `mpdecimate`): about 35 fps at 2560×1440 and about 45 fps at
+    1920×1080. 2560×1440 was chosen, because Figma's and the article's text stay sharp; the film is 60 fps, with
+    frames repeated where the VM drew none.
+  - Host capture was not possible: the VM runs on another Mac, reached only over ssh.
+  - At the login every app starts at once and the encoder falls behind at 60 fps. Frames it still held when it was
+    stopped were lost (a 30 s login take came out as 23.5 s, without its end). The login's take is recorded at 30 fps
+    and holds a still screen for 12 s before it stops.
+- **Live beats.** Shot 9's message and shot 10's call are the user's, on cue: a Google Chat message from their iPhone,
+  and Teams' Meet now. The take waits for them (Floe's inbox grows; the microphone is in use) and the edit shifts the
+  cut by how late they came. Teams needs a real-looking sink: with only WirePlumber's Dummy Output it lists no devices,
+  so the film adds *Film microphone* and *Film speakers* (null-audio-sink nodes) and removes them at put-back.
+- **Shot 12's restart.** The guest shuts down cleanly, but QEMU on that Mac hangs at 100% of every core on the reboot
+  (three times out of three), until the VM is stopped and started in UTM. So the film doesn't state the time from the
+  restart; it marks the time from the login to the places back (28 s), which is measured. The keyring had a password,
+  and its *Unlock Keyring* prompt covered the first login take; the user emptied it, as on a machine that logs in by
+  itself.
+- **Changed from the script while recording.** Shot 8 opens Search with Super K (the Desk's search is a button and
+  takes no typing) and finds the design place by its title, *weekend*. Shot 11 goes back with a click on *Dark* (the
+  setting is two buttons). The browser place shows Wikipedia in Reader View: the VM's Firefox draws Wikipedia's icons
+  (CSS masks) as black squares.
 
 ## Edit and delivery (phase 2)
 
@@ -137,5 +149,9 @@ These are to be measured in the guest before choosing.
   word. The music bed sits low, about -24 LUFS. Cross-fades of 300 ms between shots, none inside one.
 - **Export:** MP4 (H.264, `yuv420p`, CRF 18, 60 or 30 fps as recorded) at the recorded size. A WebM preview of about
   15 s (shots 4 to 7) at 1280×720 for the README.
+- **Email addresses blurred.** The signed-in apps show the user's address: Chat's conversation header (shots 9 to 11)
+  and Teams' account picker after the restart (shot 12). `edit.py --find-blurs` finds them by OCR in every take and
+  prints `BLURS`, which the edit blurs; after a retake, run it again. OCR misses a half-covered or fading address, so a
+  box bridges up to 30 s and runs a second past its last reading; check the film by eye where it starts and stops.
 - **In git:** this script, the shot and edit scripts, and five stills in `docs/screenshots/<date>-demo-film/`. The film
   stays out of git unless the user agrees, once its size is known.

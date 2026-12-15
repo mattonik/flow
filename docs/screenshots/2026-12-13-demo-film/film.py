@@ -687,7 +687,9 @@ def look(run, name):
 def restart(run):
     """Search's Restart, typed. A user unit records from the next login."""
     record = base.read_record(run)
-    rec = f"{tool('wf-recorder')} -o {OUTPUT} -D -r {RATE} -c libx264 -p preset=ultrafast -p crf=14 -x yuv420p " \
+    # 30 fps: at the login every app starts at once, and the encoder falls seconds behind at 60 (the frames it
+    # still holds when the unit stops are lost; after_restart also waits for it to catch up).
+    rec = f"{tool('wf-recorder')} -o {OUTPUT} -D -r 30 -c libx264 -p preset=ultrafast -p crf=14 -x yuv420p " \
           f"-f {run / 'takes' / '12-restart-b.mkv'}"
     record["units"].append(unit("floe-film-login", (
         "[Unit]\nDescription=The demo film: record from the login\nAfter=niri.service\nBefore=flow-shell.service\n\n"
@@ -728,7 +730,7 @@ def after_restart(run):
     devices = Devices()
     pressed = time.time()
     devices.keys("super", "1")
-    time.sleep(3.0)
+    time.sleep(12.0)  # a still screen, while the recorder's encoder catches up
     devices.close()
     subprocess.run(["systemctl", "--user", "stop", "floe-film-login"], check=True, timeout=60)
     restarted = float((run / "takes" / "12-restart.at").read_text())

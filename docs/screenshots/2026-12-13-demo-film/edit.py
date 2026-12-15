@@ -13,6 +13,7 @@ shows. The script's text is docs/demo-film-v3.md's.
 
 import argparse
 import json
+import re
 from pathlib import Path
 import subprocess
 
@@ -29,23 +30,33 @@ SHOTS = [
      "In the trial, this place is Figma."),
     ("03-island", "03-island", 1.0, 10.0,
      [("Push the pointer to the top edge for the Island. It goes when you leave.", 0.4, 8.6)], None),
-    ("04-swipe", "04-swipe", 1.2, 13.0, [("Every app has a place. One swipe moves one place.", 0.5, 11.4)], None),
+    ("04-swipe", "04-swipe", 1.2, 10.0, [("Every app has a place. One swipe moves one place.", 0.5, 8.2)], None),
     ("05-group", "05-group", 1.2, 13.2, [("Three apps, one place: a Group. It moves as one.", 0.5, 11.6)],
      "In the trial: Teams, ChatGPT and Google Messages."),
-    ("06-numbers", "06-numbers", 1.2, 11.2, [("Pinned places keep their number. Super+1 is always design.", 0.4, 9.6)],
+    ("06-numbers", "06-numbers", 1.2, 10.6, [("Pinned places keep their number. Super+1 is always design.", 0.4, 9.0)],
      None),
-    ("07-overview", "07-overview", 1.2, 11.2, [("Overview: every place in its row.", 0.4, 9.6)], None),
-    ("08-desk", "08-desk", 1.2, 13.2, [("The Desk: search, pins and tools. Your work waits behind it.", 0.5, 11.6)],
+    ("07-overview", "07-overview", 1.2, 10.0, [("Overview: every place in its row.", 0.4, 8.4)], None),
+    ("08-desk", "08-desk", 1.2, 13.8, [("The Desk: search, pins and tools. Your work waits behind it.", 0.5, 12.2)],
      None),
-    ("09-message", "09-message", 1.2, 15.2,
-     [("A message arrives. Its banner passes.", 0.5, 6.4), ("One click takes you to its place.", 6.6, 13.6)], None),
+    ("09-message", "09-message", 1.2, 14.8,
+     [("A message arrives. Its banner passes.", 0.5, 6.4), ("One click takes you to its place.", 6.6, 13.2)], None),
     ("10-in-use", "10-in-use", 1.2, 15.2,
      [("Microphone, camera or screen in use? A small sign stays while they are.", 0.5, 13.6)], None),
-    ("11-look", "11-look", 1.2, 13.2, [("Dark by default. Light when you want it.", 0.5, 11.6)], None),
+    ("11-look", "11-look", 1.2, 15.6, [("Dark by default. Light when you want it.", 0.5, 14.0)], None),
     ("12-restart", "card:restart", 0, 20.0, [("Restart. Your places come back where they were.", 0.5, 19.4)], None),
     ("13-differs", "card:differs", 0, 8.0, [], None),
     ("14-close", "card:close", 0, 5.0, [], None),
 ]
+
+# Where the trial's signed-in apps show an email address, blurred: take → [(x, y, w, h, from, to)], in the take's
+# pixels and seconds. ``edit.py TAKES FONTS OUT --find-blurs`` prints them from the takes, by OCR (tesseract): after
+# a retake, run it again and paste its output here.
+BLURS = {
+    '09-message': [(2071, 653, 176, 44, 13.0, 15.0), (2071, 582, 176, 61, 13.5, 18.0)],
+    '10-in-use': [(2071, 590, 176, 49, 0.0, 92.5)],
+    '11-look': [(2071, 592, 176, 44, 0.0, 17.0)],
+    '12-restart-a': [(453, 666, 207, 46, 0.0, 9.5)],
+}
 
 
 class Fonts:
@@ -170,6 +181,68 @@ def card_png(kind, fonts, path, takes):
     img.save(path)
 
 
+def find_blurs(takes, step=0.5, pad=14, gap=30.0, margin=1.0):
+    """Every take's email addresses by OCR, two frames a second, as ``BLURS`` entries: one box per place an address
+    shows, from ``margin`` seconds before its first reading to as long after its last. OCR misses an address that is
+    half covered (Chat's sidebar over its header leaves "…ear.sk") or fading, so a box bridges up to ``gap`` seconds
+    without a reading; the apps' columns don't move while their Group is shown, and a blur over empty background
+    shows nothing."""
+    from concurrent.futures import ThreadPoolExecutor
+    import csv
+    import os
+    import tempfile
+    found = {}
+    for take in sorted(takes.glob("*.mkv")):
+        hits = []  # (t, x, y, w, h)
+        with tempfile.TemporaryDirectory() as tmp:
+            # Both ways round: tesseract misses light text on dark (Teams) unless it is inverted.
+            for polarity in ("", ",negate"):
+                run("-i", take, "-vf", f"fps={1 / step},scale=iw*2:-1:flags=lanczos,format=gray{polarity}",
+                    f"{tmp}/{len(polarity)}-%05d.png")
+            frames = sorted(Path(tmp).glob("*.png"))
+            with ThreadPoolExecutor(os.cpu_count()) as pool:
+                read = pool.map(lambda f: subprocess.run(["tesseract", f, "-", "tsv"], text=True,
+                                                         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout,
+                                frames)
+            for frame, tsv in zip(frames, read):
+                t = (int(frame.stem.split("-")[1]) - 1) * step
+                for row in csv.DictReader(tsv.splitlines(), delimiter="\t", quoting=csv.QUOTE_NONE):
+                    # The dot before the domain's end is often read as nothing: three letters, @ and three more will
+                    # do (a toolbar's icons read as "@" or "4@ZEH").
+                    if re.search(r"[a-z]{3,}@[a-z]{3,}", row.get("text") or ""):
+                        x, y, w, h = (int(row[k]) // 2 for k in ("left", "top", "width", "height"))
+                        hits.append((t, x - pad, y - pad, w + 2 * pad, h + 2 * pad))
+        hits.sort()
+        boxes = []  # [left, top, right, bottom, from, to]
+        for t, x, y, w, h in hits:
+            for box in boxes:
+                if abs(box[0] - x) < 24 and abs(box[1] - y) < 24 and t - box[5] <= gap:
+                    box[:4] = min(box[0], x), min(box[1], y), max(box[2], x + w), max(box[3], y + h)
+                    box[5] = t
+                    break
+            else:
+                boxes.append([x, y, x + w, y + h, t, t])
+        if boxes:
+            found[take.stem] = [(x0, y0, x1 - x0, y1 - y0, round(max(0.0, a - margin), 2), round(b + margin, 2))
+                                for x0, y0, x1, y1, a, b in boxes]
+    return found
+
+
+def blur_filters(source, start, end, label):
+    """Filters that blur ``BLURS[source]`` over the cut ``start``..``end`` of the take, from ``[label]``, and the
+    label they end in. The radii stay under half a box's height in the half-size chroma planes, or boxblur fails."""
+    filters = []
+    for i, (x, y, w, h, a, b) in enumerate(BLURS.get(source, [])):
+        if b < start or a > end:
+            continue
+        a, b = max(a, start) - start, min(b, end) - start
+        keep, cut, blurred, out = (f"{label}{part}{i}" for part in ("k", "c", "b", ""))
+        filters.append(f"[{label}]split[{keep}][{cut}];[{cut}]crop={w}:{h}:{x}:{y},boxblur=lr=12:lp=3:cr=6:cp=3"
+                       f"[{blurred}];[{keep}][{blurred}]overlay={x}:{y}:enable='between(t,{a:.3f},{b:.3f})'[{out}]")
+        label = out
+    return filters, label
+
+
 def run(*argv):
     subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", *map(str, argv)], check=True)
 
@@ -180,7 +253,7 @@ def segment(shot, takes, fonts, out):
     length = end - start
     work = out / "overlays"
     work.mkdir(parents=True, exist_ok=True)
-    inputs, filters = [], []
+    inputs, filters, base = [], [], "base"
     if source == "card:restart":
         return restart_segment(shot, takes, fonts, out)
     if source.startswith("card:"):
@@ -197,6 +270,8 @@ def segment(shot, takes, fonts, out):
         inputs += ["-i", takes / f"{source}.mkv"]
         filters.append(f"[0:v]trim=start={start}:end={end},setpts=PTS-STARTPTS,scale={W}:{H}:flags=lanczos,"
                        f"fps={FPS},format=yuv420p,setsar=1[base]")
+        blurs, base = blur_filters(source, start, end, "base")
+        filters += blurs
         events = take["events"]
         if take.get("real"):
             small = None  # the trial's own apps: no stand-in to explain
@@ -212,7 +287,7 @@ def segment(shot, takes, fonts, out):
         png = work / f"{name}-key-{i}.png"
         keycap_png(event["label"], fonts, png)
         overlays.append((png, max(a, 0), min(a + event.get("length", 1.0) + 0.6, length)))
-    last = "base"
+    last = base
     for i, (png, a, b) in enumerate(overlays, 1):
         inputs += ["-loop", "1", "-framerate", FPS, "-t", length, "-i", png]
         fade_out = max(a + 0.25, b - 0.25)
@@ -227,8 +302,9 @@ def segment(shot, takes, fonts, out):
 
 
 def restart_segment(shot, takes, fonts, out):
-    """Shot 12: the restart's first take up to the dark screen, a jump cut marked with the measured time, and the
-    login's take from the session's start to the places back and Super+1."""
+    """Shot 12: the restart's first take up to the dark screen, a jump cut, and the login's take from nine seconds
+    before the places are back to Super+1, marked with the measured time from the login to the places back. From
+    the login, not from the restart: the recording VM's reboot hangs in QEMU until the VM is started by hand."""
     name, _, _, _, captions, _ = shot
     a = json.loads((takes / "12-restart-a.json").read_text())
     b = json.loads((takes / "12-restart-b.json").read_text())
@@ -239,7 +315,7 @@ def restart_segment(shot, takes, fonts, out):
     for i, (take, s, e, events) in enumerate(parts):
         piece = (f"{name}-{'ab'[i]}", take, s, e,
                  [(captions[0][0], 0.4, e - s - 0.4)] if i == 0 else
-                 [(f"{round(b['restart_to_back'])} s later", 0.0, 2.4)], None)
+                 [(f"{round(b['back_at'])} s after login", b["back_at"] - s, b["back_at"] - s + 2.4)], None)
         target, length = segment(piece, takes, fonts, out)
         pieces.append((target, length))
     target = out / f"{name}.mp4"
@@ -303,7 +379,14 @@ def main():
     parser.add_argument("--only", nargs="*")
     parser.add_argument("--preview", action="store_true")
     parser.add_argument("--join-only", action="store_true", help="use the segments already in OUT_DIR")
+    parser.add_argument("--find-blurs", action="store_true", help="print BLURS for the takes, and stop")
     args = parser.parse_args()
+    if args.find_blurs:
+        print("BLURS = {")
+        for take, boxes in find_blurs(args.takes).items():
+            print(f"    {take!r}: {boxes!r},")
+        print("}")
+        return
     args.out.mkdir(parents=True, exist_ok=True)
     fonts = Fonts(args.fonts)
     pieces = []
