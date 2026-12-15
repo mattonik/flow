@@ -5,6 +5,9 @@
 MacBook.
 Amended 12 December 2026 by [ADR-0023](ADR-0023-camera-microphone-screen-in-use.md): a capsule that takes no clicks
 rests at the top centre while an app uses the camera, the microphone or the screen (*Amended by ADR-0023*, below).
+Amended 15 December 2026 by [ADR-0025](ADR-0025-keyboard-ownership.md): the Island opened by a press on the strip or
+the clock pill takes the keyboard as Super+B's does, the edge-opened one takes it on demand, and click-away is one
+catcher on every screen (*Amended by ADR-0025*, below).
 
 ## Context
 
@@ -139,3 +142,19 @@ The capsule rests at the top centre of each plain screen, 3 px below the top edg
 input region. It holds one glyph for each kind of device in use. It hides while the Island is open, since the Island
 shows the same glyphs in its top row. A notification's banner hangs below it. On a notched screen the glyphs go in the
 band instead, so no exception is needed there.
+
+## Amended by ADR-0025 (15 December 2026)
+
+[ADR-0025](ADR-0025-keyboard-ownership.md) gives every surface that takes the keyboard one rule. For the Island on a
+plain screen:
+- **A press on the edge strip, or a click on the clock pill,** opens it the way Super+B does. It takes the keyboard,
+  Escape closes it, and a click anywhere else closes it and goes no further.
+- **The pointer resting at the edge** opens it without the keyboard. It takes the keyboard on demand: Niri gives it the
+  keys when it is clicked. So brushing the edge never takes typing away from the app.
+- **Click-away is one catcher on every screen,** shared by all of Floe's surfaces. It is mapped when the shell starts,
+  is 1 × 1 px with no input at rest, and grows to the screen while a surface is open. It replaces the Super+B Island's
+  full-screen surface and the catchers on the other screens.
+- **Left and Right** move along the Island's rows, and **Up and Down** move between its two rows.
+
+Banners still take no clicks. The audit's proposal to open a notification from its banner (F11) waits for the user's
+decision.
