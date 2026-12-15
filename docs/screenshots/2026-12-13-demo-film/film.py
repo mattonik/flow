@@ -233,22 +233,24 @@ def launch_with(app, address):
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
+def node_exists(name):
+    nodes = subprocess.run(["pw-cli", "ls", "Node"], text=True, stdout=subprocess.PIPE, timeout=20).stdout
+    return f'node.name = "{name}"' in nodes
+
+
 def microphone():
     """A virtual microphone and speakers for the call: nothing else is plugged in, and Teams lists no device while
     the only sink is WirePlumber's Dummy Output. ``object.linger`` keeps them after pw-cli, which prints nothing on
     some versions: they are found by their names."""
-    def exists(name):
-        nodes = subprocess.run(["pw-cli", "ls", "Node"], text=True, stdout=subprocess.PIPE, timeout=20).stdout
-        return f'node.name = "{name}"' in nodes
     for name, description, media, position in (("floe-film-mic", "Film microphone", "Audio/Source/Virtual", "MONO"),
                                                ("floe-film-speakers", "Film speakers", "Audio/Sink", "FL FR")):
-        if not exists(name):
+        if not node_exists(name):
             subprocess.run(["pw-cli", "create-node", "adapter",
                             f"{{ factory.name=support.null-audio-sink node.name={name} "
                             f"node.description=\"{description}\" media.class={media} "
                             f"audio.position=[ {position} ] object.linger=true }}"],
                            stdout=subprocess.DEVNULL, timeout=20, check=True)
-            wait_for(lambda: exists(name), f"the film's {description.lower()}", timeout=10)
+            wait_for(lambda: node_exists(name), f"the film's {description.lower()}", timeout=10)
     return ["floe-film-mic", "floe-film-speakers"]
 
 
@@ -267,6 +269,9 @@ def add_chat():
 
 
 def prepare(run):
+    # A second prepare would back up the film's state over the user's real one: put the first run back instead.
+    if (run / "record.json").exists():
+        raise Failed(f"{run} holds an earlier run: put it back first (put-back {run})")
     for app in APPS.values():
         path = base.applications() / f"{app}.desktop"
         if REAL and app == APPS["messages"] and not path.exists():
@@ -287,7 +292,8 @@ def prepare(run):
               "session": base.niri_session(), "state": str(state), "state_existed": state.exists(),
               "settings": str(settings), "settings_existed": settings.exists(), "entries": [], "units": [],
               "markers": sorted(p.name for p in base.runtime().glob("flow-recovery-*")),
-              "start": [start["output"], start["idx"]], "aside": {}, "film": True, "real": REAL}
+              "start": [start["output"], start["idx"]], "aside": {}, "film": True, "real": REAL,
+              "apps": APPS}
     base.write_record(run, record)
     base.stop_shell()
     backup = run / "backup"
@@ -697,7 +703,9 @@ def restart(run):
         f"ExecStartPre=/bin/sh -c 'until niri msg outputs >/dev/null 2>&1; do sleep 0.2; done; "
         f"niri msg output {OUTPUT} custom-mode {MODE}; niri msg output {OUTPUT} scale {SCALE}'\n"
         f"ExecStart=/bin/sh -c 'rm -f {run}/takes/12-restart-b.mkv; date +%%s.%%N > {run}/takes/12-restart-b.start; "
-        f"exec {rec}'\nKillSignal=SIGINT\n\n[Install]\nWantedBy=niri.service\n")))
+        f"exec {rec}'\nKillSignal=SIGINT\n"
+        # Should after-restart never run, a later login's recorder still stops (the login take needs about 50 s).
+        "RuntimeMaxSec=300\n\n[Install]\nWantedBy=niri.service\n")))
     subprocess.run(["systemctl", "--user", "enable", "floe-film-login"], check=True, timeout=30)
     record["phase"] = "restarting"
     base.write_record(run, record)
@@ -727,12 +735,14 @@ def after_restart(run):
     back = time.time()
     time.sleep(2.0)
     from uinput import Devices
-    devices = Devices()
-    pressed = time.time()
-    devices.keys("super", "1")
-    time.sleep(12.0)  # a still screen, while the recorder's encoder catches up
-    devices.close()
-    subprocess.run(["systemctl", "--user", "stop", "floe-film-login"], check=True, timeout=60)
+    try:
+        devices = Devices()
+        pressed = time.time()
+        devices.keys("super", "1")
+        time.sleep(12.0)  # a still screen, while the recorder's encoder catches up
+        devices.close()
+    finally:
+        subprocess.run(["systemctl", "--user", "stop", "floe-film-login"], check=True, timeout=60)
     restarted = float((run / "takes" / "12-restart.at").read_text())
     (run / "takes" / "12-restart-b.json").write_text(json.dumps({
         "events": [{"t": round(pressed - started, 3), "label": "Super+1", "length": 1.0}],
@@ -748,6 +758,9 @@ def put_back(run):
     record = base.read_record(run)
     if record["phase"] == "put back":
         return {"result": "already put back"}
+    # The apps the run recorded, whatever FILM_APPS says now: trial.ours() closes only these.
+    trial.APPS = record.get("apps", APPS)
+    trial.NAMES = {app: name for name, app in trial.APPS.items()}
     for name in ("floe-film-login", "floe-film-pages"):
         subprocess.run(["systemctl", "--user", "disable", "--now", name], check=False, timeout=60)
     for path in record.get("units", []):
@@ -755,6 +768,8 @@ def put_back(run):
     subprocess.run(["systemctl", "--user", "daemon-reload"], check=False, timeout=30)
     for name in (["floe-film-mic", "floe-film-speakers"] if record.get("microphone") else []):
         subprocess.run(["pw-cli", "destroy", name], check=False, timeout=20, stdout=subprocess.DEVNULL)
+        if node_exists(name):  # a reboot removes them anyway; say so rather than stop half put back
+            print(f"PipeWire still has {name}: remove it with pw-cli destroy", file=sys.stderr, flush=True)
     backup = run / "backup"
     for path in APPEARANCE:
         if (backup / path.name).exists():

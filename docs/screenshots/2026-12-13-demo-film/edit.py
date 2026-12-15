@@ -50,9 +50,10 @@ SHOTS = [
 
 # Where the trial's signed-in apps show an email address, blurred: take → [(x, y, w, h, from, to)], in the take's
 # pixels and seconds. ``edit.py TAKES FONTS OUT --find-blurs`` prints them from the takes, by OCR (tesseract): after
-# a retake, run it again and paste its output here.
+# a retake, run it again and paste its output here. ``--check`` then reads every frame of the rendered shots around
+# them and fails on any address it can still read.
 BLURS = {
-    '09-message': [(2071, 653, 176, 44, 13.0, 15.0), (2071, 582, 176, 61, 13.5, 18.0)],
+    '09-message': [(2071, 582, 176, 115, 13.0, 18.0)],
     '10-in-use': [(2071, 590, 176, 49, 0.0, 92.5)],
     '11-look': [(2071, 592, 176, 44, 0.0, 17.0)],
     '12-restart-a': [(453, 666, 207, 46, 0.0, 9.5)],
@@ -182,11 +183,12 @@ def card_png(kind, fonts, path, takes):
 
 
 def find_blurs(takes, step=0.5, pad=14, gap=30.0, margin=1.0):
-    """Every take's email addresses by OCR, two frames a second, as ``BLURS`` entries: one box per place an address
-    shows, from ``margin`` seconds before its first reading to as long after its last. OCR misses an address that is
-    half covered (Chat's sidebar over its header leaves "…ear.sk") or fading, so a box bridges up to ``gap`` seconds
-    without a reading; the apps' columns don't move while their Group is shown, and a blur over empty background
-    shows nothing."""
+    """Every take's email addresses by OCR, two frames a second, as ``BLURS`` entries: one band per app column an
+    address shows in, as tall as every place it was read in that column, from ``margin`` seconds before its first
+    reading to as long after its last. Two frames a second miss an address that moves for a moment (Chat's header
+    re-lays out as a message arrives), and OCR misses one half covered or fading, so a band spans the column's every
+    reading and bridges up to ``gap`` seconds without one; a blur over empty background shows nothing. ``--check``
+    reads the rendered frames for what this misses."""
     from concurrent.futures import ThreadPoolExecutor
     import csv
     import os
@@ -213,10 +215,10 @@ def find_blurs(takes, step=0.5, pad=14, gap=30.0, margin=1.0):
                         x, y, w, h = (int(row[k]) // 2 for k in ("left", "top", "width", "height"))
                         hits.append((t, x - pad, y - pad, w + 2 * pad, h + 2 * pad))
         hits.sort()
-        boxes = []  # [left, top, right, bottom, from, to]
+        boxes = []  # [left, top, right, bottom, from, to]: one per column
         for t, x, y, w, h in hits:
             for box in boxes:
-                if abs(box[0] - x) < 24 and abs(box[1] - y) < 24 and t - box[5] <= gap:
+                if abs(box[0] - x) < 24 and t - box[5] <= gap:
                     box[:4] = min(box[0], x), min(box[1], y), max(box[2], x + w), max(box[3], y + h)
                     box[5] = t
                     break
@@ -226,6 +228,45 @@ def find_blurs(takes, step=0.5, pad=14, gap=30.0, margin=1.0):
             found[take.stem] = [(x0, y0, x1 - x0, y1 - y0, round(max(0.0, a - margin), 2), round(b + margin, 2))
                                 for x0, y0, x1, y1, a, b in boxes]
     return found
+
+
+def check_blurs(takes, out, around=160):
+    """Read every frame of the rendered shots that ``BLURS`` covers, cropped to each band and ``around`` pixels on
+    every side, both ways round, and return each time and place an address is still readable (never its text)."""
+    from concurrent.futures import ThreadPoolExecutor
+    import csv
+    import os
+    import tempfile
+    segments = [(name, source) for name, source, *_ in SHOTS if source in BLURS]
+    segments += [(take, take) for take in ("12-restart-a", "12-restart-b") if take in BLURS]
+    readable = []
+    for name, source in segments:
+        video = out / f"{name}.mp4"
+        width = int(subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                                    "stream=width", "-of", "csv=p=0", takes / f"{source}.mkv"],
+                                   text=True, stdout=subprocess.PIPE).stdout)
+        k = W / width
+        for x, y, w, h, *_ in BLURS[source]:
+            x0, y0 = max(0, round(x * k) - around), max(0, round(y * k) - around)
+            x1, y1 = min(W, round((x + w) * k) + around), min(H, round((y + h) * k) + around)
+            with tempfile.TemporaryDirectory() as tmp:
+                for polarity in ("", ",negate"):
+                    run("-i", video, "-vf", f"crop={x1 - x0}:{y1 - y0}:{x0}:{y0},scale=iw*2:-1:flags=lanczos,"
+                        f"format=gray{polarity}", f"{tmp}/{len(polarity)}-%05d.png")
+                frames = sorted(Path(tmp).glob("*.png"))
+                with ThreadPoolExecutor(os.cpu_count()) as pool:
+                    read = pool.map(lambda f: subprocess.run(["tesseract", f, "-", "tsv"], text=True,
+                                                             stdout=subprocess.PIPE,
+                                                             stderr=subprocess.DEVNULL).stdout, frames)
+                for frame, tsv in zip(frames, read):
+                    for row in csv.DictReader(tsv.splitlines(), delimiter="\t", quoting=csv.QUOTE_NONE):
+                        # Broader than find_blurs' match: any name, @ and any domain, or a domain alone.
+                        if re.search(r"\w{2,}@\w{2,}|@\w{3,}|\w{3,}\.(sk|com|org|net)\b", row.get("text") or "",
+                                     re.IGNORECASE):
+                            t = (int(frame.stem.split("-")[1]) - 1) / FPS
+                            readable.append((name, round(t, 3), x0 + int(row["left"]) // 2,
+                                             y0 + int(row["top"]) // 2))
+    return sorted(set(readable))
 
 
 def blur_filters(source, start, end, label):
@@ -253,7 +294,7 @@ def segment(shot, takes, fonts, out):
     length = end - start
     work = out / "overlays"
     work.mkdir(parents=True, exist_ok=True)
-    inputs, filters, base = [], [], "base"
+    inputs, filters = [], []
     if source == "card:restart":
         return restart_segment(shot, takes, fonts, out)
     if source.startswith("card:"):
@@ -268,10 +309,11 @@ def segment(shot, takes, fonts, out):
         # the cut moves with it, so the captions stay on what they describe.
         start, end = start + take.get("shift", 0), end + take.get("shift", 0)
         inputs += ["-i", takes / f"{source}.mkv"]
-        filters.append(f"[0:v]trim=start={start}:end={end},setpts=PTS-STARTPTS,scale={W}:{H}:flags=lanczos,"
-                       f"fps={FPS},format=yuv420p,setsar=1[base]")
-        blurs, base = blur_filters(source, start, end, "base")
+        # The blur goes on before the scale: BLURS is in the take's pixels.
+        filters.append(f"[0:v]trim=start={start}:end={end},setpts=PTS-STARTPTS,format=yuv420p[take]")
+        blurs, label = blur_filters(source, start, end, "take")
         filters += blurs
+        filters.append(f"[{label}]scale={W}:{H}:flags=lanczos,fps={FPS},format=yuv420p,setsar=1[base]")
         events = take["events"]
         if take.get("real"):
             small = None  # the trial's own apps: no stand-in to explain
@@ -287,7 +329,7 @@ def segment(shot, takes, fonts, out):
         png = work / f"{name}-key-{i}.png"
         keycap_png(event["label"], fonts, png)
         overlays.append((png, max(a, 0), min(a + event.get("length", 1.0) + 0.6, length)))
-    last = base
+    last = "base"
     for i, (png, a, b) in enumerate(overlays, 1):
         inputs += ["-loop", "1", "-framerate", FPS, "-t", length, "-i", png]
         fade_out = max(a + 0.25, b - 0.25)
@@ -315,7 +357,7 @@ def restart_segment(shot, takes, fonts, out):
     for i, (take, s, e, events) in enumerate(parts):
         piece = (f"{name}-{'ab'[i]}", take, s, e,
                  [(captions[0][0], 0.4, e - s - 0.4)] if i == 0 else
-                 [(f"{round(b['back_at'])} s after login", b["back_at"] - s, b["back_at"] - s + 2.4)], None)
+                 [(f"{round(b['back_at'])} s after login", b["back_at"] - s, b["back_at"] - s + 3.0)], None)
         target, length = segment(piece, takes, fonts, out)
         pieces.append((target, length))
     target = out / f"{name}.mp4"
@@ -380,7 +422,13 @@ def main():
     parser.add_argument("--preview", action="store_true")
     parser.add_argument("--join-only", action="store_true", help="use the segments already in OUT_DIR")
     parser.add_argument("--find-blurs", action="store_true", help="print BLURS for the takes, and stop")
+    parser.add_argument("--check", action="store_true", help="read the rendered shots for an address left readable")
     args = parser.parse_args()
+    if args.check:
+        readable = check_blurs(args.takes, args.out)
+        for name, t, x, y in readable:
+            print(f"{name} at {t} s: an address at ({x}, {y})")
+        raise SystemExit(1 if readable else 0)
     if args.find_blurs:
         print("BLURS = {")
         for take, boxes in find_blurs(args.takes).items():

@@ -1,7 +1,7 @@
 # Floe demo film v3: Everything in its place
 
-**Status:** Script approved by the user's choices of 13 December 2026 (*The user's choices*, below). Nothing is recorded yet:
-recording waits for the user's word that the basework is done.
+**Status:** Script approved by the user's choices of 13 December 2026 (*The user's choices*, below). Recorded 14–15
+December 2026 in a second Floe VM with the trial's real apps (*Recording*, below), and cut with `edit.py`.
 **What it is:** A film of about 2 minutes 30 seconds. It is recorded live from the ARM64 UTM guest running main's build,
 at 2560×1440 (or at least 1920×1080), and cut on the host with ffmpeg.
 **Who it's for:** Someone who has never seen Floe. They should come away knowing what it is, how it differs from the
@@ -20,8 +20,8 @@ shows only what main does today. Each claim names the record or ADR it rests on.
   Teams, ChatGPT and Google Messages. No logos.
 
 **Changed the same day: the real apps.** The user wants the trial's own apps on film, so the recording moves to a Floe
-VM whose network shows the real pages, not this guest's. The user signs in there to demo accounts with nothing personal
-on screen; Claude never types a password. The message in shot 9 and the call in shot 10 are the user's, live, on cue:
+VM whose network shows the real pages, not this guest's. The user signs in there to their own accounts; Claude never
+types a password. What that puts on screen is under *What's on screen*. The message in shot 9 and the call in shot 10 are the user's, live, on cue:
 a message from their phone, and Teams' *Meet now* with the film's virtual microphone. **Google Chat replaces Google
 Messages** (14 December): Messages pairs only with an Android phone, and the user's is an iPhone. The film adds Chat as
 a Chromium app the way the trial adds its web apps (`film.py add-chat`), the user signs in a demo Google account there,
@@ -49,8 +49,11 @@ sight until you reach for it. After a restart your places come back.
     PipeWire source made for the film. No camera: the guest has none, and a fake one shows only test bars.
   - All five come from desktop entries the film writes and removes afterwards, served from loopback addresses by a
     small page server (`docs/screenshots/2026-12-13-demo-film/`).
-- **No personal data.** No user names, home paths, real notifications, sign-ins or certificate pages. The guest's host
-  name and user don't show in any shot.
+- **No personal data** with the stand-ins: no user names, home paths, real notifications, sign-ins or certificate
+  pages. The guest's host name and user don't show in any shot.
+- **With the real apps** (`FILM_APPS=real`, as the film was recorded), the user's own accounts show: their name, photo
+  and messages in Google Chat (shots 5 to 12), and the names of their Teams organisations in Teams' account picker
+  (shot 12). The user agreed to their name on film. Their email address is blurred in the edit (*Edit and delivery*).
 - **One disclaimer** on the first card and the last: *Recorded live in a virtual machine. Floe is in development.*
 
 ## Shot list
@@ -147,11 +150,14 @@ whose network shows the real pages), running main@f9cb103, with the trial's own 
 
 - Cut, titles, captions and keycaps with ffmpeg on the host. Captions stay up at least 3 s, and for at least 0.4 s a
   word. The music bed sits low, about -24 LUFS. Cross-fades of 300 ms between shots, none inside one.
-- **Export:** MP4 (H.264, `yuv420p`, CRF 18, 60 or 30 fps as recorded) at the recorded size. A WebM preview of about
+- **Export:** MP4 (H.264, `yuv420p`, CRF 18) at 60 fps and the recorded size; the 30 fps login take's frames are
+  shown twice. A WebM preview of about
   15 s (shots 4 to 7) at 1280×720 for the README.
 - **Email addresses blurred.** The signed-in apps show the user's address: Chat's conversation header (shots 9 to 11)
-  and Teams' account picker after the restart (shot 12). `edit.py --find-blurs` finds them by OCR in every take and
-  prints `BLURS`, which the edit blurs; after a retake, run it again. OCR misses a half-covered or fading address, so a
-  box bridges up to 30 s and runs a second past its last reading; check the film by eye where it starts and stops.
+  and Teams' account picker after the restart (shot 12). `edit.py --find-blurs` reads every take by OCR, two frames a
+  second, and prints `BLURS`: one band per app column, as tall as every place the address was read there, which the
+  edit blurs. Two frames a second miss an address that moves for a moment (Chat's header re-lays out as a message
+  arrives), so after the render `edit.py --check` reads every frame of those shots around each band and exits 1 if
+  an address is still readable. After a retake, run both again.
 - **In git:** this script, the shot and edit scripts, and five stills in `docs/screenshots/<date>-demo-film/`. The film
   stays out of git unless the user agrees, once its size is known.
