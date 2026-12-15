@@ -31,7 +31,7 @@ M = [
     (R, "pins-for-login-into-open-work", [("        if under_way_long_enough() and work_under_way() != []:\n            return False\n",
                                            "")]),
     (R, "pinned-session-empty", [("    if not entries:\n        return None\n    return {", "    if True:\n        return None\n    return {")]),
-    (R, "pinned-session-keeps-not-installed", [("        if not all(isinstance(app, str) and spaces.desktop_file(app, dirs) for app in apps):\n            continue\n", "")]),
+    (R, "pinned-session-keeps-not-installed", [("        if not all(isinstance(app, str) and spaces.desktop_file(app, dirs) for app in apps):\n            left_out(\"Not every app of this Group is installed\")\n            continue\n", "")]),
     # Open all: flow-recovery open-group.
     (R, "open-group-reads-the-saved-session", [("    grouping = op == \"open-group\"\n", "    grouping = False\n")]),
     (S, "closed-group-pin-unavailable", [("                if closed:\n                    raise GroupClosed", "                if False:\n                    raise GroupClosed")]),
