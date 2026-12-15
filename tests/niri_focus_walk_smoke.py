@@ -69,36 +69,48 @@ POINTER_ONLY = {("overview", "‹"), ("overview", "›")}
 # Foot windows besides the test's own; two share a column, so the switcher shows this many cards.
 SPACES = 6
 NOTIFICATIONS = 8
-# The keyboard a FloeSurface asks for (its IPC registry's words), as Niri reports a layer's (niri msg -j layers).
-NIRI_KEYBOARD = {"none": "None", "exclusive": "Exclusive"}
+# ADR-0025 rule 1's stacks, written out again here rather than read from the shell: the check below must not take
+# the shell's word for which surface is covered.
+STACKS = {"desk": ["search", "shortcuts", "quick", "notifications"], "island": ["quick", "notifications", "search", "appmenu"]}
 
 
-def registry_problems(registry, layers):
-    """ADR-0025 rule 7, the shell's registry of FloeSurfaces against Niri's layer surfaces. Every layer that asks for
-    the keyboard is a FloeSurface's; a surface asks for it only while open, shown and not covered, and Niri has what it
-    asks for; one surface at most has it; a surface that is not shown has no layer. Returns what is wrong."""
+def keyboard_owner(flags):
+    """Which surface should have the keyboard, from the shell's own open flags (the ``surfaces`` IPC call) and STACKS:
+    the one shown that nothing stacked on it covers. Overview waiting for its snapshot, and the app menu waiting for
+    its answer, are not shown yet; the Island opened at the edge asks for no keys. Returns the names, so more than one
+    is itself a fault."""
+    shown = {"desk": flags["desk"], "overview": flags["overview"], "search": flags["search"], "switcher": flags["switcher"],
+             "quick": flags["quick"], "notifications": flags["notifications"], "shortcuts": flags["shortcuts"],
+             "appmenu": flags["appmenu"], "island": flags["island"] and flags.get("island_by") != "edge"}
+    covered = lambda name: any(shown.get(over) or (over == "island" and flags["island"]) for over in STACKS.get(name, []))
+    return sorted(name for name, on in shown.items() if on and not covered(name))
+
+
+def registry_problems(registry, layers, flags):
+    """ADR-0025 rule 7: Niri's layer surfaces against what the shell's flags say. Every layer that asks for the
+    keyboard is a FloeSurface's; exactly the surface keyboard_owner names has it (in the registry and in Niri), and no
+    other; a surface that is not shown has no layer. Returns what is wrong."""
     problems, surfaces = [], registry["surfaces"]
     namespaces = {s["namespace"] for s in surfaces}
     for layer in layers:
         if layer["keyboard_interactivity"] != "None" and layer["namespace"] not in namespaces:
             problems.append(f"the layer {layer['namespace']!r} asks Niri for the keyboard "
                             f"({layer['keyboard_interactivity']}) and is not a FloeSurface")
-    for s in surfaces:
-        if s["keyboard"] != "none" and not (s["open"] and s["visible"] and not s["covered"]):
-            problems.append(f"{s['name']} asks for the keyboard ({s['keyboard']}) while "
-                            + ", ".join(w for w, bad in (("closed", not s["open"]), ("hidden", not s["visible"]),
-                                                         ("covered", s["covered"])) if bad))
+    owner = keyboard_owner(flags)
+    if len(owner) > 1:
+        problems.append(f"{len(owner)} surfaces are open and uncovered at once: {owner}")
+    holders = sorted(s["name"] for s in surfaces if s["keyboard"] != "none")
+    if holders != owner:
+        problems.append(f"the shell gives the keyboard to {holders or 'nothing'}, and its flags say {owner or 'nothing'}")
+    by_niri = sorted(layer["namespace"] for layer in layers if layer["keyboard_interactivity"] != "None")
+    wanted = sorted(s["namespace"] for s in surfaces if s["name"] in owner)
+    if by_niri != wanted:
+        problems.append(f"Niri gives the keyboard to {by_niri or 'nothing'}, not {wanted or 'nothing'}")
     for namespace in sorted(namespaces):
-        mine = [s for s in surfaces if s["namespace"] == namespace]
-        mapped = [layer for layer in layers if layer["namespace"] == namespace]
-        if not any(s["visible"] for s in mine) and mapped:
-            problems.append(f"{namespace} is not shown but Niri still has its layer ({mapped[0]['keyboard_interactivity']})")
-        asked = sorted(NIRI_KEYBOARD[s["keyboard"]] for s in mine if s["visible"])
-        if sorted(layer["keyboard_interactivity"] for layer in mapped) != asked and len(mapped) == len(asked):
-            problems.append(f"{namespace} asks for {asked} and Niri has {[layer['keyboard_interactivity'] for layer in mapped]}")
-    holders = [s["name"] for s in surfaces if s["keyboard"] != "none"]
-    if len(holders) > 1:
-        problems.append(f"{len(holders)} surfaces ask for the keyboard at once: {holders}")
+        if not any(s["visible"] for s in surfaces if s["namespace"] == namespace):
+            mapped = [layer for layer in layers if layer["namespace"] == namespace]
+            if mapped:
+                problems.append(f"{namespace} is not shown but Niri still has its layer ({mapped[0]['keyboard_interactivity']})")
     return problems
 
 
@@ -753,17 +765,19 @@ def run(shell, bus, steps, problems):
         def owned(where, want=None):
             """ADR-0025 rule 7 at this moment (registry_problems), once the change has reached Niri; with ``want``, the
             surfaces open are exactly those."""
+            flags = lambda: json.loads(ipc("surfaces") or "{}")
+
             def fine():
                 now = registry()
                 if want is not None and sorted(now["open"]) != sorted(want):
                     return None
-                return now if not registry_problems(now, read("layers")) else None
+                return now if not registry_problems(now, read("layers"), flags()) else None
             try:
                 return wait_for(fine, where, timeout=4)
             except RuntimeError:
                 now = registry()
                 raise RuntimeError(f"{where}: open {now['open']}" + (f", not {sorted(want)}" if want is not None else "") + "; "
-                                   + "; ".join(registry_problems(now, read("layers"))) + f" (layers: {read('layers')})") from None
+                                   + "; ".join(registry_problems(now, read("layers"), flags())) + f" (layers: {read('layers')})") from None
 
         def close_all():
             """Escape until nothing is open: a surface stacked on Desk or the Island closes first, then its base."""
@@ -821,7 +835,20 @@ def run(shell, bus, steps, problems):
                 owned(f"{surface} closed by a click away", [])
             pointer.park()
             steps.append("Click away: Quick settings, Notifications, Search, the switcher, the sheet and the Island each closed "
-                         "on a click on the work; the click went no further and the app had the keys again")
+                         "on a click on the test's window; the click did not reach it (it reports clicks) and it had the keys again")
+            # The top edge while a surface is open: a rest there opens no Island over it, and a press is a click away.
+            top = (screen["x"] + screen["width"] // 2, screen["y"])
+            for n, surface in enumerate(("quick", "shortcuts")):
+                ipc("surface_open", surface)
+                keyboard_on(surface)
+                pointer.move(top)
+                time.sleep(0.6)
+                owned(f"the pointer resting at the top edge with {surface} open", [surface])
+                expected = close_and_type(surface, lambda: pointer.click(top), "uv"[n], expected)
+                owned(f"a press at the top edge with {surface} open", [])
+                pointer.park()
+            steps.append("Top edge: with Quick settings, and with the sheet, open, a rest there opened no Island and a press "
+                         "closed the surface and went no further")
             # A click on Desk with a panel over it closes the panel only; Desk keeps the keys.
             ipc("toggle")
             desk = keyboard_on("desk")
@@ -871,7 +898,7 @@ def run(shell, bus, steps, problems):
             steps.append("Arrows: Down went to Quick settings' first row, Down again to one below it, Up back; Escape on the "
                          "Network page stepped back to the panel, and again closed it")
 
-            # F8: the Island opened at the edge asks for no keys, so typing stays with the app; a click on it gives it the
+            # The Island opened at the edge asks for no keys, so typing stays with the app; a click on it gives it the
             # keys, Left and Right move along its row, and Escape closes it.
             pointer.move((screen["x"] + screen["width"] // 2, screen["y"]))
             wait_for(lambda: "island" in registry()["open"], "the pointer at the top edge to open the Island")
@@ -894,7 +921,7 @@ def run(shell, bus, steps, problems):
             expected = close_and_type("island", lambda: key("-k", "Escape"), "t", expected)
             pointer.park()
             steps.append("Island at the edge: asked for no keys and typing stayed with the app; a click on it gave "
-                         "it the keys, Right and Left moved along its row, and Escape closed it (F8)")
+                         "it the keys, Right and Left moved along its row, and Escape closed it")
 
             # The sheet: Tab round it, and Escape.
             ipc("shortcuts")
@@ -914,7 +941,9 @@ def run(shell, bus, steps, problems):
             # The output's empty workspace, so no other window is in the way; the original is focused again after.
             niri("action", "focus-workspace", max((w for w in read("workspaces") if w["output"] == output["name"]
                                                     and w["active_window_id"] is None), key=lambda w: w["idx"])["idx"])
-            sink_window = foot(app_id, "sh", "-c", 'stty -icanon -echo min 1; exec cat > "$1"', "sh", str(sink))
+            # Mouse reporting on (DECSET 1000): a click that reaches the test's window is written to the sink as well,
+            # so a click-away that let the click through is caught.
+            sink_window = foot(app_id, "sh", "-c", 'printf "\\033[?1000h"; stty -icanon -echo min 1; exec cat > "$1"', "sh", str(sink))
             fillers = [foot(f"{app_id}-{n}", "sleep", "600", title=f"Space {n}") for n in range(2, 2 + SPACES)]
             niri("action", "focus-window", "--id", fillers[1]["id"])
             niri("action", "consume-or-expel-window-left")  # "Space 3" joins "Space 2": a card with two members
@@ -1154,7 +1183,7 @@ def run(shell, bus, steps, problems):
                     raise RuntimeError(f"Notifications opened again with {focused_name(frame)!r} focused")
                 return frame
             # Tab starts on the newest notification (the title bar's Clear all and Close come last); a dismiss hands focus
-            # on to the next one (F11), not back to the top of the panel.
+            # on to the next one, not back to the top of the panel.
             frame = notifications_again(frame)
             key("-k", "Tab")
             newest = f"Backup {NOTIFICATIONS} finished"

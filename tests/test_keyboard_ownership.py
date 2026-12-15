@@ -1,7 +1,9 @@
-"""ADR-0025, one keyboard rule for Floe's surfaces: what of it can be read from the source. The behaviour (one surface at
-a time, click-away, focus back to the opener, Escape, the arrows, nothing keeping the keyboard while hidden) runs only in
+"""ADR-0025, one keyboard rule for Floe's surfaces: the source text that carries it, pinned. These tests read QML as
+text; none of them runs it, so a behaviour can break with every one still passing. The behaviour (one surface at a
+time, click-away, focus back to the opener, Escape, the arrows, nothing keeping the keyboard while hidden) runs only in
 QML, under Niri: tests/niri_focus_walk_smoke.py drives it in the guest and holds Niri's own list of layer surfaces to the
-shell's registry (rule 7)."""
+shell's flags (rule 7; its check is unit-tested in tests/test_focus_walk_helpers.py). The contrast tests compute real
+colours."""
 
 from pathlib import Path
 import re
@@ -25,7 +27,7 @@ def function(name):
 
 
 class OneComponentTest(unittest.TestCase):
-    def test_only_the_component_asks_niri_for_the_keyboard(self):
+    def test_source_one_keyboard_binding_in_the_component(self):
         # Every surface that takes the keyboard does so through FloeSurface's one binding; no surface has its own.
         surface = component("FloeSurface")
         self.assertIn("WlrLayershell.keyboardFocus: takesKeys ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None", surface)
@@ -34,7 +36,7 @@ class OneComponentTest(unittest.TestCase):
         self.assertNotIn("WlrKeyboardFocus.OnDemand", SHELL)
         self.assertIn("readonly property bool takesKeys: visible && open && !covered && asksKeys", surface)
 
-    def test_each_surface_is_a_floe_surface_with_its_registry_name(self):
+    def test_source_each_surface_is_a_floe_surface_with_its_registry_name(self):
         self.assertIn('readonly property var surfaceNames: ["' + '", "'.join(NAMES) + '"]', SHELL)
         declared = re.findall(r'surfaceName: "([a-z]+)"', SHELL)
         self.assertEqual(sorted(declared), sorted(NAMES))
@@ -44,15 +46,13 @@ class OneComponentTest(unittest.TestCase):
                 self.assertIn(f'case "{name}": return', function("surfaceIsOpen"))
                 self.assertIn(f'case "{name}": ', function("closeSurface"))
 
-    def test_the_component_carries_the_rule(self):
+    def test_source_the_component_holds_the_rule(self):
         surface = component("FloeSurface")
         # Rule 1: opening calls the registry, whatever opened it; closing gives the keys and focus back.
         self.assertIn("if (floeSurface.open) root.surfaceOpened(floeSurface.surfaceName); "
                       "else root.surfaceClosed(floeSurface.surfaceName)", surface)
-        # Fresh focus on whichever of open and visible changes second (Desk's change together).
+        # Rule 3: fresh focus each time it shows, on whichever of open and visible changes second (Desk's change together).
         self.assertIn("if (floeSurface.open && floeSurface.visible) root.takeKeys(floeSurface.entry)", surface)
-        self.assertIn("function onVisibleChanged() { if (floeSurface.visible && floeSurface.open) root.takeKeys(floeSurface.entry) }", surface)
-        # Rule 3: fresh focus each time it shows.
         self.assertIn("function onVisibleChanged() { if (floeSurface.visible && floeSurface.open) root.takeKeys(floeSurface.entry) }", surface)
         self.assertIn("property Item entry: surfaceKeys", surface)
         # Rule 4: Escape whatever has focus, a page back first; the arrows by place.
@@ -65,7 +65,7 @@ class OneComponentTest(unittest.TestCase):
         self.assertIn('readonly property string layerNamespace: "flow-" + surfaceName', surface)
         self.assertIn("WlrLayershell.namespace: layerNamespace", surface)
 
-    def test_no_surface_keeps_its_own_copy(self):
+    def test_source_no_surface_keeps_its_own_copy(self):
         # The per-surface code the component replaced: own Escape handlers on the surfaces' scopes, own sinks taken on
         # open, the Island's full-screen modal surface and its catchers, the sheet's own one-at-a-time.
         for gone in ("Keys.onEscapePressed: root.deskOpen = false", "Keys.onEscapePressed: root.closeSpacesOverview()",
@@ -84,13 +84,13 @@ class OneComponentTest(unittest.TestCase):
 
 
 class RegistryTest(unittest.TestCase):
-    def test_the_stacks(self):
+    def test_source_the_stacks(self):
         self.assertIn('readonly property var surfaceStacks: ({ desk: ["search", "shortcuts", "quick", "notifications"],\n'
                       '                                            island: ["quick", "notifications", "search", "appmenu"] })', SHELL)
 
-    def test_opening_closes_all_but_the_base_and_what_stacks_on_the_island(self):
+    def test_source_opening_closes_all_but_the_base(self):
         opened = function("surfaceOpened")
-        self.assertIn('const keep = base ? [base] : name === "island" ? surfaceStacks.island : []', opened)
+        self.assertIn("const keep = base ? [base] : []", opened)
         self.assertIn("if (other === name || keep.includes(other) || !surfaceIsOpen(other)) continue", opened)
         # Desk and Overview hand over without the work showing between them.
         self.assertIn('if (other === "overview" && name === "desk" && spacesOverviewOpen) holdOverview()', opened)
@@ -102,13 +102,13 @@ class RegistryTest(unittest.TestCase):
         self.assertIn("if (surfaceScope.Window.window.active && floeSurface.open && !floeSurface.focusedControl) "
                       "root.takeKeys(floeSurface.entry)", component("FloeSurface"))
 
-    def test_waiting_surfaces_count_as_open(self):
+    def test_source_waiting_surfaces_count_as_open(self):
         # Overview waits for its snapshot, the app menu for its answer: other surfaces close then, and cancel them.
         self.assertIn('overviewPending = true\n        surfaceOpened("overview")', function("openSpacesOverview"))
         self.assertIn('if (openMenuWhenReady) surfaceOpened("appmenu")', function("requestAppMenu"))
         self.assertIn('case "overview": return spacesOverviewOpen || overviewPending', function("surfaceIsOpen"))
 
-    def test_one_catcher_per_screen_mapped_at_start(self):
+    def test_source_one_catcher_per_screen_mapped_at_start(self):
         catchers = SHELL[SHELL.index("        id: surfaceCatchers"):]
         catchers = catchers[:catchers.index("\n    }\n")]
         self.assertIn("model: Quickshell.screens", catchers)
@@ -117,10 +117,12 @@ class RegistryTest(unittest.TestCase):
         self.assertIn("mask: Region { width: root.surfaceCatching ? surfaceCatcher.width : 0", catchers)
         self.assertIn("WlrLayershell.layer: WlrLayer.Overlay", catchers)
         self.assertIn("onPressed: root.closeAllSurfaces()", catchers)
-        # The edge-opened Island takes no keys until clicked, so it needs no catcher.
+        # The edge-opened Island takes no keys until clicked, so it needs no catcher; the edge strip, mapped after the
+        # catcher and so above it, is hidden while it catches.
+        self.assertIn("&& !root.surfaceCatching", SHELL[SHELL.index("            id: edgeStrip"):][:900])
         self.assertIn('islandOpen && islandOpenedBy !== "edge"', SHELL[SHELL.index("readonly property bool surfaceCatching"):][:200])
 
-    def test_surfaces_with_a_shade_take_input_only_on_their_card(self):
+    def test_source_surfaces_with_a_shade_take_input_only_on_their_card(self):
         for window, card in (("searchPanel", "palette"), ("shortcutsPanel", "shortcutsCard"), ("appMenuSurface", "appMenuCard")):
             with self.subTest(window=window):
                 block = SHELL[SHELL.index(f"        id: {window}"):][:1200]
@@ -128,7 +130,7 @@ class RegistryTest(unittest.TestCase):
 
 
 class IslandTest(unittest.TestCase):
-    def test_a_click_opens_it_with_the_keys_and_a_press_gives_the_edges_the_keys(self):
+    def test_source_a_press_gives_the_edge_island_the_keys(self):
         island = SHELL[SHELL.index("        id: workIsland"):][:900]
         self.assertIn('asksKeys: root.islandOpenedBy !== "edge"', island)
         surface = SHELL[SHELL.index("        id: workIsland"):SHELL.index("id: islandCard")]
@@ -138,24 +140,25 @@ class IslandTest(unittest.TestCase):
 
 
 class ArrowsTest(unittest.TestCase):
-    def test_a_scroll_view_in_a_surface_hands_the_arrows_on(self):
-        # A ScrollView scrolls on the arrows itself, so they never reach the surface's scope: each one in a surface that
-        # moves by place takes them first (found in the guest: Down did nothing in Quick settings).
+    def test_source_a_scroll_view_hands_the_arrows_on(self):
+        # A ScrollView consumes the arrows itself, so they never reach the surface's scope: each one in a surface that
+        # moves by place takes them first.
         scrollers = [m.start() for m in re.finditer(r"\bScrollView \{", SHELL)]
         self.assertEqual(len(scrollers), 1)
         self.assertIn("Keys.onPressed: event => root.arrowFocus(event, panelScroller)", SHELL[scrollers[0]:][:900])
 
 
 class NotificationsTest(unittest.TestCase):
-    def test_rows_before_the_title_bar_in_tab_order(self):
+    def test_source_rows_before_the_title_bar(self):
         panel = component("SystemPanel")
         self.assertLess(panel.index("id: panelScroller"), panel.index("id: panelHeader"))
         self.assertIn("readonly property bool readingTail: true", panel)
 
-    def test_focus_survives_a_rebuild_and_a_dismiss(self):
+    def test_source_focus_kept_by_key_across_a_rebuild_and_a_dismiss(self):
         self.assertIn("onItemAdded: Qt.callLater(notificationPanel.restoreNotificationFocus)", SHELL)
         self.assertIn('root.notificationFocusKey = next ? "open:" + next.id : ""', SHELL)
-        self.assertIn("const next = list[index + 1] || list[index - 1]", SHELL)
+        # From the keyboard only: a click leaves no focus ring behind.
+        self.assertIn("const next = dismiss.focusReason !== Qt.MouseFocusReason && (list[index + 1] || list[index - 1])", SHELL)
 
 
 def luminance(hex_colour):
@@ -178,10 +181,13 @@ def tint(base, over, alpha):
 
 
 class SelectedIsNotFocusedTest(unittest.TestCase):
-    def test_selected_is_a_fill_not_a_ring(self):
+    def test_source_selected_is_a_fill_and_an_edge(self):
         button = component("FlowButton")
         self.assertIn(": control.selected || control.open ? root.selectedFill", button)
-        self.assertIn("border.width: control.selected || control.open ? 0 :", button)
+        self.assertIn("border.width: control.selected || control.open ? 1 :", button)
+        self.assertIn("border.color: control.selected || control.open ? floeTheme.borderStrong :", button)
+        self.assertIn("border.width: islandButton.selected || islandButton.open ? 1 : 0; border.color: floeTheme.borderStrong",
+                      component("IslandButton"))
         self.assertIn("readonly property color selectedFill: Qt.alpha(floeTheme.accent, selectedTint)", SHELL)
         self.assertNotIn("The selection ring", SHELL)
 
@@ -198,8 +204,21 @@ class SelectedIsNotFocusedTest(unittest.TestCase):
                         self.assertGreaterEqual(contrast(role("textPrimary", is_light), fill), 4.5)
 
 
+class SelectedEdgeTest(unittest.TestCase):
+    def test_the_selected_edge_keeps_3_to_1_against_what_it_sits_on(self):
+        # The tint alone can be under 3:1 against its background (WCAG 1.4.11); the 1 px borderStrong edge is not.
+        role = lambda name, light: re.search(r"readonly property color " + name + r': light \? "(#\w+)" : "(#\w+)"', THEME).group(1 if light else 2)
+        swatches = re.findall(r'"([a-z-]+)": \{ label: "[^"]+", dark: "(#\w+)", darkStrong: "#\w+", light: "(#\w+)"', THEME)
+        self.assertIn("readonly property color borderStrong: light ? swatch.light : swatch.dark", THEME)
+        for name, dark, light in swatches:
+            for is_light, edge in ((True, light), (False, dark)):
+                for base in ("surface", "surfaceRaised", "canvas"):
+                    with self.subTest(accent=name, light=is_light, base=base):
+                        self.assertGreaterEqual(contrast(edge, role(base, is_light)), 3)
+
+
 class LockTest(unittest.TestCase):
-    def test_tab_comes_back_to_the_field(self):
+    def test_source_the_field_is_in_the_tab_chain(self):
         field = LOCK[LOCK.index("id: field\n"):][:600]
         self.assertIn("activeFocusOnTab: true", field)
 
