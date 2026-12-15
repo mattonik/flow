@@ -3500,7 +3500,7 @@ ShellRoot {
         // Automatic recovery as the shell holds it, for tests/niri_shell_restart_controller_smoke.py.
         function recovery_state(): string {
             return JSON.stringify({ setting: recoveryPreferences.sessionRecovery, paused: root.autoRecoveryBlocked, lifts: root.autoSaveLifts,
-                                    pause_told: root.autoSavePauseTold,
+                                    pause_told: root.autoSavePauseTold, saving_paused: root.savingPaused,
                                     working: root.recoveryWorking, saving: root.autoSaveWanted,
                                     message: root.recoveryMessage, pause_reason: root.recoveryPauseReason,
                                     login_notes: root.recoveryLoginNotes,
@@ -3517,7 +3517,7 @@ ShellRoot {
         }
         // What the shell last read from flow-spaces: pins with their windows, spaces with their Group layout, Layers.
         function spaces_view(): string {
-            return JSON.stringify({ pins: root.pins.map(p => ({ id: p.id, kind: p.kind, window_ids: p.window_ids || [] })),
+            return JSON.stringify({ pins: root.pins.map(p => ({ id: p.id, kind: p.kind, window_ids: p.window_ids || [], installed: p.installed !== false })),
                                     spaces: root.displaySpaces.map(s => ({ id: s.id, group_id: s.group_id || "", group_layout: s.group_layout || "", active: !!s.active })),
                                     layers: root.layers.map(l => l.id) })
         }
