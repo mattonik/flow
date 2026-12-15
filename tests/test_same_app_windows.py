@@ -31,6 +31,10 @@ class SameAppTest(unittest.TestCase):
         patcher = patch.object(spaces.time, "sleep")
         patcher.start()
         self.addCleanup(patcher.stop)
+        # Every app installed: the switcher offers to open only an app that can be (spaces.installed).
+        installed = patch.object(spaces, "desktop_file", side_effect=lambda app, dirs: Path(f"/apps/{app}.desktop"))
+        installed.start()
+        self.addCleanup(installed.stop)
 
     def invoke(self, *args, expect_error=None):
         ws, _ = self.niri.snapshot()

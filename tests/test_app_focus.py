@@ -301,7 +301,7 @@ class ShellTest(unittest.TestCase):
 
     def test_the_footer_names_shift_enter_on_a_running_app(self):
         self.assertIn("text: root.searchFooterText", SHELL)
-        self.assertIn('readonly property string searchFooterText: (searchMatches[searchIndex] || {}).running && !searchChoiceWaits', SHELL)
+        self.assertIn('        : (searchMatches[searchIndex] || {}).running && !searchChoiceWaits', SHELL)
         self.assertIn('"Enter to go to its window  ·  Shift+Enter for a new window  ·  Esc to close"', SHELL)
 
 
