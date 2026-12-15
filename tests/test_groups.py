@@ -320,5 +320,58 @@ class GroupRegistryTest(unittest.TestCase):
             self.assertEqual(groups.load(state), original)
 
 
+class RenamedAppTest(unittest.TestCase):
+    """Google Messages for web became Google Chat (ADR-0022): saved Groups and pins must not keep the old app as a member."""
+    OLD = "chrome-messages.google.com__web_-Default"
+    NEW = "chrome-chat.google.com__-Default"
+
+    def test_a_saved_group_and_pin_are_read_with_the_new_app(self):
+        import pin_store
+        members = ["chrome-teams.microsoft.com__-Default", "chrome-chatgpt.com__-Default", self.OLD]
+        with tempfile.TemporaryDirectory() as directory:
+            state = Path(directory)
+            (state / "groups.json").write_text(json.dumps({"version": 1, "groups": [
+                {"id": "g", "label": "Talk", "members": members, "last_focused_app": self.OLD}]}))
+            (state / "groups.initialized").write_text("")
+            pin = {"id": "p", "group_id": "g", "app_id": members[0], "members": members, "display": None}
+            (state / "spaces.json").write_text(json.dumps({"version": 2, "displays": {}, "pins": [pin]}))
+            group = groups.load(state)[0]
+            saved = pin_store.read(state / "spaces.json")[0][0]
+        self.assertEqual(group["members"], members[:2] + [self.NEW])
+        self.assertEqual(group["last_focused_app"], self.NEW)
+        self.assertEqual(saved["members"], group["members"])
+        self.assertEqual(saved["app_id"], members[0])
+
+    def test_a_stacked_group_keeps_its_heights_and_bindings(self):
+        teams = "chrome-teams.microsoft.com__-Default"
+        group = {"id": "g", "label": "Talk", "members": [teams, self.OLD], "layout": "stack",
+                 "stack_ratios": {teams: 0.6, self.OLD: 0.4},
+                 "bound": {"session": "s", "windows": {teams: 1, self.OLD: 2}}}
+        with tempfile.TemporaryDirectory() as directory:
+            state = Path(directory)
+            (state / "groups.json").write_text(json.dumps({"version": 1, "groups": [group]}))
+            (state / "groups.initialized").write_text("")
+            loaded = groups.load(state)[0]
+        self.assertEqual(groups.stack_ratios(loaded), {teams: 0.6, self.NEW: 0.4})
+        self.assertEqual(loaded["bound"]["windows"], {teams: 1, self.NEW: 2})
+
+    def test_a_group_holding_both_ids_keeps_the_new_one_once(self):
+        self.assertEqual(groups.migrate([{"id": "g", "members": ["a", self.OLD, self.NEW]}])[0]["members"],
+                         ["a", self.NEW])
+
+    def test_a_saved_session_and_a_snapshot_follow_the_app(self):
+        session = {"windows": [{"app_id": self.OLD, "column": 3}], "groups": [{"id": "g", "members": [self.OLD]}]}
+        self.assertEqual(groups.rename_deep(session)["windows"][0]["app_id"], self.NEW)
+        self.assertEqual(groups.rename_deep({"apps": [self.OLD + ".desktop", "other.desktop"]}),
+                         {"apps": [self.NEW + ".desktop", "other.desktop"]})
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "groups.json"
+            path.write_text(json.dumps({"groups": [{"id": "g", "label": "T", "members": ["a", self.OLD]}]}))
+            self.assertEqual(spaces.saved_groups(path)[0]["members"], ["a", self.NEW])
+
+    def test_a_single_app_pin_of_the_old_app_follows_it(self):
+        self.assertEqual(groups.migrate([{"id": "x", "app_id": self.OLD}]), [{"id": "x", "app_id": self.NEW}])
+
+
 if __name__ == "__main__":
     unittest.main()

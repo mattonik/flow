@@ -17,6 +17,8 @@ GPU can return a known monitor that way. Otherwise it is keyed by port like any 
 """
 import json
 
+import groups as group_store
+
 
 def _text(value):
     return value.strip() if isinstance(value, str) and value.strip() else None
@@ -101,6 +103,7 @@ def read(path):
             or any(not isinstance(key, str) or not isinstance(record, dict) for key, record in displays.items())
             or any(pin.get("display") is not None and pin["display"] not in displays for pin in pins)):
         raise ValueError("Invalid saved spaces; state was not changed")
+    group_store.migrate(pins)
     return pins, displays
 
 

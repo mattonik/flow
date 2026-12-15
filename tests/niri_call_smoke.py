@@ -8,7 +8,7 @@ what arrives, and reports it to this script. It opens as the trial opens Teams (
 window, from a desktop entry with the installed Teams entry's Chromium and flags, launched with gio in a systemd scope
 of its own (as Flow's helpers launch apps, though Flow names its scopes), with the Niri session's environment, side by
 side in a pinned Group with two more web apps of the same profile (two plain pages standing in for ChatGPT and
-Messages, at Teams' 553 px and their 300 and 426).
+Google Chat, at Teams' 553 px and their 300 and 426).
 
 The devices are fakes, made for the run and removed after it, never part of Floe's module:
 - the camera: v4l2loopback (FLOW_V4L2LOOPBACK, the module built for the running kernel), fed GStreamer's SMPTE bars.

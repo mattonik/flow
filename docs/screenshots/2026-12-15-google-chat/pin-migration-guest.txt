@@ -1,0 +1,3 @@
+/nix/store/baih9v93h9yysvq16q0zbijn72p7dy4w-flow-session-python
+2
+[{'id': 'g', 'label': 'Talk', 'members': ['chrome-teams.microsoft.com__-Default', 'chrome-chatgpt.com__-Default', 'chrome-chat.google.com__-Default'], 'last_focused_app': 'chrome-chat.google.com__-Default'}]

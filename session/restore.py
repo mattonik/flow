@@ -809,7 +809,8 @@ def save_windows(path, workspace, windows, session, pins, registered, display, i
     old_windows = []
     if path.exists() and registered:
         try:
-            old_windows = [e for e in json.loads(path.read_text(encoding="utf-8")).get("windows", []) if isinstance(e, dict)]
+            old_windows = [e for e in group_store.rename_deep(json.loads(path.read_text(encoding="utf-8"))).get("windows", [])
+                           if isinstance(e, dict)]
         except (ValueError, AttributeError):
             old_windows = []
 
@@ -860,7 +861,7 @@ def save_windows(path, workspace, windows, session, pins, registered, display, i
                 "column": ((w.get("layout", {}).get("pos_in_scrolling_layout") or [None])[0]
                            if not w.get("is_floating") else None)} for w in current]
     previous = spaces.saved_groups(path) if registered is None else registered
-    old = json.loads(path.read_text(encoding="utf-8")) if previous and path.exists() else {}
+    old = group_store.rename_deep(json.loads(path.read_text(encoding="utf-8"))) if previous and path.exists() else {}
     group_ids = {}  # each Group's open windows, by ID
     for group in previous:
         apps = group["members"]
@@ -1802,7 +1803,7 @@ def main():
                 else:
                     workspace, windows = spaces.snapshot()
                     original_snapshot = None if grouping else source.read_bytes()
-                    data = None if grouping else json.loads(original_snapshot)
+                    data = None if grouping else group_store.rename_deep(json.loads(original_snapshot))
                     dirs = (os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local/share"), *os.environ.get("XDG_DATA_DIRS", "/run/current-system/sw/share:/usr/share").split(":"))
                     pins_path = path.parent / "spaces.json"
                     pins = pin_store.read(pins_path)[0]

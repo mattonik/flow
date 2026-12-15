@@ -45,6 +45,8 @@ import subprocess
 import sys
 import time
 
+import groups as group_store
+
 SYSTEM = "Floe"
 # Hand changes this close to the one before are the same rearrangement: a drag, or a key pressed a few times.
 GAP = 3.0
@@ -275,7 +277,7 @@ def unlock_check(state=None, places=None):
 def saved_apps(path):
     """The apps of the saved session (session.json): what automatic recovery brings back."""
     try:
-        data = json.loads(path.read_text())
+        data = group_store.rename_deep(json.loads(path.read_text()))
     except (OSError, ValueError):
         return set()
     return {w.get("app_id") for w in data.get("windows") or [] if isinstance(w, dict) and w.get("app_id")}
