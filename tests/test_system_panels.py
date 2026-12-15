@@ -49,7 +49,7 @@ def component(name):
 
 
 def panel(flag):
-    return block_at(SHELL.rindex("    SystemPanel {", 0, SHELL.index(f"        shown: root.{flag};")))
+    return block_at(SHELL.rindex("    SystemPanel {", 0, SHELL.index(f"        open: root.{flag}")))
 
 
 def objects(block, type_name):
@@ -76,16 +76,18 @@ class SystemPanelTest(unittest.TestCase):
         self.assertIn("contentHeight: panelBody.implicitHeight", own(scroller))
 
     def test_a_shown_panel_holds_the_keyboard_and_escape_or_close_ask_to_close(self):
+        # A panel is a FloeSurface (ADR-0025): it is shown while open, holds the keyboard unless a surface is stacked
+        # over it, and Escape closes it, or steps back a page in Quick settings.
         system_panel = component("SystemPanel")
-        self.assertIn("visible: shown", own(system_panel))
-        self.assertIn("WlrLayershell.keyboardFocus: shown ? WlrKeyboardFocus.Exclusive", own(system_panel))
-        scope = own(block_at(SHELL.index("FocusScope {", SHELL.index(system_panel))))
-        self.assertIn("focus: systemPanel.shown", scope)
-        self.assertIn("Keys.onEscapePressed: systemPanel.closeRequested()", scope)
+        self.assertIn("component SystemPanel: FloeSurface {", system_panel)
+        self.assertIn("visible: open", own(system_panel))
+        for flag, name in (("quickSettingsOpen", "quick"), ("notificationsOpen", "notifications")):
+            self.assertIn(f'surfaceName: "{name}"', own(panel(flag)))
+        self.assertIn('hasPage: root.quickPage !== ""', own(panel("quickSettingsOpen")))
         close = block_at(SHELL.rindex("FlowButton {", 0, SHELL.index("id: panelClose")))
         self.assertIn("onClicked: systemPanel.closeRequested()", own(close))
-        # Desk, under a panel, Search or the shortcuts sheet, lets it have the keys.
-        self.assertIn("root.notificationsOpen || root.quickSettingsOpen || root.searchOpen || root.shortcutsOpen ? WlrKeyboardFocus.None", SHELL)
+        # Desk, under a panel, Search or the shortcuts sheet, lets it have the keys: it is covered.
+        self.assertEqual(SHELL.count("desk: [\"search\", \"shortcuts\", \"quick\", \"notifications\"]"), 1)
 
     def test_each_panel_closes_itself(self):
         for flag in ("quickSettingsOpen", "notificationsOpen"):

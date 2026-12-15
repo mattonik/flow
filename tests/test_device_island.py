@@ -24,8 +24,9 @@ CODE = re.sub(r"(?m)(^|(?<=\s))//.*$", "", SHELL)
 
 
 def window(ident):
-    """The text of the PanelWindow whose id is ``ident``, by brace depth."""
-    start = CODE.rindex("PanelWindow {", 0, CODE.index(f"id: {ident}\n"))
+    """The text of the PanelWindow (or FloeSurface, ADR-0025) whose id is ``ident``, by brace depth."""
+    at = CODE.index(f"id: {ident}\n")
+    start = max(CODE.rfind("PanelWindow {", 0, at), CODE.rfind("FloeSurface {", 0, at))
     depth, index = 0, start
     while True:
         depth += {"{": 1, "}": -1}.get(CODE[index], 0)
@@ -70,13 +71,15 @@ class PlainScreenTest(unittest.TestCase):
         self.assertIn("function island(): void { root.toggleIsland() }", CODE)
         self.assertIn('openIsland(name, "shortcut")', function("toggleIsland"))
         island = window("workIsland")
-        # Opened by the shortcut it holds the keyboard, so it covers the screen to close on a click anywhere else.
-        self.assertIn('readonly property bool modal: root.islandOpenedBy === "shortcut"', island)
-        self.assertIn("anchors { top: true; left: modal; right: modal; bottom: modal }", island)
-        self.assertIn("WlrKeyboardFocus.Exclusive", island)
-        catcher = island[island.index("enabled: workIsland.modal"):][:300]
-        self.assertIn("root.closeIsland()", catcher)
-        self.assertIn("Keys.onEscapePressed: root.closeIsland()", island)
+        # Opened by the shortcut, a press or the pill it holds the keyboard; at the edge it takes the keys on a click
+        # (ADR-0025 rule 2, amending ADR-0014). A click elsewhere lands on the screen's catcher, which closes it.
+        self.assertIn('surfaceName: "island"', island)
+        self.assertIn('onDemand: root.islandOpenedBy === "edge"', island)
+        self.assertIn('islandOpen && islandOpenedBy !== "edge"', CODE[CODE.index("readonly property bool surfaceCatching:"):][:300])
+        self.assertIn("onPressed: root.closeAllSurfaces()", CODE[CODE.index("id: surfaceCatchers"):][:2500])
+        self.assertIn('case "island": closeIsland(); break', CODE)
+        # Escape is FloeSurface's, which closes it through the registry.
+        self.assertNotIn("Keys.onEscapePressed", island)
 
     def test_the_island_closes_once_the_pointer_has_left(self):
         away = CODE[CODE.index("id: islandAway"):][:700]
@@ -85,11 +88,13 @@ class PlainScreenTest(unittest.TestCase):
         # 500 ms once the pointer has been on the Island; 1.5 s before, for the way across from the strip.
         self.assertIn("if (++away >= (reached ? 5 : 15)) root.closeIsland()", away)
         self.assertIn("islandAway.reached = false", CODE)
-        # The card's own handler counts unless only it should (Super+B): its buttons hide the pointer from the surface's.
-        # A record of the line only; tests/niri_device_island_smoke.py (edge) is the proof that it keeps the Island open.
-        self.assertIn("const onIsland = islandHover.hovered || (!workIsland.modal && islandSurfaceHover.hovered)", away)
+        # The card's own handler counts too: its buttons hide the pointer from the surface's. A record of the line
+        # only; tests/niri_device_island_smoke.py (edge) is the proof that it keeps the Island open.
+        self.assertIn("const onIsland = islandHover.hovered || islandSurfaceHover.hovered", away)
+        # Opened by Super+B the pointer may be anywhere: only leaving the Island once it has been on it closes it.
+        self.assertIn('islandAway.entered = root.islandOpenedBy !== "shortcut"', CODE)
         # It counts because the card is the buttons' ancestor: its handler must stay in the card's own block.
-        card = CODE[CODE.index("id: islandCard"):CODE.index("FocusScope {", CODE.index("id: islandCard"))]
+        card = CODE[CODE.index("id: islandCard"):CODE.index("id: islandFocus", CODE.index("id: islandCard"))]
         self.assertIn("HoverHandler { id: islandHover }", card)
         self.assertIn("onWorkCoveredChanged: if (workCovered) closeIsland()", CODE)
         self.assertIn("onIslandScreenChanged: if (!islandScreen) closeIsland()", CODE)

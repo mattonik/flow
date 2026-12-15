@@ -31,7 +31,8 @@ class NotificationShellTest(unittest.TestCase):
         panel = notification_panel()
         # Newest first, and built only while the panel shows (docs/performance.md, hidden surfaces).
         self.assertIn("model: notificationPanel.visible ? [...notificationServer.trackedNotifications.values].reverse() : []", panel)
-        self.assertIn('Accessible.name: "Dismiss notification"; onClicked: modelData.dismiss()', panel)
+        dismiss = panel[panel.index('Accessible.name: "Dismiss notification"'):]
+        self.assertIn("modelData.dismiss()", dismiss[:dismiss.index("\n                        }")])
         self.assertIn("onClicked: [...notificationServer.trackedNotifications.values].forEach(n => n.dismiss())", panel)
         actions = panel[panel.index("model: modelData.actions"):]
         self.assertIn("width: Math.max(44, Math.min(200, implicitWidth)); implicitHeight: 44", actions)

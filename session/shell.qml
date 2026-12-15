@@ -376,6 +376,9 @@ ShellRoot {
         }
     }
     property string quickError: ""
+    // The notification control the keyboard is on, "open:<id>" or "dismiss:<id>", given back after the list is rebuilt.
+    property string notificationFocusKey: ""
+    onNotificationsOpenChanged: if (!notificationsOpen) notificationFocusKey = ""
     function trimTrackedNotifications() {
         const tracked = [...notificationServer.trackedNotifications.values]
         for (let i = 0; i < tracked.length - 20; i++) tracked[i].dismiss()
@@ -483,27 +486,13 @@ ShellRoot {
         onExited: (code, status) => { if (code !== 0) root.networkStatus = "Network unavailable" }
     }
     Timer { interval: 4000; running: root.quickSettingsOpen; repeat: true; triggeredOnStart: true; onTriggered: if (!networkStatusProcess.running) networkStatusProcess.running = true }
+    // One surface at a time: opening a surface closes the others (its FloeSurface calls surfaceOpened, ADR-0025).
     function toggleNotifications() {
-        overviewPending = false
-        spacesOverviewOpen = false   // one surface at a time
-        if (!notificationsOpen) {
-            bannerNotification = null   // the panel shows it now
-            quickSettingsOpen = false; appMenuOpen = false; openMenuWhenReady = false
-            switcherOpen = false
-            if (overviewOpen) Quickshell.execDetached(["niri", "msg", "action", "close-overview"])
-        }
+        if (!notificationsOpen) bannerNotification = null   // the panel shows it now
         notificationsOpen = !notificationsOpen
     }
     function toggleQuickSettings() {
-        overviewPending = false
-        spacesOverviewOpen = false   // one surface at a time
-        notificationsOpen = false
-        if (!quickSettingsOpen) {
-            appMenuOpen = false
-            openMenuWhenReady = false
-            switcherOpen = false
-            quickError = ""
-        }
+        if (!quickSettingsOpen) quickError = ""
         quickSettingsOpen = !quickSettingsOpen
     }
     function setVolume(level) {
@@ -799,11 +788,10 @@ ShellRoot {
             sendAppMenuProbe(true)
             return
         }
-        root.switcherOpen = false
-        root.quickSettingsOpen = false
-        root.notificationsOpen = false
         appMenuReadAsked = appMenuSend("read", { window: appMenuWindow })
         openMenuWhenReady = appMenuReadAsked !== 0
+        // Waiting for the menu counts as open: the other surfaces close now, and any that opens meanwhile cancels it.
+        if (openMenuWhenReady) surfaceOpened("appmenu")
         if (!appMenuReadAsked) showToast("App menu unavailable")
     }
     function activateAppMenuItem(item) {
@@ -1036,7 +1024,7 @@ ShellRoot {
         }
         if (event.OverviewOpenedOrClosed) {
             overviewOpen = event.OverviewOpenedOrClosed.is_open
-            if (overviewOpen) { deskOpen = false; spacesOverviewOpen = false; overviewPending = false; searchOpen = false; notificationsOpen = false; appMenuOpen = false; openMenuWhenReady = false; switcherOpen = false; quickSettingsOpen = false }
+            if (overviewOpen) closeAllSurfaces()
         }
     }
     property string recoveryMessage: ""
@@ -1961,7 +1949,7 @@ ShellRoot {
         if (deskDrawn && displaysRevealPending) Qt.callLater(revealDisplaysPage)
     }
     onOverviewDrawnChanged: if (overviewDrawn) deskHeld = false
-    onDeskOpenChanged: { if (!deskOpen) overviewHeld = false; else shortcutsOpen = false }
+    onDeskOpenChanged: if (!deskOpen) overviewHeld = false
     onSpacesOverviewOpenChanged: if (!spacesOverviewOpen && !overviewPending) deskHeld = false
     onOverviewPendingChanged: if (!overviewPending && !spacesOverviewOpen) deskHeld = false
     // Held where the change is made, whoever asks for it (a key, a button, search, the IPC): toggleDesk from Overview,
@@ -1972,15 +1960,9 @@ ShellRoot {
     property int overviewAgainWhilePending: 0
     function toggleDesk() {
         if (deskOpen && deskEnter.running) deskTogglesMidRise += 1
-        if (!deskOpen && spacesOverviewOpen) holdOverview()   // Overview to Desk: Overview stays until Desk has drawn
-        overviewPending = false
-        spacesOverviewOpen = false   // one surface at a time
-        notificationsOpen = false
-        quickSettingsOpen = false
-        switcherOpen = false
-        appMenuOpen = false
-        openMenuWhenReady = false
+        // Opening, the registry closes every other surface, Overview held until Desk has drawn (surfaceOpened).
         if (!deskOpen) { Quickshell.execDetached(["niri", "msg", "action", "close-overview"]); openBegins("desk"); deskAnswered = false }
+        overviewPending = false
         deskOpen = !deskOpen
         if (deskOpen) deskRefresh = requestRefresh()
     }
@@ -1993,22 +1975,14 @@ ShellRoot {
     }
 
     function launcherBusy() { return searchOpen }
-    function otherSurfaceOpen() { return switcherOpen || quickSettingsOpen || notificationsOpen || appMenuOpen }
+    function otherSurfaceOpen() { return switcherOpen || quickSettingsOpen || notificationsOpen || appMenuOpen || shortcutsOpen }
     function openApps() {
         if (searchOpen) { closeSearch(); return }
         openSearchPanel(true)
     }
 
     function toggleSwitcher() {
-        overviewPending = false
-        spacesOverviewOpen = false   // one surface at a time
-        notificationsOpen = false
-        quickSettingsOpen = false
         if (switcherOpen) { switcherOpen = false; return }
-        deskOpen = false
-        appMenuOpen = false
-        openMenuWhenReady = false
-        if (overviewOpen) Quickshell.execDetached(["niri", "msg", "action", "close-overview"])
         switcherFocusKey = "current"
         switcherOpen = true
         spaceAction("refresh")
@@ -2016,11 +1990,7 @@ ShellRoot {
 
     // Niri's live Overview: real windows, zoomed out. It stays a button in the Spaces switcher.
     function showOverview(action = "open-overview") {
-        overviewPending = false
-        closeLauncher()
-        deskOpen = false
-        switcherOpen = false
-        spacesOverviewOpen = false
+        closeAllSurfaces()
         Quickshell.execDetached(["niri", "msg", "action", action])
     }
 
@@ -2054,17 +2024,10 @@ ShellRoot {
     function openSpacesOverview() {
         // Only the plain work view shows the space itself; from Desk or a panel the screen shows them instead.
         const plain = workViewOnly
-        if (deskOpen) holdDesk()   // Desk to Overview: Desk stays until Overview has drawn
-        notificationsOpen = false
-        quickSettingsOpen = false
-        switcherOpen = false
-        appMenuOpen = false
-        openMenuWhenReady = false
-        closeLauncher()
-        closeSearch()
-        if (overviewOpen) Quickshell.execDetached(["niri", "msg", "action", "close-overview"])
-        deskOpen = false
+        // Waiting for its snapshot counts as open: every other surface closes now (Desk held until Overview has
+        // drawn), and any that opens meanwhile closes it.
         overviewPending = true
+        surfaceOpened("overview")
         openBegins("overview")
         const show = () => {
             // Desk, search or another panel opened meanwhile: they win, Overview does not stack on them.
@@ -2222,27 +2185,12 @@ ShellRoot {
     onShortcutsQueryChanged: shortcutsIndex = 0
     function toggleShortcuts() {
         if (shortcutsOpen) { shortcutsOpen = false; return }
-        overviewPending = false
-        spacesOverviewOpen = false
-        notificationsOpen = false
-        quickSettingsOpen = false
-        openMenuWhenReady = false
-        appMenuOpen = false
-        switcherOpen = false
-        closeLauncher()
-        closeIsland()
-        if (overviewOpen) Quickshell.execDetached(["niri", "msg", "action", "close-overview"])
         shortcutsQuery = ""
         shortcutsIndex = 0
         shortcutsOpen = true
     }
-    // One surface at a time: any other that opens closes the sheet, Desk too (onDeskOpenChanged). A sheet opened over
-    // Desk leaves Desk under it, as Search does, and Desk gives the sheet the keyboard (deskWindow). The Island takes the
-    // keyboard when Super+B opens it, so that closes the sheet too.
-    readonly property bool surfaceOverShortcuts: searchOpen || switcherOpen || spacesOverviewOpen || overviewPending
-                                                 || quickSettingsOpen || notificationsOpen || appMenuOpen
-                                                 || (islandOpen && islandOpenedBy === "shortcut")
-    onSurfaceOverShortcutsChanged: if (surfaceOverShortcuts) shortcutsOpen = false
+    // One surface at a time: any other that opens closes the sheet (its FloeSurface and the registry, ADR-0025). A sheet
+    // opened over Desk leaves Desk under it, as Search does, and Desk gives the sheet the keyboard.
 
     // Flow's search, as in the prototype: one palette for apps, spaces, windows, files and settings.
     // search.py --json lists the results; the shell filters them as you type and runs the chosen one.
@@ -2409,13 +2357,6 @@ ShellRoot {
         opener.running = true
     }
     function openSearchPanel(appsOnly) {
-        overviewPending = false
-        notificationsOpen = false
-        quickSettingsOpen = false
-        openMenuWhenReady = false
-        appMenuOpen = false
-        switcherOpen = false
-        spacesOverviewOpen = false
         closeLauncher()
         searchAppsOnly = appsOnly
         searchQuery = ""
@@ -2643,6 +2584,12 @@ ShellRoot {
             color: floeTheme.textSecondary; font.pixelSize: 12; font.family: floeTheme.technicalFont
         }
     }
+    // Selected is not focused (ADR-0025 rule 6): the current choice among siblings, and a button whose panel is showing,
+    // rest on a fill tinted with the accent; the 2 px ring in the focus colour means keyboard focus and nothing else.
+    // The fill is the accent at a quarter strength over what the control sits on (a panel's surface, a raised card, the
+    // Island's canvas). Text on it keeps AA contrast in both modes and every accent (tests/test_keyboard_ownership.py).
+    readonly property real selectedTint: 0.24
+    readonly property color selectedFill: Qt.alpha(floeTheme.accent, selectedTint)
     // How far a control scrolled into view keeps from the edge: its focus ring is 3 px outside it.
     readonly property real focusRoom: 8
     // Scroll every Flickable around a control (Desk, the switcher and its row of cards, the panels' scroll
@@ -2654,6 +2601,240 @@ ShellRoot {
     // keys from the sink, and Tab goes on from it to the first control.
     function takeKeys(sink) { sink.forceActiveFocus() }
     component KeySink: Item { width: 0; height: 0 }
+
+    // ADR-0025: one keyboard rule for every shell surface that takes the keyboard. Each is a FloeSurface (below), which
+    // carries the rule; the surfaces themselves repeat none of it. The registry here is what the FloeSurfaces call.
+    property var floeSurfaces: []
+    readonly property var surfaceNames: ["desk", "overview", "search", "switcher", "quick", "notifications", "shortcuts", "appmenu", "island"]
+    // Rule 1's stacks: what was opened from a base may stay open over it. The Desk's own Island opens the panels, and
+    // the Island stays open under what its buttons open (islandHeld).
+    readonly property var surfaceStacks: ({ desk: ["search", "shortcuts", "quick", "notifications"],
+                                            island: ["quick", "notifications", "search", "appmenu"] })
+    function surfaceIsOpen(name: string): bool {
+        switch (name) {
+        case "desk": return deskOpen
+        case "overview": return spacesOverviewOpen || overviewPending
+        case "search": return searchOpen
+        case "switcher": return switcherOpen
+        case "quick": return quickSettingsOpen
+        case "notifications": return notificationsOpen
+        case "shortcuts": return shortcutsOpen
+        case "appmenu": return appMenuOpen || openMenuWhenReady
+        case "island": return islandOpen
+        }
+        return false
+    }
+    function closeSurface(name: string): void {
+        switch (name) {
+        case "desk": deskOpen = false; break
+        case "overview": overviewPending = false; spacesOverviewOpen = false; break
+        case "search": searchOpen = false; break
+        case "switcher": switcherOpen = false; break
+        case "quick": quickSettingsOpen = false; break
+        case "notifications": notificationsOpen = false; break
+        case "shortcuts": shortcutsOpen = false; break
+        case "appmenu": appMenuOpen = false; openMenuWhenReady = false; break
+        case "island": closeIsland(); break
+        }
+    }
+    function closeAllSurfaces(): void { for (const name of surfaceNames) closeSurface(name) }
+    // The base under a surface, open now: "desk", "island" or "".
+    function surfaceBase(name: string): string {
+        for (const base of ["desk", "island"]) if (surfaceStacks[base].includes(name) && surfaceIsOpen(base)) return base
+        return ""
+    }
+    // A base with a surface open over it: that surface has the keys.
+    function surfaceCovered(name: string): bool {
+        return (surfaceStacks[name] || []).some(over => surfaceIsOpen(over))
+    }
+    // The open surface the keys are on, for the IPC: the one over a base, else the base, else "".
+    readonly property string topSurface: {
+        const open = surfaceNames.filter(name => surfaceIsOpen(name))
+        return open.find(name => !surfaceCovered(name)) || ""
+    }
+    // Rule 3: the control on a base that opened the surface over it gets focus back when that surface closes.
+    property Item surfaceOpener: null
+    property string surfaceOpenerOn: ""
+    property string surfaceOpenerFor: ""
+    // Rule 1, called by a FloeSurface whenever it opens, whatever opened it (a key, a button, Search, the IPC, code
+    // that sets deskOpen), and by Overview and the app menu while they wait to open: every other surface closes, but
+    // a base the surface stacks over, and what stacks over the Island when the Island opens.
+    function surfaceOpened(name: string): void {
+        const base = surfaceBase(name)
+        const below = base ? floeSurfaces.find(s => s.surfaceName === base) : null
+        if (below && !surfaceCovered(base)) {
+            surfaceOpener = below.focusedControl
+            surfaceOpenerOn = base
+            surfaceOpenerFor = name
+        }
+        const keep = base ? [base] : name === "island" ? surfaceStacks.island : []
+        for (const other of surfaceNames) {
+            if (other === name || keep.includes(other) || !surfaceIsOpen(other)) continue
+            // Desk and Overview close the Island through workCovered, once they have drawn: the work is never seen
+            // without it first. Between them, the one going stays until the one coming has drawn.
+            if (other === "island" && (name === "desk" || name === "overview")) continue
+            if (other === "overview" && name === "desk" && spacesOverviewOpen) holdOverview()
+            if (other === "desk" && name === "overview") holdDesk()
+            closeSurface(other)
+        }
+        if (overviewOpen && name !== "island") Quickshell.execDetached(["niri", "msg", "action", "close-overview"])
+    }
+    // Called by a FloeSurface when it closes: what was stacked over it closes too, and the opener on the base that
+    // stays gets focus back.
+    function surfaceClosed(name: string): void {
+        for (const over of surfaceStacks[name] || []) if (surfaceIsOpen(over)) closeSurface(over)
+        if (surfaceOpenerFor !== name) return
+        const opener = surfaceOpener, base = surfaceOpenerOn
+        surfaceOpener = null; surfaceOpenerOn = ""; surfaceOpenerFor = ""
+        if (!opener || !base) return
+        Qt.callLater(function() {
+            if (root.surfaceIsOpen(base) && !root.surfaceCovered(base) && opener.visible && opener.enabled) opener.forceActiveFocus(Qt.OtherFocusReason)
+        })
+    }
+    // Rule 2's click-away: on with any surface open, but the Island opened by the pointer resting at the edge (it has no
+    // keys until it is clicked, and closes when the pointer leaves).
+    readonly property bool surfaceCatching: surfaceNames.some(name => name === "island" ? islandOpen && islandOpenedBy !== "edge" : surfaceIsOpen(name))
+    // Rule 4: Up and Down move to the nearest row above or below, Left and Right along the row, by where the controls
+    // are drawn, among the controls Tab reaches in the surface's window. From no control, Down and Right go to the
+    // first, Up and Left to the last. A control that uses an arrow itself (a slider, a text field, a choice) has
+    // accepted it before it gets here.
+    function arrowFocus(event, scope: Item): void {
+        if ((event.modifiers & ~Qt.KeypadModifier) !== Qt.NoModifier) return
+        if (![Qt.Key_Up, Qt.Key_Down, Qt.Key_Left, Qt.Key_Right].includes(event.key)) return
+        const box = item => {
+            const at = item.mapToItem(null, 0, 0)
+            return { item: item, x: at.x, y: at.y, w: item.width, h: item.height, cx: at.x + item.width / 2, cy: at.y + item.height / 2 }
+        }
+        const found = []
+        for (let item = scope.nextItemInFocusChain(true), n = 0; item && n < 500; item = item.nextItemInFocusChain(true), n++) {
+            if (found.some(c => c.item === item)) break
+            if (item.visible && item.enabled && item.width > 0 && item.height > 0) found.push(box(item))
+        }
+        if (!found.length) return
+        const focused = scope.Window.activeFocusItem
+        const here = found.find(c => c.item === focused)
+        let target = null
+        if (!here) target = event.key === Qt.Key_Down || event.key === Qt.Key_Right ? found[0] : found[found.length - 1]
+        else {
+            const sameRow = (a, b) => Math.abs(a.cy - b.cy) < Math.min(a.h, b.h) / 2
+            const others = found.filter(c => c.item !== here.item)
+            if (event.key === Qt.Key_Left || event.key === Qt.Key_Right) {
+                const side = others.filter(c => sameRow(c, here) && (event.key === Qt.Key_Left ? c.cx < here.cx : c.cx > here.cx))
+                target = side.reduce((best, c) => !best || Math.abs(c.cx - here.cx) < Math.abs(best.cx - here.cx) ? c : best, null)
+            } else {
+                const ahead = others.filter(c => !sameRow(c, here) && (event.key === Qt.Key_Down ? c.cy > here.cy : c.cy < here.cy))
+                const nearest = ahead.reduce((best, c) => !best || Math.abs(c.cy - here.cy) < Math.abs(best.cy - here.cy) ? c : best, null)
+                // In the nearest row, the control most over this one: the least gap between them across, then the
+                // closest centre.
+                const gap = c => Math.max(0, Math.max(c.x, here.x) - Math.min(c.x + c.w, here.x + here.w))
+                if (nearest) target = ahead.filter(c => sameRow(c, nearest))
+                    .reduce((best, c) => !best || gap(c) < gap(best) || (gap(c) === gap(best) && Math.abs(c.cx - here.cx) < Math.abs(best.cx - here.cx)) ? c : best, null)
+            }
+        }
+        if (!target) return
+        target.item.forceActiveFocus(Qt.TabFocusReason)
+        event.accepted = true
+    }
+    // A shell surface that takes the keyboard (ADR-0025). Declare it with surfaceName, open bound to the surface's flag
+    // (its registry name's, as surfaceIsOpen reads it) and visible; its content goes into its focus scope. It:
+    // - asks the registry, when it opens, to close every other surface (rule 1);
+    // - takes the keyboard while open and not covered by a surface stacked over it: Exclusive, or OnDemand for the
+    //   Island opened from the edge (rule 2); a covered base catches clicks itself and closes what is over it;
+    // - puts focus on its KeySink, or on entry (a text field), each time it shows (rule 3; takeKeys);
+    // - closes on Escape, whatever control has focus, or steps back a page when it shows one (hasPage; rule 4);
+    // - moves focus with the arrows by place unless arrows is off (rule 4; arrowFocus);
+    // - gives what it stacks over the keys back, and focus to the control that opened it (rule 3; surfaceClosed).
+    // Its layer namespace is "flow-" + surfaceName, which the IPC's surface_registry lists for the focus-walk smoke.
+    component FloeSurface: PanelWindow {
+        id: floeSurface
+        required property string surfaceName
+        property bool open: false
+        property Item entry: surfaceKeys
+        property bool onDemand: false
+        property bool arrows: true
+        // A covered base catches clicks (the Desk under a panel); the Island lets them reach its buttons.
+        property bool catchWhenCovered: true
+        // Escape's first say: while the surface shows a page past its first (Quick settings' Wi-Fi, a submenu), Escape
+        // asks it to step back one (stepBackRequested) instead of closing.
+        property bool hasPage: false
+        signal stepBackRequested()
+        readonly property bool covered: root.surfaceCovered(surfaceName)
+        readonly property bool takesKeys: visible && open && !covered
+        readonly property string keyboard: !takesKeys ? "none" : onDemand ? "on-demand" : "exclusive"
+        // The control with focus in this window now, if any (not the scope or the sink).
+        readonly property Item focusedControl: {
+            const item = surfaceScope.Window.activeFocusItem
+            return item && item !== surfaceScope && item !== surfaceKeys ? item : null
+        }
+        default property alias content: surfaceScope.data
+        color: "transparent"
+        exclusionMode: ExclusionMode.Ignore
+        WlrLayershell.layer: WlrLayer.Overlay
+        readonly property string layerNamespace: "flow-" + surfaceName
+        WlrLayershell.namespace: layerNamespace
+        WlrLayershell.keyboardFocus: !takesKeys ? WlrKeyboardFocus.None : onDemand ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.Exclusive
+        Component.onCompleted: root.floeSurfaces = root.floeSurfaces.concat([floeSurface])
+        Component.onDestruction: root.floeSurfaces = root.floeSurfaces.filter(s => s !== floeSurface)
+        Connections {
+            target: floeSurface
+            function onOpenChanged() { if (floeSurface.open) root.surfaceOpened(floeSurface.surfaceName); else root.surfaceClosed(floeSurface.surfaceName) }
+            function onVisibleChanged() { if (floeSurface.visible && floeSurface.open) root.takeKeys(floeSurface.entry) }
+        }
+        Connections {
+            // The compositor gives the keyboard a moment after the surface maps: focus on the sink or entry then too,
+            // unless a control already has it (focus coming back to a base keeps its control).
+            target: surfaceScope.Window.window
+            function onActiveChanged() {
+                if (surfaceScope.Window.window.active && floeSurface.open && !floeSurface.focusedControl) root.takeKeys(floeSurface.entry)
+            }
+        }
+        Shortcut {
+            sequence: "Escape"
+            enabled: floeSurface.takesKeys
+            onActivated: floeSurface.hasPage ? floeSurface.stepBackRequested() : root.closeSurface(floeSurface.surfaceName)
+        }
+        FocusScope {
+            id: surfaceScope
+            anchors.fill: parent
+            focus: true
+            Keys.onPressed: event => { if (floeSurface.arrows) root.arrowFocus(event, surfaceScope) }
+            KeySink { id: surfaceKeys }
+            MouseArea {
+                // A click on a base while a surface is open over it closes that surface and goes no further.
+                z: 1000
+                anchors.fill: parent
+                enabled: floeSurface.covered && floeSurface.catchWhenCovered
+                onPressed: for (const over of root.surfaceStacks[floeSurface.surfaceName] || []) root.closeSurface(over)
+            }
+        }
+    }
+    // Rule 2's click-away (ADR-0025): one catcher on each screen. Niri draws the layer surfaces of one layer in the order
+    // they were mapped, the latest on top, so the catcher is mapped once, when the shell starts (or the screen comes),
+    // and every surface, mapped as it opens, is above it: only apps are below. At rest it is 1 × 1 px and takes no input;
+    // while a surface is open it is the whole screen, and a press on it closes every surface and goes no further, as a
+    // menu's does. Not the top layer: Niri draws a fullscreen window over that one, and the click would reach the app.
+    Variants {
+        id: surfaceCatchers
+        model: Quickshell.screens
+        PanelWindow {
+            id: surfaceCatcher
+            required property var modelData
+            screen: modelData
+            anchors { top: true; left: true }
+            implicitWidth: root.surfaceCatching ? modelData.width : 1
+            implicitHeight: root.surfaceCatching ? modelData.height : 1
+            mask: Region { width: root.surfaceCatching ? surfaceCatcher.width : 0; height: root.surfaceCatching ? surfaceCatcher.height : 0 }
+            color: "transparent"; exclusionMode: ExclusionMode.Ignore
+            WlrLayershell.layer: WlrLayer.Overlay
+            WlrLayershell.namespace: "flow-catcher"
+            WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+            MouseArea {
+                anchors.fill: parent
+                enabled: root.surfaceCatching
+                onPressed: root.closeAllSurfaces()
+            }
+        }
+    }
     function reveal(item) {
         for (let view = item.parent; view; view = view.parent) {
             if (view.flickableDirection === undefined) continue
@@ -2681,11 +2862,12 @@ ShellRoot {
         // prototype's Desk field, cards and tiles: a faint wash of the text colour over the backdrop, with a
         // quiet edge that turns to the accent under the pointer. Each one is named by its text or icon.
         property string variant: "secondary"
-        // The current choice among siblings (the focused app, the active Layer): a leading dot, a 2 px
-        // border, a heavier label and "Current" for assistive technology, so it never depends on tint alone.
+        // The current choice among siblings (the focused app, the active Layer): a leading dot, the accent's
+        // tint (root.selectedFill), a heavier label and "Current" for assistive technology, so it never depends on
+        // tint alone. No border that could read as the focus ring.
         property bool selected: false
-        // The panel this button opens is showing (Desk, search, quick settings): the same fill and border as
-        // a selected button, no dot, and "Open" for assistive technology. It is not a choice among siblings.
+        // The panel this button opens is showing (Desk, search, quick settings): the same fill as a selected
+        // button, no dot, and "Open" for assistive technology. It is not a choice among siblings.
         property bool open: false
         property string glyph: ""
         property real radius: 10
@@ -2735,7 +2917,7 @@ ShellRoot {
                 // Quiet and danger buttons rest on a soft tint, so they read as controls on touch screens too,
                 // where there is no hover to reveal them.
                 color: control.variant === "primary" ? (control.down || control.hovered ? floeTheme.accentStrong : floeTheme.accent)
-                    : control.selected || control.open ? floeTheme.surfaceSelected
+                    : control.selected || control.open ? root.selectedFill
                     : control.variant === "glass" ? Qt.alpha(floeTheme.textPrimary, control.down || control.hovered ? 0.08 : 0.04)
                     : control.down || control.hovered ? floeTheme.surfaceSelected
                     : control.variant === "secondary" ? floeTheme.surface
@@ -2743,9 +2925,8 @@ ShellRoot {
                     : control.variant === "plain" ? "transparent" : Qt.alpha(floeTheme.surfaceSelected, 0.6)
                 // Functional borders stay at full strength (3:1 against the surfaces, brand guidelines), except
                 // glass, whose controls are named by their text and icons (design/ACCESSIBILITY_AUDIT.md).
-                border.width: control.selected || control.open ? 2 : control.variant === "secondary" || control.variant === "glass" ? 1 : 0
-                border.color: control.selected || control.open ? floeTheme.borderStrong
-                    : control.variant === "glass" ? (control.hovered ? Qt.alpha(floeTheme.accent, 0.6) : Qt.alpha(floeTheme.border, 0.5))
+                border.width: control.selected || control.open ? 0 : control.variant === "secondary" || control.variant === "glass" ? 1 : 0
+                border.color: control.variant === "glass" ? (control.hovered ? Qt.alpha(floeTheme.accent, 0.6) : Qt.alpha(floeTheme.border, 0.5))
                     : control.hovered ? floeTheme.borderStrong : floeTheme.border
                 Behavior on color { ColorAnimation { duration: root.motionQuick } }
                 Behavior on border.color { ColorAnimation { duration: root.motionQuick } }
@@ -2770,8 +2951,8 @@ ShellRoot {
         background: Item {
             Rectangle {
                 anchors.fill: parent; anchors.margins: 4; radius: 10
-                color: islandButton.selected || islandButton.open || islandButton.down || islandButton.hovered ? floeTheme.surfaceSelected : "transparent"
-                border.width: islandButton.selected || islandButton.open ? 2 : 0; border.color: floeTheme.borderStrong
+                color: islandButton.selected || islandButton.open ? root.selectedFill
+                    : islandButton.down || islandButton.hovered ? floeTheme.surfaceSelected : "transparent"
                 Behavior on color { ColorAnimation { duration: root.motionQuick } }
             }
             Rectangle {
@@ -3158,11 +3339,10 @@ ShellRoot {
     // A system panel, after the prototype's: it hangs 12 px below the Island, 370 px wide (less on a
     // narrow screen), radius 19 with 23 px inside, a title, any tools, a close button, then its rows. It
     // drops in over 220 ms, or at once when motion is reduced. Escape and the close button ask to close.
-    component SystemPanel: PanelWindow {
+    // A FloeSurface (ADR-0025): its keys, Escape, click-away and one-at-a-time are the component's. In Tab order its
+    // rows come first, then the title bar's tools and Close (rule 4).
+    component SystemPanel: FloeSurface {
         id: systemPanel
-        property bool shown: false
-        // Opened, the keys are the panel's, not a control's left from last time (Clear all, a switch): takeKeys.
-        onShownChanged: if (shown) root.takeKeys(panelKeys)
         property string title
         property alias tools: panelTools.data
         default property alias content: panelBody.data
@@ -3179,7 +3359,7 @@ ShellRoot {
             if (top < flick.contentY) flick.contentY = Math.max(0, top)
             else if (bottom > flick.contentY + flick.height) flick.contentY = Math.min(bottom - flick.height, Math.max(0, flick.contentHeight - flick.height))
         }
-        visible: shown
+        visible: open
         // With the Island open, on its screen (it may be another display's); else on the focused display's.
         screen: root.panelScreen
         anchors.top: true
@@ -3188,9 +3368,6 @@ ShellRoot {
         implicitHeight: Math.min(screen.height - 80, panelBody.implicitHeight + 82)
         // Below the opened Island, or the band, or near the top edge.
         margins.top: root.panelTop
-        color: "transparent"; exclusionMode: ExclusionMode.Ignore
-        WlrLayershell.layer: WlrLayer.Overlay
-        WlrLayershell.keyboardFocus: shown ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
         onVisibleChanged: if (visible && root.motionStandard) panelEnter.restart()
         ParallelAnimation {
             id: panelEnter
@@ -3201,13 +3378,25 @@ ShellRoot {
             id: panelCard
             width: parent.width; height: parent.height; radius: 19
             color: floeTheme.surface; border.width: 1; border.color: Qt.alpha(floeTheme.border, 0.5)
-            FocusScope {
+            Item {
                 id: panelFocus
-                anchors.fill: parent; focus: systemPanel.shown
-                Keys.onEscapePressed: systemPanel.closeRequested()
-                KeySink { id: panelKeys }
+                anchors.fill: parent
+                ScrollView {
+                    // 13 px between the clip and the rows, so their tints and focus rings stay whole.
+                    id: panelScroller
+                    // A focus scope, so it holds active focus with the control inside and would be announced
+                    // as an unnamed focused panel. Its controls are exposed without it.
+                    Accessible.ignored: true
+                    anchors { fill: parent; topMargin: 63; leftMargin: 10; rightMargin: 10; bottomMargin: 19 }
+                    clip: true
+                    contentWidth: availableWidth; contentHeight: panelBody.implicitHeight
+                    Column { id: panelBody; x: 13; width: parent.width - 26; topPadding: 4; bottomPadding: 4 }
+                }
+                // After the rows in Tab order: the first Tab lands on the first row (the newest notification), and the
+                // title bar's tools (Clear all) and Close come last. Drawn above the rows, which it never meets.
                 Item {
                     id: panelHeader
+                    readonly property bool readingTail: true
                     // Its right edge is the rows' right edge, so the close glyph lines up with each dismiss glyph.
                     x: 23; y: 13; width: parent.width - 46; height: 44
                     Text {
@@ -3225,17 +3414,6 @@ ShellRoot {
                         Accessible.name: "Close " + systemPanel.title.toLowerCase()
                         onClicked: systemPanel.closeRequested()
                     }
-                }
-                ScrollView {
-                    // 13 px between the clip and the rows, so their tints and focus rings stay whole.
-                    id: panelScroller
-                    // A focus scope, so it holds active focus with the control inside and would be announced
-                    // as an unnamed focused panel. Its controls are exposed without it.
-                    Accessible.ignored: true
-                    anchors { fill: parent; topMargin: 63; leftMargin: 10; rightMargin: 10; bottomMargin: 19 }
-                    clip: true
-                    contentWidth: availableWidth; contentHeight: panelBody.implicitHeight
-                    Column { id: panelBody; x: 13; width: parent.width - 26; topPadding: 4; bottomPadding: 4 }
                 }
             }
         }
@@ -3568,7 +3746,38 @@ ShellRoot {
         function surfaces(): string {
             return JSON.stringify({desk: root.deskOpen, overview: root.spacesOverviewOpen, pending: root.overviewPending,
                                    search: root.searchOpen, switcher: root.switcherOpen, quick: root.quickSettingsOpen,
-                                   notifications: root.notificationsOpen, niri_overview: root.overviewOpen, shortcuts: root.shortcutsOpen})
+                                   notifications: root.notificationsOpen, niri_overview: root.overviewOpen, shortcuts: root.shortcutsOpen,
+                                   island: root.islandOpen, appmenu: root.appMenuOpen})
+        }
+        // ADR-0025 rule 7, for tests/niri_focus_walk_smoke.py: every FloeSurface (its layer namespace, whether it is
+        // open, shown and covered, and the keyboard it asks Niri for), which surfaces are open, the one with the keys,
+        // whether the catchers are on, and the control that will get focus back when the surface over it closes. The
+        // smoke holds Niri's own list of layer surfaces (niri msg layers) to it.
+        function surface_registry(): string {
+            const opener = root.surfaceOpener
+            return JSON.stringify({ surfaces: root.floeSurfaces.map(s => ({ name: s.surfaceName, namespace: s.layerNamespace,
+                                                                             open: s.open, visible: s.visible, covered: s.covered,
+                                                                             keyboard: s.keyboard,
+                                                                             focused: s.focusedControl ? String(s.focusedControl.Accessible.name || s.focusedControl.text || "") : "" })),
+                                    open: root.surfaceNames.filter(name => root.surfaceIsOpen(name)),
+                                    top: root.topSurface, catching: root.surfaceCatching,
+                                    opener: opener ? { on: root.surfaceOpenerOn, for: root.surfaceOpenerFor,
+                                                       name: String(opener.Accessible.name || opener.text || "") } : null })
+        }
+        // For the smoke's one-at-a-time check: open any FloeSurface by its registry name, as its own key or button would.
+        function surface_open(name: string): string {
+            switch (name) {
+            case "desk": if (!root.deskOpen) root.toggleDesk(); break
+            case "overview": if (!root.spacesOverviewOpen) root.openSpacesOverview(); break
+            case "search": if (!root.searchOpen) root.openSearchPanel(false); break
+            case "switcher": if (!root.switcherOpen) root.toggleSwitcher(); break
+            case "quick": if (!root.quickSettingsOpen) root.toggleQuickSettings(); break
+            case "notifications": if (!root.notificationsOpen) root.toggleNotifications(); break
+            case "shortcuts": if (!root.shortcutsOpen) root.toggleShortcuts(); break
+            case "island": if (!root.islandOpen) root.toggleIsland(); break
+            default: return "unknown"
+            }
+            return "opened"
         }
         // Super+Shift+/: the keyboard shortcuts sheet, or closes it. flow-shortcuts-ask (modules/flow.nix) shows Niri's
         // hotkey overlay instead when no shell answers "toggled".
@@ -3611,8 +3820,10 @@ ShellRoot {
             }
             // groups: the reading groups a control is in, outermost first (a switcher card, then an app's column in a
             // Group card); each is read, and reached by Tab, as one block. card: the outermost.
-            const visit = (item, surface, size, groups) => {
+            const visit = (item, surface, size, groups, tail) => {
                 if (!item || !item.visible) return
+                // A panel's title bar is read, and reached by Tab, after its rows (ADR-0025 rule 4).
+                if (item.readingTail === true) tail = true
                 if (item.readingGroup === true) {
                     const corner = item.mapToItem(null, 0, 0)
                     groups = groups.concat([[corner.x, corner.y, item.width, item.height]])
@@ -3623,7 +3834,7 @@ ShellRoot {
                     const corner = item.mapToItem(null, 0, 0)
                     found.push({ surface: surface, window: size, kind: "field", text: "", icon: false, words: [],
                                  enabled: item.enabled, tabbable: (item.focusPolicy & Qt.TabFocus) !== 0,
-                                 selected: false, open: false, card: groups[0] || null, groups: groups,
+                                 selected: false, open: false, card: groups[0] || null, groups: groups, tail: !!tail,
                                  rect: [corner.x, corner.y, item.width, item.height], views: viewsOf(item),
                                  ring: [corner.x, corner.y, item.width, item.height, 0] })
                     return
@@ -3637,7 +3848,7 @@ ShellRoot {
                     const corner = item.mapToItem(null, 0, 0)
                     found.push({ surface: surface, window: size, kind: "row", text: item.text, icon: false, words: words,
                                  enabled: item.enabled, tabbable: (item.focusPolicy & Qt.TabFocus) !== 0,
-                                 selected: false, open: false, card: groups[0] || null, groups: groups,
+                                 selected: false, open: false, card: groups[0] || null, groups: groups, tail: !!tail,
                                  rect: [corner.x, corner.y, item.width, item.height], views: viewsOf(item),
                                  ring: [corner.x - 13, corner.y - 1, item.width + 26, item.height + 2, 0] })
                     return
@@ -3646,7 +3857,7 @@ ShellRoot {
                     const corner = item.mapToItem(null, 0, 0), knob = item.handle.mapToItem(null, 0, 0)
                     found.push({ surface: surface, window: size, kind: "slider", text: "", icon: true, words: [],
                                  enabled: item.enabled, tabbable: (item.focusPolicy & Qt.TabFocus) !== 0,
-                                 selected: false, open: false, card: groups[0] || null, groups: groups,
+                                 selected: false, open: false, card: groups[0] || null, groups: groups, tail: !!tail,
                                  rect: [corner.x, corner.y, item.width, item.height], views: viewsOf(item),
                                  ring: [knob.x, knob.y, item.handle.width, item.handle.height, -4] })
                     return
@@ -3667,19 +3878,19 @@ ShellRoot {
                     found.push({ surface: surface, window: size, kind: isSwitch ? "switch" : item.capsule ? "capsule" : item.glyph ? "glyph" : "button",
                                  text: item.text, icon: !!item.glyph, words: words, enabled: item.enabled,
                                  tabbable: (item.focusPolicy & Qt.TabFocus) !== 0, selected: item.selected === true, open: item.open === true,
-                                 rect: [at.x, at.y, item.width, item.height], card: groups[0] || null, groups: groups, views: viewsOf(item),
+                                 rect: [at.x, at.y, item.width, item.height], card: groups[0] || null, groups: groups, tail: !!tail, views: viewsOf(item),
                                  ring: [ring.x, ring.y, host.width, host.height, item.focusRingInset] })
                     return
                 }
-                for (const child of item.children) visit(child, surface, size, groups)
+                for (const child of item.children) visit(child, surface, size, groups, tail)
             }
             for (const [surface, window] of [["desk", deskWindow], ["switcher", switcherWindow],
                                              ["quick", quickSettingsWindow], ["notifications", notificationPanel],
                                              ["overview", spacesOverview], ["search", searchPanel],
-                                             ["island", workIsland], ["indicator", workIndicatorWindow]])
+                                             ["island", workIsland], ["indicator", workIndicatorWindow], ["shortcuts", shortcutsPanel]])
                 if (window.visible) {
                     const first = found.length
-                    visit(window.contentItem, surface, [window.width, window.height], [])
+                    visit(window.contentItem, surface, [window.width, window.height], [], false)
                     // Where the layer sits on its screen follows from its anchors and margins.
                     const place = { anchors: [window.anchors.top, window.anchors.bottom, window.anchors.left, window.anchors.right],
                                     margins: [window.margins.top, window.margins.bottom, window.margins.left, window.margins.right] }
@@ -4025,17 +4236,17 @@ ShellRoot {
 
     // shortcut: Desk content settles in (220 ms fade and rise) but apps do not move away; add the spatial
     // transition when compositor integration supports it.
-    PanelWindow {
-        visible: root.deskOpen || root.deskHeld
+    // A FloeSurface (ADR-0025). Search, the sheet, Quick settings and Notifications stack over it: it gives them its
+    // keys while they are open, and a click on it closes them.
+    FloeSurface {
         id: deskWindow
+        surfaceName: "desk"
+        open: root.deskOpen
+        visible: root.deskOpen || root.deskHeld
         anchors { top: true; bottom: true; left: true; right: true }
         color: floeTheme.canvas
-        exclusionMode: ExclusionMode.Ignore
-        WlrLayershell.layer: WlrLayer.Overlay
-        WlrLayershell.keyboardFocus: root.notificationsOpen || root.quickSettingsOpen || root.searchOpen || root.shortcutsOpen ? WlrKeyboardFocus.None : WlrKeyboardFocus.Exclusive
         onVisibleChanged: {
             if (!visible) { root.deskDrawn = false; return }
-            root.takeKeys(deskKeys)
             if (root.motionQuick) deskEnter.restart()
         }
         Connections {
@@ -4085,12 +4296,9 @@ ShellRoot {
                 Rectangle { required property int index; y: index * 46; height: 1; width: deskAmbient.width; color: Qt.alpha(floeTheme.textPrimary, 0.022) }
             }
         }
-        FocusScope {
+        Item {
             id: deskFocus
             anchors.fill: parent
-            focus: true
-            Keys.onEscapePressed: root.deskOpen = false
-            KeySink { id: deskKeys }
             SystemIsland {
                 id: deskIsland
                 room: parent.width
@@ -4903,17 +5111,19 @@ ShellRoot {
             }
         }
     }
-    PanelWindow {
+    FloeSurface {
         // Flow's Overview: this display's spaces in one row, the selected one centred, each with its last
         // snapshot (openSpacesOverview). Left/Right or the wheel choose, Enter or a click returns to it,
         // Up or the home indicator goes on to Desk, Escape returns to work unchanged.
         id: spacesOverview
+        surfaceName: "overview"
+        open: root.spacesOverviewOpen
+        // Its own arrows: Left and Right choose, Up goes on to Desk. Its sink is in its own key scope, so they reach it.
+        arrows: false
+        entry: overviewKeys
         visible: root.spacesOverviewOpen || root.overviewHeld
         anchors { top: true; bottom: true; left: true; right: true }
         color: floeTheme.canvas
-        exclusionMode: ExclusionMode.Ignore
-        WlrLayershell.layer: WlrLayer.Overlay
-        WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
         readonly property real edge: Math.max(20, Math.min(52, width * 0.03))
         readonly property real cardWidth: Math.max(220, Math.min(480, width * 0.3))
         // A snapshot without the shell's bands: the Island's 44 px tab (and the app-menu trigger on its row)
@@ -4921,11 +5131,10 @@ ShellRoot {
         readonly property real bandTop: 44
         readonly property real bandBottom: 44
         readonly property real cardHeight: cardWidth * Math.max(0.3, (height - bandTop - bandBottom) / Math.max(1, width))
-        // Overview opens with its own keys (the arrows, Enter on the selected card), not a control's (takeKeys).
+        // Overview opens with its own keys (the arrows, Enter on the selected card), not a control's (entry).
         onVisibleChanged: {
             if (!visible) { root.overviewDrawn = false; return }
             overviewRow.positionViewAtIndex(root.overviewIndex, ListView.Center)
-            root.takeKeys(overviewKeys)
         }
         FocusScope {
             id: overviewFocus
@@ -4944,7 +5153,6 @@ ShellRoot {
                     root.openEnds("overview")
                 }
             }
-            Keys.onEscapePressed: root.closeSpacesOverview()
             Keys.onLeftPressed: root.moveOverview(-1)
             Keys.onRightPressed: root.moveOverview(1)
             Keys.onUpPressed: root.revealDeskFromOverview()
@@ -5020,10 +5228,11 @@ ShellRoot {
                     readonly property var pin: root.pinOfSpace(modelData)
                     width: spacesOverview.cardWidth; height: overviewRow.height
                     Rectangle {
-                        // The selection ring: 2 px, 3 px outside the card, concentric with it.
+                        // The selection: a plate in the accent's tint behind the card and its title, 8 px all round
+                        // (ADR-0025 rule 6). A ring in the focus colour would read as keyboard focus.
                         visible: spaceCard.selected
-                        x: -5; y: -5; width: card.width + 10; height: card.height + 10; radius: card.radius + 5
-                        color: "transparent"; border.width: 2; border.color: floeTheme.focus
+                        x: -8; y: -8; width: parent.width + 16; height: parent.height + 16; radius: card.radius + 8
+                        color: Qt.alpha(floeTheme.accent, root.selectedTint)
                     }
                     Rectangle {
                         id: card
@@ -5185,25 +5394,25 @@ ShellRoot {
             }
         }
     }
-    PanelWindow {
+    FloeSurface {
         // Flow's search, as in the prototype: a shade over everything and one palette. Typing filters,
-        // Up/Down choose, Enter opens, Escape or the shade closes.
+        // Up/Down choose, Enter opens, Escape or a click outside the palette closes (ADR-0025).
         id: searchPanel
+        surfaceName: "search"
+        open: root.searchOpen
+        entry: searchField
+        arrows: false
         visible: root.searchOpen
         screen: root.panelScreen
         anchors { top: true; bottom: true; left: true; right: true }
-        color: "transparent"
-        exclusionMode: ExclusionMode.Ignore
-        WlrLayershell.layer: WlrLayer.Overlay
-        WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
-        onVisibleChanged: if (visible) searchField.forceActiveFocus()
-        FocusScope {
-        anchors.fill: parent; focus: true
-        Keys.onEscapePressed: root.closeSearch()
+        // Only the palette takes input: a click on the shade goes to what is under it, the catcher (or the Desk
+        // or Island it was opened from), which closes Search.
+        mask: Region { item: palette }
+        Item {
+        anchors.fill: parent
         Rectangle {
             id: searchShade
             anchors.fill: parent; color: Qt.alpha(floeTheme.canvas, 0.72)
-            MouseArea { anchors.fill: parent; onClicked: root.closeSearch() }
         }
         Rectangle {
             id: palette
@@ -5214,7 +5423,6 @@ ShellRoot {
             height: searchHeader.height + 1 + resultsHeight + 1 + searchFooter.height
             radius: 18; color: floeTheme.surface; border.width: 1; border.color: floeTheme.border
             clip: true
-            MouseArea { anchors.fill: parent }   // clicks on the palette never reach the shade
             Item {
                 id: searchHeader
                 width: parent.width; height: 64
@@ -5344,24 +5552,24 @@ ShellRoot {
         }
         }
     }
-    PanelWindow {
+    FloeSurface {
         // The keyboard shortcuts sheet (Super+Shift+/): a shade over everything and one card, as Search is. The filter
         // has the keys from the start; Up/Down and Page Up/Down move through the rows, Tab goes to Close and back.
+        // A FloeSurface (ADR-0025): only its card takes input, so a click on the shade reaches the catcher or the Desk.
         id: shortcutsPanel
+        surfaceName: "shortcuts"
+        open: root.shortcutsOpen
+        entry: shortcutsField
+        arrows: false
         visible: root.shortcutsOpen
         screen: root.panelScreen
         anchors { top: true; bottom: true; left: true; right: true }
-        color: "transparent"
-        exclusionMode: ExclusionMode.Ignore
-        WlrLayershell.layer: WlrLayer.Overlay
-        WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
-        onVisibleChanged: if (visible) { shortcutsField.forceActiveFocus(); shortcutsView.positionViewAtBeginning() }
-        FocusScope {
-        anchors.fill: parent; focus: true
-        Keys.onEscapePressed: root.shortcutsOpen = false
+        mask: Region { item: shortcutsCard }
+        onVisibleChanged: if (visible) shortcutsView.positionViewAtBeginning()
+        Item {
+        anchors.fill: parent
         Rectangle {
             anchors.fill: parent; color: Qt.alpha(floeTheme.canvas, 0.72)
-            MouseArea { anchors.fill: parent; onClicked: root.shortcutsOpen = false }
         }
         Rectangle {
             id: shortcutsCard
@@ -5374,7 +5582,6 @@ ShellRoot {
             height: chrome + listHeight
             radius: 18; color: floeTheme.surface; border.width: 1; border.color: floeTheme.border
             clip: true
-            MouseArea { anchors.fill: parent }   // clicks on the card never reach the shade
             Item {
                 id: shortcutsHeader
                 width: parent.width; height: 60
@@ -5536,14 +5743,17 @@ ShellRoot {
         }
     }
     // shortcut: window titles stand in for live previews until compositor capture is available.
-    PanelWindow {
-        visible: root.switcherOpen
+    // A FloeSurface (ADR-0025) with its own arrow model, whose sink is in its key scope.
+    FloeSurface {
         id: switcherWindow
+        surfaceName: "switcher"
+        open: root.switcherOpen
+        arrows: false
+        entry: switcherKeys
+        visible: root.switcherOpen
         anchors { bottom: true; left: true; right: true }
-        implicitHeight: Math.min(screen.height - 16, Math.max(300, switcherContent.implicitHeight + 40)); color: "transparent"; exclusionMode: ExclusionMode.Ignore
-        WlrLayershell.layer: WlrLayer.Overlay
-        WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
-        onVisibleChanged: if (visible) { root.takeKeys(switcherKeys); Qt.callLater(switcherScope.restoreFocus) }
+        implicitHeight: Math.min(screen.height - 16, Math.max(300, switcherContent.implicitHeight + 40))
+        onVisibleChanged: if (visible) Qt.callLater(switcherScope.restoreFocus)
         Rectangle {
             // A bottom sheet: radius 20 on top, square where it meets the screen edge.
             anchors.fill: parent; anchors.bottomMargin: -20; radius: 20
@@ -5552,7 +5762,6 @@ ShellRoot {
         FocusScope {
             id: switcherScope
             anchors.fill: parent; focus: true
-            Keys.onEscapePressed: root.switcherOpen = false
             KeySink { id: switcherKeys }
             // The arrow keys move between the cards, and in a card between its apps: Left and Right along the row,
             // Down from a card to its first app, Up back to the card. Home and End go to the first and last card.
@@ -5787,9 +5996,16 @@ ShellRoot {
                                 // Card radius 20 with 10 px padding: the controls inside use radius 10.
                                 width: cardColumn.width + 20; height: cardColumn.implicitHeight + 20; radius: 20
                                 color: floeTheme.surfaceRaised
-                                border.width: modelData.active ? 2 : 1
-                                // The card is the boundary of its focus button, so it keeps the functional border.
+                                // The card is the boundary of its focus button, so it keeps the functional border: 1 px,
+                                // in the accent when current, with the accent's tint over the card (below). ADR-0025
+                                // rule 6: selected is a fill; a 2 px border read as the focus ring.
+                                border.width: 1
                                 border.color: modelData.active ? floeTheme.borderStrong : floeTheme.border
+                                Rectangle {
+                                    visible: spaceCard.modelData.active
+                                    anchors.fill: parent; radius: parent.radius
+                                    color: Qt.alpha(floeTheme.accent, root.selectedTint / 2)
+                                }
                                 Column {
                                     id: cardColumn
                                     Keys.onPressed: event => spaceCard.arrowKeys(event, -2)
@@ -5982,6 +6198,8 @@ ShellRoot {
                                     Row {
                                         visible: !!spaceCard.modelData.group_id && root.renameGroupId === spaceCard.modelData.group_id
                                         width: parent.width; spacing: 4
+                                        // Escape cancels the rename: claimed before the surface's own Escape (ADR-0025).
+                                        Keys.onShortcutOverride: event => { if (event.key === Qt.Key_Escape) event.accepted = true }
                                         Keys.onEscapePressed: { root.renameGroupId = ""; renameButton.forceActiveFocus() }
                                         // The name field keeps its arrows: at the ends of its text it would hand them on, and
                                         // Right at the end would leave it for the next card in the middle of a rename.
@@ -6166,22 +6384,23 @@ ShellRoot {
             onClicked: root.requestAppMenu()
         }
     }
-    PanelWindow {
+    // A FloeSurface (ADR-0025): only the menu takes input, so a click beside it reaches the catcher, which closes it.
+    FloeSurface {
         id: appMenuSurface
+        surfaceName: "appmenu"
+        open: root.appMenuOpen
+        // Escape in a submenu goes back to its parent, as Back does.
+        hasPage: root.appMenuPath.length > 0
+        onStepBackRequested: root.appMenuPath = root.appMenuPath.slice(0, -1)
         visible: menuPreferences.appMenuEnabled && root.appMenuOpen && !root.deskOpen && !root.overviewOpen
         screen: appMenuTrigger.screen
         anchors { top: true; bottom: true; left: true; right: true }
-        color: "transparent"; exclusionMode: ExclusionMode.Ignore
-        WlrLayershell.layer: WlrLayer.Overlay
-        WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
-        onVisibleChanged: if (visible) root.takeKeys(appMenuKeys)
-        MouseArea { anchors.fill: parent; onClicked: root.appMenuOpen = false }
-        FocusScope {
+        mask: Region { item: appMenuCard }
+        Item {
             id: appMenuFocus
-            anchors.fill: parent; focus: true
-            Keys.onEscapePressed: root.appMenuOpen = false
-            KeySink { id: appMenuKeys }
+            anchors.fill: parent
             Rectangle {
+                id: appMenuCard
                 x: Math.max(8, Math.min(appMenuTrigger.margins.left, parent.width - width - 8))
                 y: appMenuTrigger.margins.top + appMenuTrigger.implicitHeight + 8
                 width: Math.min(390, parent.width - 16); height: Math.min(menuColumn.implicitHeight + 32, parent.height - y - 8)
@@ -6228,7 +6447,12 @@ ShellRoot {
     }
     SystemPanel {
         id: quickSettingsWindow
-        shown: root.quickSettingsOpen; title: root.quickPage === "wifi" ? "Wi-Fi" : root.quickPage === "bluetooth" ? "Bluetooth" : "Quick settings"
+        surfaceName: "quick"
+        open: root.quickSettingsOpen
+        // Escape on the Wi-Fi or Bluetooth page goes back to the rows, as its Back button does.
+        hasPage: root.quickPage !== ""
+        onStepBackRequested: (root.quickPage === "wifi" ? wifiBack : bluetoothBack).clicked()
+        title: root.quickPage === "wifi" ? "Wi-Fi" : root.quickPage === "bluetooth" ? "Bluetooth" : "Quick settings"
         onCloseRequested: root.quickSettingsOpen = false
         Column {
             visible: root.quickPage === ""
@@ -6694,7 +6918,8 @@ ShellRoot {
     }
     SystemPanel {
         id: notificationPanel
-        shown: root.notificationsOpen; title: "Notifications"
+        surfaceName: "notifications"
+        open: root.notificationsOpen; title: "Notifications"
         onCloseRequested: root.notificationsOpen = false
         tools: FlowButton {
             visible: notificationServer.trackedNotifications.values.length > 0
@@ -6716,15 +6941,37 @@ ShellRoot {
                 text: "They gather here, above every space."; color: floeTheme.textMuted; font.pixelSize: 12; font.family: floeTheme.interfaceFont
             }
         }
+        // Focus survives a rebuild (ADR-0025 rule 5): the list is rebuilt on each change, so the control the keyboard
+        // was on is found again by its notification (notificationFocusKey), and a dismissed row hands focus to the next
+        // (the one before, when it was the last). A control outside the list that has focus (Clear all, Close) keeps it.
+        function restoreNotificationFocus(): void {
+            const key = root.notificationFocusKey
+            if (!root.notificationsOpen || key === "") return
+            const focused = notificationPanel.focusedControl
+            if (focused && focused.activeFocusOnTab && !notificationList.holds(focused)) return
+            for (let i = 0; i < notificationList.count; i++) {
+                const row = notificationList.itemAt(i)
+                if (!row) continue
+                if (key === "open:" + row.modelData.id) { row.openButton.forceActiveFocus(Qt.TabFocusReason); return }
+                if (key === "dismiss:" + row.modelData.id) { row.dismissButton.forceActiveFocus(Qt.TabFocusReason); return }
+            }
+        }
         Repeater {
             id: notificationList
             // Newest first, so reading and Tab order match what is on screen. The reversed copy rebuilds the
-            // list on each change (at most 20 items, by the trim above), so focus inside it does not survive
-            // a notification arriving or going.
+            // list on each change (at most 20 items, by the trim above); restoreNotificationFocus puts focus back.
             model: notificationPanel.visible ? [...notificationServer.trackedNotifications.values].reverse() : []  // hidden, it rebuilds nothing
+            function holds(item: Item): bool {
+                for (let at = item; at; at = at.parent) if (at.notificationRow === true) return true
+                return false
+            }
+            onItemAdded: Qt.callLater(notificationPanel.restoreNotificationFocus)
             delegate: Item {
                 required property var modelData
                 required property int index
+                readonly property bool notificationRow: true
+                readonly property Item openButton: openNotificationButton
+                readonly property Item dismissButton: dismiss
                 width: parent.width; implicitHeight: notificationItem.implicitHeight + 20
                 Column {
                     id: notificationItem
@@ -6741,6 +6988,7 @@ ShellRoot {
                             text: modelData.summary
                             Accessible.name: "Open " + (modelData.appName ? modelData.appName + ": " : "") + modelData.summary
                             Accessible.description: modelData.body
+                            onActiveFocusChanged: if (activeFocus) root.notificationFocusKey = "open:" + modelData.id
                             onClicked: root.openNotification(modelData)
                             contentItem: Column {
                                 id: notificationText
@@ -6765,7 +7013,15 @@ ShellRoot {
                             id: dismiss; width: 44; implicitHeight: 44; radius: 12; variant: "plain"; glyph: "close"; text: "×"
                             objectName: "dismissNotification:" + modelData.summary  // pointer_target notification_dismiss:<summary>
                             anchors.top: parent.top
-                            Accessible.name: "Dismiss notification"; onClicked: modelData.dismiss()
+                            Accessible.name: "Dismiss notification"
+                            onActiveFocusChanged: if (activeFocus) root.notificationFocusKey = "dismiss:" + modelData.id
+                            onClicked: {
+                                // Focus goes on to the next notification, or the one before when this was the last.
+                                const list = notificationList.model
+                                const next = list[index + 1] || list[index - 1]
+                                root.notificationFocusKey = next ? "open:" + next.id : ""
+                                modelData.dismiss()
+                            }
                         }
                     }
                     Flow {
@@ -6876,7 +7132,11 @@ ShellRoot {
                     if (containsMouse) { root.edgeHoveredScreen = edgeStrip.modelData.name; edgeDwell.restart() }
                     else { edgeDwell.stop(); if (root.edgeHoveredScreen === edgeStrip.modelData.name) root.edgeHoveredScreen = "" }
                 }
-                onPressed: if (!(root.islandOpen && root.islandScreenName === edgeStrip.modelData.name)) root.openIsland(edgeStrip.modelData.name, "press")
+                // A press is a click: the Island takes the keyboard (ADR-0025), also when the edge had opened it already.
+                onPressed: {
+                    if (!(root.islandOpen && root.islandScreenName === edgeStrip.modelData.name)) root.openIsland(edgeStrip.modelData.name, "press")
+                    else if (root.islandOpenedBy === "edge") root.islandOpenedBy = "press"
+                }
             }
             Timer {
                 id: edgeDwell; interval: root.islandDwell
@@ -6888,34 +7148,33 @@ ShellRoot {
     // The opened Island on a plain screen: a card floating 6 px below the top edge, round on every corner, so it never
     // fakes a camera notch (§7.4). Its surface starts at the edge, so the way down from the strip stays on it. It
     // closes 500 ms after the pointer has left it (and the strip, the pill and the App button), once whatever it
-    // opened has closed; 1.5 s if the pointer has not yet been on it, for the way across from a push far to one side. Opened by Super+B it takes the keyboard (Escape closes it), and like a menu its surface
-    // covers the screen, so a click anywhere else closes it (and goes no further): the keyboard is never left with an
-    // Island the user has stopped looking at.
+    // opened has closed; 1.5 s if the pointer has not yet been on it, for the way across from a push far to one side.
+    // A FloeSurface (ADR-0025). Opened by Super+B, a press on the strip or the clock pill, it takes the keyboard (Escape
+    // closes it, the arrows move along and between its rows) and a click anywhere else closes it and goes no further:
+    // the keyboard is never left with an Island the user has stopped looking at. Opened by the pointer resting at the
+    // edge it takes the keyboard on demand, when it is clicked, so brushing the edge never takes typing from the app.
     property double islandShownAt: 0
-    PanelWindow {
+    FloeSurface {
         id: workIsland
-        readonly property bool modal: root.islandOpenedBy === "shortcut"
+        surfaceName: "island"
+        open: root.islandOpen
+        onDemand: root.islandOpenedBy === "edge"
+        // Its buttons open the panels, Search and the app menu over it; a click on them switches directly.
+        catchWhenCovered: false
         screen: root.islandScreen || root.workScreen
         visible: root.islandOpen && !!root.islandScreen && !root.workCovered
-        anchors { top: true; left: modal; right: modal; bottom: modal }
+        anchors.top: true
         implicitWidth: islandCard.width
         implicitHeight: islandCard.height + 6
-        color: "transparent"
-        exclusionMode: ExclusionMode.Ignore
-        WlrLayershell.layer: WlrLayer.Overlay
-        WlrLayershell.namespace: "flow-island"
-        WlrLayershell.keyboardFocus: visible && root.islandOpenedBy === "shortcut" ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
         onVisibleChanged: {
             root.islandShownAt = 0
-            islandAway.entered = !modal
+            // Super+B's Island waits for the pointer to come to it; the others were opened where the pointer is.
+            islandAway.entered = root.islandOpenedBy !== "shortcut"
             islandAway.reached = false
-            if (visible && modal) root.takeKeys(islandKeys)
         }
         Connections {
             target: islandCard.Window.window
             function onFrameSwapped() { if (workIsland.visible && !root.islandShownAt) root.islandShownAt = Date.now() }
-            // The compositor gives the keyboard a moment after the surface maps: take focus then too.
-            function onActiveChanged() { if (islandCard.Window.window.active && workIsland.modal) islandFocus.forceActiveFocus() }
         }
         Item {
             // The whole surface, from the top edge down: a pointer resting on rows 0 to 5, above the card, is on it.
@@ -6923,18 +7182,6 @@ ShellRoot {
             // over a button this handler sees nothing. islandAway counts the card's own handler too (their ancestor).
             anchors.fill: parent
             HoverHandler { id: islandSurfaceHover }
-        }
-        Shortcut {
-            // Escape closes Super+B's Island whatever item inside it has focus, as long as its window has the keyboard.
-            sequence: "Escape"
-            enabled: workIsland.visible && workIsland.modal
-            onActivated: root.closeIsland()
-        }
-        MouseArea {
-            // Opened by Super+B: a press beside the card closes the Island, and what it opened.
-            enabled: workIsland.modal
-            anchors.fill: parent
-            onPressed: { root.notificationsOpen = false; root.quickSettingsOpen = false; root.closeIsland() }
         }
         Rectangle {
             id: islandCard
@@ -6945,11 +7192,9 @@ ShellRoot {
             implicitWidth: islandColumn.implicitWidth + 12; implicitHeight: islandColumn.implicitHeight
             radius: 22; color: floeTheme.canvas
             border.width: 1; border.color: Qt.alpha(floeTheme.border, 0.55)
-            FocusScope {
+            Item {
                 id: islandFocus
-                anchors.fill: parent; focus: true
-                Keys.onEscapePressed: root.closeIsland()
-                KeySink { id: islandKeys }
+                anchors.fill: parent
                 Column {
                     id: islandColumn
                     anchors.horizontalCenter: parent.horizontalCenter
@@ -7063,25 +7308,6 @@ ShellRoot {
             }
         }
     }
-    // Opened by Super+B, the Island holds the keyboard: a press on any other screen closes it too.
-    Variants {
-        id: islandCatchers
-        model: Quickshell.screens
-        PanelWindow {
-            required property var modelData
-            screen: modelData
-            visible: workIsland.visible && workIsland.modal && modelData.name !== root.islandScreenName
-            anchors { top: true; bottom: true; left: true; right: true }
-            color: "transparent"; exclusionMode: ExclusionMode.Ignore
-            WlrLayershell.layer: WlrLayer.Overlay
-            WlrLayershell.namespace: "flow-island-catcher"
-            WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
-            MouseArea {
-                anchors.fill: parent
-                onPressed: { root.notificationsOpen = false; root.quickSettingsOpen = false; root.closeIsland() }
-            }
-        }
-    }
     Timer {
         id: islandAway; interval: 100; repeat: true
         running: root.islandOpen && !root.islandHeld
@@ -7093,9 +7319,8 @@ ShellRoot {
         property bool reached: false
         onRunningChanged: away = 0
         onTriggered: {
-            // Opened by Super+B its surface is the whole screen: only the card counts then. Otherwise the card counts
-            // as well as the surface: over the card's buttons only the card's handler sees the pointer.
-            const onIsland = islandHover.hovered || (!workIsland.modal && islandSurfaceHover.hovered)
+            // The card counts as well as the surface: over the card's buttons only the card's handler sees the pointer.
+            const onIsland = islandHover.hovered || islandSurfaceHover.hovered
             const here = onIsland || appMenuButton.hovered
                 || (!!root.islandScreenName && (root.edgeHoveredScreen === root.islandScreenName || root.pillHoveredScreen === root.islandScreenName))
             if (onIsland) reached = true
