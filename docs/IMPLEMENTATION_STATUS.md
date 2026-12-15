@@ -3163,11 +3163,15 @@ ADR-0020 check 2).
   still names messages.google.com. Notifications need no code: `session/notify_sender.py` maps a window by its host, and
   chat.google.com is a host of its own (its unit tests use it).
 - **Saved Groups, pins, sessions and snapshots.** `groups.RENAMED_APPS` maps the old ID to the new one, and
-  `groups.rename_deep` swaps it wherever it stands in saved JSON, as a string or a dict key (`members`, `stack_ratios`,
-  `bound.windows`, `app_id`, a snapshot's `….desktop` names). It runs when `groups.load`, `pin_store.read`,
+  `groups.rename_deep` swaps it where an app ID stands in saved JSON: the strings under `members`, `apps`, `app_id` and
+  `last_focused_app`, and the keys under `stack_ratios` and `windows` (`bound.windows`). A label or a window's title that
+  happens to equal the ID stays. Where the old and new IDs meet, the new one's entry stays and the old one's goes, and a
+  list holds the new ID once. A Group that held both loses its saved proportions (they named an app more), keeps the
+  new app's bound window, and is dropped if one member is left: one odd Group never makes `groups.load` refuse the file.
+  Two pins, one of each ID, both stay (a user who pinned both sees both). It runs when `groups.load`, `pin_store.read`,
   `spaces.saved_groups`, recovery's reads of `session.json` (and of a set-aside session), `trial_log.saved_apps` and
-  `snapshot.parse` read. A Group pinned before keeps its place with Chat in the old member's position, and a Group that
-  held both IDs keeps one. The files change on disk only at the next write, so an idle registry keeps the old ID until
+  `snapshot.parse` read; `snapshot.parse` renames before it validates, so a space listing both apps is checked as one.
+  The files change on disk only at the next write, so an idle registry keeps the old ID until
   then. Recovery of a side-by-side Group from a `session.json` the old build wrote is covered by the unit tests of the
   swap, not run in the guest. Delete the map once no saved file of the trial can hold the old ID.
 - **Tested.** The unit suite (1450 tests, 16 skipped) passes; `RenamedAppTest` fails with `renamed()` returning its argument

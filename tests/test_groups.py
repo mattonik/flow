@@ -378,8 +378,10 @@ class RenamedAppTest(unittest.TestCase):
     def test_a_stack_ratios_entry_of_the_new_app_beats_the_old_ones(self):
         teams = "chrome-teams.microsoft.com__-Default"
         loaded = self.load_one({"id": "g", "label": "Talk", "members": [teams, self.NEW],
-                                "stack_ratios": {teams: 0.5, self.OLD: 0.1, self.NEW: 0.5}})
+                                "stack_ratios": {self.NEW: 0.5, self.OLD: 0.1, teams: 0.5},
+                                "bound": {"session": "s", "windows": {self.NEW: 7, self.OLD: 8, teams: 6}}})
         self.assertEqual(groups.stack_ratios(loaded[0]), {teams: 0.5, self.NEW: 0.5})
+        self.assertEqual(loaded[0]["bound"]["windows"], {self.NEW: 7, teams: 6})
 
     def test_a_group_left_with_one_member_is_dropped_not_fatal(self):
         loaded = self.load_one({"id": "g", "label": "Talk", "members": [self.OLD, self.NEW]},
