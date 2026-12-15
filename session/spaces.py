@@ -1732,13 +1732,13 @@ def run(pins, op, arg, workspace, windows, socket, groups=(), display=None, swip
             window = pin_window(pin, workspace, windows, socket, groups)
             if "members" in pin:
                 group = next((g for g in groups if g.get("id") == pin.get("group_id")), None)
-                closed = [app for app in group["members"] if not any(member_candidates(group, app, windows))] \
+                closed_apps = [app for app in group["members"] if not any(member_candidates(group, app, windows))] \
                     if not window and group else []
-                if closed and not installed(closed):
+                if closed_apps and not installed(closed_apps):
                     raise ValueError("An app of this pinned Group is not installed; unpin it from the Desk")
-                if closed and all_closed(group, windows):
+                if closed_apps and all_closed(group, windows):
                     raise GroupClosed(group["id"], pin["id"])  # every app of it is closed: all are opened
-                if closed:  # some of it open: Open all would take those windows in, so one at a time
+                if closed_apps:  # some of it open: Open all would take those windows in, so one at a time
                     raise ValueError("An app of this pinned Group is closed; open it from Spaces (Open missing app)")
                 if not window:
                     raise ValueError("This pinned Group is unavailable or no longer one stack")

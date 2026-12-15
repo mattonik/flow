@@ -57,7 +57,7 @@ NEUTRALISE = {
              "    readonly property bool savingPaused: false && "),
     "pins-at-login": ("restore.py", "                opened, left = pins_for_login(path) or (False, [])\n",
                       "                opened, left = False, []\n"),
-    "open-group": ("spaces.py", "                if closed and all_closed(group, windows):\n                    raise GroupClosed",
+    "open-group": ("spaces.py", "                if closed_apps and all_closed(group, windows):\n                    raise GroupClosed",
                    "                if False:\n                    raise GroupClosed"),
     "installed": ("spaces.py", '"available": live, "installed": live or installed(p.get("members") or [p.get("app_id")]),',
                   '"available": live, "installed": True,'),
