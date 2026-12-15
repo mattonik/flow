@@ -2832,14 +2832,6 @@ ShellRoot {
             MouseArea {
                 anchors.fill: parent
                 enabled: root.surfaceCatching
-                hoverEnabled: true
-                // The edge strip hides while the catcher catches, so the catcher stands in for its row: a pointer there
-                // keeps an Island opened by a press at the edge open, as the strip did.
-                readonly property bool onEdge: containsMouse && mouseY < 1
-                onOnEdgeChanged: {
-                    if (onEdge) root.catcherEdgeScreen = surfaceCatcher.modelData.name
-                    else if (root.catcherEdgeScreen === surfaceCatcher.modelData.name) root.catcherEdgeScreen = ""
-                }
                 onPressed: mouse => {
                     // A press at the edge only closes: the strip, mapped again under the pointer, waits for it to leave
                     // the edge before a rest there opens the Island.
@@ -2849,7 +2841,6 @@ ShellRoot {
             }
         }
     }
-    property string catcherEdgeScreen: ""
     property string edgeDisarmedScreen: ""
     // If the pointer left the edge before the strip came back, the strip saw no leave: the disarm lapses.
     Timer { id: edgeDisarmCheck; interval: 1000; onTriggered: if (root.edgeHoveredScreen !== root.edgeDisarmedScreen) root.edgeDisarmedScreen = "" }
@@ -7199,8 +7190,10 @@ ShellRoot {
         implicitHeight: islandCard.height + 6
         onVisibleChanged: {
             root.islandShownAt = 0
-            // Super+B's Island waits for the pointer to come to it; the others were opened where the pointer is.
-            islandAway.entered = root.islandOpenedBy !== "shortcut"
+            // Super+B's Island, and one opened by a press at the edge, wait for the pointer to come to it: the strip is
+            // hidden while the Island has the keys (ADR-0025), so a pointer resting where it pressed is on neither. The
+            // Island at the edge and the pill's were opened where the pointer is.
+            islandAway.entered = !["shortcut", "press"].includes(root.islandOpenedBy)
             islandAway.reached = false
         }
         Connections {
@@ -7356,7 +7349,7 @@ ShellRoot {
             // The card counts as well as the surface: over the card's buttons only the card's handler sees the pointer.
             const onIsland = islandHover.hovered || islandSurfaceHover.hovered
             const here = onIsland || appMenuButton.hovered
-                || (!!root.islandScreenName && [root.edgeHoveredScreen, root.catcherEdgeScreen, root.pillHoveredScreen].includes(root.islandScreenName))
+                || (!!root.islandScreenName && (root.edgeHoveredScreen === root.islandScreenName || root.pillHoveredScreen === root.islandScreenName))
             if (onIsland) reached = true
             if (here) { away = 0; entered = true; return }
             if (!entered) return

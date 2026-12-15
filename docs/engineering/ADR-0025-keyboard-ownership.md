@@ -60,7 +60,11 @@ The surface below a stack gives up the keyboard while something is over it, and 
     typing away from the app. A press on it is a click: from then on it takes the keyboard and closes on a click
     away. Not Niri's `OnDemand`: Niri gives an on-demand layer the keyboard as soon as it maps, which the guest showed.
   - A press on the edge strip or the clock pill is a click. It opens the Island with the keyboard and with
-    click-away. Unlike Super+B's Island, it still closes when the pointer leaves it, as ADR-0014 has it.
+    click-away. The edge strip is hidden while the catcher catches, so the Island from a press waits for the pointer
+    to come to it, as Super+B's does: resting where it pressed keeps it open. Once the pointer has been on it,
+    leaving closes it, as ADR-0014 has it. The pill's Island was opened under the pointer and closes when it leaves.
+  - A press at the edge while a surface is open closes it and opens nothing: the strip, mapped again under the
+    pointer, starts no rest until the pointer has left the edge.
 - **Closing.** A surface closes on:
   - Escape;
   - its close button;
@@ -69,7 +73,8 @@ The surface below a stack gives up the keyboard while something is over it, and 
   - another surface opening.
 - **Click-away.** One **catcher** on each screen closes every open surface, and the click goes no further, as a menu's
   does (ADR-0014). Above the bases, a click on the Desk while a panel is over it closes the panel and goes no further.
-  The Island is the exception: its buttons switch between the panels directly.
+  The Island is the exception: its buttons switch between the panels directly. (A panel over the Desk covers the
+  Desk's own Island.)
 - **After closing,** the keyboard goes back to the surface below, or to the window that had it (Niri).
 
 ### 3. Fresh focus on open, and focus back to the opener
@@ -127,16 +132,22 @@ The surface below a stack gives up the keyboard while something is over it, and 
   any layer surface that takes the keyboard but isn't a FloeSurface, and on any FloeSurface that asks for the keyboard
   while it is closed or covered. The check sees what runs, rather than scanning the QML source.
 - **What the smoke covers.**
-  - It opens 14 pairs of surfaces by name, each surface in at least one pair and every declared stack once, and
-    expects one surface at a time, or the stack. After each step it checks the registry against Niri's list. The app
+  - It opens 15 pairs of surfaces by name, each surface in at least one pair and every declared stack once, and
+    expects one surface at a time, or the stack. Closing the Desk with Notifications over it closes both. After each step it checks the registry against Niri's list. The app
     menu is in no pair: it needs an app's menu, and the IPC can't open it.
   - It clicks outside six surfaces (Quick settings, Notifications, Search, the switcher, the sheet and the Island) into
     an app window. It expects the surface closed, the keys back with the app, and the click not reaching the app. It
     clicks the Desk under Quick settings, and expects Quick settings closed and the Desk still open.
   - It expects focus back on the Desk's button when Quick settings over the Desk closes with Escape.
-  - It presses Escape on each surface but the app menu, and on Quick settings' Network page.
-  - It rests the pointer at the top edge while a surface is open, and expects nothing to open.
-  - Not covered: the app menu's click-away and Escape, and the lock's field (the lock is not a FloeSurface).
+  - It presses Escape on each surface but the app menu, holds it 1.2 s on Quick settings' Network page (one step
+    back, the panel open), and presses it in the Group's name field (the rename cancelled, the switcher open).
+  - It rests the pointer at the top edge while a surface is open and expects nothing to open, presses there and
+    expects only the surface closed, and presses far along the edge and expects the Island to stay open while the
+    pointer rests there.
+  - It dismisses a notification by key (focus goes on to the next) and by mouse (no control left focused).
+  - Not covered: the app menu's click-away and Escape; the lock's field (the lock is not a FloeSurface); a text field
+    keeping the arrows in a surface that has them (the Wi-Fi password and the PIN field; the guest has no Wi-Fi), and
+    rows told apart by overlap rather than by centre (no row in the guest differs between the two).
 
 ## Where the draft was corrected
 
@@ -183,7 +194,8 @@ The surface below a stack gives up the keyboard while something is over it, and 
   close on losing it; Niri's behaviour for that is unchecked.
 - **The Island by click.** It now takes the keyboard like Super+B, and a click outside closes it.
 - **The pointer over a panel.** While a surface is open, the pointer at the top edge no longer opens the Island: the
-  edge strip is hidden while the catcher catches. A click there closes the surface.
+  edge strip is hidden while the catcher catches. A click there closes the surface, and the Island stays shut until
+  the pointer has left the edge and come back.
 - **Arrows.** They work on every surface that has none of its own.
 - **Notifications.** Tab starts at the newest one, and a dismiss keeps focus in the list.
 - **Selection.** It looks different from focus everywhere.

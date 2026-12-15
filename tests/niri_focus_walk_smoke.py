@@ -867,16 +867,22 @@ def run(shell, bus, steps, problems):
                 pointer.park()
             steps.append("Top edge: with Quick settings, and with the sheet, open, a rest there opened no Island, and a "
                          "press closed the surface, went no further, and opened no Island while the pointer stayed")
-            # A press at the edge far to one side opens the Island, which stays open while the pointer rests there.
+            # A press at the edge far to one side opens the Island with the keys; it stays open while the pointer rests
+            # there (the strip is hidden while the Island has the keys, so only the press's Island is accepted).
             side = (screen["x"] + 20, screen["y"])
             pointer.click(side)
             wait_for(lambda: "island" in registry()["open"], "a press at the top edge to open the Island")
             time.sleep(2.5)
             owned("the pointer resting at the top edge after its press opened the Island", ["island"])
+            by = json.loads(ipc("surfaces") or "{}").get("island_by")
+            if by != "press":
+                raise RuntimeError(f"The Island a press at the top edge opened closed while the pointer rested there "
+                                   f"(the Island open now was opened by {by!r})")
+            keyboard_on("island")
+            close_all()
             pointer.park()
-            owned("the pointer gone from the top edge and the Island", [])
-            steps.append("Top edge: a press far to one side opened the Island, which stayed open 2.5 s while the pointer "
-                         "rested there and closed once it left")
+            steps.append("Top edge: a press far to one side opened the Island with the keys, and it stayed open 2.5 s while "
+                         "the pointer rested there")
             # A click on Desk with a panel over it closes the panel only; Desk keeps the keys.
             ipc("toggle")
             desk = keyboard_on("desk")
