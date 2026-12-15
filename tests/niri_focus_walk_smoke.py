@@ -879,10 +879,12 @@ def run(shell, bus, steps, problems):
                 raise RuntimeError(f"The Island a press at the top edge opened closed while the pointer rested there "
                                    f"(the Island open now was opened by {by!r})")
             keyboard_on("island")
-            close_all()
+            key("-k", "Escape")
+            time.sleep(0.6)
+            owned("Escape on the Island a press at the top edge opened, the pointer still there", [])
             pointer.park()
             steps.append("Top edge: a press far to one side opened the Island with the keys, and it stayed open 2.5 s while "
-                         "the pointer rested there")
+                         "the pointer rested there; Escape closed it, and the pointer still resting there opened no other")
             # A click on Desk with a panel over it closes the panel only; Desk keeps the keys.
             ipc("toggle")
             desk = keyboard_on("desk")

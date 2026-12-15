@@ -2835,14 +2835,14 @@ ShellRoot {
                 onPressed: mouse => {
                     // A press at the edge only closes: the strip, mapped again under the pointer, waits for it to leave
                     // the edge before a rest there opens the Island.
-                    if (mouse.y < 1) { root.edgeDisarmedScreen = surfaceCatcher.modelData.name; edgeDisarmCheck.restart() }
+                    if (mouse.y < 1) root.edgeDisarmedScreen = surfaceCatcher.modelData.name
                     root.closeAllSurfaces()
                 }
             }
         }
     }
     property string edgeDisarmedScreen: ""
-    // If the pointer left the edge before the strip came back, the strip saw no leave: the disarm lapses.
+    // A strip that comes back disarmed but not under the pointer saw no leave: a second after, the disarm lapses.
     Timer { id: edgeDisarmCheck; interval: 1000; onTriggered: if (root.edgeHoveredScreen !== root.edgeDisarmedScreen) root.edgeDisarmedScreen = "" }
     function reveal(item) {
         for (let view = item.parent; view; view = view.parent) {
@@ -7133,7 +7133,15 @@ ShellRoot {
             // instead of the press closing it.
             visible: !root.bandFor(modelData) && !root.workCovered && !root.switcherOpen && !root.searchOpen && !root.overviewOpen
                 && !root.surfaceCatching
-            onVisibleChanged: if (!visible && root.edgeHoveredScreen === modelData.name) root.edgeHoveredScreen = ""
+            // Hidden under the pointer (a press on it opened the Island with the keys), it comes back disarmed: the
+            // pointer resting there since is no new rest, and Escape on that Island must not open another.
+            onVisibleChanged: {
+                if (!visible && root.edgeHoveredScreen === modelData.name) {
+                    root.edgeDisarmedScreen = modelData.name
+                    root.edgeHoveredScreen = ""
+                }
+                if (visible && root.edgeDisarmedScreen === modelData.name) edgeDisarmCheck.restart()
+            }
             anchors { top: true; left: true; right: true }
             implicitHeight: 1
             color: "transparent"; exclusionMode: ExclusionMode.Ignore
