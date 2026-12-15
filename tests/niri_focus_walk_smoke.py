@@ -845,10 +845,17 @@ def run(shell, bus, steps, problems):
                 time.sleep(0.6)
                 owned(f"the pointer resting at the top edge with {surface} open", [surface])
                 expected = close_and_type(surface, lambda: pointer.click(top), "uv"[n], expected)
-                owned(f"a press at the top edge with {surface} open", [])
+                # The press closed the surface; the pointer still resting there may then open the Island as a rest does,
+                # with no keys (the typing above reached the app). A press that reached the edge strip opens it by press.
+                now = owned(f"a press at the top edge with {surface} open")
+                by = json.loads(ipc("surfaces") or "{}").get("island_by")
+                if now["open"] not in ([], ["island"]) or ("island" in now["open"] and by != "edge"):
+                    raise RuntimeError(f"a press at the top edge with {surface} open left {now['open']} open "
+                                       f"(the Island by {by!r}); it should only close {surface}")
                 pointer.park()
+                owned(f"the pointer away from the top edge after closing {surface}", [])
             steps.append("Top edge: with Quick settings, and with the sheet, open, a rest there opened no Island and a press "
-                         "closed the surface and went no further")
+                         "closed the surface and went no further (the rest after it may open the Island, without the keys)")
             # A click on Desk with a panel over it closes the panel only; Desk keeps the keys.
             ipc("toggle")
             desk = keyboard_on("desk")
