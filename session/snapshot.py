@@ -109,7 +109,11 @@ def parse(raw):
         data = json.loads(raw.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError, RecursionError) as exc:
         raise ValueError("Not a Flow workspace snapshot: it is not JSON") from exc
-    return group_store.rename_deep(validate(data))  # after validate, which bounds the depth
+    try:
+        data = group_store.rename_deep(data)  # before validate, so a space holding both IDs is checked as one
+    except RecursionError as exc:
+        raise ValueError("Not a Flow workspace snapshot: it is nested too deeply") from exc
+    return validate(data)
 
 
 def dump(snapshot):
