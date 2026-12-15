@@ -32,6 +32,9 @@ spec = importlib.util.spec_from_file_location("reboot_smoke", Path(__file__).par
 smoke = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(smoke)
 SHELL = (Path(__file__).parents[1] / "session/shell.qml").read_text()
+spec = importlib.util.spec_from_file_location("keep_work_smoke", Path(__file__).parents[1] / "tests/niri_keep_work_smoke.py")
+keep_work_smoke = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(keep_work_smoke)
 
 
 def window(ident, app, column, row=1):
@@ -455,6 +458,14 @@ class LoginTest(unittest.TestCase):
                 self.assertNotIn("pinned", answer)
                 self.assertEqual(([p.read_text() for p in aside], path.exists()), ([stale], False))
                 self.assertIn("it was not reopened", answer["message"])
+
+
+class GuestSmokeTest(unittest.TestCase):
+    def test_each_guest_neutralisation_finds_its_text_once(self):
+        # Else the guest's neutralised run fails at its start, proving nothing about the step it is for.
+        for what, (name, old, new) in keep_work_smoke.NEUTRALISE.items():
+            with self.subTest(what=what):
+                self.assertEqual((Path(__file__).parents[1] / "session" / name).read_text().count(old), 1)
 
 
 class SpacesTest(unittest.TestCase):
