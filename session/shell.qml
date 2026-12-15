@@ -4136,7 +4136,9 @@ ShellRoot {
                         lineHeightMode: Text.FixedHeight; lineHeight: Math.round(size * 0.97)
                     }
                     Text {
-                        text: "Your tools are here. Your work is right where you left it."
+                        // Not while saving is paused: then what is open would not come back.
+                        text: root.savingPaused ? "Your tools are here. Saving is paused, so what is open now won’t come back after a log out."
+                            : "Your tools are here. Your work is right where you left it."
                         color: floeTheme.textMuted; font.pixelSize: deskScroller.width < 600 ? 15 : 18; font.family: floeTheme.interfaceFont
                         wrapMode: Text.Wrap; width: Math.min(parent.width, 560); lineHeight: 1.3
                         bottomPadding: deskScroller.height < 600 ? 20 : 34

@@ -72,6 +72,7 @@ M = [
     (S, "group-pin-closed-when-apart", [('"closed": not live and "members" in p and closed(p),', '"closed": not live and "members" in p,')]),
     (Q, "search-open-all-when-apart", [('"Pinned Group · Open all" if pin.get("closed")', '"Pinned Group · Open all" if pin.get("kind") == "group"')]),
     (H, "desk-open-all-when-apart", [(': modelData.closed ? "Closed · Open all"', ': modelData.kind === "group" ? "Closed · Open all"')]),
+    (H, "desk-says-work-is-kept-while-paused", [("text: root.savingPaused ? \"Your tools are here. Saving is paused", "text: false ? \"Your tools are here. Saving is paused")]),
     (H, "open-all-focus-when-incomplete", [("if (!result.error && result.complete && pin)", "if (!result.error && pin)")]),
     (H, "open-all-again-and-again", [("if (result.error && result.open_group && opened && result.pin === opened) {", "if (false) {")]),
     (H, "open-all-focus-while-running", [("if (!openGroupFocus || recoveryProcess.running) return", "if (!openGroupFocus) return")]),

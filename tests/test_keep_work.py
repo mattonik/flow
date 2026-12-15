@@ -475,6 +475,10 @@ class ShellTest(unittest.TestCase):
         self.assertIn("visible: !!modelData.can_forget_group", forget)
         self.assertIn('onClicked: root.spaceAction("forget-group", modelData.id)', forget)
 
+    def test_the_desk_never_says_the_work_is_where_it_was_left_while_saving_is_paused(self):
+        self.assertIn('text: root.savingPaused ? "Your tools are here. Saving is paused, so what is open now won’t come back '
+                      'after a log out."\n                            : "Your tools are here. Your work is right where you left it."', SHELL)
+
     def test_a_stale_pin_says_not_installed_with_unpin_beside_it(self):
         self.assertIn('modelData.installed === false ? "Not installed"', SHELL)
         # Open all only on a Group with an app closed; one open elsewhere or apart is unavailable.

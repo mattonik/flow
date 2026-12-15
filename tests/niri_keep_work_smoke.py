@@ -12,12 +12,12 @@ checked before the next:
    the whole Group.
 2. ``paused``: Notes opened for the Group again (the switcher's Open missing app), beside Studio, not stacked:
    the pinned Group is separated, and automatic saving pauses (a pause the user did not ask for, as the audit's was). The shell says so: ``saving_paused``, the
-   Island's *Saving paused*, Quick settings' row, and Log out's footer (screenshots 2–4).
+   Island's *Saving paused*, Quick settings' row, Log out's footer and the Desk's tagline (screenshots 2–5).
 3. ``login``: Niri quits and the display manager logs in again. The saved session is stale, so it is set aside, and
-   the pinned spaces open: Mail, and Studio over Notes, nothing else (screenshot 5).
-4. ``open-all``: Studio and Notes closed; Super+2, one action, opens both in their stack again (screenshot 6).
+   the pinned spaces open: Mail, and Studio over Notes, nothing else (screenshot 6).
+4. ``open-all``: Studio and Notes closed; Super+2, one action, opens both in their stack again (screenshot 7).
 5. ``not-installed``: Mail's desktop entry taken away and its window closed: the pin says *Not installed*
-   (``spaces_view``; screenshot 7, the Desk with its *Unpin*).
+   (``spaces_view``; screenshot 8, the Desk with its *Unpin*).
 
 Whatever happens, the run is put back (tests/niri_reboot_pins_smoke.py's ``put_back``: the real state, settings,
 desktop entries and markers byte for byte, recovery paused for this new Niri session with the real mark kept).
@@ -130,6 +130,10 @@ def paused(run, record):
     screenshot(run, "4-log-out-saving-paused.png")
     subprocess.run(["wtype", "-k", "Escape"], check=False, timeout=10)
     wait_for(lambda: ipc("search_state") == "closed", "search to close")
+    wait_for(lambda: ipc("desk_open") == "open", "the Desk to open")  # it opens the Desk, then says it is open
+    time.sleep(1)
+    screenshot(run, "5-desk-saving-paused.png")
+    ipc("leave")
 
 
 def logout(run, record):
@@ -160,7 +164,7 @@ def login(run):
     wait_for(lambda: columns() == PINNED, lambda: f"the pinned spaces, Mail then Studio over Notes: {columns()}",
              timeout=90, step=0.5)
     check("login: the pinned spaces came back, and nothing else", True, json.dumps(state["message"]))
-    base.screenshot(run, "5-after-login-pins-back.png")
+    base.screenshot(run, "6-after-login-pins-back.png")
 
 
 def open_all(run):
@@ -173,7 +177,7 @@ def open_all(run):
     wait_for(lambda: columns() == PINNED, lambda: f"Super+2 to open Studio over Notes: {columns()} {ipc('toast')}",
              timeout=60, step=0.5)
     check("open-all: Super+2 on the closed Group's pin opened both its apps in their stack", True)
-    base.screenshot(run, "6-open-all.png")
+    base.screenshot(run, "7-open-all.png")
 
 
 def not_installed(run):
@@ -187,7 +191,7 @@ def not_installed(run):
     check("not-installed: Mail's pin, its app gone, says Not installed", True)
     wait_for(lambda: ipc("desk_open") == "open", "the Desk to open")  # it opens the Desk, then says it is open
     time.sleep(1)
-    screenshot(run, "7-not-installed-unpin.png")
+    screenshot(run, "8-not-installed-unpin.png")
     ipc("leave")
 
 
