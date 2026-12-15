@@ -3177,7 +3177,7 @@ ADR-0020 check 2).
   The files change on disk only at the next write, so an idle registry keeps the old ID until
   then. Recovery of a side-by-side Group from a `session.json` the old build wrote is covered by the unit tests of the
   swap, not run in the guest. Delete the map once no saved file of the trial can hold the old ID.
-- **Tested.** The unit suite (1461 tests, 16 skipped) passes; `RenamedAppTest` fails with `renamed()` returning its argument
+- **Tested.** The unit suite (1464 tests, 16 skipped) passes; `RenamedAppTest` fails with `renamed()` returning its argument
   and passes again. In the guest (the VM on this Mac, signed out, on this branch's build): `niri_trial_apps_smoke.py prepare`
   opened the five apps from the installed entries, Chat's `chrome-chat.google.com__-Default.desktop` in 0.3 s, and made
   Teams, ChatGPT and Google Chat a side-by-side Group (553, 300 and 426 px) with three pins (`docs/screenshots/2026-12-15-google-chat/`);
