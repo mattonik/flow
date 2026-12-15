@@ -280,8 +280,10 @@ def check_columns(listed, apps=3):
 
 
 def cycle_of(listed):
-    """The walk's expected order: indices into the shell's controls (``controls()``), in reading order."""
-    return [c["at"] for c in reading_order([dict(c, start=c["rect"], at=i) for i, c in enumerate(listed)])]
+    """The walk's expected order: indices into the shell's controls (``controls()``), in reading order. A panel's
+    title bar is read last (``tail``, ADR-0025 rule 4): its rows first, then its tools and Close."""
+    marked = [dict(c, start=c["rect"], at=i) for i, c in enumerate(listed)]
+    return [c["at"] for part in (False, True) for c in reading_order([c for c in marked if bool(c.get("tail")) == part])]
 
 
 def normal(text):
@@ -363,7 +365,8 @@ def run(shell, bus, steps, problems):
 
         def frame_of(size):
             """The AT-SPI window of a surface, by its size (or a function giving it, read again at each try: a panel that
-            grows as NetworkManager's devices load reports its size twice); it can show a moment after the shell reports it."""
+            grows as NetworkManager's devices load reports its size twice); it can show a moment after the shell reports it.
+            A window with no control in it is not a surface's: the screen's catcher (ADR-0025 rule 2) is as big as Desk."""
             def find():
                 want = size() if callable(size) else size
                 app = shell_app()
@@ -373,7 +376,8 @@ def run(shell, bus, steps, problems):
                 for i in range(app.childCount):
                     frame = app.getChildAtIndex(i)
                     extents = frame.queryComponent().getExtents(pyatspi.WINDOW_COORDS)
-                    if frame.getState().contains(pyatspi.STATE_SHOWING) and [extents.width, extents.height] == [round(v) for v in want]:
+                    if (frame.getState().contains(pyatspi.STATE_SHOWING) and [extents.width, extents.height] == [round(v) for v in want]
+                            and any(n.getRole() in CONTROL_ROLES for n in nodes(frame))):
                         return frame
                 return None
             def seen():

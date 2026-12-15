@@ -181,6 +181,15 @@ class ScrolledReadingOrderTest(unittest.TestCase):
                   self.c("close", [300, 13, 44, 44], view), self.c("next open", [40, 120, 120, 44], view)]
         self.assertEqual(self.names(listed), ["Clear all", "open", "close", "next open"])
 
+    def test_a_panels_title_bar_is_read_after_its_rows(self):
+        # ADR-0025 rule 4 (F2): Tab goes through Quick settings' rows first, then its title bar's tools and Close.
+        view = [(20, 63, 330, 500)]
+        listed = [self.c("Clear all", [250, 13, 90, 44]), self.c("Close", [300, 13, 44, 44]),
+                  self.c("first row", [40, 80, 120, 44], view), self.c("second row", [40, 130, 120, 44], view)]
+        for control in listed[:2]:
+            control["tail"] = True
+        self.assertEqual(self.names(listed), ["first row", "second row", "Clear all", "Close"])
+
     def test_a_view_in_a_scrolled_view_is_read_in_its_place(self):
         # A view scrolled down with a row of cards in it (a horizontal view of its own, as the switcher's spaces
         # are): a control above the outer view's top (20), the row of cards at 0, and a card's controls a block.

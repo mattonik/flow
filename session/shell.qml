@@ -2776,8 +2776,13 @@ ShellRoot {
         Component.onCompleted: root.floeSurfaces = root.floeSurfaces.concat([floeSurface])
         Component.onDestruction: root.floeSurfaces = root.floeSurfaces.filter(s => s !== floeSurface)
         Connections {
+            // Fresh focus each time it shows (rule 3). Its visible and open may change together, in either order (Desk's
+            // visible is open or held): it takes the keys on whichever comes second.
             target: floeSurface
-            function onOpenChanged() { if (floeSurface.open) root.surfaceOpened(floeSurface.surfaceName); else root.surfaceClosed(floeSurface.surfaceName) }
+            function onOpenChanged() {
+                if (floeSurface.open) root.surfaceOpened(floeSurface.surfaceName); else root.surfaceClosed(floeSurface.surfaceName)
+                if (floeSurface.open && floeSurface.visible) root.takeKeys(floeSurface.entry)
+            }
             function onVisibleChanged() { if (floeSurface.visible && floeSurface.open) root.takeKeys(floeSurface.entry) }
         }
         Connections {
@@ -2804,7 +2809,7 @@ ShellRoot {
                 z: 1000
                 anchors.fill: parent
                 enabled: floeSurface.covered && floeSurface.catchWhenCovered
-                onPressed: for (const over of root.surfaceStacks[floeSurface.surfaceName] || []) root.closeSurface(over)
+                onPressed: { for (const over of root.surfaceStacks[floeSurface.surfaceName] || []) root.closeSurface(over) }
             }
         }
     }
