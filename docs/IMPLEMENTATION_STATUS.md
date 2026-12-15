@@ -3201,18 +3201,27 @@ ADR-0020 check 2).
   still names messages.google.com. Notifications need no code: `session/notify_sender.py` maps a window by its host, and
   chat.google.com is a host of its own (its unit tests use it).
 - **Saved Groups, pins, sessions and snapshots.** `groups.RENAMED_APPS` maps the old ID to the new one, and
-  `groups.rename_deep` swaps it wherever it stands in saved JSON, as a string or a dict key (`members`, `stack_ratios`,
-  `bound.windows`, `app_id`, a snapshot's `….desktop` names). It runs when `groups.load`, `pin_store.read`,
+  `groups.rename_deep` swaps it where an app ID stands in saved JSON: the strings under `members`, `apps`, `app_id` and
+  `last_focused_app`, and the keys under `stack_ratios` and `windows` (`bound.windows`). A label or a window's title that
+  happens to equal the ID stays. Where the old and new IDs meet, the new one's entry stays and the old one's goes, and a
+  list holds the new ID once. A Group that held both loses its saved proportions (they named an app more), keeps the
+  new app's bound window, and is dropped if one member is left: one odd Group never makes `groups.load` refuse the file.
+  Of two app pins, one of each ID, the new one's stays (one pin per app), and a dropped Group is named on stderr. It runs when `groups.load`, `pin_store.read`,
   `spaces.saved_groups`, recovery's reads of `session.json` (and of a set-aside session), `trial_log.saved_apps` and
-  `snapshot.parse` read. A Group pinned before keeps its place with Chat in the old member's position, and a Group that
-  held both IDs keeps one. The files change on disk only at the next write, so an idle registry keeps the old ID until
+  `snapshot.parse` read; `snapshot.parse` renames before it validates, so a space listing both apps holds one (a space
+  that listed an app twice is still refused), and a both-IDs space with `proportions` is refused, not repaired. **Not
+  covered:** a `session.json` whose windows or embedded Group hold both IDs is renamed but not repaired (two entries, ratios
+  of three for two members), and recovery then stops on it with its usual error; only the old ID alone is handled there.
+  The files change on disk only at the next write, so an idle registry keeps the old ID until
   then. Recovery of a side-by-side Group from a `session.json` the old build wrote is covered by the unit tests of the
   swap, not run in the guest. Delete the map once no saved file of the trial can hold the old ID.
-- **Tested.** The unit suite (1450 tests, 16 skipped) passes; `RenamedAppTest` fails with `renamed()` returning its argument
+- **Tested.** The unit suite (1464 tests, 16 skipped) passes; `RenamedAppTest` fails with `renamed()` returning its argument
   and passes again. In the guest (the VM on this Mac, signed out, on this branch's build): `niri_trial_apps_smoke.py prepare`
   opened the five apps from the installed entries, Chat's `chrome-chat.google.com__-Default.desktop` in 0.3 s, and made
   Teams, ChatGPT and Google Chat a side-by-side Group (553, 300 and 426 px) with three pins (`docs/screenshots/2026-12-15-google-chat/`);
-  the installed `groups.py` read an old-form `groups.json` with the new ID (`pin-migration-guest.txt`).
+  the installed `groups.py` read an old-form `groups.json` with the new ID (`pin-migration-guest.txt`). The collision fix (this branch's `groups.py`, run with the guest's Python, not installed): a `groups.json` with a Group of
+  Teams, the old Chat and the new Chat, a Group of only the two, and an unrelated Group loads, with the first reduced to Teams
+  and Chat (the new app's bound window kept), the second dropped and the third unchanged (`both-ids-guest.txt`).
 - **Not tested.** Chat's page: signed out it goes to accounts.google.com, which the guest's network answers with a
   certificate error, so what the page shows is for the Air. A notification from Chat (the guest has none to send; the
   mapping is the host's, as for Teams and ChatGPT, and the unit tests cover it). The notify-to-place and trial-apps smokes' reboot and log-out phases

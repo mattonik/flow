@@ -1,0 +1,4 @@
+/nix/store/zw8dd0xwzyxhswmllgwg4m2v021l04ac-nixos-system-floe-test-26.11.20261107.f4a03c0
+/run/current-system/sw/bin/python3
+talk ['chrome-teams.microsoft.com__-Default', 'chrome-chat.google.com__-Default'] {'session': 's', 'windows': {'chrome-teams.microsoft.com__-Default': 1, 'chrome-chat.google.com__-Default': 3}}
+work ['a', 'b'] None

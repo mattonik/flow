@@ -355,19 +355,126 @@ class RenamedAppTest(unittest.TestCase):
         self.assertEqual(groups.stack_ratios(loaded), {teams: 0.6, self.NEW: 0.4})
         self.assertEqual(loaded["bound"]["windows"], {teams: 1, self.NEW: 2})
 
-    def test_a_group_holding_both_ids_keeps_the_new_one_once(self):
-        self.assertEqual(groups.migrate([{"id": "g", "members": ["a", self.OLD, self.NEW]}])[0]["members"],
-                         ["a", self.NEW])
+    def load_one(self, *saved):
+        with tempfile.TemporaryDirectory() as directory:
+            state = Path(directory)
+            (state / "groups.json").write_text(json.dumps({"version": 1, "groups": list(saved)}))
+            (state / "groups.initialized").write_text("")
+            return groups.load(state)
 
-    def test_a_saved_session_and_a_snapshot_follow_the_app(self):
-        session = {"windows": [{"app_id": self.OLD, "column": 3}], "groups": [{"id": "g", "members": [self.OLD]}]}
-        self.assertEqual(groups.rename_deep(session)["windows"][0]["app_id"], self.NEW)
-        self.assertEqual(groups.rename_deep({"apps": [self.OLD + ".desktop", "other.desktop"]}),
-                         {"apps": [self.NEW + ".desktop", "other.desktop"]})
+    def test_a_group_holding_both_ids_keeps_the_new_one_with_the_new_ones_entries(self):
+        teams = "chrome-teams.microsoft.com__-Default"
+        loaded = self.load_one(
+            {"id": "g", "label": "Talk", "members": [teams, self.OLD, self.NEW], "side_ratios": [0.4, 0.3, 0.3],
+             "stack_ratios": {teams: 0.4, self.OLD: 0.3, self.NEW: 0.3},
+             "bound": {"session": "s", "windows": {teams: 1, self.OLD: 2, self.NEW: 3}}},
+            {"id": "h", "label": "Other", "members": ["a", "b"]})
+        self.assertEqual([g["id"] for g in loaded], ["g", "h"])  # one odd Group never loses the others
+        self.assertEqual(loaded[0]["members"], [teams, self.NEW])
+        self.assertEqual(loaded[0]["bound"]["windows"], {teams: 1, self.NEW: 3})  # the new app's window, not the old one's
+        self.assertNotIn("side_ratios", loaded[0])  # proportions of three apps do not fit two
+        self.assertNotIn("stack_ratios", loaded[0])
+
+    def test_a_stack_ratios_entry_of_the_new_app_beats_the_old_ones(self):
+        teams = "chrome-teams.microsoft.com__-Default"
+        loaded = self.load_one({"id": "g", "label": "Talk", "members": [teams, self.NEW],
+                                "stack_ratios": {self.NEW: 0.5, self.OLD: 0.1, teams: 0.5},
+                                "bound": {"session": "s", "windows": {self.NEW: 7, self.OLD: 8, teams: 6}}})
+        self.assertEqual(groups.stack_ratios(loaded[0]), {teams: 0.5, self.NEW: 0.5})
+        self.assertEqual(loaded[0]["bound"]["windows"], {self.NEW: 7, teams: 6})
+
+    def test_a_group_left_with_one_member_is_dropped_not_fatal(self):
+        loaded = self.load_one({"id": "g", "label": "Talk", "members": [self.OLD, self.NEW]},
+                               {"id": "h", "label": "Other", "members": ["a", "b"]})
+        self.assertEqual([g["id"] for g in loaded], ["h"])
+
+    def test_a_label_is_never_renamed(self):
+        loaded = self.load_one({"id": "g", "label": self.OLD, "members": ["a", self.OLD]})
+        self.assertEqual((loaded[0]["label"], loaded[0]["members"]), (self.OLD, ["a", self.NEW]))
+        session = {"windows": [{"app_id": self.OLD, "label": self.OLD, "title": self.OLD}]}
+        self.assertEqual(groups.rename_deep(session)["windows"][0],
+                         {"app_id": self.NEW, "label": self.OLD, "title": self.OLD})
+
+    def test_a_pin_of_the_old_app_next_to_one_of_the_new_app_is_dropped(self):
+        pins = groups.migrate([{"id": "x", "app_id": self.OLD}, {"id": "y", "app_id": self.NEW}])
+        self.assertEqual(pins, [{"id": "y", "app_id": self.NEW}])  # one pin per app: the new app's stays
+
+    def test_a_snapshot_listing_both_apps_is_checked_as_one_app(self):
+        import snapshot
+        space = {"apps": [self.OLD + ".desktop", self.NEW + ".desktop"]}
+        raw = json.dumps({"format": snapshot.FORMAT, "version": 1, "spaces": [space]}).encode()
+        self.assertEqual(snapshot.parse(raw)["spaces"][0]["apps"], [self.NEW + ".desktop"])
+        space["group"] = {"name": "Talk", "layout": "side-by-side", "proportions": [0.5, 0.5]}
+        raw = json.dumps({"format": snapshot.FORMAT, "version": 1, "spaces": [space]}).encode()
+        with self.assertRaises(ValueError):  # two shares for the one app that is left
+            snapshot.parse(raw)
+
+    def test_a_snapshot_listing_an_app_twice_is_still_refused(self):
+        import snapshot
+        raw = json.dumps({"format": snapshot.FORMAT, "version": 1, "spaces": [
+            {"apps": ["a.desktop", "a.desktop"], "group": {"name": "Talk", "layout": "stack"}}]}).encode()
+        with self.assertRaisesRegex(ValueError, "already in the snapshot"):
+            snapshot.parse(raw)
+
+    def test_members_that_are_not_names_are_refused_not_a_crash(self):
+        for members in ([["a"], self.OLD], [{"x": 1}, self.OLD]):
+            with self.subTest(members=members), self.assertRaises(ValueError):
+                self.load_one({"id": "g", "label": "Talk", "members": members})
+
+    def test_saved_groups_follow_the_app(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "groups.json"
-            path.write_text(json.dumps({"groups": [{"id": "g", "label": "T", "members": ["a", self.OLD]}]}))
-            self.assertEqual(spaces.saved_groups(path)[0]["members"], ["a", self.NEW])
+            path.write_text(json.dumps({"groups": [{"id": "g", "label": "T", "members": ["a", self.OLD]},
+                                                   {"id": "h", "label": "U", "members": [self.OLD, self.NEW, "b"]}]}))
+            saved = spaces.saved_groups(path)
+        self.assertEqual([g["members"] for g in saved], [["a", self.NEW], [self.NEW, "b"]])
+
+    def test_snapshot_parse_follows_the_app(self):
+        import snapshot
+        raw = json.dumps({"format": snapshot.FORMAT, "version": 1, "spaces": [
+            {"apps": ["a.desktop", self.OLD + ".desktop"], "group": {"name": "Talk", "layout": "stack"}}]}).encode()
+        self.assertEqual(snapshot.parse(raw)["spaces"][0]["apps"], ["a.desktop", self.NEW + ".desktop"])
+
+    def test_the_daily_logs_saved_apps_follow_the_app(self):
+        import trial_log
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "session.json"
+            path.write_text(json.dumps({"windows": [{"app_id": self.OLD}]}))
+            self.assertEqual(trial_log.saved_apps(path), {self.NEW})
+
+    def test_saving_matches_a_missing_member_to_its_old_saved_window(self):
+        ws = {"id": 1, "active_window_id": 1}
+        only_a = [window(1, "a", 1)]
+        registry = [{"id": "g", "label": "Talk", "members": ["a", self.NEW]}]
+        saved = {"version": 1, "groups": [], "windows": [
+            {"app_id": "a", "group": "g", "column": 1}, {"app_id": self.OLD, "group": "g", "column": 1}]}
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "session.json"
+            path.write_text(json.dumps(saved))
+            restore.save(path, ws, only_a, registered=registry)
+            apps = [e["app_id"] for e in json.loads(path.read_text())["windows"]]
+        self.assertEqual(apps, ["a", self.NEW])
+
+    def test_recovery_reopens_a_saved_old_app_as_the_new_one(self):
+        with tempfile.TemporaryDirectory() as directory:
+            state = Path(directory) / "flow"
+            state.mkdir()
+            (state / "session.json").write_text(json.dumps(
+                {"version": 1, "windows": [{"app_id": self.OLD, "column": 1}], "groups": []}))
+            ws = {"id": 1, "active_window_id": 1}
+            windows = []
+
+            def launch(*args, **kwargs):
+                windows.append(window(1, self.NEW, 1))
+            with patch.dict(os.environ, {"XDG_STATE_HOME": directory}), patch.object(sys, "argv", ["flow-recovery", "restore"]), \
+                 patch.object(spaces, "snapshot", side_effect=lambda: (ws, windows)), \
+                 patch.object(spaces, "desktop_file", return_value=Path("/tmp/a.desktop")) as desktop_file, \
+                 patch.object(spaces, "session_id", return_value="session"), patch.object(spaces, "command"), \
+                 patch.object(restore, "focused_display", return_value=(None, set())), \
+                 patch.object(restore.subprocess, "run", side_effect=launch), patch.object(restore.time, "sleep"), \
+                 contextlib.redirect_stdout(io.StringIO()):
+                restore.main()
+        self.assertEqual({call.args[0] for call in desktop_file.call_args_list}, {self.NEW})
 
     def test_a_single_app_pin_of_the_old_app_follows_it(self):
         self.assertEqual(groups.migrate([{"id": "x", "app_id": self.OLD}]), [{"id": "x", "app_id": self.NEW}])

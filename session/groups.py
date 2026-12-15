@@ -2,6 +2,7 @@
 """Persistent Group identities, separate from explicit session snapshots."""
 import json
 import os
+import sys
 
 
 def sync_directory(directory):
@@ -134,24 +135,52 @@ def renamed(app_id):
     return RENAMED_APPS.get(app_id, app_id)
 
 
-def rename_deep(value):
-    """``value`` (saved JSON) with the old app ID swapped wherever it stands, as a string or as a dict key: a Group's
-    ``members``, ``stack_ratios`` and ``bound.windows``, a pin's ``app_id``, a saved session's windows."""
+# Where saved JSON holds an app ID: as a string under these fields (a list under one holds IDs too), or as the keys of the
+# dicts under these. Anything else, a window's title or a Group's name, stays as the user wrote it.
+APP_FIELDS = {"app_id", "last_focused_app", "members", "apps"}
+APP_KEYED_FIELDS = {"stack_ratios", "windows"}
+
+
+def rename_deep(value, field=None):
+    """``value`` (saved JSON) with the old app ID swapped where an app ID stands: a Group's ``members``,
+    ``last_focused_app``, ``stack_ratios`` and ``bound.windows``, a pin's ``app_id``, a saved session's windows, a
+    snapshot's ``apps``. Where an old and a new ID meet, the new one's entry stays and the old one's goes, and a list
+    holds the new ID once."""
     if isinstance(value, dict):
-        return {renamed(key): rename_deep(item) for key, item in value.items()}
+        keyed = field in APP_KEYED_FIELDS
+        return {(renamed(key) if keyed else key): rename_deep(item, key) for key, item in value.items()
+                if not (keyed and renamed(key) != key and renamed(key) in value)}
     if isinstance(value, list):
-        return [rename_deep(item) for item in value]
-    return renamed(value)
+        items = [rename_deep(item, field if isinstance(item, str) else None) for item in value]
+        # Only a collision the rename makes is collapsed: a list that held an app twice stays for validate to refuse.
+        if field in APP_FIELDS and all(isinstance(i, str) for i in items) and items != value:
+            return list(dict.fromkeys(items))
+        return items
+    return renamed(value) if field in APP_FIELDS else value
 
 
 def migrate(entries):
-    """The saved Groups or pins with their app IDs swapped for the apps' current ones, in place. A Group that held both
-    IDs keeps the new one once."""
+    """The saved Groups or pins with their app IDs swapped for the apps' current ones, in place. A Group that held
+    both IDs keeps the new one once, with even proportions (the saved ones named an app more); one left with a single
+    member is dropped (and named on stderr), as is an app pin of the old ID next to a pin of the new one (one pin per
+    app); a Group that cannot be read stays for ``validate`` to refuse."""
     if isinstance(entries, list):
-        for index, entry in enumerate(entries):
-            entries[index] = entry = rename_deep(entry)
-            if isinstance(entry, dict) and isinstance(entry.get("members"), list):
-                entry["members"] = list(dict.fromkeys(entry["members"]))
+        current = {e.get("app_id") for e in entries if isinstance(e, dict) and "members" not in e}
+        kept = []
+        for entry in entries:
+            before = entry.get("members") if isinstance(entry, dict) else None
+            if (isinstance(entry, dict) and "members" not in entry and entry.get("app_id") in RENAMED_APPS
+                    and RENAMED_APPS[entry["app_id"]] in current):
+                continue
+            entry = rename_deep(entry)
+            if isinstance(before, list) and isinstance(entry.get("members"), list) and len(entry["members"]) < len(before):
+                if len(entry["members"]) < 2:
+                    print(f"flow: a saved Group or pin of {before} is dropped: one app is left", file=sys.stderr)
+                    continue
+                for key in ("side_ratio", "side_ratios", "stack_ratios"):
+                    entry.pop(key, None)
+            kept.append(entry)
+        entries[:] = kept
     return entries
 
 
