@@ -1,0 +1,12 @@
+2026-12-15T08:04:25Z lock; current /nix/store/xilrss6djpim0qhzr538qp2vxl71z67j-nixos-system-floe-test-26.11.20261107.f4a03c0
+2026-12-15T08:04:27Z focus-running-app: branch focus-running-app@bd1af9e running /nix/store/xz1zxq1ajqslfwh7fhv4jck5pwsqd6jx-nixos-system-floe-test-26.11.20261107.f4a03c0 (switch-to-configuration test rc 0, boot default unchanged)
+installed flow-search has focus_app
+installed sheet has the new Search line
+2026-12-15T08:05:25Z smoke run 1 rc=0
+2026-12-15T08:06:09Z smoke run 2 rc=0
+2026-12-15T08:06:49Z real-apps rc=0
+2026-12-15T08:07:20Z shortcuts sheet rc=0
+2026-12-15T08:07:21Z focus-running-app: main@bbf3e44 running /nix/store/6hnsjnjc7gzjzsqfbna1hw50azxpkvmv-nixos-system-floe-test-26.11.20261107.f4a03c0 (switch-to-configuration test rc 0, boot default unchanged)
+2026-12-15T08:07:27Z current /nix/store/6hnsjnjc7gzjzsqfbna1hw50azxpkvmv-nixos-system-floe-test-26.11.20261107.f4a03c0
+2026-12-15T08:07:27Z windows after: []
+2026-12-15T08:07:27Z done
