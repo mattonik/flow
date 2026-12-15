@@ -1059,7 +1059,7 @@ ShellRoot {
     property string recoveryLoginNotes: ""
     function sayLoginNotes(command, result) {
         root.recoveryLoginNotes = command === "auto-start" && !result.error && result.notices ? result.notices.join("; ") : ""
-        if (root.recoveryLoginNotes) root.showToast("Every saved window is back. Settings says what recovery left alone")
+        if (root.recoveryLoginNotes && !result.set_aside) root.showToast("Every saved window is back. Settings says what recovery left alone")
     }
     // A saved session recovery set aside instead of reopening it, shown in Settings (the first automatic save soon
     // replaces recoveryMessage), with Reopen, which restores from that file itself: a copy put back as session.json
@@ -1094,6 +1094,41 @@ ShellRoot {
         recoveryProcess.running = true
     }
     onAutoRecoveryBlockedChanged: if (!autoRecoveryBlocked) recoveryPauseReason = ""
+    // Automatic saving stopped with the setting on (paused, or waiting for Save session), once this start's recovery
+    // answered: what is open now would not come back after a log out. Kept in view, in the opened Island and at the
+    // top of Quick settings, and said at Log out, Restart and Power off.
+    property bool recoveryAnswered: false
+    readonly property bool savingPaused: recoveryAnswered && recoveryPreferences.sessionRecovery && autoRecoveryBlocked
+        && !recoveryWorking
+    readonly property string savingPausedText: "Automatic saving is paused: what is open now won’t come back after a log out or restart."
+    function showSavingPause() {
+        quickSettingsOpen = false; deskOpen = true; settingsOpen = true
+        Qt.callLater(function() { root.reveal(autoRecoverySwitch) })
+    }
+    // Open all: a Group's apps opened at once, as a login reopens a pinned Group (flow-recovery open-group), then its
+    // pin focused when one was chosen (Super+number, its Desk card, Search). Not one click per app.
+    property string openGroupPin: ""
+    // The pin to focus once open-group has ended, and the pin just focused after one: a Group still closed then is
+    // said, never opened again (an app whose window never came would open again and again).
+    property string openGroupFocus: ""
+    property string openGroupOpened: ""
+    function focusOpenedGroup() {
+        if (!openGroupFocus || recoveryProcess.running) return
+        const pin = openGroupFocus
+        openGroupFocus = ""
+        // An action chosen while the Group opened (another Super+number) is the later choice: it runs, and the
+        // Group's pin is not focused over it. Else the focus runs at once, so the next answer is its own.
+        if (pendingSpaceActions.length || spacesProcess.running) return
+        openGroupOpened = pin
+        spaceAction("focus", pin)
+    }
+    function openGroup(groupId, pinId) {
+        if (recoveryProcess.running) { spacesError = "Wait for session recovery to finish"; return }
+        openGroupPin = pinId || ""
+        showToast("Opening the Group’s apps…")
+        recoveryProcess.command = ["flow-recovery", "open-group", groupId]
+        recoveryProcess.running = true
+    }
     property string renameGroupId: ""
     property bool switcherOpen: false
     // Where the switcher's keyboard focus belongs. "current" from opening until the person moves it: the current
@@ -1720,7 +1755,14 @@ ShellRoot {
             onStreamFinished: {
                 try {
                     const result = JSON.parse(this.text)
-                    if (result.error && spacesProcess.command[1] === "resize") {
+                    const opened = root.openGroupOpened
+                    root.openGroupOpened = ""
+                    if (result.error && result.open_group && opened && result.pin === opened) {
+                        root.showToast("Not every app of this Group opened")
+                    } else if (result.error && result.open_group) {
+                        // A pinned Group with an app closed: all of them open, then the pin is focused.
+                        Qt.callLater(function() { root.openGroup(result.open_group, result.pin) })
+                    } else if (result.error && spacesProcess.command[1] === "resize") {
                         // A resize key's refusal is a toast, and nothing more: no line left in Desk or the switcher
                         // for a key the user pressed by habit.
                         root.showToast(result.error)
@@ -1744,7 +1786,13 @@ ShellRoot {
     }
     Process {
         id: recoveryProcess
-        onRunningChanged: if (!running && root.pendingSpaceActions.length) Qt.callLater(root.drainSpaceActions)
+        // Ended, answer read or not: the marker now says what saving does. Space actions held back meanwhile run;
+        // the opened Group's pin is focused only when none was.
+        onRunningChanged: if (!running) {
+            if (["auto-start", "auto-seen"].includes(recoveryProcess.command[1])) root.recoveryAnswered = true
+            if (root.openGroupFocus) Qt.callLater(root.focusOpenedGroup)
+            if (root.pendingSpaceActions.length) Qt.callLater(root.drainSpaceActions)
+        }
         stderr: SplitParser { onRead: line => console.warn("flow-recovery: " + line) }
         stdout: StdioCollector {
             onStreamFinished: {
@@ -1752,6 +1800,12 @@ ShellRoot {
                     const result = JSON.parse(this.text)
                     root.recoveryMessage = result.error || result.message || "Recovery unavailable"
                     if (recoveryProcess.command[1] === "save" && root.recoveryToast) { root.recoveryToast = false; root.showToast(root.recoveryMessage) }
+                    if (recoveryProcess.command[1] === "open-group") {
+                        const pin = root.openGroupPin
+                        root.openGroupPin = ""
+                        if (result.error || !result.complete) root.showToast(result.error || result.message)
+                        if (!result.error && result.complete && pin) { root.openGroupFocus = pin; Qt.callLater(root.focusOpenedGroup) }
+                    }
                     if (recoveryProcess.command[1] === "auto-start" || recoveryProcess.command[1] === "auto-ready") {
                         root.autoSaveLifts = !!result.error && !!result.lifts  // first: autoSaveWanted stays as it is
                         root.autoRecoveryBlocked = !!result.error
@@ -1759,7 +1813,9 @@ ShellRoot {
                         root.sayLoginNotes(recoveryProcess.command[1], result)
                         if (result.error) root.recoveryPauseReason = result.error
                         // Nothing was reopened, and the saved session was moved aside: said, as the user expected it back.
-                        if (result.set_aside) root.showToast("Nothing was reopened; the saved session was kept aside. See Settings")
+                        if (result.set_aside && result.pinned && result.complete === false) root.showToast("Not every pinned space opened; the saved session was kept aside. See Settings")
+                        else if (result.set_aside && result.pinned) root.showToast("Your pinned spaces are back; the rest of the saved session was kept aside. See Settings")
+                        else if (result.set_aside) root.showToast("Nothing was reopened; the saved session was kept aside. See Settings")
                         // A pause from earlier in this session (a shell restart since): said, as when it came.
                         // A recovery that ran and could not finish opens Settings: it runs only at a Niri instance's first
                         // shell start, and not into windows open past its first ten minutes (restore.automatic), so as a
@@ -2374,7 +2430,11 @@ ShellRoot {
     function closeSearch() { searchOpen = false }
     // The footer's keys. On a running app (search.py's "running": it has a window open), Enter goes to its window,
     // the one focused last, and Shift+Enter (or Shift+click) opens a new one.
-    readonly property string searchFooterText: (searchMatches[searchIndex] || {}).running && !searchChoiceWaits
+    // Log out, Restart or Power off chosen while saving is paused: the footer says what would be lost.
+    readonly property bool searchEndsSession: savingPaused && !searchChoiceWaits
+        && ["logout", "restart", "poweroff"].includes((searchMatches[searchIndex] || {}).value) && (searchMatches[searchIndex] || {}).kind === "command"
+    readonly property string searchFooterText: searchEndsSession ? "Saving is paused: what is open now won’t come back. Choose Save session first."
+        : (searchMatches[searchIndex] || {}).running && !searchChoiceWaits
         ? "Enter to go to its window  ·  Shift+Enter for a new window  ·  Esc to close"
         : "Enter to open  ·  ↑ ↓ to choose  ·  Esc to close"
     // A command that ends the session or stops the computer runs only when chosen twice within 5 s: the first
@@ -3464,7 +3524,7 @@ ShellRoot {
         // Automatic recovery as the shell holds it, for tests/niri_shell_restart_controller_smoke.py.
         function recovery_state(): string {
             return JSON.stringify({ setting: recoveryPreferences.sessionRecovery, paused: root.autoRecoveryBlocked, lifts: root.autoSaveLifts,
-                                    pause_told: root.autoSavePauseTold,
+                                    pause_told: root.autoSavePauseTold, saving_paused: root.savingPaused,
                                     working: root.recoveryWorking, saving: root.autoSaveWanted,
                                     message: root.recoveryMessage, pause_reason: root.recoveryPauseReason,
                                     login_notes: root.recoveryLoginNotes,
@@ -3481,7 +3541,7 @@ ShellRoot {
         }
         // What the shell last read from flow-spaces: pins with their windows, spaces with their Group layout, Layers.
         function spaces_view(): string {
-            return JSON.stringify({ pins: root.pins.map(p => ({ id: p.id, kind: p.kind, window_ids: p.window_ids || [] })),
+            return JSON.stringify({ pins: root.pins.map(p => ({ id: p.id, kind: p.kind, window_ids: p.window_ids || [], installed: p.installed !== false })),
                                     spaces: root.displaySpaces.map(s => ({ id: s.id, group_id: s.group_id || "", group_layout: s.group_layout || "", active: !!s.active })),
                                     layers: root.layers.map(l => l.id) })
         }
@@ -4085,7 +4145,9 @@ ShellRoot {
                         lineHeightMode: Text.FixedHeight; lineHeight: Math.round(size * 0.97)
                     }
                     Text {
-                        text: "Your tools are here. Your work is right where you left it."
+                        // Not while saving is paused: then what is open would not come back.
+                        text: root.savingPaused ? "Your tools are here. Saving is paused, so what is open now won’t come back after a log out."
+                            : "Your tools are here. Your work is right where you left it."
                         color: floeTheme.textMuted; font.pixelSize: deskScroller.width < 600 ? 15 : 18; font.family: floeTheme.interfaceFont
                         wrapMode: Text.Wrap; width: Math.min(parent.width, 560); lineHeight: 1.3
                         bottomPadding: deskScroller.height < 600 ? 20 : 34
@@ -4160,10 +4222,13 @@ ShellRoot {
                                         spacing: 3
                                         FlowButton {
                                             id: pinnedSpaceButton
-                                            width: root.editPins ? Math.max(120, parent.width - 3 * 47) : deskPinsColumn.pinCardWidth
+                                            width: root.editPins ? Math.max(120, parent.width - 3 * 47)
+                                                : deskPinsColumn.pinCardWidth - (staleUnpinButton.visible ? staleUnpinButton.width + 3 : 0)
                                             implicitHeight: 64; radius: 13; leftPadding: 14; variant: "glass"
                                             text: modelData.label
-                                            property string detail: !modelData.available ? (modelData.kind === "group" ? "Unavailable" : "Open")
+                                            // Not installed: an app of it is gone (Unpin beside it); a closed Group opens all its apps.
+                                            property string detail: !modelData.available ? (modelData.installed === false ? "Not installed"
+                                                    : modelData.closed ? "Closed · Open all" : modelData.kind === "group" ? "Unavailable" : "Open")
                                                 : modelData.kind === "group" ? modelData.size + " apps in this space" : "Always here"
                                             contentItem: Row {
                                                 spacing: 12; leftPadding: 4
@@ -4179,15 +4244,23 @@ ShellRoot {
                                                     Text { width: parent.width; text: pinnedSpaceButton.detail; textFormat: Text.PlainText; elide: Text.ElideRight; color: floeTheme.textMuted; font.pixelSize: 12; font.family: floeTheme.interfaceFont }
                                                 }
                                             }
-                                            enabled: !root.spacesWorking
+                                            enabled: !root.spacesWorking && modelData.installed !== false
                                             readonly property int unread: root.unreadCount(modelData.window_ids)
-                                            Accessible.name: (modelData.available ? "Focus " : modelData.kind === "group" ? "Unavailable Group " : "Open ") + modelData.label + ", pinned space " + (index + 1)
+                                            Accessible.name: (modelData.available ? "Focus " : modelData.installed === false ? "Not installed: "
+                                                    : modelData.closed ? "Open all of Group " : modelData.kind === "group" ? "Unavailable: Group " : "Open ") + modelData.label + ", pinned space " + (index + 1)
                                                 + (unread ? ", " + unread + " unread" : "")
                                             onClicked: root.spaceAction("focus", modelData.id)
                                             UnreadDot { x: pinnedSpaceButton.width - width - 8; y: 8; count: pinnedSpaceButton.unread; ring: floeTheme.canvas }
                                         }
                                         FlowButton { id: pinLeftButton; visible: root.editPins; width: 44; implicitHeight: 64; variant: "quiet"; glyph: "left"; text: "‹"; Accessible.name: "Move " + modelData.label + " left"; enabled: !root.spacesWorking; onClicked: root.spaceAction("left", modelData.id) }
                                         FlowButton { id: pinRightButton; visible: root.editPins; width: 44; implicitHeight: 64; variant: "quiet"; glyph: "right"; text: "›"; Accessible.name: "Move " + modelData.label + " right"; enabled: !root.spacesWorking; onClicked: root.spaceAction("right", modelData.id) }
+                                        FlowButton {
+                                            id: staleUnpinButton
+                                            visible: !root.editPins && modelData.installed === false
+                                            width: 76; implicitHeight: 64; variant: "quiet"; text: "Unpin"; enabled: !root.spacesWorking
+                                            Accessible.name: "Unpin " + modelData.label + ": not installed"
+                                            onClicked: root.spaceAction("unpin", modelData.id)
+                                        }
                                         FlowButton { id: unpinButton; visible: root.editPins; width: 44; implicitHeight: 64; variant: "danger"; glyph: "close"; text: "×"; enabled: !root.spacesWorking; Accessible.name: "Unpin " + modelData.label; onClicked: root.spaceAction("unpin", modelData.id) }
                                     }
                                 }
@@ -5265,7 +5338,7 @@ ShellRoot {
                 Text {
                     x: 20; anchors.verticalCenter: parent.verticalCenter
                     text: root.searchFooterText
-                    textFormat: Text.PlainText; color: floeTheme.textMuted; font.pixelSize: 12; font.family: floeTheme.interfaceFont
+                    textFormat: Text.PlainText; color: root.searchEndsSession ? floeTheme.warning : floeTheme.textMuted; font.pixelSize: 12; font.family: floeTheme.interfaceFont
                 }
             }
         }
@@ -6005,8 +6078,24 @@ ShellRoot {
                                     onClicked: root.spaceAction("forget-choice", modelData.id)
                                 }
                                 FlowButton {
+                                    id: openGroupAll
+                                    visible: !!modelData.can_open_all
+                                    width: Math.min(parent.width, 200); implicitHeight: 44; radius: 10; text: "Open all"
+                                    Accessible.name: "Open all apps of " + modelData.label
+                                    enabled: !root.spacesWorking && !root.recoveryWorking && !root.pendingSpaceActions.length
+                                    onClicked: root.openGroup(modelData.id, "")
+                                }
+                                FlowButton {
+                                    id: forgetGroup
+                                    visible: !!modelData.can_forget_group
+                                    width: Math.min(parent.width, 200); implicitHeight: 44; radius: 10; variant: "danger"; text: "Forget Group"
+                                    Accessible.name: "Forget Group " + modelData.label + " and its pin; no app opens"
+                                    enabled: !root.spacesWorking && !root.recoveryWorking && !root.pendingSpaceActions.length
+                                    onClicked: root.spaceAction("forget-group", modelData.id)
+                                }
+                                FlowButton {
                                     id: openGroupMember
-                                    visible: modelData.can_open
+                                    visible: modelData.can_open && !modelData.can_open_all
                                     width: Math.min(parent.width, 200); implicitHeight: 44; radius: 10; text: "Open missing app"
                                     Accessible.name: "Open missing app for " + modelData.label
                                     enabled: !root.spacesWorking && !root.recoveryWorking && !root.pendingSpaceActions.length
@@ -6144,6 +6233,33 @@ ShellRoot {
         Column {
             visible: root.quickPage === ""
             width: parent.width
+            Column {
+                // Paused saving, at the top: why, and the way to turn it back on.
+                id: savingPausedRow
+                visible: root.savingPaused
+                width: parent.width; spacing: 6; bottomPadding: 10
+                Text {
+                    width: parent.width; wrapMode: Text.Wrap; textFormat: Text.PlainText
+                    text: root.savingPausedText; color: floeTheme.warning
+                    font.pixelSize: 14; font.weight: Font.Medium; font.family: floeTheme.interfaceFont
+                }
+                Row {
+                    spacing: 8
+                    FlowButton {
+                        id: quickSaveSession
+                        implicitHeight: 44; text: "Save session"
+                        Accessible.name: "Save session: turns automatic saving back on"
+                        enabled: !root.recoveryWorking && !root.spacesWorking
+                        onClicked: root.startSaveSession(true)
+                    }
+                    FlowButton {
+                        id: quickSavingWhy
+                        implicitHeight: 44; variant: "quiet"; text: "Why"
+                        Accessible.name: "Why automatic saving is paused: opens Settings"
+                        onClicked: root.showSavingPause()
+                    }
+                }
+            }
             PanelRow {
                 id: networkRow
                 width: parent.width; text: "Network"; value: root.networkStatus
@@ -6848,6 +6964,20 @@ ShellRoot {
                         width: implicitWidth; height: implicitHeight
                         Row {
                             id: islandWorkRow
+                            IslandButton {
+                                // Paused saving, kept in view: a click opens Quick settings' row (Save session, Why).
+                                id: islandSavingPaused
+                                visible: root.savingPaused
+                                implicitHeight: 44; text: "Saving paused"
+                                Accessible.name: "Automatic saving is paused: show why and Save session"
+                                contentItem: Text {
+                                    text: islandSavingPaused.text; textFormat: Text.PlainText; color: floeTheme.warning
+                                    font.pixelSize: 13; font.weight: Font.DemiBold; font.family: floeTheme.interfaceFont
+                                    verticalAlignment: Text.AlignVCenter; horizontalAlignment: Text.AlignHCenter
+                                }
+                                onClicked: root.quickSettingsOpen = true
+                            }
+                            Rectangle { visible: islandSavingPaused.visible; width: 1; height: 20; anchors.verticalCenter: parent.verticalCenter; color: Qt.alpha(floeTheme.border, 0.5) }
                             IslandButton {
                                 id: islandOverview
                                 implicitHeight: 44; text: "Overview"

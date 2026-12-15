@@ -40,9 +40,20 @@ class SearchTest(unittest.TestCase):
         self.assertEqual(rows[4], ("My Document", "Open window · editor", "window", "4", ""))
         self.assertEqual(rows[3], ("Missing", "Pinned space · Open", "pin", "2", ""))
 
-    def test_unavailable_group_does_not_offer_to_reopen(self):
-        rows = search.results({"pins": [{"label": "Work", "id": "g", "kind": "group", "available": False}]}, [])
-        self.assertEqual(rows[2], ("Work", "Pinned Group · Unavailable", "pin", "g", ""))
+    def test_a_closed_group_opens_all_and_a_pin_not_installed_says_so(self):
+        # A pinned Group with its apps closed is opened whole (spaces.GroupClosed, flow-recovery open-group); a pin
+        # whose app is gone says so, as choosing it can only fail. A Group open but not as one (elsewhere, apart)
+        # is unavailable: choosing it opens nothing.
+        rows = search.results({"pins": [{"label": "Work", "id": "g", "kind": "group", "available": False, "installed": True,
+                                         "closed": True},
+                                        {"label": "Old", "id": "o", "kind": "app", "available": False, "installed": False},
+                                        {"label": "Gone", "id": "x", "kind": "group", "available": False, "installed": False},
+                                        {"label": "Apart", "id": "a", "kind": "group", "available": False, "installed": True,
+                                         "closed": False}]}, [])
+        self.assertEqual(rows[2:6], [("Work", "Pinned Group · Open all", "pin", "g", ""),
+                                     ("Old", "Pinned space · Not installed", "pin", "o", ""),
+                                     ("Gone", "Pinned Group · Not installed", "pin", "x", ""),
+                                     ("Apart", "Pinned Group · Unavailable", "pin", "a", "")])
 
     def test_other_display_pins_are_labeled_and_closed_disconnected_pins_hidden(self):
         rows = search.results({"other_pins": [
