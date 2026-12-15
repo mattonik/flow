@@ -60,11 +60,12 @@ The surface below a stack gives up the keyboard while something is over it, and 
     typing away from the app. A press on it is a click: from then on it takes the keyboard and closes on a click
     away. Not Niri's `OnDemand`: Niri gives an on-demand layer the keyboard as soon as it maps, which the guest showed.
   - A press on the edge strip or the clock pill is a click. It opens the Island with the keyboard and with
-    click-away. The edge strip is hidden while the catcher catches, so the Island from a press waits for the pointer
-    to come to it, as Super+B's does: resting where it pressed keeps it open. Once the pointer has been on it,
-    leaving closes it, as ADR-0014 has it. The pill's Island was opened under the pointer and closes when it leaves.
+    click-away. Unlike Super+B's Island, it closes when the pointer leaves, as ADR-0014 has it. The edge strip is
+    hidden while the catcher catches; hidden under the pointer, the catcher stands in for its row, so the pointer
+    resting where it pressed keeps the Island open, and its first move away lets it close.
   - A press at the edge while a surface is open closes it and opens nothing: the strip, mapped again under the
-    pointer, starts no rest until the pointer has left the edge.
+    pointer, starts no rest until the pointer has left the edge. So does a strip hidden under the pointer (a press on
+    it, or Super+B with the pointer there): Escape on that Island opens no other.
 - **Closing.** A surface closes on:
   - Escape;
   - its close button;

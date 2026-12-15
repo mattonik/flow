@@ -1462,10 +1462,11 @@ surface repeats them.
     name field;
   - Notifications' Tab order, and a dismiss by key and by mouse.
 
-  In the UTM guest on main e911840's installed build (system `zw8dd0xw…`), a development shell of the branch at RESULT.
-  Copies with one behaviour neutralised (its symbols and call sites kept) each failed at their own step, on the branch
-  at 1d118c8 (all but `presswait`, which ran at 6e206c0; the code between differs only in when the Island counts the
-  pointer away):
+  In the UTM guest on main e911840's installed build (system `zw8dd0xw…`), a development shell of the branch at 58a667c passed
+  it three times (49 steps each).
+  Copies with one behaviour neutralised (its symbols and call sites kept) each failed at their own step: the press's
+  Island and the edge's disarm at 58a667c, the others at 1d118c8 (the code between differs only in the edge strip's
+  disarm and in when the Island counts the pointer away):
   - click-away off: *Timed out waiting for quick to close*;
   - the registry closing nothing: *notifications opened over quick … 2 surfaces are open and uncovered at once*;
   - the shortcuts sheet as a plain layer with its own keyboard: *… is not a FloeSurface*;
@@ -1480,7 +1481,7 @@ surface repeats them.
   - Escape repeating while held: *Timed out waiting for Escape to step back from the Network page* (it closed the panel);
   - a dismiss by mouse handing focus on: *A dismiss by mouse left the focus ring on 'Open Focus test: Backup 6 finished'*;
   - the name field not claiming Escape: *Escape in the Group's name field moved focus from 'Rename Group ' to None*;
-  - the press's Island not waiting for the pointer: PRESSWAIT.
+  - the catcher not standing in for the strip hidden under the pointer: CATCHER.
 
   On the branch's installed build: INSTALLED. Screenshots (development shells of main 4d7fdf5 and the branch at 0f9374e):
   `docs/screenshots/2026-12-15-keyboard-ownership/`.
@@ -1489,8 +1490,6 @@ surface repeats them.
     each surface is a window of its own and keeps its focused control while another has the keyboard. What focus return
     needs is that a base not move focus to its sink when the keys come back.
   - Letting a click on the Desk under a panel reach the Desk's own Island: the panel covers that Island, all but 8 px.
-  - The catcher standing in for the hidden edge strip's row: it never saw a pointer that had not moved. The Island from a
-    press at the edge waits for the pointer instead, as Super+B's does.
 - **Not covered:** the app menu's click-away and Escape (the IPC can't open it); the lock's Tab chain on screen; a text
   field keeping the arrows in a surface that has them (the Wi-Fi password and the PIN field: the guest has no Wi-Fi, and
   the PIN form was not driven); rows told apart by overlap rather than by centre (no row in the guest differs between

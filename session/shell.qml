@@ -2838,10 +2838,29 @@ ShellRoot {
                     if (mouse.y < 1) root.edgeDisarmedScreen = surfaceCatcher.modelData.name
                     root.closeAllSurfaces()
                 }
+                // Over the hidden strip's row the catcher stands in for it (edgeHiddenUnderPointer); the pointer's first
+                // move tells where it is (Niri sends no enter to a surface that grows under a still pointer).
+                hoverEnabled: true
+                onPositionChanged: mouse => root.catcherOnEdge(surfaceCatcher.modelData.name, mouse.y < 1)
+                onExited: root.catcherOnEdge(surfaceCatcher.modelData.name, false)
+                onEnabledChanged: if (!enabled) root.catcherOnEdge(surfaceCatcher.modelData.name, false)
             }
         }
     }
     property string edgeDisarmedScreen: ""
+    // The screen whose top row the pointer rests on while its strip is hidden (a surface has the keys): for the Island,
+    // that is still the edge, so an Island opened by a press there stays open until the pointer leaves.
+    property string catcherEdgeScreen: ""
+    // The strip hid under the pointer: it comes back disarmed (the pointer resting there since is no new rest, and
+    // Escape on an Island it opened must not open another), and the catcher stands in for its row meanwhile.
+    function edgeHiddenUnderPointer(name: string): void {
+        edgeDisarmedScreen = name
+        if (surfaceCatching) catcherEdgeScreen = name
+    }
+    function catcherOnEdge(name: string, on: bool): void {
+        if (on) catcherEdgeScreen = name
+        else if (catcherEdgeScreen === name) catcherEdgeScreen = ""
+    }
     // A strip that comes back disarmed but not under the pointer saw no leave: a second after, the disarm lapses.
     Timer { id: edgeDisarmCheck; interval: 1000; onTriggered: if (root.edgeHoveredScreen !== root.edgeDisarmedScreen) root.edgeDisarmedScreen = "" }
     function reveal(item) {
@@ -7133,11 +7152,9 @@ ShellRoot {
             // instead of the press closing it.
             visible: !root.bandFor(modelData) && !root.workCovered && !root.switcherOpen && !root.searchOpen && !root.overviewOpen
                 && !root.surfaceCatching
-            // Hidden under the pointer (a press on it opened the Island with the keys), it comes back disarmed: the
-            // pointer resting there since is no new rest, and Escape on that Island must not open another.
             onVisibleChanged: {
                 if (!visible && root.edgeHoveredScreen === modelData.name) {
-                    root.edgeDisarmedScreen = modelData.name
+                    root.edgeHiddenUnderPointer(modelData.name)
                     root.edgeHoveredScreen = ""
                 }
                 if (visible && root.edgeDisarmedScreen === modelData.name) edgeDisarmCheck.restart()
@@ -7158,9 +7175,9 @@ ShellRoot {
                     } else {
                         edgeDwell.stop()
                         if (root.edgeHoveredScreen === edgeStrip.modelData.name) root.edgeHoveredScreen = ""
-                        // A leave because the strip hid under the pointer (Qt sends one as the window hides) disarms it,
-                        // as onVisibleChanged does when it runs first; a real leave ends the disarm.
-                        if (!edgeStrip.visible) root.edgeDisarmedScreen = edgeStrip.modelData.name
+                        // A leave because the strip hid under the pointer (Qt sends one as the window hides), as
+                        // onVisibleChanged sees when it runs first; a real leave ends the disarm.
+                        if (!edgeStrip.visible) root.edgeHiddenUnderPointer(edgeStrip.modelData.name)
                         else if (root.edgeDisarmedScreen === edgeStrip.modelData.name) root.edgeDisarmedScreen = ""
                     }
                 }
@@ -7201,10 +7218,8 @@ ShellRoot {
         implicitHeight: islandCard.height + 6
         onVisibleChanged: {
             root.islandShownAt = 0
-            // Super+B's Island, and one opened by a press at the edge, wait for the pointer to come to it: the strip is
-            // hidden while the Island has the keys (ADR-0025), so a pointer resting where it pressed is on neither. The
-            // Island at the edge and the pill's were opened where the pointer is.
-            islandAway.entered = !["shortcut", "press"].includes(root.islandOpenedBy)
+            // Super+B's Island waits for the pointer to come to it; the others were opened where the pointer is.
+            islandAway.entered = root.islandOpenedBy !== "shortcut"
             islandAway.reached = false
         }
         Connections {
@@ -7360,7 +7375,7 @@ ShellRoot {
             // The card counts as well as the surface: over the card's buttons only the card's handler sees the pointer.
             const onIsland = islandHover.hovered || islandSurfaceHover.hovered
             const here = onIsland || appMenuButton.hovered
-                || (!!root.islandScreenName && (root.edgeHoveredScreen === root.islandScreenName || root.pillHoveredScreen === root.islandScreenName))
+                || (!!root.islandScreenName && [root.edgeHoveredScreen, root.catcherEdgeScreen, root.pillHoveredScreen].includes(root.islandScreenName))
             if (onIsland) reached = true
             if (here) { away = 0; entered = true; return }
             if (!entered) return

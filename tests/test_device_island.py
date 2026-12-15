@@ -92,7 +92,7 @@ class PlainScreenTest(unittest.TestCase):
         # only; tests/niri_device_island_smoke.py (edge) is the proof that it keeps the Island open.
         self.assertIn("const onIsland = islandHover.hovered || islandSurfaceHover.hovered", away)
         # Opened by Super+B the pointer may be anywhere: only leaving the Island once it has been on it closes it.
-        self.assertIn('islandAway.entered = !["shortcut", "press"].includes(root.islandOpenedBy)', CODE)
+        self.assertIn('islandAway.entered = root.islandOpenedBy !== "shortcut"', CODE)
         # It counts because the card is the buttons' ancestor: its handler must stay in the card's own block.
         card = CODE[CODE.index("id: islandCard"):CODE.index("id: islandFocus", CODE.index("id: islandCard"))]
         self.assertIn("HoverHandler { id: islandHover }", card)
