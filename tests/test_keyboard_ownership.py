@@ -118,8 +118,8 @@ class RegistryTest(unittest.TestCase):
         self.assertIn("WlrLayershell.layer: WlrLayer.Overlay", catchers)
         self.assertIn("root.closeAllSurfaces()", catchers)
         # The edge-opened Island takes no keys until clicked, so it needs no catcher; the edge strip, mapped after the
-        # catcher and so above it, is hidden while it catches.
-        self.assertIn("&& !root.catchingBesideIsland", SHELL[SHELL.index("            id: edgeStrip"):][:1200])
+        # catcher and so above it, is hidden while it catches, but over an Island its own press opened.
+        self.assertIn("&& (!root.surfaceCatching || ", SHELL[SHELL.index("            id: edgeStrip"):][:1400])
         self.assertIn('islandOpen && islandOpenedBy !== "edge"', SHELL[SHELL.index("readonly property bool surfaceCatching"):][:200])
 
     def test_source_surfaces_with_a_shade_take_input_only_on_their_card(self):

@@ -60,11 +60,13 @@ The surface below a stack gives up the keyboard while something is over it, and 
     typing away from the app. A press on it is a click: from then on it takes the keyboard and closes on a click
     away. Not Niri's `OnDemand`: Niri gives an on-demand layer the keyboard as soon as it maps, which the guest showed.
   - A press on the edge strip or the clock pill is a click. It opens the Island with the keyboard and with
-    click-away. Unlike Super+B's Island, it closes when the pointer leaves, as ADR-0014 has it: the edge strip stays
-    up while the Island is the only surface open, so the pointer resting where it pressed keeps it open.
-  - While any other surface is open the edge strip is hidden, so the catcher has the edge. A press at the edge then
-    closes the surface and opens nothing: the strip, mapped again under the pointer, starts no rest until the pointer
-    has left the edge. So does a strip hidden under the pointer by a surface opening.
+    click-away. Unlike Super+B's Island, it closes when the pointer leaves, as ADR-0014 has it: over that Island
+    alone the edge strip of its screen stays up, so the pointer resting where it pressed keeps it open.
+  - While any other surface is open, Super+B's or the pill's Island included, and on every other screen while the
+    press's Island is open, the edge strip is hidden, so the catcher has the edge. A press at the edge then closes the
+    surface and opens nothing: the strip, mapped again under the pointer, starts no rest until the pointer has left
+    the edge. So does a strip hidden under the pointer by a surface opening. If the pointer left while the strip was
+    hidden, the strip sees no leave, so a second after it is back the disarm lapses.
 - **Closing.** A surface closes on:
   - Escape;
   - its close button;
@@ -141,13 +143,16 @@ The surface below a stack gives up the keyboard while something is over it, and 
   - It expects focus back on the Desk's button when Quick settings over the Desk closes with Escape.
   - It presses Escape on each surface but the app menu, holds it 1.2 s on Quick settings' Network page (one step
     back, the panel open), and presses it in the Group's name field (the rename cancelled, the switcher open).
-  - It rests the pointer at the top edge while a surface is open and expects nothing to open, presses there and
-    expects only the surface closed, and presses far along the edge and expects the Island to stay open while the
-    pointer rests there.
+  - It rests the pointer at the top edge while Quick settings, the sheet or Super+B's Island is open and expects
+    nothing to open (and Super+B's Island still open 2.5 s after the pointer left the edge), presses there and expects
+    only the surface closed, and presses far along the edge and expects the Island to stay open while the pointer
+    rests there. With the sheet opened over that Island, it expects no Island once Escape closes the sheet with the
+    pointer still at the edge, and one from the next rest if the pointer left the edge while the sheet was open.
   - It dismisses a notification by key (focus goes on to the next) and by mouse (no control left focused).
   - Not covered: the app menu's click-away and Escape; the lock's field (the lock is not a FloeSurface); a text field
     keeping the arrows in a surface that has them (the Wi-Fi password and the PIN field; the guest has no Wi-Fi), and
-    rows told apart by overlap rather than by centre (no row in the guest differs between the two).
+    rows told apart by overlap rather than by centre (no row in the guest differs between the two); a second screen's
+    edge while an Island is open (the walk drives one screen).
 
 ## Where the draft was corrected
 
@@ -163,8 +168,8 @@ The surface below a stack gives up the keyboard while something is over it, and 
      would cover it. So the catcher is mapped once, when the shell starts, on every screen. It is 1 × 1 px with no input
      at rest, so it costs nothing, and grows to the screen while a surface is open. Every surface maps later, so every
      surface is above it. Other chrome on the same layer that maps later is above it too and takes its own clicks; the
-     edge strip, which maps after the catcher, is hidden while a surface other than the Island is open, so a pointer
-     at the edge opens nothing over it.
+     edge strip, which maps after the catcher, is hidden while the catcher catches (but over the Island its own press
+     opened), so a pointer at the edge opens nothing over a surface.
    - *Not the top layer:* Niri draws a fullscreen window over the top layer, so a catcher there would let a click reach
      a fullscreen app.
    - A base under a stacked surface is above the catcher, so the base catches clicks itself (rule 2).
@@ -195,8 +200,8 @@ The surface below a stack gives up the keyboard while something is over it, and 
   close on losing it; Niri's behaviour for that is unchecked.
 - **The Island by click.** It now takes the keyboard like Super+B, and a click outside closes it.
 - **The pointer over a panel.** While a surface is open, the pointer at the top edge no longer opens the Island: the
-  edge strip is hidden while a surface other than the Island is open. A click there closes the surface, and the
-  Island stays shut until the pointer has left the edge and come back.
+  edge strip is hidden while the catcher catches. A click there closes the surface, and the Island stays shut until
+  the pointer has left the edge and come back.
 - **Arrows.** They work on every surface that has none of its own.
 - **Notifications.** Tab starts at the newest one, and a dismiss keeps focus in the list.
 - **Selection.** It looks different from focus everywhere.

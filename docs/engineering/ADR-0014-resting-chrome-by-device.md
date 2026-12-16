@@ -156,5 +156,5 @@ plain screen:
   full-screen surface and the catchers on the other screens.
 - **Left and Right** move along the Island's rows, and **Up and Down** move between its two rows.
 
-Banners still take no clicks. The audit's proposal to open a notification from its banner (F11) waits for the user's
-decision.
+Banners still take no clicks: the user decided on 15 December 2026 to keep them click-through, rather than open a
+notification from its banner as the audit's F11 proposed.

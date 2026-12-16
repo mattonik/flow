@@ -2836,15 +2836,16 @@ ShellRoot {
                 onPressed: mouse => {
                     // A press at the edge only closes: the strip, mapped again under the pointer, waits for it to leave
                     // the edge before a rest there opens the Island.
-                    if (mouse.y < 1) root.edgeDisarmedScreen = surfaceCatcher.modelData.name
+                    if (mouse.y < 1) root.disarmEdge(surfaceCatcher.modelData.name)
                     root.closeAllSurfaces()
                 }
             }
         }
     }
     property string edgeDisarmedScreen: ""
-    // The strip hid under the pointer: it comes back disarmed, so the pointer resting there since is no new rest.
-    function edgeHiddenUnderPointer(name: string): void { edgeDisarmedScreen = name }
+    // The pointer was at the edge when a surface opened or a press closed one: the strip comes back disarmed, so the
+    // pointer resting there since is no new rest.
+    function disarmEdge(name: string): void { edgeDisarmedScreen = name }
     // A strip that comes back disarmed but not under the pointer saw no leave: a second after, the disarm lapses.
     Timer { id: edgeDisarmCheck; interval: 1000; onTriggered: if (root.edgeHoveredScreen !== root.edgeDisarmedScreen) root.edgeDisarmedScreen = "" }
     function reveal(item) {
@@ -7132,15 +7133,16 @@ ShellRoot {
             required property var modelData
             readonly property bool hovered: edgeArea.containsMouse
             screen: modelData
-            // Not while a surface other than the Island is open (ADR-0025 rule 2): the strip is mapped again after the
-            // screen's catcher each time it shows, so it is above it, and a rest or a press there would open the Island
-            // over the surface instead of the press closing it. Over the Island alone it stays: a rest or a press there
-            // does nothing to an open Island, and the pointer resting on it keeps one it opened open, as before.
+            // Not while the screen's catcher catches (ADR-0025 rule 2): the strip is mapped again after the catcher each
+            // time it shows, so it is above it, and a rest or a press there would open the Island over the surface, or
+            // move it here from another screen, instead of the press closing it. Over an Island a press on this strip
+            // opened, alone, it stays: the pointer resting on it keeps that Island open, as it keeps the edge's.
             visible: !root.bandFor(modelData) && !root.workCovered && !root.switcherOpen && !root.searchOpen && !root.overviewOpen
-                && !root.catchingBesideIsland
+                && (!root.surfaceCatching || root.islandOpenedBy === "press" && root.islandScreenName === modelData.name
+                    && !root.catchingBesideIsland)
             onVisibleChanged: {
                 if (!visible && root.edgeHoveredScreen === modelData.name) {
-                    root.edgeHiddenUnderPointer(modelData.name)
+                    root.disarmEdge(modelData.name)
                     root.edgeHoveredScreen = ""
                 }
                 if (visible && root.edgeDisarmedScreen === modelData.name) edgeDisarmCheck.restart()
@@ -7163,7 +7165,7 @@ ShellRoot {
                         if (root.edgeHoveredScreen === edgeStrip.modelData.name) root.edgeHoveredScreen = ""
                         // A leave because the strip hid under the pointer (Qt sends one as the window hides), as
                         // onVisibleChanged sees when it runs first; a real leave ends the disarm.
-                        if (!edgeStrip.visible) root.edgeHiddenUnderPointer(edgeStrip.modelData.name)
+                        if (!edgeStrip.visible) root.disarmEdge(edgeStrip.modelData.name)
                         else if (root.edgeDisarmedScreen === edgeStrip.modelData.name) root.edgeDisarmedScreen = ""
                     }
                 }
