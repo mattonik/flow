@@ -1456,16 +1456,20 @@ surface repeats them.
   - click-away on six surfaces, with the test terminal reporting clicks, so a click past the catcher fails; a click on
     the Desk under Quick settings;
   - focus back on the Desk's button after Escape in Quick settings over it;
-  - the pointer at the top edge with a surface open (a rest opens nothing, a press only closes), and a press far along
-    the edge opening an Island that stays open while the pointer rests;
+  - the pointer at the top edge with a surface open, Super+B's Island included (a rest opens nothing, a press only
+    closes, and Super+B's Island stays open after the pointer leaves the edge); a press far along the edge opening an
+    Island that stays open while the pointer rests; the sheet opened over that Island hiding the strip under the
+    pointer (no Island once it closes), and the pointer leaving the edge while the strip is hidden (the next rest opens
+    one);
   - the arrows in Quick settings and the Island; Escape held on Quick settings' Network page; Escape in the Group's
     name field;
   - Notifications' Tab order, and a dismiss by key and by mouse.
 
-  In the UTM guest on main e911840's installed build (system `zw8dd0xw…`), a development shell of the branch at 9636489 passed
-  it three times (49 steps each).
-  Copies with one behaviour neutralised (its symbols and call sites kept) each failed at their own step: the three edge
-  strip copies at 9636489, the others at 1d118c8 (the code between differs only in the edge strip):
+  In the UTM guest on main e911840's installed build (system `zw8dd0xw…`), a development shell of the branch at
+  b61144d passed it three times (50 steps each).
+  Copies with one behaviour neutralised (its symbols and call sites kept) each failed at their own step: the edge strip
+  and disarm copies at 28cdaba (the strip's own leave at b61144d too), the others at 1d118c8 (the code between differs
+  only at the top edge):
   - click-away off: *Timed out waiting for quick to close*;
   - the registry closing nothing: *notifications opened over quick … 2 surfaces are open and uncovered at once*;
   - the shortcuts sheet as a plain layer with its own keyboard: *… is not a FloeSurface*;
@@ -1475,28 +1479,39 @@ surface repeats them.
     ['island']*;
   - a press at the edge disarming nothing: *the pointer still at the top edge after a press closed quick: open
     ['island']*;
+  - the strip up over Super+B's Island too: *Super+B's Island 2.5 s after the pointer touched the top edge and left:
+    open []*;
+  - a strip hidden under the pointer disarming nothing: *the pointer still at the top edge 1.5 s after the sheet that
+    hid the strip closed: open ['island']*;
+  - the disarm never lapsing: *Timed out waiting for a rest at the top edge, after the pointer left it while the strip
+    was hidden, to open the Island*;
   - the Island keeping every surface that can stack on it: *island opened over quick: open ['quick', 'island']*;
   - closing a base leaving its stack: *Desk closed with Notifications over it: open ['notifications']*;
   - Escape repeating while held: *Timed out waiting for Escape to step back from the Network page* (it closed the panel);
   - a dismiss by mouse handing focus on: *A dismiss by mouse left the focus ring on 'Open Focus test: Backup 6 finished'*;
   - the name field not claiming Escape: *Escape in the Group's name field moved focus from 'Rename Group ' to None*;
-  - the edge strip hidden over the Island too: *the pointer resting at the top edge after its press opened the Island:
-    open [], not ['island']*.
+  - the edge strip hidden over the press's Island too: *the pointer resting at the top edge after its press opened the
+    Island: open [], not ['island']*.
 
-  On the branch's installed build at 9636489 (system `0324zvck…`): the search installed smoke passed three times; the
-  device-Island smoke passed all 12 of its checks and the Desk/Overview smoke all 54, and both then failed on teardown,
-  where a `trial_log app-closed` process outlived the isolated state. Main's build fails the Desk/Overview smoke the
-  same way. Screenshots (development shells of main 4d7fdf5 and the branch at 0f9374e):
+  On the branch's installed build at 9636489 (system `0324zvck…`) the search installed smoke passed three times, and at
+  b61144d (system `j2sr5srd…`) once more. The device-Island smoke on b61144d's shell (`FLOW_SHELL`) passed all 12 of
+  its checks in two runs; in the installed run it passed the first four and then timed out waiting for the Overview to
+  close after Escape, and the rest failed after it. The same timeout came once in two runs of main's installed shell,
+  so it predates this change. The Desk/Overview smoke passed all 54 checks on both installed builds. Both smokes then
+  fail on teardown, where a `trial_log app-closed` process outlives the isolated state, as on main's build. Screenshots (development shells of main 4d7fdf5 and the branch at 0f9374e):
   `docs/screenshots/2026-12-15-keyboard-ownership/`.
 - **Removed after the guest showed it did nothing:**
   - A registry that recorded each surface's opener and focused it again. With it neutralised the focus walk still passed:
     each surface is a window of its own and keeps its focused control while another has the keyboard. What focus return
     needs is that a base not move focus to its sink when the keys come back.
   - Letting a click on the Desk under a panel reach the Desk's own Island: the panel covers that Island, all but 8 px.
+  - A second disarm of the strip, as it hid: Qt's leave reaches the strip first and disarms it, so with the second
+    neutralised the walk still passed.
 - **Not covered:** the app menu's click-away and Escape (the IPC can't open it); the lock's Tab chain on screen; a text
   field keeping the arrows in a surface that has them (the Wi-Fi password and the PIN field: the guest has no Wi-Fi, and
   the PIN form was not driven); rows told apart by overlap rather than by centre (no row in the guest differs between
-  the two); focus return on the Island (the walk checks the Desk's); touch; real hardware. Left as they were: the
+  the two); focus return on the Island (the walk checks the Desk's); a second screen's edge while an Island is open
+  (the walk drives one screen); touch; real hardware. Left as they were: the
   hand-kept lists of open surfaces beside the registry (`otherSurfaceOpen`, `restingView`, `islandHeld`), which decide
   other things than which surface has the keys.
 
