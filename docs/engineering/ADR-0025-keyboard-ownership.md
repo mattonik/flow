@@ -9,8 +9,8 @@ where the code showed the draft was wrong (*Where the draft was corrected*, belo
 - the Super+B Island's click-away. ADR-0014's own surface and its catchers become one catcher on every screen.
 
 Banners still take no clicks, as ADR-0014 says. The audit's F11 proposed that a click on a banner open the notification.
-That is the user's decision, since ADR-0014 decided that a click there is the app's. It is not made here: see *Open
-choice* below. This ADR does F11's focus parts only.
+That was the user's decision, since ADR-0014 decided that a click there is the app's, and they kept banners
+click-through: see *Banner clicks* below. This ADR does F11's focus parts only.
 
 ## Context
 
@@ -203,8 +203,8 @@ The surface below a stack gives up the keyboard while something is over it, and 
 - **The smoke.** The focus-walk smoke grows a step for each bug class (`tests/niri_focus_walk_smoke.py`).
 - **New surfaces.** A new surface that takes the keyboard must be a FloeSurface, or the smoke fails on it.
 
-## Open choice
+## Banner clicks
 
-- **Should a banner take a click and open its notification?** Asked of the user on 15 December 2026, not yet answered.
-  Until then banners stay click-through (ADR-0014): a click there reaches the app beneath. A yes would amend ADR-0014
-  again, and would be its own change: the banner would take input on its own area only, and would not take the keyboard.
+- **Decided: a banner takes no clicks, as ADR-0014 says.** The user decided this on 15 December 2026, when asked whether a
+  banner should take a click and open its notification. A click on a banner reaches the app beneath; `Super+N` opens
+  the panel, where a click on a notification opens it.

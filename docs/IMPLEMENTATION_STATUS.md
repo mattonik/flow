@@ -1439,8 +1439,8 @@ surface repeats them.
     the pointer at the edge still opens it without, and a press on it then gives it the keys. Left and Right move along
     its row.
   - F11 (Notifications' Tab order and focus after a dismiss): fixed. Tab starts on the newest, *Clear all* and *Close*
-    come last, and a dismiss by key puts focus on the next row. Banners still take no clicks: whether a click on one
-    should open it is an open question in ADR-0025.
+    come last, and a dismiss by key puts focus on the next row. Banners still take no clicks: the user decided on
+    15 December 2026 to keep them click-through (ADR-0025).
   - F20 (no arrow keys in panels): fixed. Up and Down move between rows and Left and Right within one, by where the
     controls are drawn; sliders, text fields and the choices keep their own arrows.
   - F22 (selected looks like focused): fixed. Selected and open are a filled accent tint with a 1 px edge; the 2 px ring
