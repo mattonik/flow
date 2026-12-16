@@ -27,7 +27,7 @@ def block_at(start):
 
 
 def desk_window():
-    return block_at(SHELL.index("PanelWindow {\n        visible: root.deskOpen || root.deskHeld\n"))
+    return block_at(SHELL.rindex("FloeSurface {", 0, SHELL.index("        id: deskWindow\n")))
 
 
 def child(block, marker):
@@ -80,10 +80,10 @@ class DeskBandsTest(unittest.TestCase):
         self.assertGreaterEqual(sum(int(n) for n in margins.group(1).split("+")), self.island_height())
         self.assertGreaterEqual(int(margins.group(2)), indicator_height)
         # Nothing but the Island, the home indicator and the content may float over Desk's screen. The KeySink that
-        # takes Desk's keys when it opens is 0 by 0 and draws nothing.
-        scope = child(desk, "FocusScope {")
+        # takes Desk's keys when it opens is FloeSurface's (ADR-0025), 0 by 0, and draws nothing.
+        scope = child(desk, "id: deskFocus")
         floating = re.findall(r"\n {12}(\w+) \{", scope)
-        self.assertEqual(floating, ["KeySink", "SystemIsland", "HomeIndicator", "Flickable"])
+        self.assertEqual(floating, ["SystemIsland", "HomeIndicator", "Flickable"])
         self.assertIn("component KeySink: Item { width: 0; height: 0 }", SHELL)
 
     def test_every_island_button_is_a_full_touch_target(self):

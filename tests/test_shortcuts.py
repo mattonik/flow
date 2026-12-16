@@ -129,22 +129,16 @@ class SheetOpensTest(unittest.TestCase):
         self.assertIn("onClicked: root.toggleShortcuts()", overview_button[:overview_button.index("}")])
 
     def test_one_surface_at_a_time(self):
+        # The registry closes the others when the sheet opens, and the sheet when another opens (ADR-0025 rule 1):
+        # Search and the panels stack on it over Desk; nothing stacks on the sheet itself.
         toggle = shell_function("toggleShortcuts")
-        for closed in ("spacesOverviewOpen = false", "notificationsOpen = false", "quickSettingsOpen = false",
-                       "appMenuOpen = false", "switcherOpen = false", "closeLauncher()", "closeIsland()"):
-            self.assertIn(closed, toggle)
-        over = SHELL[SHELL.index("readonly property bool surfaceOverShortcuts:"):]
-        over = over[:over.index("\n    onSurfaceOverShortcutsChanged")]
-        for surface in ("searchOpen", "switcherOpen", "spacesOverviewOpen", "overviewPending", "quickSettingsOpen",
-                        "notificationsOpen", "appMenuOpen", 'islandOpenedBy === "shortcut"'):
-            self.assertIn(surface, over)
-        self.assertIn('if (overviewOpen) Quickshell.execDetached(["niri", "msg", "action", "close-overview"])', toggle)
-        self.assertIn("onSurfaceOverShortcutsChanged: if (surfaceOverShortcuts) shortcutsOpen = false", SHELL)
-        self.assertIn("onDeskOpenChanged: { if (!deskOpen) overviewHeld = false; else shortcutsOpen = false }", SHELL)
-        # A sheet opened over Desk has the keyboard: Desk lets go of it, as it does for Search.
-        desk = SHELL[SHELL.index("        id: deskWindow"):]
-        self.assertIn("root.searchOpen || root.shortcutsOpen ? WlrKeyboardFocus.None : WlrKeyboardFocus.Exclusive",
-                      desk[:desk.index("WlrKeyboardFocus.Exclusive") + 30])
+        self.assertNotIn("Open = false", toggle.replace("if (shortcutsOpen) { shortcutsOpen = false; return }", ""))
+        sheet = SHELL[SHELL.index("        id: shortcutsPanel"):][:400]
+        self.assertIn('surfaceName: "shortcuts"', sheet)
+        self.assertIn("open: root.shortcutsOpen", sheet)
+        self.assertIn('desk: ["search", "shortcuts", "quick", "notifications"]', SHELL)
+        self.assertNotIn("shortcuts:", SHELL[SHELL.index("readonly property var surfaceStacks:"):][:300])
+        self.assertIn('if (overviewOpen && name !== "island") Quickshell.execDetached(["niri", "msg", "action", "close-overview"])', SHELL)
         # Overview's snapshots are taken only in the plain work view, never of the sheet; automatic Group layout waits
         # for it to close; and the app menu doesn't follow the sheet's surface as if it were an app.
         self.assertIn("&& !searchOpen && !shortcutsOpen && !appMenuOpen", SHELL)

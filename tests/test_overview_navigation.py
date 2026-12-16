@@ -75,7 +75,7 @@ class IndicatorTest(unittest.TestCase):
         self.assertIn("!root.overviewOpen", visibility)
         self.assertIn("mask: Region {}", window)
         self.assertNotRegex(window, r"\b(IslandButton|FlowButton|Button|MouseArea|TapHandler)\s*\{")
-        island = block_after("PanelWindow {", SHELL[SHELL.rindex("PanelWindow {", 0, SHELL.index("        id: workIsland\n")):])
+        island = block_after("FloeSurface {", SHELL[SHELL.rindex("FloeSurface {", 0, SHELL.index("        id: workIsland\n")):])
         for direction, label in (("left", "Previous space"), ("right", "Next space")):
             self.assertIn(f'Accessible.name: "{label}"', island)
             self.assertIn(f'onClicked: root.spaceAction("navigate", "{direction}")', island)
@@ -87,9 +87,10 @@ CODE = re.sub(r"(?m)(^|(?<=\s))//.*$", "", SHELL)
 
 
 def window(ident):
-    """The top-level lines of the PanelWindow whose id is ``ident`` (its own properties, not its children's)."""
+    """The top-level lines of the PanelWindow (or FloeSurface, ADR-0025) whose id is ``ident`` (its own properties, not
+    its children's)."""
     at = CODE.index(f"id: {ident}\n")
-    start = CODE.rindex("PanelWindow {", 0, at)
+    start = max(CODE.rfind("PanelWindow {", 0, at), CODE.rfind("FloeSurface {", 0, at))
     depth, lines, line = 0, [], ""
     for ch in CODE[start:]:
         if ch == "{":
@@ -182,12 +183,16 @@ class ScreenTest(unittest.TestCase):
         self.assertIn("visible: root.spacesOverviewOpen || root.overviewHeld", window("spacesOverview"))
         self.assertIn("if (deskDrawn) overviewHeld = false", block_after("onDeskDrawnChanged: {", CODE))
         self.assertIn("onOverviewDrawnChanged: if (overviewDrawn) deskHeld = false", CODE)
-        # Held where the change is made, so every route between them holds: Super+H from Overview, Super+O again, the
-        # home indicator, Desk's Overview, search's Overview, the IPC.
-        toggle = block_after("function toggleDesk() {", CODE)
-        self.assertLess(toggle.index("if (!deskOpen && spacesOverviewOpen) holdOverview()"), toggle.index("spacesOverviewOpen = false"))
-        opening = block_after("function openSpacesOverview() {", CODE)
-        self.assertLess(opening.index("if (deskOpen) holdDesk()"), opening.index("deskOpen = false"))
+        # Held where the change is made, the registry (ADR-0025), so every route between them holds: Super+H from
+        # Overview, Super+O again, the home indicator, Desk's Overview, search's Overview, the IPC.
+        opened = block_after("function surfaceOpened(name: string): void {", CODE)
+        close = opened.index("closeSurface(other)")
+        self.assertLess(opened.index('if (other === "overview" && name === "desk" && spacesOverviewOpen) holdOverview()'), close)
+        self.assertLess(opened.index('if (other === "desk" && name === "overview") holdDesk()'), close)
+        self.assertIn('case "desk": deskOpen = false', block_after("function closeSurface(name: string): void {", CODE))
+        # Overview counts as open while it waits for its snapshot, so Desk closes (held) at once.
+        self.assertLess(block_after("function openSpacesOverview() {", CODE).index('surfaceOpened("overview")'),
+                        block_after("function openSpacesOverview() {", CODE).index("const show = ()"))
         self.assertIn("else toggleDesk()", block_after("function revealDeskFromOverview() {", CODE))
         self.assertNotIn("Held = true", CODE.replace("function holdDesk() { deskHeld = true", "").replace(
             "function holdOverview() { overviewHeld = true", ""))
@@ -206,13 +211,17 @@ class KeyboardEntryTest(unittest.TestCase):
 
     def test_every_surface_with_the_keyboard_has_a_key_sink(self):
         # A surface's FocusScope remembers the control that had focus when it last closed, and hands it Enter when
-        # it opens again; its KeySink, its first child, takes focus instead. One sink per exclusive-keyboard scope.
-        for scope, sink in (("overviewFocus", "overviewKeys"), ("deskFocus", "deskKeys"), ("islandFocus", "islandKeys"),
-                            ("panelFocus", "panelKeys"), ("switcherScope", "switcherKeys"), ("appMenuFocus", "appMenuKeys")):
+        # it opens again; its KeySink takes focus instead. Every keyboard surface is a FloeSurface (ADR-0025), whose
+        # scope's first child is the sink it takes when it shows; a surface may name another entry (the switcher's
+        # and Overview's own sinks, search's field). tests/test_keyboard_ownership.py checks no surface is left out.
+        component = block_after("component FloeSurface: PanelWindow {", SHELL)
+        self.assertRegex(component, r"id: surfaceScope\n(?:.*\n){1,4}\s*KeySink \{ id: surfaceKeys \}")
+        self.assertIn("property Item entry: surfaceKeys", component)
+        self.assertIn("root.takeKeys(floeSurface.entry)", component)
+        for scope, sink in (("overviewFocus", "overviewKeys"), ("switcherScope", "switcherKeys")):
             with self.subTest(scope=scope):
                 self.assertRegex(SHELL, r"id: " + scope + r"\n(?:.*\n){1,3}\s*KeySink \{ id: " + sink + r" \}")
-                self.assertIn(f"root.takeKeys({sink})", SHELL)
-
+                self.assertIn(f"entry: {sink}", SHELL)
 
 if __name__ == "__main__":
     unittest.main()

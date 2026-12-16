@@ -413,9 +413,9 @@ class ShellSourceTest(unittest.TestCase):
         self.assertIn("duration: root.motionQuick", component("UnreadDot"))
 
     def test_the_switcher_overview_and_desk_show_the_dot_and_say_it(self):
-        switcher = block_at(SHELL.rindex("    PanelWindow {", 0, SHELL.index("        id: switcherWindow")))
-        overview = block_at(SHELL.rindex("    PanelWindow {", 0, SHELL.index("        id: spacesOverview")))
-        desk = block_at(SHELL.rindex("    PanelWindow {", 0, SHELL.index("        id: deskWindow")))
+        switcher = block_at(SHELL.rindex("    FloeSurface {", 0, SHELL.index("        id: switcherWindow")))
+        overview = block_at(SHELL.rindex("    FloeSurface {", 0, SHELL.index("        id: spacesOverview")))
+        desk = block_at(SHELL.rindex("    FloeSurface {", 0, SHELL.index("        id: deskWindow")))
         members = "count: root.unreadCount(spaceCard.modelData.members.map(m => m.id))"
         self.assertIn("UnreadDot { x: spaceButton.width - width - 6; y: 6; " + members + " }", switcher)
         self.assertIn("+ root.unreadPhrase(modelData.members)", switcher)

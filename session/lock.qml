@@ -320,6 +320,9 @@ ShellRoot {
                             verticalAlignment: TextInput.AlignVCenter
                             horizontalAlignment: TextInput.AlignHCenter
                             focus: true
+                            // In the Tab order, so Tab from "Use PIN" or "Use password instead" comes back to the field.
+                            // A TextInput takes no Tab focus by default.
+                            activeFocusOnTab: true
                             clip: true
                             echoMode: TextInput.Password
                             passwordCharacter: "•"

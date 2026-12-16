@@ -181,6 +181,15 @@ class ScrolledReadingOrderTest(unittest.TestCase):
                   self.c("close", [300, 13, 44, 44], view), self.c("next open", [40, 120, 120, 44], view)]
         self.assertEqual(self.names(listed), ["Clear all", "open", "close", "next open"])
 
+    def test_a_panels_title_bar_is_read_after_its_rows(self):
+        # ADR-0025 rule 4: Tab goes through Quick settings' rows first, then its title bar's tools and Close.
+        view = [(20, 63, 330, 500)]
+        listed = [self.c("Clear all", [250, 13, 90, 44]), self.c("Close", [300, 13, 44, 44]),
+                  self.c("first row", [40, 80, 120, 44], view), self.c("second row", [40, 130, 120, 44], view)]
+        for control in listed[:2]:
+            control["tail"] = True
+        self.assertEqual(self.names(listed), ["first row", "second row", "Clear all", "Close"])
+
     def test_a_view_in_a_scrolled_view_is_read_in_its_place(self):
         # A view scrolled down with a row of cards in it (a horizontal view of its own, as the switcher's spaces
         # are): a control above the outer view's top (20), the row of cards at 0, and a card's controls a block.
@@ -275,6 +284,65 @@ class PngTest(unittest.TestCase):
             path = Path(tmp) / "shot.png"
             path.write_bytes(data)
             self.assertEqual(smoke.png_pixels(path), (width, height, bpp, [bytearray(r) for r in rows]))
+
+class RegistryProblemsTest(unittest.TestCase):
+    """ADR-0025 rule 7's check (``registry_problems``), on hand-made registries, Niri layer lists and shell flags."""
+
+    FLAGS = {name: False for name in ("desk", "overview", "pending", "search", "switcher", "quick", "notifications",
+                                      "shortcuts", "island", "appmenu")}
+
+    @staticmethod
+    def surface(name, keyboard="none", visible=False):
+        return {"name": name, "namespace": "flow-" + name, "open": visible, "visible": visible, "covered": False,
+                "keyboard": keyboard}
+
+    def check(self, surfaces, layers, **flags):
+        registry = {"surfaces": [self.surface(*s) for s in surfaces]}
+        return smoke.registry_problems(registry, [{"namespace": n, "keyboard_interactivity": k} for n, k in layers],
+                                       dict(self.FLAGS, **flags))
+
+    def test_one_open_surface_with_the_keyboard_is_fine(self):
+        self.assertEqual(self.check([("quick", "exclusive", True), ("desk",)], [("flow-quick", "Exclusive"), ("flow-edge", "None")],
+                                    quick=True), [])
+        self.assertEqual(self.check([("quick",)], []), [])
+
+    def test_a_layer_that_is_not_a_floe_surface_asking_for_the_keyboard(self):
+        problems = self.check([("quick",)], [("flow-shortcuts-sheet", "Exclusive")])
+        self.assertTrue(any("'flow-shortcuts-sheet' asks Niri for the keyboard" in p for p in problems), problems)
+
+    def test_the_keyboard_goes_by_the_flags_not_by_what_a_surface_says_of_itself(self):
+        # Desk with Quick settings over it: Quick settings has the keys, whatever Desk reports.
+        problems = self.check([("desk", "exclusive", True), ("quick", "none", True)],
+                              [("flow-desk", "Exclusive"), ("flow-quick", "None")], desk=True, quick=True)
+        self.assertTrue(any("gives the keyboard to ['desk'], and its flags say ['quick']" in p for p in problems), problems)
+        self.assertTrue(any("Niri gives the keyboard to ['flow-desk'], not ['flow-quick']" in p for p in problems), problems)
+        # A surface asking for the keys while its flag says closed.
+        problems = self.check([("search", "exclusive", True)], [("flow-search", "Exclusive")])
+        self.assertTrue(any("flags say nothing" in p for p in problems), problems)
+
+    def test_two_open_and_uncovered(self):
+        problems = self.check([("quick", "exclusive", True), ("notifications", "exclusive", True)],
+                              [("flow-quick", "Exclusive"), ("flow-notifications", "Exclusive")], quick=True, notifications=True)
+        self.assertTrue(any("2 surfaces are open and uncovered at once" in p for p in problems), problems)
+
+    def test_niri_disagrees_with_the_shell(self):
+        problems = self.check([("quick", "exclusive", True)], [("flow-quick", "None")], quick=True)
+        self.assertTrue(any("Niri gives the keyboard to nothing, not ['flow-quick']" in p for p in problems), problems)
+
+    def test_a_hidden_surface_still_mapped(self):
+        problems = self.check([("switcher",)], [("flow-switcher", "None")])
+        self.assertTrue(any("flow-switcher is not shown but Niri still has its layer" in p for p in problems), problems)
+
+    def test_the_island_at_the_edge_and_its_stack(self):
+        # At the edge it asks for no keys; Quick settings opened from it has them.
+        self.assertEqual(self.check([("island", "none", True)], [("flow-island", "None")], island=True, island_by="edge"), [])
+        self.assertEqual(self.check([("island", "none", True), ("quick", "exclusive", True)],
+                                    [("flow-island", "None"), ("flow-quick", "Exclusive")], island=True, island_by="edge", quick=True), [])
+        problems = self.check([("island", "none", True)], [("flow-island", "None")], island=True, island_by="shortcut")
+        self.assertTrue(any("flags say ['island']" in p for p in problems), problems)
+
+    def test_overview_waiting_for_its_snapshot_has_no_keys_yet(self):
+        self.assertEqual(self.check([("overview",)], [], pending=True), [])
 
 
 if __name__ == "__main__":
