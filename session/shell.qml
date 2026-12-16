@@ -7140,13 +7140,8 @@ ShellRoot {
             visible: !root.bandFor(modelData) && !root.workCovered && !root.switcherOpen && !root.searchOpen && !root.overviewOpen
                 && (!root.surfaceCatching || root.islandOpenedBy === "press" && root.islandScreenName === modelData.name
                     && !root.catchingBesideIsland)
-            onVisibleChanged: {
-                if (!visible && root.edgeHoveredScreen === modelData.name) {
-                    root.disarmEdge(modelData.name)
-                    root.edgeHoveredScreen = ""
-                }
-                if (visible && root.edgeDisarmedScreen === modelData.name) edgeDisarmCheck.restart()
-            }
+            // Hidden under the pointer, the strip gets a leave from Qt and disarms there (below).
+            onVisibleChanged: if (visible && root.edgeDisarmedScreen === modelData.name) edgeDisarmCheck.restart()
             anchors { top: true; left: true; right: true }
             implicitHeight: 1
             color: "transparent"; exclusionMode: ExclusionMode.Ignore
@@ -7163,8 +7158,8 @@ ShellRoot {
                     } else {
                         edgeDwell.stop()
                         if (root.edgeHoveredScreen === edgeStrip.modelData.name) root.edgeHoveredScreen = ""
-                        // A leave because the strip hid under the pointer (Qt sends one as the window hides), as
-                        // onVisibleChanged sees when it runs first; a real leave ends the disarm.
+                        // A leave because the strip hid under the pointer (Qt sends one as the window hides, before
+                        // onVisibleChanged runs) disarms it; a real leave ends the disarm.
                         if (!edgeStrip.visible) root.disarmEdge(edgeStrip.modelData.name)
                         else if (root.edgeDisarmedScreen === edgeStrip.modelData.name) root.edgeDisarmedScreen = ""
                     }
